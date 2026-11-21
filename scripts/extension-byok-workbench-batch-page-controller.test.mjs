@@ -470,3 +470,24 @@ function batchError(code, outcome = 'UNKNOWN_OUTCOME') {
 }
 
 console.log('extension BYOK workbench batch page controller tests passed');
+
+{
+  let release;
+  const { controller, emitted } = createHarness({
+    state: () => new Promise(resolve => { release = () => resolve(projection()); }),
+  });
+  controller.bootstrap(bootstrap());
+  await controller.start({ profileId: 'profile-1', size: '1024x1024' });
+  const refreshing = controller.refresh();
+  const intent = {
+    contractVersion: 'extension-byok-workbench-action-intent/v1',
+    binding: bootstrap().binding, action: 'KEEP_ATTEMPT', commandId: uuid(333),
+    expectedWorkspaceRevision: 3, expectedRuntimeRevision: 1, expectedSlotRevision: 2,
+    slotKey: 'sku:sku-1:hero', attemptId: 'attempt-1', externalChargeAcknowledgement: null,
+  };
+  await assert.rejects(controller.handleWorkspaceIntent(intent));
+  assert.ok(emitted.some(event => event.type === 'ss-erp:workspace-intent-outcome'
+    && event.detail.commandId === intent.commandId && event.detail.status === 'REJECTED'));
+  release();
+  await refreshing;
+}

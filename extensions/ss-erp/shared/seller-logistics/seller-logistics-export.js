@@ -11,7 +11,15 @@
       }
       if (value.amount != null) return toNumber(value.amount);
     }
-    var number = Number(toText(value).replace(/[^\d.,-]/g, '').replace(',', '.'));
+    var amount = toText(value).replace(/[^\d.,-]/g, '');
+    var comma = amount.lastIndexOf(',');
+    var dot = amount.lastIndexOf('.');
+    if (comma >= 0 && dot >= 0) {
+      amount = comma > dot ? amount.replace(/\./g, '').replace(',', '.') : amount.replace(/,/g, '');
+    } else if (comma >= 0) {
+      amount = /^-?\d{1,3}(?:,\d{3})+$/.test(amount) ? amount.replace(/,/g, '') : amount.replace(',', '.');
+    }
+    var number = Number(amount);
     return Number.isFinite(number) ? number : 0;
   }
 
@@ -149,6 +157,7 @@
 
   function csvEscape(value) {
     var text = toText(value);
+    if (typeof value !== 'number' && /^\s*[=+\-@\t\r]/u.test(text)) text = "'" + text;
     if (/[",\n\r]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
     return text;
   }

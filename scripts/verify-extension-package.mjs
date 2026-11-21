@@ -954,6 +954,12 @@ if (/\bfetch\s*\(|XMLHttpRequest|\bWebSocket\s*\(|api-seller\.ozon|chrome\.debug
   pass('precision workbench network requests go through the service worker');
 }
 
+if (/__SSERP_E2E__|sserp-e2e/u.test(precisionText + readFileSync(relToAbs('shared/ui/trust-gate.js'), 'utf8'))) {
+  fail('trusted-event gate contains an automation bypass');
+} else {
+  pass('trusted-event gate has no automation bypass');
+}
+
 const hostedPreviewWired = [
   'function getHostedAiImageSuitePreviewBridge()',
   'SS_ERP_HOSTED_AI_IMAGE_SUITE_CANDIDATE_PREVIEW_BRIDGE',

@@ -67,19 +67,39 @@ export async function waitForProducts({ post, offers, timeoutMs = 180000, interv
 }
 
 /** 推价格；返回逐条结果，方便调用方决定重试 */
-export async function setPrices({ post, offers, price, oldPrice, currency = 'CNY', vat = '0' }) {
-  const list = (Array.isArray(offers) ? offers : []).map(String);
-  if (!list.length) return { ok: [], failed: [] };
-  const result = await post('/v1/product/import/prices', {
-    prices: list.map((offer_id) => ({ offer_id, price: String(price), old_price: String(oldPrice || ''), currency_code: currency, vat })),
-  }).catch(() => null);
-  const rows = (result && result.result) || [];
-  const ok = rows.filter((row) => row && row.updated).map((row) => String(row.offer_id));
-  const failed = rows.filter((row) => row && !row.updated).map((row) => ({
-    offerId: String(row.offer_id),
-    codes: ((row.errors || []).map((e) => String(e && e.code))).filter(Boolean),
-  }));
-  return { ok, failed };
+export async function setPrices({ post, prices, offers, price, oldPrice, currency = 'CNY', vat = '0' }) {
+  const list = Array.isArray(prices) ? prices : (Array.isArray(offers) ? offers : [])
+    .map(offerId => ({ offerId, price, oldPrice, currency, vat }));
+  if (!list.length) return { ok: [], failed: [], unknown: [] };
+  const requested = new Map();
+  for (const row of list) {
+    const offerId = String(row?.offerId || '').trim();
+    const amount = Number(row?.price);
+    if (!offerId || requested.has(offerId) || !Number.isFinite(amount) || amount <= 0) {
+      throw new Error('逐货号价格无效');
+    }
+    requested.set(offerId, {
+      offer_id: offerId, price: String(row.price), old_price: String(row.oldPrice || ''),
+      currency_code: String(row.currency || 'CNY'), vat: String(row.vat ?? '0'),
+    });
+  }
+  let result;
+  try {
+    result = await post('/v1/product/import/prices', { prices: [...requested.values()] });
+  } catch {
+    return { ok: [], failed: [], unknown: [...requested.keys()] };
+  }
+  const rows = new Map((Array.isArray(result?.result) ? result.result : []).map(row => [String(row?.offer_id), row]));
+  const ok = [], failed = [], unknown = [];
+  for (const offerId of requested.keys()) {
+    const row = rows.get(offerId);
+    if (row?.updated === true) ok.push(offerId);
+    else if (row?.updated === false) failed.push({
+      offerId, codes: (Array.isArray(row.errors) ? row.errors : []).map(error => String(error?.code || '')).filter(Boolean),
+    });
+    else unknown.push(offerId);
+  }
+  return { ok, failed, unknown };
 }
 
 /**
@@ -92,25 +112,32 @@ export async function setStocks({ post, offers, stock, warehouseId, attempts = 5
   let pending = (Array.isArray(offers) ? offers : []).map(String);
   const ok = [];
   const failed = [];
+  const unknown = [];
   for (let attempt = 1; attempt <= attempts && pending.length; attempt += 1) {
     const result = await post('/v2/products/stocks', {
       stocks: pending.map((offer_id) => ({ offer_id, stock: Number(stock) || 0, warehouse_id: Number(warehouseId) })),
     }).catch(() => null);
     const rows = (result && result.result) || [];
     const next = [];
-    for (const row of rows) {
-      const offerId = String(row && row.offer_id);
-      const codes = ((row && row.errors) || []).map((e) => String(e && e.code)).filter(Boolean);
-      if (row && row.updated) ok.push(offerId);
-      else if (codes.length && codes.every((code) => RETRYABLE.has(code))) next.push(offerId);
-      else failed.push({ offerId, codes });
+    const byOffer = new Map((Array.isArray(rows) ? rows : []).map(row => [String(row?.offer_id), row]));
+    for (const offerId of pending) {
+      const row = byOffer.get(offerId);
+      if (row?.updated === true) {
+        ok.push(offerId);
+      } else if (row?.updated === false) {
+        const codes = (Array.isArray(row.errors) ? row.errors : []).map(error => String(error?.code || '')).filter(Boolean);
+        if (codes.length && codes.every(code => RETRYABLE.has(code))) next.push(offerId);
+        else failed.push({ offerId, codes });
+      } else {
+        unknown.push(offerId);
+      }
     }
     if (onTick) onTick({ attempt, pending: next.length, ok: ok.length });
     pending = next;
-    if (pending.length) await sleep(baseDelayMs * attempt);
+    if (pending.length && attempt < attempts) await sleep(baseDelayMs * attempt);
   }
   for (const offerId of pending) failed.push({ offerId, codes: ['RETRY_EXHAUSTED'] });
-  return { ok, failed };
+  return { ok, failed, unknown };
 }
 
 /** 只重发失败的那些（import 对同 offer 幂等） */

@@ -180,3 +180,259 @@ test('1688 SKU prices convert only explicitly designated minor units', () => {
   assert.equal(ctx.normalize1688SkuPrice('89分'), 0.89);
   assert.equal(ctx.normalize1688SkuPrice(null), null);
 });
+
+test('stock retry uses only explicit transient failures and accounts for a missing offer', async () => {
+  const { setStocks } = await import('../extensions/ss-erp/shared/ozon/publish-flow.js');
+  const calls = [];
+  const result = await setStocks({
+    offers: ['a', 'b', 'c'], stock: 8, warehouseId: 20, attempts: 2, baseDelayMs: 0,
+    async post(_path, input) {
+      calls.push(input.stocks.map(item => item.offer_id));
+      return calls.length === 1 ? { result: [
+        { offer_id: 'a', updated: true },
+        { offer_id: 'b', updated: false, errors: [{ code: 'PRODUCT_IS_NOT_CREATED' }] },
+      ] } : { result: [{ offer_id: 'b', updated: true }] };
+    },
+  });
+  assert.deepEqual(calls, [['a', 'b', 'c'], ['b']]);
+  assert.deepEqual(result.ok, ['a', 'b']);
+  assert.deepEqual(result.unknown, ['c']);
+  assert.deepEqual(result.failed, []);
+});
+
+test('ERP bridge relays only its approved commands and posts replies to its own origin', () => {
+  const sent = [], posted = [];
+  let handler;
+  const window = {
+    location: new URL('https://app.ss-erp.com/collect'),
+    addEventListener(type, callback) { if (type === 'message') handler = callback; },
+    postMessage(data, origin) { posted.push({ data, origin }); },
+  };
+  const context = vm.createContext({
+    window, URL, document: { documentElement: { setAttribute() {} } },
+    chrome: { runtime: {
+      id: 'fixture', onMessage: { addListener() {} },
+      sendMessage(message, respond) { sent.push(message); respond({ ok: true }); },
+    } },
+  });
+  vm.runInContext(read('shared/message-security/runtime-message-policy.js'), context);
+  vm.runInContext(read('content/erp-collect-bridge.js'), context);
+  const relay = (origin, type) => handler({
+    source: window, origin, data: { direction: 'ss-erp:to-extension', requestId: 'case-1', message: { type } },
+  });
+  relay('https://other.example', 'ss-erp:ping');
+  relay(window.location.origin, 'ss-erp:direct-publish');
+  relay(window.location.origin, 'ss-erp:ping');
+  assert.deepEqual(sent.map(message => message.type), ['ss-erp:ping']);
+  assert.equal(posted.at(-1).origin, window.location.origin);
+});
+
+test('Japanese yen remains JPY through normalization and textual price detection', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(read('shared/currency/price-currency.js'), ctx);
+  assert.equal(ctx.SS_ERP_PRICE_CURRENCY.normalizeCurrencyCode('日元'), 'JPY');
+  assert.equal(ctx.SS_ERP_PRICE_CURRENCY.detectCurrencyFromText('日元 ¥1200', 'CNY'), 'JPY');
+  assert.equal(ctx.SS_ERP_PRICE_CURRENCY.detectCurrencyFromText('¥1200', 'CNY'), 'CNY');
+});
+
+test('reusable price helper preserves per-offer prices and accounts for request failure', async () => {
+  const { setPrices } = await import('../extensions/ss-erp/shared/ozon/publish-flow.js');
+  let sent;
+  const prices = [{ offerId: 'a', price: '100' }, { offerId: 'b', price: '120', currency: 'RUB' }];
+  const result = await setPrices({
+    prices, async post(path, body) {
+      assert.equal(path, '/v1/product/import/prices');
+      sent = body;
+      return { result: [{ offer_id: 'a', updated: true }] };
+    },
+  });
+  assert.deepEqual(sent.prices.map(item => item.price), ['100', '120']);
+  assert.deepEqual(result.unknown, ['b']);
+  const failed = await setPrices({ prices, async post() { throw new Error('connection reset'); } });
+  assert.deepEqual(failed.unknown, ['a', 'b']);
+  assert.deepEqual(failed.ok, []);
+  assert.deepEqual(failed.failed, []);
+});
+
+test('non-apparel prompt plans preserve product identity without inventing clothing or lettering', async () => {
+  const { buildDirectPromptPlan } = await import('../extensions/ss-erp/shared/ozon/direct-prompt-plan.js');
+  const plan = buildDirectPromptPlan({
+    product: { title: '透明收纳盒', categoryName: 'Коробки для хранения' },
+    media: [{ url: 'https://example.test/box.png' }],
+    skus: [{ key: 'box-clear', label: '透明' }],
+  });
+  const prompt = plan.sharedGallery[0].prompt;
+  assert.match(prompt, /透明收纳盒/);
+  assert.doesNotMatch(prompt, /neckline|sleeve length|invisible mannequin|Russian headline required|hem length/);
+  assert.match(prompt, /no added text/i);
+});
+
+test('concurrent product pool writes keep both products', async () => {
+  const source = read('background/service-worker.js');
+  const start = source.indexOf("  if (message.type === 'ozon-calc:product-pool-upsert')");
+  const end = source.indexOf("\n  if (message.type === ", start + 6);
+  const queueStart = source.indexOf('let localStateWriteQueue =');
+  const queueEnd = queueStart < 0 ? -1 : source.indexOf('\n/**', queueStart);
+  let products = [];
+  const ctx = vm.createContext({
+    OZON_CALC_PRODUCT_POOL_KEY: 'pool',
+    chrome: { storage: { local: {
+      async get() {
+        const copy = structuredClone(products);
+        await new Promise(resolve => setImmediate(resolve));
+        return { pool: copy };
+      },
+      async set(value) { products = value.pool; },
+    } } },
+    OZON_CALC_PRODUCT_POOL_STORE: {
+      upsertProduct: (previous, product) => [...previous, product],
+      normalizeProduct: product => product,
+    },
+  });
+  if (queueStart >= 0) vm.runInContext(source.slice(queueStart, queueEnd), ctx);
+  vm.runInContext('function dispatch(message, sendResponse) {' + source.slice(start, end) + '}', ctx);
+  const write = key => new Promise(resolve => ctx.dispatch({
+    type: 'ozon-calc:product-pool-upsert', payload: { product: { key } },
+  }, resolve));
+  const replies = await Promise.all([write('a'), write('b')]);
+  assert.equal(replies.every(reply => reply.ok), true);
+  assert.deepEqual(products.map(product => product.key), ['a', 'b']);
+});
+
+test('unavailable pricing channels show readable fallback reasons', async () => {
+  const { calculatePricing } = await import('../extensions/ss-erp/shared/ozon/pricing-calculator.js');
+  const result = calculatePricing({ weightKg: 5000, lengthCm: 1000, widthCm: 1000, heightCm: 1000 });
+  assert.equal(result.selected, null);
+  const reasons = result.bestByMode.flatMap(mode => mode.invalidReasons);
+  assert.ok(reasons.length);
+  assert.equal(reasons.some(reason => /^pricing_/.test(reason)), false);
+});
+
+test('overlapping Ozon collections restore the original language cookie', async () => {
+  const source = read('background/collect-background.js');
+  const a = source.indexOf('let ozonLanguageCookieQueue =');
+  const b = source.indexOf('\nasync function doFetchOzonProductViaTab', a);
+  let language = 'zh';
+  const releases = [];
+  const ctx = vm.createContext({
+    getOzonPublicTab: async () => ({ id: 1 }),
+    resolveOzonCollectionPolicy: () => ({}),
+    async doFetchOzonProductViaTab() {
+      await new Promise(resolve => releases.push(resolve));
+      return { ok: true };
+    },
+    chrome: { cookies: {
+      async getAll() { return [{ name: 'language', value: language, secure: true, domain: '.ozon.ru', path: '/' }]; },
+      async set(cookie) { language = cookie.value; },
+    } },
+  });
+  vm.runInContext(source.slice(a, b), ctx);
+  const first = ctx.fetchOzonProductViaTab('1', '/product/1/');
+  await new Promise(resolve => setImmediate(resolve));
+  const second = ctx.fetchOzonProductViaTab('2', '/product/2/');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(releases.length, 1);
+  releases[0]();
+  await first;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(releases.length, 2);
+  releases[1]();
+  await second;
+  assert.equal(language, 'zh');
+});
+
+test('CSV exports keep spreadsheet formula text inert and retain numeric values', () => {
+  for (const path of ['shared/seller-logistics/seller-logistics-export.js', 'shared/seller-products/seller-products-export.js',
+    'shared/official-freight/official-freight-export.js', 'shared/source-quotes/source-quote-store.js', 'shared/product-pool/product-pool-store.js']) {
+    const source = read(path);
+    const start = source.indexOf('function csvEscape(');
+    const end = source.indexOf('\n  function ', start);
+    const ctx = vm.createContext({ toText: value => value == null ? '' : String(value) });
+    vm.runInContext(source.slice(start, end), ctx);
+    assert.equal(ctx.csvEscape('=1+2'), "'=1+2", path);
+    assert.equal(ctx.csvEscape('  @SUM(A1)'), "'  @SUM(A1)", path);
+    assert.equal(ctx.csvEscape(-3), '-3', path);
+    assert.equal(ctx.csvEscape('Товар'), 'Товар', path);
+  }
+});
+
+test('export numbers support Russian decimal commas and English grouped amounts', () => {
+  for (const path of ['shared/seller-logistics/seller-logistics-export.js', 'shared/seller-products/seller-products-export.js',
+    'shared/official-freight/official-freight-export.js']) {
+    const source = read(path);
+    const start = source.indexOf('function toNumber(');
+    const end = source.indexOf('\n  function ', start);
+    const ctx = vm.createContext({ toText: value => value == null ? '' : String(value) });
+    vm.runInContext(source.slice(start, end), ctx);
+    assert.equal(ctx.toNumber('1,234.50'), 1234.5, path);
+    assert.equal(ctx.toNumber('1 234,50'), 1234.5, path);
+    assert.equal(ctx.toNumber('1.234,50'), 1234.5, path);
+  }
+});
+
+test('malformed category encoding leaves the other source hints available', () => {
+  const source = read('shared/ozon/page-product.js');
+  const start = source.indexOf('function extractCategoryHintsFromHtml(');
+  const end = source.indexOf('\n  function ', start);
+  const ctx = vm.createContext({ extractCharacteristicRows: () => [], uniqueTexts: values => [...new Set(values)] });
+  vm.runInContext(source.slice(start, end), ctx);
+  const result = ctx.extractCategoryHintsFromHtml('<a href="/category/%E4-123/">bad</a>', 'Товар', '');
+  assert.ok(result.includes('Товар'));
+});
+
+test('a Provider connection failure after POST is marked as an unknown paid outcome', async () => {
+  let requests = 0;
+  const ctx = vm.createContext({
+    AbortController, URL, setTimeout, clearTimeout,
+    fetch: async () => { requests++; throw new Error('connection reset'); },
+  });
+  vm.runInContext(read('shared/ozon/direct-image-client.js'), ctx);
+  await assert.rejects(ctx.SSERP_DIRECT_IMAGE.generateImage({
+    provider: { baseUrl: 'https://provider.example/v1', apiKey: 'fixture-key', model: 'model', size: '1024x1024' },
+    prompt: 'Synthetic product photograph',
+  }), error => error.outcome === 'UNKNOWN_OUTCOME');
+  assert.equal(requests, 1);
+});
+
+test('a successful Provider response with no usable output stays unknown', async () => {
+  const ctx = vm.createContext({
+    AbortController, URL, setTimeout, clearTimeout,
+    fetch: async () => ({ ok: true, status: 200, text: async () => '{"data":[]}' }),
+  });
+  vm.runInContext(read('shared/ozon/direct-image-client.js'), ctx);
+  await assert.rejects(ctx.SSERP_DIRECT_IMAGE.generateImage({
+    provider: { baseUrl: 'https://provider.example/v1', apiKey: 'fixture-key', model: 'model' },
+    prompt: 'Synthetic product photograph',
+  }), error => error.outcome === 'UNKNOWN_OUTCOME');
+});
+
+test('synthetic clicks cannot acquire trust through a URL or a page global', () => {
+  const ctx = vm.createContext({
+    console: { warn() {} },
+    location: { search: '?sserp-e2e=1' }, URLSearchParams, __SSERP_E2E__: true,
+  });
+  vm.runInContext(read('shared/ui/trust-gate.js'), ctx);
+  assert.equal(ctx.SS_ERP_TRUST_GATE.ok({ isTrusted: false }, null), false);
+  assert.equal(ctx.SS_ERP_TRUST_GATE.ok({ isTrusted: true }, { disabled: true }), false);
+  assert.equal(ctx.SS_ERP_TRUST_GATE.ok({ isTrusted: true }, null), true);
+});
+
+test('successful precheck does not add a published-source ledger entry', async () => {
+  const source = read('pages/donor/direct-lane-panel.js');
+  const start = source.indexOf('  async function runPrecheck()');
+  const end = source.indexOf('  /** 预检', start);
+  let ledgerWrites = 0;
+  const context = vm.createContext({
+    claimBusy: () => true, precheck: {}, publishBtn: {}, splitByStyle: { checked: false },
+    getContext: () => ({ sourceProductId: '67890', offerBase: '67890', skus: [] }),
+    buildPlan: async () => ({ plan: { ready: true, items: [], blockers: [] } }),
+    readPublishedSources: async () => ({}),
+    rememberPublished: async () => { ledgerWrites++; },
+    applyPriceInputs: plan => plan,
+    renderTable() {}, warehouses: [{}], titleInput: { value: '' }, state: {}, output: {},
+    report(error) { throw error; },
+  });
+  vm.runInContext(source.slice(start, end), context);
+  assert.equal(await context.runPrecheck(), true);
+  assert.equal(ledgerWrites, 0);
+});

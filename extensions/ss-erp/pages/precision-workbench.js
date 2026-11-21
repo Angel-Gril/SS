@@ -781,16 +781,7 @@ if (!mountDirectLane.panel) {
   root: mountDirectLane.root, make,
   // 直连通道统一加超时：任何一次 SW 调用卡住都不该把整个面板挂死。
   // 实测：并发/限流时 sendMessage 可能永不回调，表现为按钮一直灰、状态不动。
-  send: (type, payload) => Promise.race([
-    directSend({ type, payload: payload || {} }),
-    new Promise((_resolve, reject) => {
-      // 长任务要单独给预算：生图一次 40-60 秒，统一 20 秒会把正常请求掐断。
-        // attribute-values / attributes 也要给长预算：字典和 schema 在限流时要等好几秒，
-        // 20 秒掐断会返回空列表，随后整条商品缺必填属性（实测颜色全丢、变体被合并）。
-        const slow = /image-generate|image-probe|direct-publish|direct-ai-text|attribute-values|direct-ozon-attributes/.test(String(type));
-      setTimeout(() => reject(new Error('直连通道超时：' + String(type))), slow ? 300000 : 20000);
-    }),
-  ]),
+  send: (type, payload) => directSend({ type, payload: payload || {} }),
   getContext: () => {
     // 2026-11：这里**不再**要求 editor/category 已加载。已上架商品的直连上架
     // 只需要来源货号 + SKU 列表，属性/尺寸/图片都从 Ozon 读；ERP 草稿读不到
@@ -828,6 +819,7 @@ if (!mountDirectLane.panel) {
       binding,
       category: (editor && editor.category) || null,
       offerBase: projection.source.sourceProductId || '',
+      sourceProductId: projection.source.sourceProductId || '',
       // 规则标题要拿源商品标题里的特征词（无袖/雪纺/夏季…）
       sourceTitle: projection.source.title || '',
       skus, images,
@@ -1997,7 +1989,7 @@ trusted('settings-btn', () => {
   openFullSettings.id = 'precision-open-full-settings';
   openFullSettings.type = 'button';
   openFullSettings.addEventListener('click', (event) => {
-    if (!event.isTrusted && !globalThis.__SSERP_E2E__) return;
+    if (!event.isTrusted) return;
     openSettingsIframe();
   });
   info.append(openFullSettings);
@@ -2298,7 +2290,7 @@ function closeSettingsIframe() {
   if (modal) modal.hidden = true;
 }
 element('settings-iframe-close')?.addEventListener('click', (event) => {
-  if (!event.isTrusted && !globalThis.__SSERP_E2E__) return;
+  if (!event.isTrusted) return;
   closeSettingsIframe();
 });
 

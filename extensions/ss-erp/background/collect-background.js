@@ -4883,6 +4883,21 @@ function normalizeOzonCollectionInputs(productIds, productUrls) {
   return inputs;
 }
 
+let ozonLanguageCookieQueue = Promise.resolve();
+
+function withOzonRussianCookies(run) {
+  const task = ozonLanguageCookieQueue.then(async () => {
+    const saved = await switchOzonLanguageCookies("ru");
+    try {
+      return await run();
+    } finally {
+      await restoreOzonLanguageCookies(saved);
+    }
+  });
+  ozonLanguageCookieQueue = task.catch(() => {});
+  return task;
+}
+
 async function fetchOzonProductViaTab(productId, productPath, options = {}) {
   var tab = await getOzonPublicTab();
   if (!tab || !tab.id) {
@@ -4890,15 +4905,9 @@ async function fetchOzonProductViaTab(productId, productPath, options = {}) {
   }
   var collectPolicy = resolveOzonCollectionPolicy(options);
 
-  // 临时把 ozon.ru 上跟语言相关的 cookie 都改成 ru，采集结束后恢复，避免用户中文界面导致返回中文翻译版
-  var savedCookies = await switchOzonLanguageCookies("ru");
-  try {
-    return await doFetchOzonProductViaTab(tab, productId, productPath, {
-      fetchDescriptionDetails: !!collectPolicy.fetchDescriptionDetails,
-    });
-  } finally {
-    await restoreOzonLanguageCookies(savedCookies);
-  }
+  return withOzonRussianCookies(() => doFetchOzonProductViaTab(tab, productId, productPath, {
+    fetchDescriptionDetails: !!collectPolicy.fetchDescriptionDetails,
+  }));
 }
 
 async function switchOzonLanguageCookies(targetLang) {
@@ -5717,8 +5726,7 @@ async function discoverOzonVariantsRecursively(productData, rootProductId, optio
     return productData;
   }
 
-  const savedCookies = await switchOzonLanguageCookies("ru");
-  try {
+  await withOzonRussianCookies(async () => {
     while (queue.length > 0 && diagnostics.visitedPageCount < maxPages) {
       const ref = queue.shift();
       if (!ref || ref.depth > maxDepth) continue;
@@ -5786,9 +5794,7 @@ async function discoverOzonVariantsRecursively(productData, rootProductId, optio
         await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
     }
-  } finally {
-    await restoreOzonLanguageCookies(savedCookies);
-  }
+  });
 
   diagnostics.maxReached = queue.length > 0 && diagnostics.visitedPageCount >= maxPages;
   diagnostics.finalVariantCount = Array.isArray(productData.variants) ? productData.variants.length : 0;

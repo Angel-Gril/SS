@@ -1,3 +1,7 @@
+## 2026-11-22 扩展分支审查整改
+
+本分支修复采集、属性、消息边界、写入恢复与图片上传中的确认缺陷，验收范围及产品取舍见[扩展审查整改记录](extension-audit-remediation.md)。
+
 ## 2026-11-03 1.0.485 双区官网公开发布完成
 
 COM/CN 官网现公开 `f983c6d3 / 1.0.485`。本次获准的新DOTH两图、审核前UI/GET/数据库PENDING、双审核、首次assignment及同请求replay六组原始HTTP、最终数据库/队列和正式QA04均通过，实际CNY0.20/Ozon0；工作台重开仍正确显示已应用。双区REL04、approval/CAS、匿名四包实际下载与最终验签通过，临时account凭据已撤销。准确原件、环境失败及免费读回时序修正见[直接适配记录](donor-workbench/direct-adaptation.md)。

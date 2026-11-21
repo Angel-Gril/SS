@@ -391,8 +391,8 @@ function roundTo(value, decimals = 2) {
   return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
 }
 
-function text(key, fallback, substitutions) {
-  return t(key, substitutions, fallback);
+function text(key, fallback) {
+  return t(key, fallback);
 }
 
 function buildInvalidPriceBandReason(targetSalePriceCny, tariff) {

@@ -112,7 +112,7 @@ export function buildSlotPrompt({ product, slot, refs, variant }) {
   const parts = [
     // 审核实测：生成图若不能一眼看出商品类型，Ozon 回 DESCRIPTION_DECLINE
     // 「Фото товара не соответствует его типу」。主图必须完整、正面、类型可辨。
-    category ? `The product type must be unmistakable (${category}): full front view of the garment, clearly showing the neckline/collar, the sleeve length and the hem length; the item occupies 70-80% of the frame; plain light background; shown on an invisible mannequin or as a flat lay; do not crop the garment.` : '',
+    category ? `The product type must be unmistakable (${category}): full view of the actual reference product; preserve its visible shape, material, colour, structure and proportions; product occupies 70-80% of the frame; choose a setting suitable for this product; keep the entire product visible.` : '',
     `Task: create one Ozon marketplace product image, aspect ratio 3:4.`,
     `Goal type: ${slot.goalType}. ${slot.brief}`,
     category ? `Ozon category: ${category}.` : '',
@@ -123,7 +123,7 @@ export function buildSlotPrompt({ product, slot, refs, variant }) {
       : '',
     factLine ? `Grounded product facts (use as visual truth, never as invented numbers): ${factLine}.` : '',
     refLines ? `Reference images and their roles:\n${refLines}` : '',
-    `Russian headline required: ${slot.sellingPoint}`,
+    `No added text, captions, lettering or badges. Convey the selling point through the product and composition.`,
     `Negative: ${buildNegativePrompt()}.`,
   ];
 
@@ -155,7 +155,7 @@ export function buildDirectPromptPlan({ product, media, skus, perSkuCount = 8 } 
       slotId: `sku_hero_${variant.key}`,
       sortOrder: 0,
       goalType: 'hero_image',
-      brief: '主图：完整套装占画面 68%~78%，干净商业布景，顶部或左上留白给标题',
+      brief: '主图：完整商品占画面 68%~78%，干净商业布景，保留参考图的商品形状和规格',
       sellingPoint: 'Главное изображение товара',
     };
     const urls = uniqueUrls([

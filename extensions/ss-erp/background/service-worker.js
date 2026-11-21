@@ -4710,6 +4710,7 @@ async function injectErpBridgeIntoOpenTabs() {
       target: { tabId: tab.id },
       files: [
         'shared/erp-adapter/deployment-defaults.js',
+        'shared/message-security/runtime-message-policy.js',
         'content/erp-collect-bridge.js',
       ],
     })
@@ -6172,20 +6173,33 @@ function buildErpPackageSummaryDiagnostics(counts) {
   };
 }
 
+let localStateWriteQueue = Promise.resolve();
+
+function enqueueLocalStateWrite(run) {
+  const task = localStateWriteQueue.then(run);
+  localStateWriteQueue = task.catch(() => {});
+  return task;
+}
+
+/** Append user-visible history atomically with other local mutations. */
 function appendErpPushHistory(result, item) {
-  const existing = Array.isArray(result[OZON_CALC_ERP_PUSH_HISTORY_KEY]) ? result[OZON_CALC_ERP_PUSH_HISTORY_KEY] : [];
-  const historyItem = {
-    pushedAt: safeIsoDate(item.pushedAt),
-    ok: Boolean(item.ok),
-    endpoint: normalizeEndpoint(item.endpoint),
-    hasToken: Boolean(item.hasToken),
-    status: Number(item.status) || 0,
-    counts: item.counts && typeof item.counts === 'object' ? item.counts : {},
-    error: toText(item.error).slice(0, 500),
-    responseText: toText(item.responseText).slice(0, 500),
-  };
-  const next = existing.concat([historyItem]).slice(-OZON_CALC_ERP_PUSH_HISTORY_LIMIT);
-  return chrome.storage.local.set({ [OZON_CALC_ERP_PUSH_HISTORY_KEY]: next }).then(() => historyItem);
+  return enqueueLocalStateWrite(async () => {
+    const current = await chrome.storage.local.get([OZON_CALC_ERP_PUSH_HISTORY_KEY]);
+    const existing = Array.isArray(current[OZON_CALC_ERP_PUSH_HISTORY_KEY]) ? current[OZON_CALC_ERP_PUSH_HISTORY_KEY] : [];
+    const historyItem = {
+      pushedAt: safeIsoDate(item.pushedAt),
+      ok: Boolean(item.ok),
+      endpoint: normalizeEndpoint(item.endpoint),
+      hasToken: Boolean(item.hasToken),
+      status: Number(item.status) || 0,
+      counts: item.counts && typeof item.counts === 'object' ? item.counts : {},
+      error: toText(item.error).slice(0, 500),
+      responseText: toText(item.responseText).slice(0, 500),
+    };
+    const next = existing.concat([historyItem]).slice(-OZON_CALC_ERP_PUSH_HISTORY_LIMIT);
+    await chrome.storage.local.set({ [OZON_CALC_ERP_PUSH_HISTORY_KEY]: next });
+    return historyItem;
+  });
 }
 
 function normalizeSourceCandidateContext(payload, now) {
@@ -7760,7 +7774,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'ozon-calc:capture-har-entry') {
-    chrome.storage.local.get([OZON_CALC_CAPTURE_ENTRIES_KEY]).then((result) => {
+    enqueueLocalStateWrite(() => chrome.storage.local.get([OZON_CALC_CAPTURE_ENTRIES_KEY]).then((result) => {
       const store = globalThis.OZON_CALC_CAPTURE_STORE;
       if (!store || typeof store.appendCapturedEntry !== 'function') {
         throw new Error('capture store 未加载');
@@ -7775,7 +7789,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           mode: captureEntryMeta(last).mode || '',
         });
       });
-    }).catch((error) => {
+    })).catch((error) => {
       sendResponse({ ok: false, error: error && error.message ? error.message : String(error) });
     });
     return true;
@@ -7803,7 +7817,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'ozon-calc:product-pool-upsert') {
-    chrome.storage.local.get([OZON_CALC_PRODUCT_POOL_KEY]).then((result) => {
+    enqueueLocalStateWrite(() => chrome.storage.local.get([OZON_CALC_PRODUCT_POOL_KEY]).then((result) => {
       const store = globalThis.OZON_CALC_PRODUCT_POOL_STORE;
       if (!store || typeof store.upsertProduct !== 'function') {
         throw new Error('product pool store 未加载');
@@ -7824,14 +7838,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           product,
         });
       });
-    }).catch((error) => {
+    })).catch((error) => {
       sendResponse({ ok: false, error: error && error.message ? error.message : String(error) });
     });
     return true;
   }
 
   if (message.type === 'ozon-calc:product-pool-update-meta') {
-    chrome.storage.local.get([OZON_CALC_PRODUCT_POOL_KEY]).then((result) => {
+    enqueueLocalStateWrite(() => chrome.storage.local.get([OZON_CALC_PRODUCT_POOL_KEY]).then((result) => {
       const store = globalThis.OZON_CALC_PRODUCT_POOL_STORE;
       if (!store || typeof store.updateProductMeta !== 'function') {
         throw new Error('product pool store 未加载');
@@ -7850,7 +7864,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           error: product ? '' : '未找到商品记录',
         });
       });
-    }).catch((error) => {
+    })).catch((error) => {
       sendResponse({ ok: false, error: error && error.message ? error.message : String(error) });
     });
     return true;
@@ -7987,7 +8001,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'ss-erp:source-quote-save') {
-    Promise.resolve().then(async () => {
+    enqueueLocalStateWrite(() => Promise.resolve().then(async () => {
       const payload = message.payload && typeof message.payload === 'object' ? message.payload : {};
       const result = await chrome.storage.local.get([SS_ERP_SOURCE_QUOTES_KEY, SS_ERP_SOURCE_CANDIDATE_CONTEXT_KEY]);
       const context = payload.ozon || payload.ozonProduct ? null : getFreshSourceCandidateContext(result);
@@ -8002,7 +8016,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         [SS_ERP_SOURCE_QUOTE_PENDING_KEY]: quote,
       });
       if (!payload.suppressOzonApply) {
-        await notifyOzonTabToApplySourceQuote(quote);
+        void notifyOzonTabToApplySourceQuote(quote).catch(() => {});
       }
       sendResponse({
         ok: true,
@@ -8010,7 +8024,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         quoteCount: quotes.length,
         ozonUrl: quote.ozon && quote.ozon.url || '',
       });
-    }).catch((error) => {
+    })).catch((error) => {
       sendResponse({ ok: false, error: error && error.message ? error.message : String(error) });
     });
     return true;
@@ -8084,7 +8098,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'ss-erp:source-candidate-upsert') {
-    chrome.storage.local.get([SS_ERP_SOURCE_CANDIDATES_KEY, SS_ERP_SOURCE_CANDIDATE_CONTEXT_KEY]).then((result) => {
+    enqueueLocalStateWrite(() => chrome.storage.local.get([SS_ERP_SOURCE_CANDIDATES_KEY, SS_ERP_SOURCE_CANDIDATE_CONTEXT_KEY]).then((result) => {
       const store = globalThis.SS_ERP_SOURCE_CANDIDATE_STORE;
       if (!store || typeof store.upsertCandidateSet !== 'function') {
         throw new Error('source candidate store 未加载');
@@ -8110,7 +8124,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           candidateSet,
         });
       });
-    }).catch((error) => {
+    })).catch((error) => {
       sendResponse({ ok: false, error: error && error.message ? error.message : String(error) });
     });
     return true;
@@ -8203,7 +8217,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'ozon-calc:visible-snapshot-save') {
-    chrome.storage.local.get([OZON_CALC_VISIBLE_SNAPSHOTS_KEY]).then((result) => {
+    enqueueLocalStateWrite(() => chrome.storage.local.get([OZON_CALC_VISIBLE_SNAPSHOTS_KEY]).then((result) => {
       const existing = Array.isArray(result[OZON_CALC_VISIBLE_SNAPSHOTS_KEY]) ? result[OZON_CALC_VISIBLE_SNAPSHOTS_KEY] : [];
       const snapshot = normalizeVisibleSnapshot(message.payload || {});
       const snapshots = existing.concat([snapshot]).slice(-OZON_CALC_VISIBLE_SNAPSHOT_LIMIT);
@@ -8214,7 +8228,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           snapshot,
         });
       });
-    }).catch((error) => {
+    })).catch((error) => {
       sendResponse({ ok: false, error: error && error.message ? error.message : String(error) });
     });
     return true;

@@ -5,6 +5,7 @@ import vm from 'node:vm';
 
 test('the ERP source launcher message is allowed only from the ERP content bridge',()=>{
   const context=vm.createContext({URL,Set});vm.runInContext(readFileSync('extensions/ss-erp/shared/message-security/runtime-message-policy.js','utf8'),context);
+  vm.runInContext(readFileSync('extensions/ss-erp/shared/message-security/runtime-message-authorization.js','utf8'),context);
   const policy=context.SS_ERP_RUNTIME_MESSAGE_POLICY;
   const sender=url=>({id:'runtime-id',frameId:0,documentId:'document',url,origin:new URL(url).origin,tab:{id:9,url}});
   const type='ss-erp:erp-source-image-open';

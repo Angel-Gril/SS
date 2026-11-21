@@ -824,11 +824,11 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
   //   · 只保留配色 / 条纹 / 针织物性，盒子、吊牌、卡片全部显式排除。
   const STYLE_HERO_PROMPT = [
     'Studio e-commerce product photograph for an Ozon listing, aspect ratio 3:4.',
-    'Show five loose socks standing side by side on a plain light grey seamless background.',
-    'Keep only the colour palette, the stripes and the knit texture of the reference image.',
-    'The cuffs are completely plain ribbed knit: no lettering, no monogram, no logo, no brand mark of any kind.',
-    'Do not copy any text, word or symbol from the reference image. Socks only, no box, no packaging, no tag.',
-    'Soft even studio light, front view, product fills about 75% of the frame, sharp commercial retouching.',
+    'Show the exact product and variant visible in the supplied reference image.',
+    'Preserve its visible shape, material, colours, texture, proportions, components and quantity.',
+    'Do not invent accessories or substitute a different product.',
+    'No added text, lettering, logo, watermark, labels or price badges.',
+    'Soft even studio light, complete product view, product fills about 75% of the frame, sharp commercial retouching.',
   ].join(' ');
 
   /** 逐款式出主图（已生成过的跳过；limit>0 只做前 N 个款式，便于先试几张） */
@@ -937,7 +937,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
       const result = await send('ss-erp:direct-ai-text', {
         baseUrl: cfg.baseUrl,
         apiKey: cfg.apiKey,
-        model: 'qwen3.8-flash',
+        model: cfg.model,
         maxTokens: 120,
         timeoutMs: 60000,
         responseFormat: { type: 'json_object' },
@@ -2318,10 +2318,26 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
     }
   }
 
+  function updateStock(offers, stock, warehouseId, attempts, baseDelayMs) {
+    return setStocks({
+      post: (path, body) => send('ss-erp:direct-ozon-post', { path, body }),
+      offers, stock, warehouseId, attempts, baseDelayMs,
+      onTick: ({ pending, ok }) => {
+        state.textContent = '库存已确认 ' + ok + '/' + offers.length + (pending ? '，待重试 ' + pending : '');
+      },
+    });
+  }
+
   function confirmedOffers(poll, products) {
     const ready = new Set(products.ready);
     return [...new Set((poll.items || []).filter(item =>
       ['imported', 'partial_success'].includes(item.status) && ready.has(item.offerId)).map(item => item.offerId))];
+  }
+
+  function assertSource(context) {
+    if (!sourceIdOf(context) || sourceIdOf(context) !== sourceIdOf(getContext())) {
+      throw new Error('来源商品已切换，请回到当前商品重新开始');
+    }
   }
 
   async function runPublish() {
@@ -2396,7 +2412,10 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
         images: item.images,
         attributes: item.attributes,
       }));
-      const step = (action, payload) => send('ss-erp:direct-publish-step', Object.assign({ action }, payload || {}));
+      const step = (action, payload) => {
+        assertSource(splitContext);
+        return send('ss-erp:direct-publish-step', Object.assign({ action }, payload || {}));
+      };
       const offers = items.map((one) => one.offerId);
       output.textContent = '';
       // 1) 图片（单步）
@@ -2462,17 +2481,11 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
           state.textContent = '提交库存…';
           // 库存会在商品「刚建好但还没标记完成」时回 PRODUCT_IS_NOT_CREATED；
           // 这是时序，不是失败，必须退避重试（实测创建后还要几秒到几十秒）。
-          let stocked = { ok: [], failed: [] };
-          for (let attempt = 1; attempt <= 6; attempt += 1) {
-            stocked = await step('stock', { offers: products.ready, stock: stockCount, warehouseId });
-            const retryable = (stocked.failed || []).some((one) => (one.codes || []).some((code) =>
-              ['PRODUCT_IS_NOT_CREATED', 'TOO_MANY_REQUESTS', 'NOT_PASS_MODERATION'].includes(code)));
-            if (!(stocked.failed || []).length || !retryable) break;
-            state.textContent = `库存重试 ${attempt}：${(stocked.failed || []).map((one) => (one.codes || [])[0]).join(',')}`;
-            await new Promise((resolve) => setTimeout(resolve, 8000 * attempt));
-          }
+          const stocked = await updateStock(products.ready, stockCount, warehouseId, 6, 8000);
+          const stockLabel = stocked.ok.length === products.ready.length ? label : '上架部分完成';
+          const stockUnknown = stocked.unknown.length ? '，待核对 ' + stocked.unknown.length + ' 条' : '';
           output.textContent = JSON.stringify({ imported, products, priced, stocked }, null, 2).slice(0, 2500);
-          state.textContent = `${label}：创建 ${products.ready.length}/${offers.length}，${priceStatus}，库存 ${stocked.ok.length}/${products.ready.length}`;
+          state.textContent = `${stockLabel}：创建 ${products.ready.length}/${offers.length}，${priceStatus}，库存 ${stocked.ok.length}/${products.ready.length}${stockUnknown}`;
         } else {
           output.textContent = JSON.stringify({ imported, products, priced }, null, 2).slice(0, 2000);
           state.textContent = `${label}：创建 ${products.ready.length}/${offers.length}，${priceStatus}（未设库存）`;
@@ -2526,7 +2539,10 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
     if (!generatedReady.length) {
       throw new Error("还没有 AI 生成图：每张卡的首图会是 1688 原图（带中文水印）。先在「生图」里出图，再发布。");
     }
-    const step = (action, payload) => send('ss-erp:direct-publish-step', Object.assign({ action }, payload || {}));
+    const step = (action, payload) => {
+      assertSource(context);
+      return send('ss-erp:direct-publish-step', Object.assign({ action }, payload || {}));
+    };
     const toImportItem = (item) => ({
       offerId: item.offerId,
       name: item.name,
@@ -2620,19 +2636,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
           record.priceUnknown = priced.unknown;
           record.price = priced && priced.error ? priced.error : `${(priced.ok || []).length}/${record.created.length}`;
           record.priceErrors = [...new Set((priced.failed || []).flatMap((one) => one.codes || []))];
-          if (stockCount > 0 && warehouseId > 0) {
-            let stocked = { ok: [], failed: [] };
-            for (let attempt = 1; attempt <= 4; attempt += 1) {
-              stocked = await step('stock', { offers: record.created, stock: stockCount, warehouseId })
-                .catch(() => ({ ok: [], failed: record.created.map((offerId) => ({ offerId, codes: ['STOCK_CALL_FAILED'] })) }));
-              const retryable = (stocked.failed || []).some((one) => (one.codes || []).some((code) =>
-                ['PRODUCT_IS_NOT_CREATED', 'TOO_MANY_REQUESTS', 'NOT_PASS_MODERATION'].includes(code)));
-              if (!(stocked.failed || []).length || !retryable) break;
-              await new Promise((resolve) => setTimeout(resolve, 6000 * attempt));
-            }
-            record.stock = `${(stocked.ok || []).length}/${record.created.length}`;
-            record.stockErrors = [...new Set((stocked.failed || []).flatMap((one) => one.codes || []))];
-          }
+
         }
       } catch (error) {
         const message = String((error && error.message) || error);
@@ -2665,17 +2669,12 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
     const createdOffers = results.filter((one) => !one.update).flatMap((one) => one.created || []);
     if (stockCount > 0 && warehouseId > 0 && createdOffers.length) {
       state.textContent = `拆卡：等审核后补库存（${createdOffers.length} 张）…`;
-      let stocked = { ok: [], failed: [] };
-      for (let attempt = 1; attempt <= 3; attempt += 1) {
-        stocked = await step('stock', { offers: createdOffers, stock: stockCount, warehouseId })
-          .catch(() => ({ ok: [], failed: createdOffers.map((offerId) => ({ offerId, codes: ['STOCK_CALL_FAILED'] })) }));
-        const retryable = (stocked.failed || []).some((one) => (one.codes || []).some((code) =>
-          ['PRODUCT_IS_NOT_CREATED', 'TOO_MANY_REQUESTS', 'NOT_PASS_MODERATION'].includes(code)));
-        if (!(stocked.failed || []).length || !retryable) break;
-        state.textContent = `拆卡：补库存重试 ${attempt}（仍有 ${(stocked.failed || []).length} 张在审核）…`;
-        await new Promise((resolve) => setTimeout(resolve, 20000 * attempt));
+      const stocked = await updateStock(createdOffers, stockCount, warehouseId, 7, 8000);
+      globalThis.__SSERP_SPLIT_STOCK__ = stocked;
+      for (const offerId of stocked.unknown) {
+        const hit = results.find(item => item.created.includes(offerId));
+        if (hit) hit.stockUnknown = [...(hit.stockUnknown || []), offerId];
       }
-      globalThis.__SSERP_SPLIT_STOCK__ = { ok: stocked.ok || [], failed: stocked.failed || [] };
       // 回填到逐卡结果：只有真收到库存的卡才算 stocked
       for (const offerId of (stocked.ok || [])) {
         const hit = results.find((one) => (one.created || []).includes(offerId));
@@ -2689,19 +2688,21 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
     }
     const stockedCount = results.filter((one) => /^\d+\/\d+$/.test(String(one.stock || '')) && Number(String(one.stock).split('/')[0]) > 0).length;
     const failed = results.filter((one) => !(one.created || []).length);
+    const stockUnknown = results.reduce((sum, item) => sum + (item.stockUnknown?.length || 0), 0);
     const updatedDone = results.filter((one) => one.update && (one.created || []).length).length;
     globalThis.__SSERP_SPLIT_RESULT__ = {
       total: cards.length, created: createdCount, updated: updatedDone, stocked: stockedCount, skipped: skipped.length,
       offerBase: merged.offerBase,
       failed: failed.map((one) => ({ cardBase: one.cardBase, segment: one.segment, error: one.error, importErrors: one.importErrors, status: one.importStatus })),
-      cards: results.map((one) => ({ cardBase: one.cardBase, segment: one.segment, created: one.created, stock: one.stock, price: one.price, priceUnknown: one.priceUnknown })),
+      cards: results.map((one) => ({ cardBase: one.cardBase, segment: one.segment, created: one.created, stock: one.stock, price: one.price, priceUnknown: one.priceUnknown, stockUnknown: one.stockUnknown })),
     };
     output.textContent = JSON.stringify(globalThis.__SSERP_SPLIT_RESULT__, null, 1).slice(0, 4000);
     state.textContent = `拆卡上架完成：${createdCount}/${cards.length} 张卡已创建`
       + (updatedDone ? `（其中更新 ${updatedDone} 张）` : '')
       + (stockCount > 0 && warehouseId > 0 ? `，库存 ${stockedCount}/${createdCount - updatedDone}` : '（未设库存：仓库不可用）')
       + (skipped.length ? `，已存在跳过 ${skipped.length}` : '')
-      + (failed.length ? `，失败 ${failed.length}` : '');
+      + (failed.length ? `，失败 ${failed.length}` : '')
+      + (stockUnknown ? `，库存待核对 ${stockUnknown} 条` : '');
     onPublished?.({ split: true, total: cards.length, created: createdCount, results });
   }
 
@@ -2751,7 +2752,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
       const result = await describeProductWithAi({
         baseUrl: cfg.baseUrl,
         apiKey: cfg.apiKey,
-        model: 'qwen3.8-flash',
+        model: cfg.model,
         imageUrls: context.images || [],
         product: { title: context.sourceTitle || '', skus },
         fields,

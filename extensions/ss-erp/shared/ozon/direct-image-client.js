@@ -75,7 +75,7 @@ async function fetchWithTimeout(url, init, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
+    const response = await fetch(url, { ...init, redirect: 'error', credentials: 'omit', signal: controller.signal });
     return response;
   } finally {
     clearTimeout(timer);
@@ -112,9 +112,13 @@ async function generateImage(input, options = {}) {
   const startedAt = Date.now();
 
   // 千问/百炼域名必须走原生异步接口；/images/generations 在该网关上是 404。
-  const dashscopeHost = /qianwenaiapi|dashscope/i.test(String(provider.baseUrl || ''));
-  if (provider.mode === 'dashscope-async' || dashscopeHost) {
-    return await generateDashScopeAsync({ provider, prompt, input, timeoutMs, startedAt });
+  if (provider.mode === 'dashscope-async') {
+    try {
+      return await generateDashScopeAsync({ provider, prompt, input, timeoutMs, startedAt });
+    } catch (error) {
+      throw Object.assign(error, { outcome: error?.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408
+        ? 'NOT_SUBMITTED' : 'UNKNOWN_OUTCOME' });
+    }
   }
 
   const refs = Array.isArray(input && input.inputImageUrls)
@@ -124,6 +128,7 @@ async function generateImage(input, options = {}) {
   if (provider.aspectRatio) body.aspect_ratio = provider.aspectRatio;
 
   let response;
+  let dispatched = false;
   try {
     // 2026-11 实测：gpt-image-2 的 /images/generations 明确拒绝 image 字段
     //   {"error":{"message":"当前生图模式不接受参考图或蒙版，请使用图片编辑接口"}}
@@ -150,6 +155,7 @@ async function generateImage(input, options = {}) {
         } catch (_e) { /* 单张失败不影响其它参考图 */ }
       }
       if (!appended) throw new Error('参考图全部下载失败，无法走图片编辑接口');
+      dispatched = true;
       response = await fetchWithTimeout(provider.baseUrl + '/images/edits', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + provider.apiKey },  // 让浏览器自己带 boundary
@@ -159,6 +165,7 @@ async function generateImage(input, options = {}) {
       const bodyJson = { model: provider.model, prompt, negative_prompt: negativePrompt, n: 1, response_format: 'url', size: provider.size };
       if (provider.quality) bodyJson.quality = provider.quality;
       if (provider.aspectRatio) bodyJson.aspect_ratio = provider.aspectRatio;
+      dispatched = true;
       response = await fetchWithTimeout(provider.baseUrl + '/images/generations', {
         method: 'POST',
         headers: {
@@ -174,7 +181,7 @@ async function generateImage(input, options = {}) {
       new Error(aborted
         ? `生图超时（${Math.round(timeoutMs / 1000)}s）。实测 gpt-image-2 单张需要 30s 以上，可提高 timeoutMs 或改用异步模式。`
         : `生图网络失败：${String((error && error.message) || error).slice(0, 160)}`),
-      { phase: 'request', elapsedMs: Date.now() - startedAt },
+      { outcome: dispatched ? 'UNKNOWN_OUTCOME' : 'NOT_SUBMITTED', phase: 'request', elapsedMs: Date.now() - startedAt },
     );
   }
 
@@ -185,18 +192,19 @@ async function generateImage(input, options = {}) {
       ? '（API Key 无效或无该模型权限）'
       : response.status === 429 ? '（限流，请降低并发）'
         : /model/i.test(snippet) ? '（模型名可能不存在，或该模型在免费额度外）' : '';
-    throw Object.assign(new Error(`生图返回 ${response.status}${hint}：${snippet}`), {
+    throw Object.assign(new Error(`生图返回 ${response.status}${hint}：${snippet.split(provider.apiKey).join('[redacted]')}`), {
+      outcome: response.status === 408 || response.status >= 500 ? 'UNKNOWN_OUTCOME' : 'NOT_SUBMITTED',
       httpStatus: response.status, phase: 'response', elapsedMs: Date.now() - startedAt,
     });
   }
 
   let parsed;
   try { parsed = text ? JSON.parse(text) : {}; }
-  catch { throw new Error(`生图返回了非 JSON：${text.slice(0, 160)}`); }
+  catch { throw Object.assign(new Error('生图回执无法解析，请先核对供应商结果'), { outcome: 'UNKNOWN_OUTCOME' }); }
 
   const picked = pickImageUrl(parsed);
   if (!picked.url && !picked.b64 && !picked.taskId) {
-    throw new Error(`生图返回里找不到图像：${JSON.stringify(parsed).slice(0, 200)}`);
+    throw Object.assign(new Error('生图回执缺少图像，请先核对供应商结果'), { outcome: 'UNKNOWN_OUTCOME' });
   }
   return {
     ...picked,

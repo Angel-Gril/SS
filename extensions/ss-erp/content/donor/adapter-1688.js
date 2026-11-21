@@ -921,7 +921,13 @@
           video_urls: videoUrls
         }
       },
-      sku_matrix: skuRows
+      sku_matrix: skuRows.map(row => {
+        const id = String(row.sku_unique_id || '');
+        if (!/^sku_(?:industrypro_dom|pc|table|standard|group|combo|1688(?:_data)?)_\d{10,}_/u.test(id)) return row;
+        const specs = row.specs || {};
+        const identity = JSON.stringify([String(specs.color_name_cn || ''), String(specs.size_name_cn || '')]);
+        return { ...row, sku_unique_id: 'sku_1688_' + encodeURIComponent(identity) };
+      })
     };
     var local77;
   }
