@@ -17,7 +17,8 @@ const PRODUCT_IMPORT_PATH = '/v3/product/import';
 const IMPORT_STATUS_PATH = '/v1/product/import/info';
 const PRODUCT_INFO_PATH = '/v3/product/info/list';
 
-// 2026-11 实测：20 秒常常不够。pictures/import 提交后 Ozon 会先生成 CDN 副本\n// （/v3/product/info/list 的 primary_image 立刻有值），但 images 数组要更久才填。\n// 用 20 秒时多次出现 images:0 且零错误的「成功但无图」商品（product 6919447399）。\nconst PICTURE_SETTLE_MS = 40000;
+// 2026-11 实测：20 秒常常不够。pictures/import 提交后 Ozon 会先生成 CDN 副本\n// （/v3/product/info/list 的 primary_image 立刻有值），但 images 数组要更久才填。\n// 用 20 秒时多次出现 images:0 且零错误的「成功但无图」商品（product 6919447399）。
+const PICTURE_SETTLE_MS = 40000;
 const POLL_INTERVAL_MS = 5000;
 const POLL_MAX = 24;               // 120 秒
 
@@ -133,6 +134,22 @@ function normalizePrice(value) {
   return n.toFixed(2);
 }
 
+const TERMINAL_IMPORT_STATUSES = new Set(['imported', 'failed', 'partial_success']);
+
+function directImportStatus(result, offers) {
+  const batch = String(result?.status || '').toLowerCase();
+  const rows = Array.isArray(result?.items) ? result.items : [];
+  const byOffer = new Map(rows.map(row => [String(row?.offer_id), String(row?.status || '').toLowerCase()]));
+  const statuses = offers?.length ? offers.map(offerId => byOffer.get(offerId)) : [...byOffer.values()];
+  if (statuses.length && statuses.every(status => TERMINAL_IMPORT_STATUSES.has(status))) {
+    if (statuses.every(status => status === 'imported')) return 'imported';
+    if (statuses.every(status => status === 'failed')) return 'failed';
+    return 'partial_success';
+  }
+  if (batch === 'failed' || !rows.some(row => row?.status)) return batch;
+  return 'processing';
+}
+
 /** 轮询导入结果 */
 async function waitImport(taskId, options = {}) {
   const max = Number(options.max) > 0 ? Number(options.max) : POLL_MAX;
@@ -150,10 +167,10 @@ async function waitImport(taskId, options = {}) {
       continue;
     }
     const result = (response && response.result) || {};
-    const status = String(result.status || '').toLowerCase();
+    const status = directImportStatus(result, options.offers);
     history.push({ attempt: i + 1, status });
     if (onTick) onTick({ attempt: i + 1, status });
-    if (['imported', 'failed', 'partial_success'].includes(status)) {
+    if (TERMINAL_IMPORT_STATUSES.has(status)) {
       return { status, result, history };
     }
   }
@@ -163,8 +180,8 @@ async function waitImport(taskId, options = {}) {
   // （「还在处理」，不是错误）。
   try {
     const last = await ozon().ozonPost(IMPORT_STATUS_PATH, { task_id: Number(taskId) });
-    const lastStatus = String((last && last.result && last.result.status) || '').toLowerCase();
-    if (['imported', 'failed', 'partial_success'].includes(lastStatus)) {
+    const lastStatus = directImportStatus(last?.result, options.offers);
+    if (TERMINAL_IMPORT_STATUSES.has(lastStatus)) {
       history.push({ attempt: 'final', status: lastStatus });
       return { status: lastStatus, result: last.result, history };
     }
@@ -303,7 +320,7 @@ async function publishProducts(inputs, options = {}) {
 
   // 3. 轮询
   const waited = await waitImport(taskId, {
-    max: options.maxPolls, intervalMs: options.pollIntervalMs, onTick: options.onTick,
+    max: options.maxPolls, intervalMs: options.pollIntervalMs, onTick: options.onTick, offers,
   });
   mark('import_finished', { status: waited.status });
 
@@ -319,8 +336,10 @@ async function publishProducts(inputs, options = {}) {
       message: String((e && e.message) || '').slice(0, 300),
       field: String((e && e.field) || '').slice(0, 80),
     }));
+    const status = String(one.status || (one.product_id && waited.status === 'imported' ? 'imported' : '')).toLowerCase();
+    const importedOffer = status === 'imported' || status === 'partial_success';
     let snapshot = { found: false };
-    try { snapshot = await verifyProduct(item.offer_id); } catch (_e) { /* 保留 found:false */ }
+    if (importedOffer) snapshot = await verifyProduct(item.offer_id);
     if (snapshot.found && Number(snapshot.images) === 0) {
       try {
         await importPicturesBatch([{ offerId: item.offer_id, imageUrls: item.images }]);
@@ -331,12 +350,12 @@ async function publishProducts(inputs, options = {}) {
     }
     items.push({
       offerId: item.offer_id,
-      productId: one.product_id || snapshot.productId || null,
+      productId: importedOffer ? one.product_id || snapshot.productId || null : null,
       sku: snapshot.sku || null,
       modelId: snapshot.modelId || null,
       variantCount: snapshot.variantCount || null,
       images: snapshot.images != null ? snapshot.images : 0,
-      status: snapshot.status || null,
+      status: status || (waited.status === 'failed' ? 'failed' : 'processing'),
       errors,
     });
   }

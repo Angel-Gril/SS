@@ -217,8 +217,10 @@ export function createOfficialAttributeEditor({ root, send, getEditor, getBindin
           categoryId: cid1, typeId: tid1,
           attributeId: captured.field.attributeId, query: query.value.trim(), limit: 100,
         });
-        if (direct && Array.isArray(direct.values)) {
-          result = { schemaRevision: workspace.schemaRevision, attributeId: captured.field.attributeId, values: direct.values };
+        const dictionary = direct?.data ?? direct;
+        if (Array.isArray(dictionary?.values)) {
+          result = { schemaRevision: workspace.schemaRevision, attributeId: captured.field.attributeId,
+            values: dictionary.values, hasMore: dictionary.hasNext === true };
         }
       } catch (directError) {
         try { console.warn('[SSERP] 直连字典读取失败，回退 ERP', directError); } catch (_e) {}
@@ -226,9 +228,9 @@ export function createOfficialAttributeEditor({ root, send, getEditor, getBindin
       if (!result) {
         const reply = await send('EDITOR_DICTIONARY', { listingWorkflowId: getBinding().listingWorkflowId, binding: getBinding(),
           schemaRevision: workspace.schemaRevision, attributeId: captured.field.attributeId, query: query.value.trim(), limit: 100 });
-        result = reply.data?.dictionary;
+        if (reply?.data?.state === 'ready') result = reply.data.dictionary;
       }
-      if (dialog !== captured || captured.token !== token() || reply.data?.state !== 'ready' || !result || result.schemaRevision !== workspace.schemaRevision
+      if (dialog !== captured || captured.token !== token() || !result || result.schemaRevision !== workspace.schemaRevision
         || result.attributeId !== captured.field.attributeId || !Array.isArray(result.values)) throw new Error('官方字典已变化，请重新打开');
       list.replaceChildren();
       for (const entry of result.values) {

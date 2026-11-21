@@ -2486,10 +2486,18 @@ function installByokReadinessRuntime() {
   const authorization = globalThis.SS_ERP_RUNTIME_MESSAGE_AUTHORIZATION;
   if (!authorization || !authorization.MESSAGE_TYPES) return;
   const previousHandlers = globalThis.SS_ERP_BYOK_RUNTIME_MESSAGE_HANDLERS || {};
-  const providerSettingsDispatcher = getByokProviderSettingsDispatcher();
-  const workbenchDispatcher = getByokWorkbenchRuntimeDispatcher();
-  const batchWorkbenchDispatcher = getByokWorkbenchBatchRuntimeDispatcher();
-  const hostedWorkbenchDispatcher = getHostedAiImageSuiteRuntimeDispatcher();
+  const availableDispatcher = (create) => {
+    try {
+      return create();
+    } catch (error) {
+      console.warn('[SS ERP] optional workbench dispatcher unavailable:', error instanceof Error ? error.name : 'Error');
+      return { handlers: {} };
+    }
+  };
+  const providerSettingsDispatcher = availableDispatcher(() => getByokProviderSettingsDispatcher());
+  const workbenchDispatcher = availableDispatcher(() => getByokWorkbenchRuntimeDispatcher());
+  const batchWorkbenchDispatcher = availableDispatcher(() => getByokWorkbenchBatchRuntimeDispatcher());
+  const hostedWorkbenchDispatcher = availableDispatcher(() => getHostedAiImageSuiteRuntimeDispatcher());
   globalThis.SS_ERP_BYOK_RUNTIME_MESSAGE_HANDLERS = Object.freeze({
     ...previousHandlers,
     ...providerSettingsDispatcher.handlers,
@@ -2864,6 +2872,24 @@ function currentSourceListingContext(result, requestedListingWorkflowId) {
     revision: item.revision,
     draftVersion: item.draftVersion,
   };
+}
+
+async function resolveCurrentSourceWorkbenchAuthority(message, sender) {
+  if (!globalThis.SS_ERP_RUNTIME_MESSAGE_POLICY?.isAllowedRuntimeMessageSender(message.type, sender, chrome.runtime.id)) {
+    throw new Error('无权访问当前草稿');
+  }
+  const platform = sourceWorkflowPlatform(message.platform);
+  const sourceProductId = sourceWorkflowHandoffText(message.sourceProductId, 200);
+  const handoff = await readPersistedSourceWorkflowHandoff(platform, sourceProductId);
+  if (!handoff || handoff.platform !== platform || handoff.sourceProductId !== sourceProductId) {
+    throw new Error('请先采集当前来源商品');
+  }
+  const status = await getSourceListingWorkflowClient().getStatus({
+    snapshotId: handoff.snapshotId, supplyGoodsId: handoff.supplyGoodsId,
+  });
+  const listing = currentSourceListingContext(status, message.listingWorkflowId);
+  if (!listing) throw new Error('当前草稿已变化，请刷新后重试');
+  return { handoff, listing };
 }
 
 function sourceAiWorkbenchSenderIdentity(sender, platform, sourceProductId) {
@@ -6676,7 +6702,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const reply = (promise) => {
       Promise.resolve(promise).then(
         (result) => { try { sendResponse({ ok: true, result }); } catch (_e) {} },
-        (error) => { try { sendResponse({ ok: false, error: String((error && error.message) || error).slice(0, 400) }); } catch (_e) {} },
+        (error) => { try { sendResponse({ ok: false, error: String((error && error.message) || error).slice(0, 400), outcome: error?.outcome === 'UNKNOWN_OUTCOME' ? 'UNKNOWN_OUTCOME' : undefined }); } catch (_e) {} },
       );
       return true;
     };
@@ -6686,7 +6712,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return reply(ozonClient.probe(payload.credentials));
       case 'ss-erp:direct-ozon-post':
         if (!ozonClient) return reply(Promise.reject(new Error('直连客户端未加载')));
-        return reply(ozonClient.ozonPost(String(payload.path || ''), payload.body, { credentials: payload.credentials }));
+        if (!['/v2/warehouse/list', '/v3/product/info/list', '/v4/product/info/attributes', '/v2/products/stocks'].includes(payload.path)) {
+          return reply(Promise.reject(new Error('不支持此 Ozon 操作')));
+        }
+        return reply(ozonClient.ozonPost(payload.path, payload.body));
       case 'ss-erp:direct-ozon-credentials-read':
         if (!ozonClient) return reply(Promise.reject(new Error('直连客户端未加载')));
         // 只回非敏感字段：页面只需要知道“是否已配置”，Key 不离开 service worker

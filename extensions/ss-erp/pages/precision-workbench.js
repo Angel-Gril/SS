@@ -761,6 +761,7 @@ const directLane = createDirectLanePanel({
       // ERP 草稿里有类目就用它，否则用本机记住的类目：ERP 不可用时上架仍可继续
       category: (editor && editor.category) || directCategory,
       offerBase: projection.source.sourceProductId || '',
+      source: { ...projection.source }, shopId: selectedShopId,
       // 规则标题要拿源商品标题里的特征词（无袖/雪纺/夏季…）
       sourceTitle: projection.source.title || '',
       skus,
@@ -779,9 +780,9 @@ const directLane = createDirectLanePanel({
 });
 // 上架完成后的最终数据同步：ERP 只记录结果。未连接 ERP 时明确提示，不影响已完成的上架。
 async function syncDirectListingToErp(result, published) {
-  if (!result || !(result.ok || result.processing)) return;
+  if (!result?.ok || !published?.items?.length) return;
   const payload = buildDirectListingSyncPayload({
-    source: projection.source, shopId: selectedShopId, category: published.category, items: published.items, result,
+    source: published.context.source, shopId: published.context.shopId, category: published.category, items: published.items, result,
   });
   if (!payload) { status('上架完成；缺少来源货号或标题，未同步到 ERP。', 'warn'); return; }
   try {
@@ -2088,7 +2089,33 @@ function directSend(message, attempt) {
   return queued;
 }
 
+function canRetryDirectRequest(message) {
+  switch (message.type) {
+    case 'ss-erp:direct-ozon-attributes':
+    case 'ss-erp:direct-ozon-attribute-values':
+    case 'ss-erp:direct-ozon-credentials-read':
+    case 'ss-erp:direct-image-provider-read':
+    case 'ss-erp:direct-publish-verify':
+    case 'ss-erp:direct-publish-build':
+      return true;
+    case 'ss-erp:direct-publish-step':
+      return ['poll', 'products', 'verify'].includes(message.payload?.action);
+    case 'ss-erp:direct-ozon-post':
+      return ['/v2/warehouse/list', '/v3/product/info/list', '/v4/product/info/attributes',
+        '/v1/description-category/tree'].includes(message.payload?.path);
+    case 'ss-erp:direct-erp-editor':
+      return true;
+    default:
+      return false;
+  }
+}
+
 async function directSendOnce(message, attempt) {
+  const retryable = canRetryDirectRequest(message);
+  const responseError = (text) => {
+    if (retryable) return new Error(text);
+    return Object.assign(new Error('直连请求结果待核对，请勿重复提交：' + text), { outcome: 'UNKNOWN_OUTCOME' });
+  };
   const tries = Number(attempt) || 0;
   return new Promise((resolve, reject) => {
     const payload = { contractVersion: Contract.CONTRACT_VERSION, ...message };
@@ -2096,7 +2123,7 @@ async function directSendOnce(message, attempt) {
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      reject(new Error('直连请求超时（7 分钟）'));
+      reject(responseError('直连请求超时（7 分钟）'));
     }, 420000);   // 生图最长 180 秒 + 下载与托管
     try {
       chrome.runtime.sendMessage(payload, (response) => {
@@ -2106,24 +2133,18 @@ async function directSendOnce(message, attempt) {
         const lastError = chrome.runtime.lastError;
         if (lastError) {
           const text = String(lastError.message || lastError);
-          // 2026-11：「The message port closed before a response was received」
-          // 是 MV3 service worker 被这次消息唤醒时发生的断开 —— 不是业务失败。
-          // 旧实现只重试 1 次，实测仍然会撞上：SW 正在启动时连发的两条都会丢。
-          // 现在改成有上限的指数退避（总共 5 次，250/500/1000/2000ms）——
-          // 这个 SW 有 389KB、一堆 importScripts，冷启动要 1~3 秒，
-          // 150ms 的窗口根本不够。规则侧另有 schema 会话缓存兜底。
-          if (tries < 4 && /port closed|message port closed|Could not establish|Receiving end does not exist/i.test(text)) {
+          if (retryable && tries < 4 && /port closed|Could not establish|Receiving end does not exist/i.test(text)) {
             const delay = 250 * Math.pow(2, tries);
             // 重试直接在当前队列槽里做（不要再走 directSend 排队），
             // 否则当前这一槽要等自己的重试出结果，两条互相等 = 死锁。
             setTimeout(() => { directSendOnce(message, tries + 1).then(resolve, reject); }, delay);
             return;
           }
-          reject(new Error(text.slice(0, 200)));
+          reject(responseError(text.slice(0, 200)));
           return;
         }
-        if (!response) { reject(new Error('直连通道没有返回')); return; }
-        if (response.ok === false) { reject(new Error(String(response.error || '直连请求失败').slice(0, 300))); return; }
+        if (!response) { reject(responseError('直连通道没有返回')); return; }
+        if (response.ok === false) { reject(Object.assign(new Error(String(response.error || '直连请求失败').slice(0, 300)), { outcome: response.outcome })); return; }
         resolve(response.result);
       });
     } catch (error) {

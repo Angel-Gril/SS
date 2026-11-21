@@ -507,15 +507,23 @@ export function createDirectLanePanel({ root, make, send, getContext, status, re
       output.textContent = '';
       const result = await send('ss-erp:direct-publish', { items, options: { pictureSettleMs: 40000, maxPolls: 24 } });
       output.textContent = JSON.stringify(result, null, 2);
+      if (result.processing) {
+        state.textContent = 'Ozon 已受理，待确认结果。任务号：' + result.taskId;
+        return;
+      }
+      const confirmed = (result.items || []).filter(item => item.productId > 0
+        && ['imported', 'partial_success'].includes(item.status));
+      if (!confirmed.length) throw new Error('没有已确认创建的商品，请查看导入回执。任务号：' + result.taskId);
       const merged2 = new Map();
       for (const one of (result.items || [])) if (one.modelId) merged2.set(one.modelId, (merged2.get(one.modelId) || 0) + 1);
-      state.textContent = `上架完成：${(result.items || []).length} 条，状态 ${result.status}`
+      const label = confirmed.length === items.length ? '上架完成' : '上架部分完成';
+      state.textContent = `${label}：已确认 ${confirmed.length}/${items.length} 条`
         + (merged2.size ? `；合并到 ${merged2.size} 个 model（变体数 ${[...merged2.values()].join('/')}）` : '');
 
       const stockCount = Number(stockInput.input.value);
       const warehouseId = Number(warehouse.value);
       if (Number.isFinite(stockCount) && stockCount > 0 && warehouseId > 0) {
-        const offers = items.map((item) => item.offerId);
+        const offers = confirmed.map(item => item.offerId);
         const stocks = await send('ss-erp:direct-ozon-post', {
           // /v1/product/import/stocks 是 404，现役是 /v2/products/stocks
           path: '/v2/products/stocks',
@@ -525,7 +533,10 @@ export function createDirectLanePanel({ root, make, send, getContext, status, re
       } else if (Number.isFinite(stockCount) && stockCount > 0) {
         output.textContent += '\n\n库存未提交：没有可用仓库（店铺需先开通 FBS 仓库）';
       }
-      onPublished?.(result, { items, category: merged.category, context });
+      onPublished?.({ ...result, items: confirmed }, {
+        items: items.filter(item => confirmed.some(outcome => outcome.offerId === item.offerId)),
+        category: merged.category, context,
+      });
     } catch (error) {
       state.textContent = String((error && error.message) || error);
       report?.(error);

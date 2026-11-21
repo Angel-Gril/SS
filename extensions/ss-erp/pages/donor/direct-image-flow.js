@@ -84,7 +84,8 @@ export function createDirectImageStore({ storage, sourceKey }) {
       return Array.isArray(value && value.results) ? value.results : [];
     },
     async save(results) {
-      const persisted = results.filter(item => item.status === 'done' || item.status === 'failed').slice(-STORE_LIMIT)
+      const persisted = results.filter(item => ['running', 'unknown'].includes(item.status)).concat(
+        results.filter(item => item.status === 'done' || item.status === 'failed').slice(-STORE_LIMIT))
         .map((item) => { const rest = { ...item }; delete rest.dataUrl; return rest; });
       await storage.set({ [key]: { savedAt: Date.now(), results: persisted } });
     },
@@ -120,7 +121,8 @@ export function createDirectImageRunner({ send, store, getShopId = () => '', onC
   return {
     state: snapshot,
     async load() {
-      results = (await store.load()).map(item => ({ ...item }));
+      results = (await store.load()).map(item => item.status === 'running'
+        ? { ...item, status: 'unknown', error: '上次请求回执丢失，请先核对供应商结果' } : { ...item });
       emit();
       return snapshot().results;
     },
@@ -131,7 +133,12 @@ export function createDirectImageRunner({ send, store, getShopId = () => '', onC
       item.selected = selected === undefined ? !item.selected : selected === true;
       void persist(); emit();
     },
-    async clear() { results = []; await persist(); emit(); },
+    async clear() {
+      if (busy) return;
+      results = results.filter(item => item.status === 'unknown');
+      await persist();
+      emit();
+    },
     /** @returns 本次任务清单对应的结果（顺序与 jobs 一致） */
     async run(jobs, { force = false } = {}) {
       if (busy) throw new Error('图片正在处理中');
@@ -139,10 +146,16 @@ export function createDirectImageRunner({ send, store, getShopId = () => '', onC
       try {
         for (const job of jobs) {
           const existing = results.find(item => item.id === job.id);
-          if (existing && existing.status === 'done' && !force) continue;
+          if (existing?.status === 'unknown' || (existing?.status === 'done' && !force)) continue;
           if (cancelRequested) { upsert(toResult(job, { selected: existing ? existing.selected : true })); continue; }
           currentId = job.id;
           upsert(toResult(job, { status: 'running', selected: existing ? existing.selected : true }));
+          try {
+            await store.save(results);
+          } catch {
+            upsert(toResult(job, { status: 'failed', error: '图片任务记录无法保存，生成请求未提交' }));
+            throw new Error('图片任务记录无法保存，生成请求未提交');
+          }
           emit();
           try {
             const reply = await send({ type: 'ss-erp:direct-image-generate', payload: {
@@ -155,7 +168,8 @@ export function createDirectImageRunner({ send, store, getShopId = () => '', onC
               selected: existing ? existing.selected : true,
               ...(reply && reply.dataUrl ? { dataUrl: String(reply.dataUrl) } : {}) }));
           } catch (error) {
-            upsert(toResult(job, { status: 'failed', error: String((error && error.message) || error).slice(0, 300),
+            const status = error?.outcome === 'UNKNOWN_OUTCOME' ? 'unknown' : 'failed';
+            upsert(toResult(job, { status, error: String((error && error.message) || error).slice(0, 300),
               selected: existing ? existing.selected : true }));
           }
           await persist();

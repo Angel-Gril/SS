@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 
 // 扩展直连上架完成后的“最终数据同步”唯一 owner。
 // 扩展独立完成采集/生图/上架，只在最后把结果（货号、Ozon 商品号、最终图片、标题、类目）
@@ -31,12 +32,15 @@ export const directListingSyncSchema = z.object({
 
 export type DirectListingSyncPayload = z.infer<typeof directListingSyncSchema>;
 
+interface SourceIdentity {
+  ownerUserId: string;
+  sourcePlatform: string;
+  sourceProductId: string;
+}
+
 export interface DirectListingRepository {
-  findBySource(input: {
-    ownerUserId: string;
-    sourcePlatform: string;
-    sourceProductId: string;
-  }): Promise<{ id: string; metadata: unknown } | null>;
+  withSourceLock?<Result>(source: SourceIdentity, run: (repository: DirectListingRepository) => Promise<Result>): Promise<Result>;
+  findBySource(input: SourceIdentity): Promise<{ id: string; metadata: unknown } | null>;
   update(input: { id: string; ownerUserId: string; metadata: Record<string, unknown> }): Promise<void>;
   create(input: {
     ownerUserId: string;
@@ -66,42 +70,65 @@ export function createDirectListingSync(options: { repository: DirectListingRepo
     payload: DirectListingSyncPayload;
   }): Promise<DirectListingSyncResult> {
     const { ownerUserId, payload } = input;
-    const directListing = {
-      syncedAt: now().toISOString(),
-      shopId: payload.shopId ?? null,
-      title: payload.title,
-      categoryId: payload.categoryId ?? null,
-      typeId: payload.typeId ?? null,
-      items: payload.items,
-    };
-    const existing = await options.repository.findBySource({
-      ownerUserId,
-      sourcePlatform: payload.sourcePlatform,
-      sourceProductId: payload.sourceProductId,
-    });
-    if (existing) {
-      await options.repository.update({
-        id: existing.id,
+    const identity = { ownerUserId, sourcePlatform: payload.sourcePlatform, sourceProductId: payload.sourceProductId };
+    const sync = async (repository: DirectListingRepository): Promise<DirectListingSyncResult> => {
+      const existing = await repository.findBySource(identity);
+      const metadata = plainObject(existing?.metadata);
+      const legacy = plainObject(metadata.directListing);
+      const listings = Array.isArray(metadata.directListings)
+        ? metadata.directListings.map(plainObject)
+        : Array.isArray(legacy.items) ? [legacy] : [];
+      const shopId = payload.shopId ?? null;
+      const index = listings.findIndex(listing => (listing.shopId ?? null) === shopId);
+      const previous = listings[index] ?? {};
+      const legacyItems: unknown[] = Array.isArray(previous.items) ? previous.items : [];
+      const items = new Map<string, Record<string, unknown>>();
+      for (const value of legacyItems) {
+        const item = plainObject(value);
+        if (typeof item.offerId === 'string') items.set(item.offerId, item);
+      }
+      for (const item of payload.items) {
+        const prior = items.get(item.offerId);
+        items.set(item.offerId, { ...prior, ...item, images: item.images.length ? item.images : prior?.images ?? [] });
+      }
+      const update = {
+        shopId,
+        title: payload.title,
+        categoryId: payload.categoryId ?? previous.categoryId ?? null,
+        typeId: payload.typeId ?? previous.typeId ?? null,
+        items: [...items.values()],
+      };
+      const priorContent = { ...previous };
+      delete priorContent.syncedAt;
+      if (existing && isDeepStrictEqual(priorContent, update)) {
+        return { supplyGoodsId: existing.id, created: false, itemCount: payload.items.length };
+      }
+      const directListing = { ...update, syncedAt: now().toISOString() };
+      if (index < 0) listings.push(directListing);
+      else listings[index] = directListing;
+      const merged = { ...metadata, directListing, directListings: listings };
+      if (existing) {
+        await repository.update({ id: existing.id, ownerUserId, metadata: merged });
+        return { supplyGoodsId: existing.id, created: false, itemCount: payload.items.length };
+      }
+      const images = [...new Set(payload.items.flatMap((item) => item.images))].slice(0, 30);
+      const created = await repository.create({
         ownerUserId,
-        metadata: { ...plainObject(existing.metadata), directListing },
+        sourcePlatform: payload.sourcePlatform,
+        sourceProductId: payload.sourceProductId,
+        sourceUrl: payload.sourceUrl ?? null,
+        title: payload.title,
+        images,
+        metadata: merged,
       });
-      return { supplyGoodsId: existing.id, created: false, itemCount: payload.items.length };
-    }
-    const images = [...new Set(payload.items.flatMap((item) => item.images))].slice(0, 30);
-    const created = await options.repository.create({
-      ownerUserId,
-      sourcePlatform: payload.sourcePlatform,
-      sourceProductId: payload.sourceProductId,
-      sourceUrl: payload.sourceUrl ?? null,
-      title: payload.title,
-      images,
-      metadata: { directListing },
-    });
-    return { supplyGoodsId: created.id, created: true, itemCount: payload.items.length };
+      return { supplyGoodsId: created.id, created: true, itemCount: payload.items.length };
+    };
+    const repository = options.repository;
+    return repository.withSourceLock ? repository.withSourceLock(identity, sync) : sync(repository);
   };
 }
 
-export function createPrismaDirectListingRepository(prisma: PrismaClient): DirectListingRepository {
+function createDirectListingQueries(prisma: Prisma.TransactionClient): DirectListingRepository {
   return {
     async findBySource({ ownerUserId, sourcePlatform, sourceProductId }) {
       return prisma.supplyGoods.findFirst({
@@ -129,6 +156,20 @@ export function createPrismaDirectListingRepository(prisma: PrismaClient): Direc
         },
         select: { id: true },
       });
+    },
+  };
+}
+
+
+export function createPrismaDirectListingRepository(prisma: PrismaClient): DirectListingRepository {
+  return {
+    ...createDirectListingQueries(prisma),
+    async withSourceLock(source, run) {
+      const lockKey = JSON.stringify(['direct-listing-sync', source.ownerUserId, source.sourcePlatform, source.sourceProductId]);
+      return prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(@$@{lockKey}, 0))`;
+        return run(createDirectListingQueries(tx));
+      }, { isolationLevel: 'ReadCommitted' });
     },
   };
 }

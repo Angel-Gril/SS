@@ -128,3 +128,20 @@ test('publish entries scope heroes to their SKU, order the shared images, and fa
   assert.deepEqual(publishImageEntries([], { sourceUrls: ['https://img.example.test/main-1.jpg', 'http://x.test/a.jpg'] }),
     [{ scope: 'PRODUCT', skuKey: null, url: 'https://img.example.test/main-1.jpg' }]);
 });
+
+test('a generation with a missing receipt survives a reopen and is never automatically retried', async () => {
+  const store = createDirectImageStore({ storage: memoryStorage(), sourceKey: '1688:unknown' });
+  const [job] = buildDirectImageJobs({ mode: 'ai-suite', product, media, skus: [skus[0]] });
+  let calls = 0;
+  const send = async () => {
+    calls++;
+    throw Object.assign(new Error('response lost'), { outcome: 'UNKNOWN_OUTCOME' });
+  };
+  const runner = createDirectImageRunner({ send, store });
+  assert.equal((await runner.run([job]))[0].status, 'unknown');
+  const reopened = createDirectImageRunner({ send, store });
+  await reopened.load();
+  await reopened.clear();
+  assert.equal((await reopened.run([job], { force: true }))[0].status, 'unknown');
+  assert.equal(calls, 1);
+});

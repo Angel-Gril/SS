@@ -94,4 +94,49 @@ describe('direct listing sync', () => {
       images: ['https://cdn.example.test/generated/a.png'],
     }));
   });
+  it('preserves same-source results across shops and batches and makes repeats a no-op', async () => {
+    let existing: { id: string; metadata: unknown } | null = null;
+    const repo: DirectListingRepository = {
+      findBySource: async () => existing,
+      create: async ({ metadata }) => (existing = { id: 'goods-1', metadata }),
+      update: vi.fn(async ({ id, metadata }) => { existing = { id, metadata }; }),
+    };
+    const sync = createDirectListingSync({ repository: repo, now: () => NOW });
+    const send = (shopId: string, offerId: string) => sync({
+      ownerUserId: 'owner-1',
+      payload: directListingSyncSchema.parse(payload({ shopId, items: [{ offerId }] })),
+    });
+
+    await send('shop-1', 'offer-a');
+    await send('shop-2', 'offer-b');
+    await send('shop-1', 'offer-c');
+    await send('shop-1', 'offer-c');
+
+    expect(repo.update).toHaveBeenCalledTimes(2);
+    expect(existing).toMatchObject({
+      metadata: { directListings: expect.arrayContaining([
+        expect.objectContaining({ shopId: 'shop-1', items: [
+          { offerId: 'offer-a', images: [] }, { offerId: 'offer-c', images: [] },
+        ] }),
+        expect.objectContaining({ shopId: 'shop-2', items: [{ offerId: 'offer-b', images: [] }] }),
+      ]) },
+    });
+  });
+
+  it('preserves known fields of an existing offer when a later batch omits them', async () => {
+    const item = directListingSyncSchema.parse(payload()).items[0]!;
+    const repo = repository({ id: 'goods-1', metadata: { directListing: {
+      shopId: 'shop-1', title: 'old', categoryId: 17028922, typeId: 93080, items: [item],
+    } } });
+    const sync = createDirectListingSync({ repository: repo, now: () => NOW });
+    await sync({ ownerUserId: 'owner-1', payload: directListingSyncSchema.parse(payload({
+      items: [{ offerId: item.offerId, status: 'verified' }],
+    })) });
+    expect(repo.update).toHaveBeenCalledWith(expect.objectContaining({
+      metadata: expect.objectContaining({ directListing: expect.objectContaining({
+        items: [{ ...item, status: 'verified' }],
+      }) }),
+    }));
+  });
+
 });

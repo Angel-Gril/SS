@@ -74,6 +74,12 @@ Ozon Client-Id/Api-Key、生图 Provider Key 与 AI 文本服务 Key（视觉描
 | ERP 图片托管服务 | `apps/server/src/services/image-upload-ingest.ts` |
 | ERP 上架结果同步服务 | `apps/server/src/services/direct-listing-sync.ts` |
 
+## 直连上架结果与恢复边界
+
+- 图片处理的发送意图先存入扩展。重开时未收到回执的图片显示为结果待核对，批量重试仅处理已确认失败的项。
+- Ozon 导入逐货号确认。库存与 ERP 最终同步须匹配这次提交中已确认创建的货号。来源与店铺取提交时的上下文。
+- ERP 最终同步按来源串行合并。同一货源、店铺与货号的已知字段随分批提交保留。旧版最近一次 `metadata.directListing` 投影仍可用，多店记录在 `metadata.directListings`。
+
 ## 验证状态（2026-11-12）
 
 已有证据（均为本地，不联网、不产生费用、不写 Ozon）：

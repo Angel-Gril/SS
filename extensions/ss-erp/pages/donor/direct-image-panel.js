@@ -2,7 +2,7 @@
 // 结果落在图片工作区的「处理结果」里：可预览、可勾选是否用于上架、失败项可单独重试。
 import { summarizeDirectImages } from './direct-image-flow.js';
 
-const STATUS_TEXT = Object.freeze({ pending: '未开始', running: '生成中…', done: '已完成', failed: '失败' });
+const STATUS_TEXT = Object.freeze({ pending: '未开始', running: '生成中…', unknown: '结果待核对', done: '已完成', failed: '失败' });
 
 export function createDirectImagePanel({ container, make, onToggle, onRetry, onRetryFailed, onClear }) {
   const panel = make('section', 'ss-direct-images'); panel.id = 'precision-direct-images';
@@ -37,6 +37,8 @@ export function createDirectImagePanel({ container, make, onToggle, onRetry, onR
       const retry = make('button', 'ghost', '重试'); retry.type = 'button'; retry.disabled = busy;
       retry.addEventListener('click', (event) => { if (event.isTrusted && !retry.disabled) onRetry(item.id); });
       node.append(retry);
+    } else if (item.status === 'unknown') {
+      node.append(make('p', 'ss-direct-image-error', item.error || '请求已发送，请先核对供应商结果'));
     } else if (item.status === 'done') {
       const use = make('label', 'ss-direct-image-use');
       const check = make('input'); check.type = 'checkbox'; check.checked = item.publishable && item.selected;
@@ -62,7 +64,7 @@ export function createDirectImagePanel({ container, make, onToggle, onRetry, onR
       panel.hidden = !state.results.length && !state.busy;
       summary.textContent = info.text;
       retryFailed.hidden = !info.failed; retryFailed.disabled = state.busy;
-      clear.disabled = state.busy; clear.hidden = !state.results.length;
+      clear.disabled = state.busy; clear.hidden = !state.results.some(item => item.status !== 'unknown');
       notice.hidden = !info.unhosted;
       notice.textContent = info.unhosted ? '部分图片没有托管到 ERP 对象存储：请在设置里连接 ERP 后重新生成，否则 Provider 链接过期后图片会失效。' : '';
       const nextSignature = JSON.stringify([state.busy, visible]);
