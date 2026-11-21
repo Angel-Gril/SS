@@ -190,18 +190,23 @@ async function publishProduct(input, options = {}) {
   const offerId = item.offer_id;
   mark('validated', { offerId, attributes: item.attributes.length, images: item.images.length });
 
-  // 1. 图片
-  const pictures = await importPictures(offerId, item.images);
-  mark('pictures_submitted', { taskId: pictures.taskId, count: pictures.count });
-  const settleMs = Number(options.pictureSettleMs) >= 0 ? Number(options.pictureSettleMs) : PICTURE_SETTLE_MS;
-  if (settleMs) await new Promise((r) => setTimeout(r, settleMs));
-  mark('pictures_settled', { waitedMs: settleMs });
-
-  // 2. 导入
-  const imported = await ozon().ozonPost(PRODUCT_IMPORT_PATH, { items: [item] });
-  const taskId = imported && imported.result && imported.result.task_id;
+  const importBody = { items: [item] };
+  let taskId = await ozon().existingImportTask?.(importBody);
   if (!taskId) {
-    throw Object.assign(new Error(`Ozon 未返回 task_id：${JSON.stringify(imported).slice(0, 300)}`), {
+    // 1. 图片
+    const pictures = await importPictures(offerId, item.images);
+    mark('pictures_submitted', { taskId: pictures.taskId, count: pictures.count });
+    const settleMs = Number(options.pictureSettleMs) >= 0 ? Number(options.pictureSettleMs) : PICTURE_SETTLE_MS;
+    if (settleMs) await new Promise((r) => setTimeout(r, settleMs));
+    mark('pictures_settled', { waitedMs: settleMs });
+
+    const imported = await ozon().ozonPost(PRODUCT_IMPORT_PATH, importBody);
+    taskId = imported?.result?.task_id;
+  } else {
+    mark('import_resumed', { taskId });
+  }
+  if (!taskId) {
+    throw Object.assign(new Error(`Ozon 未返回导入任务编号`), {
       phase: 'import', timeline,
     });
   }
@@ -286,18 +291,23 @@ async function publishProducts(inputs, options = {}) {
   const offers = list.map((item) => item.offer_id);
   mark('validated', { count: list.length, offers });
 
-  // 1. 图片：一次提交所有 offer
-  await importPicturesBatch(list.map((item) => ({ offerId: item.offer_id, imageUrls: item.images })));
-  mark('pictures_submitted', { count: list.length });
-  const settleMs = Number(options.pictureSettleMs) >= 0 ? Number(options.pictureSettleMs) : PICTURE_SETTLE_MS;
-  if (settleMs) await new Promise((r) => setTimeout(r, settleMs));
-  mark('pictures_settled', { waitedMs: settleMs });
-
-  // 2. 一次导入
-  const imported = await ozon().ozonPost(PRODUCT_IMPORT_PATH, { items: list });
-  const taskId = imported && imported.result && imported.result.task_id;
+  const importBody = { items: list };
+  let taskId = await ozon().existingImportTask?.(importBody);
   if (!taskId) {
-    throw Object.assign(new Error(`Ozon 未返回 task_id：${JSON.stringify(imported).slice(0, 300)}`), {
+    // 1. 图片：一次提交所有 offer
+    await importPicturesBatch(list.map((item) => ({ offerId: item.offer_id, imageUrls: item.images })));
+    mark('pictures_submitted', { count: list.length });
+    const settleMs = Number(options.pictureSettleMs) >= 0 ? Number(options.pictureSettleMs) : PICTURE_SETTLE_MS;
+    if (settleMs) await new Promise((r) => setTimeout(r, settleMs));
+    mark('pictures_settled', { waitedMs: settleMs });
+
+    const imported = await ozon().ozonPost(PRODUCT_IMPORT_PATH, importBody);
+    taskId = imported?.result?.task_id;
+  } else {
+    mark('import_resumed', { taskId });
+  }
+  if (!taskId) {
+    throw Object.assign(new Error(`Ozon 未返回导入任务编号`), {
       phase: 'import', timeline,
     });
   }
