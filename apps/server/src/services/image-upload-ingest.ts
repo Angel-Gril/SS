@@ -1,7 +1,7 @@
 import { getConfig } from '../config/system-config-schema.js';
 import { UploadLimiterUnavailableError, uploadLimiter } from '../lib/upload-limiter.js';
 import { getStorageBackend, type ImageUploadResult } from './image-storage.js';
-import { IMAGE_PROCESSING_MAX_BYTES } from './image-source-loader.js';
+import { IMAGE_PROCESSING_MAX_BYTES, inspectBoundedImageBuffer } from './image-source-loader.js';
 
 // 图片上传的唯一 owner：类型白名单、大小上限、限流/配额与落盘。
 // 账号路由（routes/image-upload.ts）和设备路由（routes/extension-device.ts）共用，
@@ -78,6 +78,17 @@ export async function storeDataUrlImage(input: {
     return { ok: false, statusCode: 413, msg: `图片超出 ${IMAGE_PROCESSING_MAX_BYTES / 1024 / 1024}MB 限制` };
   }
 
+  try {
+    if (!buffer.length || !/^[A-Za-z0-9+/]+={0,2}$/.test(match[2]!)
+      || buffer.toString('base64').replace(/=+$/, '') !== match[2]!.replace(/=+$/, '')) {
+      throw new Error('Invalid image encoding');
+    }
+    const metadata = await inspectBoundedImageBuffer(buffer);
+    if ('image/' + metadata.format !== mime) throw new Error('Image format does not match the declared MIME');
+  } catch {
+    return { ok: false, statusCode: 400, msg: '图片内容无效、格式不匹配或尺寸超出限制' };
+  }
+
   const limitCheck = await checkUploadLimits(input.ownerUserId, buffer.length);
   if (!limitCheck.allowed) {
     return { ok: false, statusCode: limitCheck.statusCode, msg: limitCheck.reason };
@@ -86,10 +97,11 @@ export async function storeDataUrlImage(input: {
   const ext = mime.split('/')[1]!.replace('jpeg', 'jpg');
   const filename = input.filename || `upload_${Date.now()}.${ext}`;
   try {
-    const backend = await getStorageBackend(input.shopId);
+    const backend = await getStorageBackend(input.shopId, input.ownerUserId);
     const data = await backend.uploadBuffer(buffer, filename, mime, { category: 'raw', ownerId: input.ownerUserId });
     return { ok: true, data };
   } catch (error) {
-    return { ok: false, statusCode: 500, msg: `上传失败: ${error instanceof Error ? error.message : String(error)}` };
+    return { ok: false, statusCode: (error as { statusCode?: number })?.statusCode === 404 ? 404 : 500,
+      msg: `上传失败: ${error instanceof Error ? error.message : String(error)}` };
   }
 }

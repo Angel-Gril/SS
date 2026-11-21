@@ -103,6 +103,25 @@ const defaultDependencies: ImageSourceLoaderDependencies = {
   readLocal: readOwnedLocalImage,
 };
 
+export async function inspectBoundedImageBuffer(
+  buffer: Buffer,
+  inspect: ImageSourceLoaderDependencies['inspect'] = defaultDependencies.inspect,
+) {
+  const metadata = await inspect(buffer, IMAGE_PROCESSING_MAX_PIXELS);
+  const width = Number(metadata.width);
+  const height = Number(metadata.height);
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+    || width < 1 || height < 1 || !metadata.format) {
+    throw new Error('Source image metadata is invalid');
+  }
+  if (width > IMAGE_PROCESSING_MAX_SOURCE_EDGE
+    || height > IMAGE_PROCESSING_MAX_SOURCE_EDGE
+    || width * height > IMAGE_PROCESSING_MAX_PIXELS) {
+    throw new Error('Source image dimensions or pixels exceed processing limits');
+  }
+  return { width, height, format: metadata.format };
+}
+
 export function createImageSourceLoader(
   overrides: Partial<ImageSourceLoaderDependencies> = {},
 ) {
@@ -116,19 +135,7 @@ export function createImageSourceLoader(
         maxRedirects: IMAGE_PROCESSING_MAX_REDIRECTS,
         timeoutMs: IMAGE_PROCESSING_TIMEOUT_MS,
       });
-    const metadata = await dependencies.inspect(downloaded.buffer, IMAGE_PROCESSING_MAX_PIXELS);
-    const width = Number(metadata.width);
-    const height = Number(metadata.height);
-    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)
-      || width < 1 || height < 1 || !metadata.format) {
-      throw new Error('Source image metadata is invalid');
-    }
-    if (width > IMAGE_PROCESSING_MAX_SOURCE_EDGE
-      || height > IMAGE_PROCESSING_MAX_SOURCE_EDGE
-      || width * height > IMAGE_PROCESSING_MAX_PIXELS) {
-      throw new Error('Source image dimensions or pixels exceed processing limits');
-    }
-    return { ...downloaded, width, height, format: metadata.format };
+    return { ...downloaded, ...await inspectBoundedImageBuffer(downloaded.buffer, dependencies.inspect) };
   };
 }
 

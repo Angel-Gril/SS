@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -21,7 +22,8 @@ vi.mock('../lib/upload-limiter.js', () => ({
 
 import { storeDataUrlImage } from '../services/image-upload-ingest.js';
 
-const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+const image = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#ffffff' } }).png().toBuffer();
+const PNG = 'data:image/png;base64,' + image.toString('base64');
 
 describe('storeDataUrlImage', () => {
   beforeEach(() => {
@@ -44,7 +46,7 @@ describe('storeDataUrlImage', () => {
     const result = await storeDataUrlImage({ ownerUserId: 'owner-1', dataUrl: PNG, filename: 'a.png', shopId: 'shop-1' });
 
     expect(result).toEqual({ ok: true, data: { url: 'https://cdn.example.test/a.png', filename: 'a.png', backend: 'oss' } });
-    expect(mocks.getStorageBackend).toHaveBeenCalledWith('shop-1');
+    expect(mocks.getStorageBackend).toHaveBeenCalledWith('shop-1', 'owner-1');
     expect(uploadBuffer).toHaveBeenCalledWith(expect.any(Buffer), 'a.png', 'image/png', { category: 'raw', ownerId: 'owner-1' });
   });
 
@@ -69,4 +71,12 @@ describe('storeDataUrlImage', () => {
     const result = await storeDataUrlImage({ ownerUserId: 'owner-1', dataUrl: PNG });
     expect(result).toEqual({ ok: false, statusCode: 500, msg: '上传失败: bucket down' });
   });
+  it('rejects a declared image whose bytes are truncated, corrupt or of a different format', async () => {
+    const fake = 'data:image/png;base64,' + Buffer.from('<svg></svg>').toString('base64');
+    const result = await storeDataUrlImage({ ownerUserId: 'owner-1', dataUrl: fake });
+    expect(result).toMatchObject({ ok: false, statusCode: 400 });
+    expect(mocks.getStorageBackend).not.toHaveBeenCalled();
+    expect(mocks.checkRateLimit).not.toHaveBeenCalled();
+  });
+
 });

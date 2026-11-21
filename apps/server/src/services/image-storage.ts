@@ -652,7 +652,13 @@ async function buildOssBackend(): Promise<OssBackend> {
   return new OssBackend({ ...rc.oss, publicBaseUrl: rc.localBaseUrl });
 }
 
-export async function getStorageBackend(shopId?: string): Promise<ImageStorageBackend> {
+export async function getStorageBackend(shopId?: string, ownerUserId?: string): Promise<ImageStorageBackend> {
+  if (shopId && ownerUserId) {
+    const owned = await prisma.shop.findFirst({
+      where: { id: shopId, userId: ownerUserId }, select: { id: true },
+    });
+    if (!owned) throw Object.assign(new Error('店铺不存在或无权访问'), { statusCode: 404 });
+  }
   const rc = await getRuntimeConfigForStorage();
   const backendType = rc.imageStorage;
 
