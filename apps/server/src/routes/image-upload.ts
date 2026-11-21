@@ -16,6 +16,7 @@ import {
 } from '../services/image-processing-input.js';
 import {
   IMAGE_PROCESSING_MAX_BYTES,
+  inspectBoundedImageBuffer,
   IMAGE_PROCESSING_MAX_PIXELS,
   loadBoundedImageSource,
 } from '../services/image-source-loader.js';
@@ -154,6 +155,14 @@ export async function imageUploadRoutes(app: FastifyInstance) {
       return reply.status(413).send({ code: 0, msg: `图片超出 ${MAX_BYTES / 1024 / 1024}MB 限制` });
     }
 
+    try {
+      if (!buf.length || !/^[A-Za-z0-9+/]+={0,2}$/.test(m[2]!)
+        || buf.toString('base64').replace(/=+$/, '') !== m[2]!.replace(/=+$/, '')) throw new Error('Invalid image encoding');
+      const metadata = await inspectBoundedImageBuffer(buf);
+      if ('image/' + metadata.format !== mime) throw new Error('Image format does not match the declared MIME');
+    } catch {
+      return reply.status(400).send({ code: 0, msg: '图片内容无效、格式不匹配或尺寸超出限制' });
+    }
     const { userId } = (request as any).user;
 
     // 检查上传限制
@@ -165,11 +174,11 @@ export async function imageUploadRoutes(app: FastifyInstance) {
     const ext = mime.split('/')[1]!.replace('jpeg', 'jpg');
     const filename = body.filename || `upload_${Date.now()}.${ext}`;
     try {
-      const backend = await getStorageBackend(body.shopId);
+      const backend = await getStorageBackend(body.shopId, userId);
       const result = await backend.uploadBuffer(buf, filename, mime, { category: 'raw', ownerId: userId });
       return reply.send({ code: 1, msg: 'ok', data: result });
     } catch (e: any) {
-      return reply.status(500).send({ code: 0, msg: `上传失败: ${e.message}` });
+      return reply.status(e.statusCode === 404 ? 404 : 500).send({ code: 0, msg: `上传失败: ${e.message}` });
     }
   });
 
@@ -203,7 +212,7 @@ export async function imageUploadRoutes(app: FastifyInstance) {
       const result = await backend.uploadBuffer(buf, safeName, mime, { category: 'announcement' });
       return reply.send({ code: 1, msg: 'ok', data: { url: result.url, filename: safeName, size: buf.length, mime } });
     } catch (e: any) {
-      return reply.status(500).send({ code: 0, msg: `上传失败: ${e.message}` });
+      return reply.status(e.statusCode === 404 ? 404 : 500).send({ code: 0, msg: `上传失败: ${e.message}` });
     }
   });
 
@@ -235,11 +244,11 @@ export async function imageUploadRoutes(app: FastifyInstance) {
       }
       const finalUrl = new URL(source.finalUrl);
       const filename = decodeURIComponent(finalUrl.pathname.split('/').pop() || '') || `img_${Date.now()}.jpg`;
-      const backend = await getStorageBackend(body.shopId);
+      const backend = await getStorageBackend(body.shopId, userId);
       const result = await backend.uploadBuffer(buf, filename, contentType || undefined, { category: 'raw', ownerId: userId });
       return reply.send({ code: 1, msg: 'ok', data: result });
     } catch (e: any) {
-      return reply.status(500).send({ code: 0, msg: `上传失败: ${e.message}` });
+      return reply.status(e.statusCode === 404 ? 404 : 500).send({ code: 0, msg: `上传失败: ${e.message}` });
     }
   });
 
@@ -255,8 +264,8 @@ export async function imageUploadRoutes(app: FastifyInstance) {
     const rateCheck = await checkUploadRateLimit(userId);
     if (!rateCheck.allowed) return reply.status(429).send({ code: 0, msg: rateCheck.reason });
     const results: Array<{ source: string; watermarked: string; uploaded?: string; error?: string }> = [];
-    const backend = body.uploadToCdn ? await getStorageBackend(body.shopId).catch((e) => {
-      throw new Error(`存储后端未配置: ${e.message}`);
+    const backend = body.uploadToCdn ? await getStorageBackend(body.shopId, userId).catch((e) => {
+      throw Object.assign(new Error(`存储后端未配置: ${e.message}`), { statusCode: e.statusCode });
     }) : null;
 
     for (let i = 0; i < body.sourceUrls.length; i++) {

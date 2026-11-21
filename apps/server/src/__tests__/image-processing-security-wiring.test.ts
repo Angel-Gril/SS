@@ -9,6 +9,8 @@ describe('image processing security wiring', () => {
     const product = readFileSync(new URL('../routes/product.ts', import.meta.url), 'utf8');
 
     expect(route).toContain('loadBoundedImageSource');
+    expect(route).toContain('getStorageBackend(body.shopId, userId)');
+    expect(product).toContain('getStorageBackend(body.shopId, userId)');
     expect(route).toContain('parseBatchResizeInput');
     expect(route).toContain('parseWatermarkBatchInput');
     expect(route).not.toContain('lookup(hostname');

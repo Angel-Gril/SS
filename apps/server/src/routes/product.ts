@@ -1004,11 +1004,11 @@ export async function productRoutes(app: FastifyInstance) {
 
     const { getStorageBackend } = await import('../services/image-storage.js');
     try {
-      const backend = await getStorageBackend(body.shopId);
+      const backend = await getStorageBackend(body.shopId, userId);
       const result = await backend.uploadBuffer(buffer, body.filename, undefined, { category: 'raw', ownerId: userId });
       return reply.send({ code: 1, msg: 'ok', data: result });
     } catch (e: any) {
-      return reply.status(500).send({ code: 0, msg: `上传失败: ${e.message}` });
+      return reply.status(e.statusCode === 404 ? 404 : 500).send({ code: 0, msg: `上传失败: ${e.message}` });
     }
   });
 
