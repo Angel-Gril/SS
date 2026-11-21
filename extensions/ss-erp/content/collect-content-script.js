@@ -2100,7 +2100,7 @@ if (Array.isArray(skuItems) && skuItems.length) {
     // 桥接那份 skuProps 常常只剩一个颜色；文档里那份带全部颜色 + 每色图，颜色更多就用它。
     skuProps: (() => {
       const bridged = (coreResult.rawSourceProduct && coreResult.rawSourceProduct.skuProps) || [];
-      const fromDocument = parse1688SkuPropsFromDocument();
+      const fromDocument = parse1688SkuPropsFromDocument(coreResult.productId);
       const colourCount = (list) => {
         const prop = (list || []).find((one) => one && /颜色|色彩/i.test(String(one.name || "")));
         return prop && Array.isArray(prop.values) ? prop.values.length : 0;
@@ -2112,7 +2112,7 @@ if (Array.isArray(skuItems) && skuItems.length) {
     // 每个 SKU 补上它自己颜色的图片（颜色名可能来自 attrs，也可能只在 label 里）。
     skuItems: (() => {
       const items = Array.isArray(coreResult.skuItems) ? coreResult.skuItems : [];
-      const fromDocument = parse1688SkuPropsFromDocument();
+      const fromDocument = parse1688SkuPropsFromDocument(coreResult.productId);
       const colourProp = (fromDocument || []).find((one) => one && /颜色|色彩/i.test(String(one.name || "")));
       if (!colourProp || !items.length) return items;
       const imageByColour = new Map();
@@ -2164,7 +2164,7 @@ if (Array.isArray(skuItems) && skuItems.length) {
   // 以「颜色维度更完整」的那份为准：未登录时 DOM 没色块，桥接那份常只剩一个颜色，
   // 而 HTML 里的 skuProps 带全部颜色 + 每色图。比较后择优。
   {
-    const fromDocument = parse1688SkuPropsFromDocument();
+    const fromDocument = parse1688SkuPropsFromDocument(productId);
     const colourCount = (list) => {
       const prop = (list || []).find((one) => one && /颜色|色彩/i.test(String(one.name || "")));
       return prop && Array.isArray(prop.values) ? prop.values.length : 0;
@@ -2523,17 +2523,17 @@ if (Array.isArray(skuItems) && skuItems.length) {
 //   "skuProps":[{"prop":"颜色","value":[{"name":"白色","imageUrl":"https://cbu01..."},...]}]
 // 未登录时页面不渲染 SKU 面板（DOM 里没有色块），但这份 JSON 仍在 HTML 里。
 // 之前只靠桥接层抓 sources，抓不到就退化成「全是白色」——这里直接扫文档兜底。
-function parse1688SkuPropsFromDocument() {
-  const texts = [];
-  try { texts.push(document.documentElement.innerHTML); } catch (_e) {}
-  try {
-    document.querySelectorAll("script").forEach((el) => {
-      const text = el.textContent || "";
-      if (text.includes("\"skuProps\"")) texts.push(text);
-    });
-  } catch (_e) {}
-  for (const text of texts) {
-    const at = String(text).indexOf("\"skuProps\":");
+function parse1688SkuPropsFromDocument(offerId) {
+  const expected = String(offerId || "");
+  const current = /\/offer\/(\d+)\.html(?:[?#]|$)/i.exec(document.location.href)?.[1];
+  if (!expected || current !== expected) return [];
+  for (const script of document.querySelectorAll("script")) {
+    const text = script.textContent || "";
+    if (text.length > 4_000_000 || !text.includes('"skuProps"')) continue;
+    const ids = new Set(Array.from(text.matchAll(/"(?:offerId|offer_id)"\s*:\s*"?(\d+)"?(?=\s*[,}])/g),
+      match => match[1]));
+    if (ids.size !== 1 || !ids.has(expected) || (text.match(/"skuProps"\s*:/g) || []).length !== 1) continue;
+    const at = text.search(/"skuProps"\s*:/);
     if (at < 0) continue;
     const start = String(text).indexOf("[", at);
     if (start < 0) continue;
@@ -2963,7 +2963,8 @@ function parse1688SkuPropsFromDocument() {
     const data = row && typeof row === "object" ? row : {};
     const attrs = normalizeSkuAttrs(pickFirstValue(data, ["attrs", "attributes", "skuAttrs", "skuAttributes", "properties", "props"]));
     const skuId = pickFirstValue(data, ["skuId", "sku_id", "skuID", "id", "specId", "spec_id", "offerSkuId", "saleSkuId"]);
-    const price = normalize1688SkuPrice(pickFirstValue(data, ["price", "salePrice", "discountPrice", "promotionPrice", "consignPrice", "retailPrice", "priceText", "priceCent"]));
+    const yuan = pickFirstValue(data, ["price", "salePrice", "discountPrice", "promotionPrice", "consignPrice", "retailPrice", "priceText"]);
+    const price = normalize1688SkuPrice(yuan) ?? normalize1688SkuPrice(data.priceCent, true);
     const stock = parseLooseNumber(pickFirstValue(data, ["stock", "stockNum", "canBookCount", "quantity", "qty", "amountOnSale", "inventory"]));
     const imageCandidates = normalizeImageValues([
       pickFirstValue(data, ["image", "imageUrl", "img", "imgUrl", "pic", "picUrl", "picture", "photo"]),
@@ -2991,13 +2992,11 @@ function parse1688SkuPropsFromDocument() {
     };
   }
 
-  function normalize1688SkuPrice(value) {
+  function normalize1688SkuPrice(value, isMinorUnit = false) {
     const parsed = parseMoneyNumber(value);
     if (parsed == null) return null;
     const text = String(value == null ? "" : value);
-    if (/cent|分/i.test(text) && parsed > 100) return roundMoney(parsed / 100);
-    if (parsed > 10000) return roundMoney(parsed / 100);
-    return roundMoney(parsed);
+    return roundMoney(isMinorUnit || /cent|分/i.test(text) ? parsed / 100 : parsed);
   }
 
   function parse1688SkuKeyAttrs(key, skuProps) {

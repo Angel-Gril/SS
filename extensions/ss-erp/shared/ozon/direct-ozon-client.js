@@ -87,6 +87,11 @@ function describeFailure({ path, status, body, error }) {
  * @returns 解析后的 JSON
  */
 async function ozonPost(path, body, options = {}) {
+  const readOnly = [
+    '/v1/description-category/tree', '/v1/description-category/attribute',
+    '/v1/description-category/attribute/values', '/v1/product/import/info',
+    '/v2/warehouse/list', '/v3/product/info/list', '/v4/product/info/attributes',
+  ].includes(path);
   const credentials = options.credentials || (await readCredentials());
   if (!credentials) throw new Error('尚未配置 Ozon 直连凭据（Client-Id / Api-Key）');
 
@@ -107,32 +112,36 @@ async function ozonPost(path, body, options = {}) {
           body: JSON.stringify(body || {}),
           signal: controller.signal,
         });
-        clearTimeout(timer);
         if (response.status === 429 && attempt < MAX_RETRY - 1) {
           await new Promise((r) => setTimeout(r, (attempt + 1) * 2000));
           continue;
         }
-        const text = await response.text().catch(() => '');
+        const text = await response.text();
         if (!response.ok) {
           throw Object.assign(new Error(describeFailure({ path, status: response.status, body: text })), {
             httpStatus: response.status,
             ozonPath: path,
+            outcome: !readOnly && (response.status === 408 || response.status >= 500) ? 'UNKNOWN_OUTCOME' : undefined,
           });
         }
         try {
-          return text ? JSON.parse(text) : {};
+          return JSON.parse(text);
         } catch {
-          throw new Error(`Ozon 返回了非 JSON 响应（${path}）：${text.slice(0, 160)}`);
+          throw new Error('Ozon 响应正文无法解析：' + path);
         }
       } catch (error) {
         clearTimeout(timer);
         if (error && error.httpStatus) throw error;              // 已带可读信息，不再包装
         lastError = error;
-        if (attempt < MAX_RETRY - 1 && !/abort/i.test(String(error && error.name))) {
+        if (readOnly && attempt < MAX_RETRY - 1 && !/abort/i.test(String(error && error.name))) {
           await new Promise((r) => setTimeout(r, (attempt + 1) * 1500));
           continue;
         }
-        throw new Error(describeFailure({ path, error }));
+        throw Object.assign(new Error(describeFailure({ path, error })), {
+          outcome: readOnly ? undefined : 'UNKNOWN_OUTCOME',
+        });
+      } finally {
+        clearTimeout(timer);
       }
     }
     throw new Error(describeFailure({ path, error: lastError }));

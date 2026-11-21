@@ -305,11 +305,6 @@ export function createDirectLanePanel({ root, make, send, getContext, status, re
   statusRow.style.whiteSpace = 'normal';
   statusRow.style.wordBreak = 'break-word';
   state.id = 'ss-erp-direct-status';
-  state.addEventListener('DOMSubtreeModified', () => { globalThis.__SSERP_STATUS_BEAT__ = Date.now(); });
-  try {
-    const beatObserver = new MutationObserver(() => { globalThis.__SSERP_STATUS_BEAT__ = Date.now(); });
-    beatObserver.observe(state, { childList: true, characterData: true, subtree: true });
-  } catch (_e) { /* 无 MutationObserver 也不影响主流程 */ }
   statusRow.append(state);
   actions.append(actionsRow, statusRow);
   actions.append(processLog);
@@ -402,32 +397,11 @@ export function createDirectLanePanel({ root, make, send, getContext, status, re
   // 第一次看到的货号记在这里，作为稳定的源身份。
   let sourceOfferBase = '';
   const sourceIdOf = (context) => String((context && (context.sourceProductId || sourceOfferBase || context.offerBase)) || '');
-  // busy 卡死自愈：异常路径没走到 busy=false 时（实测踩过），10 分钟后自动放行
-  let busySince = 0;
   const claimBusy = () => {
-    if (busy && Date.now() - busySince > 120000) busy = false;
     if (busy) return false;
     busy = true;
-    busySince = Date.now();
     return true;
   };
-  // 看门狗：长任务（生图/发布）超时或被回收时，busy 会一直挂着，按钮永久变灰，
-  // 表现就是「点什么都没反应」——之前只能靠重启浏览器。这里到点自动解锁并说明原因。
-  setInterval(() => {
-    if (!busy) return;
-    // 用「状态多久没变化」判断，而不是总时长：14 个 SKU 的发布本来就要 5 分钟以上，
-    // 按总时长会误判成卡死。
-    if (Date.now() - (globalThis.__SSERP_STATUS_BEAT__ || busySince) < 180000) return;
-    busy = false;
-    try {
-      precheck.disabled = false;
-      publishBtn.disabled = false;
-      oneClickBtn.disabled = false;
-      restockBtn.disabled = false;
-      globalThis.__SSERP_STATUS_BEAT__ = Date.now();
-      state.textContent = "上一个操作超过 3 分钟未返回，已解锁；失败请重试";
-    } catch (_e) { /* 面板可能已销毁 */ }
-  }, 5000);
   let lastPlan = null;
   let warehouses = [];
   let workspaceCache = null;
@@ -794,11 +768,10 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
   }
 
   /** 生成图落本地：重开面板/重载扩展都不丢，listing 直接复用 */
-  async function saveGeneratedImages(results) {
+  async function saveGeneratedImages(sourceId, results) {
     try {
       // 采集上下文不一定带 sourceProductId（1688 适配器只给 offerBase），
       // 之前只用 sourceProductId → 空 → 生成图一张都没存下来，重载扩展就得重新生图。
-      const sourceId = sourceIdOf(getContext());
       if (!sourceId) return;
       const urls = (results || []).filter((one) => one && one.url).map((one) => ({ goalType: one.goalType, url: one.url, at: Date.now() }));
       await chrome.storage.local.set({ ['ss-erp:direct-lane:generated:' + sourceId]: urls });
@@ -1116,8 +1089,8 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
       return value && typeof value === "object" ? value : {};
     } catch (_e) { return {}; }
   }
-  async function rememberPublished(sourceId, offerBase, splitBase) {
-    if (!sourceId || !offerBase) return;
+  async function rememberPublished(sourceId, offerBase, splitBase, offerIds) {
+    if (!sourceId || !offerBase || !offerIds.length) return;
     try {
       const all = await readPublishedSources();
       const previous = all[String(sourceId)] || {};
@@ -1129,6 +1102,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
         ? { offerBase: String(offerBase), splitBase: String(splitBase), splitBases: bases, at: new Date().toISOString() }
         : { offerBase: String(offerBase), at: new Date().toISOString() };
       if (!splitBase && bases.length) all[String(sourceId)].splitBases = bases;
+      all[String(sourceId)].offers = [...new Set([...(Array.isArray(previous.offers) ? previous.offers : []), ...offerIds])];
       await chrome.storage.local.set({ [PUBLISHED_KEY]: all });
     } catch (_e) { /* 记不上不影响上架 */ }
   }
@@ -1160,7 +1134,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
   // 之前定义在 attributesFromRules 内部，buildPlan 里调用会抛 ReferenceError，
   // 而外层 catch 是静默的 —— 表现就是「归一化没生效但也不报错」。
   const colourValueCache = new Map();
-  async function lookupColourValue(attributeId, colourWord) {
+  async function lookupColourValue(category, attributeId, colourWord) {
     const key = [category.categoryId, category.typeId, attributeId, String(colourWord || "").trim()].join("|");
     if (colourValueCache.has(key)) return colourValueCache.get(key);
     const want = String(colourWord || "").trim().toLowerCase();
@@ -1648,7 +1622,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
             // 袜子 / 帽子 / 围巾这类整款均码的商品只有这一个可用值；不映射的话
             // 4295 是必填项 → 每张卡都卡在 REQUIRED_ATTRIBUTES（实测袜子 55 款全中）。
             const sizeText = /均码|统一码|均一码|free\s*size|one\s*size/i.test(rawSize) ? 'универсальный' : rawSize;
-            const chosen = matchDictionaryValue(sizeList, sizeText) || (await lookupColourValue(sizeId, sizeText));
+            const chosen = matchDictionaryValue(sizeList, sizeText) || (await lookupColourValue(category, sizeId, sizeText));
             if (!chosen) continue;
             workspace.values.push({ attributeId: sizeId, skuKey: sku.key, value: String(chosen.value || ""), dictionaryValueIds: [chosen.id] });
             filled += 1;
@@ -1731,7 +1705,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
                 if (ownColours.length) {
         let hit = matchDictionaryValue(list, ownColours[0]) || pickDictionaryValue(list, 'fuzzy', ownColours[0], {});
         // 列表为空（限流）或没命中时，按颜色名单独查一次，拿到它自己的字典值。
-        if (!hit) hit = await lookupColourValue(colorId, ownColours[0]);
+        if (!hit) hit = await lookupColourValue(category, colorId, ownColours[0]);
                   if (hit) perSku = hit;
                 }
               replaceUnresolved(workspace, colorId);
@@ -2015,7 +1989,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
           if (hasId && isRussian) continue;
           const ru = colorsFromText(current)[0] || colorsFromText(String(row.skuKey))[0];
           if (!ru) continue;
-          const hit = await lookupColourValue(colourIdX, ru);
+          const hit = await lookupColourValue(category, colourIdX, ru);
           if (!hit) continue;
           row.value = String(hit.value || ru);
           row.dictionaryValueIds = [Number(hit.id)];
@@ -2298,7 +2272,6 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
         throw new Error(`这个货源商品已经用前缀 ${recordedList.join('/')} 上架过了（${String(hit.at || '').slice(0, 10)}）。` +
           '换前缀重发会被 Ozon 判「类似商品重复」。要改内容请用原前缀更新，要补库存请点「补库存」。');
       }
-      void rememberPublished(sourceId, currentBase, splitBase);
     }
       const merged = splitting ? plan : applyPriceInputs(plan);
       lastPlan = merged;
@@ -2325,6 +2298,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
       } else {
         state.textContent = merged.ready ? `预检通过：${merged.items.length} 条可上架` : `预检未通过：${merged.blockers.length} 个待补项`;
       }
+      return merged.ready;
     } catch (error) {
       state.textContent = String((error && error.message) || error);
       report?.(error);
@@ -2344,6 +2318,12 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
     }
   }
 
+  function confirmedOffers(poll, products) {
+    const ready = new Set(products.ready);
+    return [...new Set((poll.items || []).filter(item =>
+      ['imported', 'partial_success'].includes(item.status) && ready.has(item.offerId)).map(item => item.offerId))];
+  }
+
   async function runPublish() {
     globalThis.__SSERP_ENTER__ = 'publish@' + Date.now();
     if (!claimBusy()) { globalThis.__SSERP_BUSY_BLOCKED__ = (globalThis.__SSERP_BUSY_BLOCKED__ || 0) + 1; return; }
@@ -2352,8 +2332,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
       // 按款式拆卡：一张卡一个款式，逐卡 import/价格/库存；图片只提交一次（见 runSplitPublish）
       const splitContext = getContext() || {};
       if (Boolean(splitByStyle.checked) && styleSegments(splitContext.skus).length > 1) {
-        await runSplitPublish();
-        return;
+        return await runSplitPublish(splitContext);
       }
       const { plan } = await buildPlan();
       const merged = applyPriceInputs(plan);
@@ -2461,10 +2440,17 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
         state.textContent = `等待创建 ${products.ready.length}/${offers.length}…`;
       }
       // 5) 价格 + 库存（单步，各自一次）
-      const first = items[0] || {};
       if (products.ready.length) {
+        const recorded = confirmedOffers(poll, products);
+        if (!recorded.length) throw new Error('导入结果待核对，未提交后续价格或库存。任务号：' + imported.taskId);
+        await rememberPublished(sourceIdOf(splitContext), merged.offerBase, '', recorded);
+        products.ready = recorded;
+        products.rows = (products.rows || []).filter(item => recorded.includes(item.offerId));
         state.textContent = '提交价格…';
-        await step('price', { offers: products.ready, price: first.price, oldPrice: first.oldPrice, currency: first.currency, vat: first.vat });
+        const priced = await step('price', { prices: items.filter(item => recorded.includes(item.offerId)) });
+        const label = recorded.length === offers.length && priced.ok.length === recorded.length ? '上架完成' : '上架部分完成';
+        const priceStatus = '价格 ' + priced.ok.length + '/' + recorded.length
+          + (priced.unknown.length ? '（部分结果待核对）' : '');
         const stockCount = Number(stockInput.input.value);
         let warehouseId = Number(warehouse.value);
         if (stockCount > 0 && !(warehouseId > 0)) {
@@ -2485,11 +2471,11 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
             state.textContent = `库存重试 ${attempt}：${(stocked.failed || []).map((one) => (one.codes || [])[0]).join(',')}`;
             await new Promise((resolve) => setTimeout(resolve, 8000 * attempt));
           }
-          output.textContent = JSON.stringify({ imported, products, stocked }, null, 2).slice(0, 2500);
-          state.textContent = `上架完成：创建 ${products.ready.length}/${offers.length}，库存 ${stocked.ok.length}/${products.ready.length}`;
+          output.textContent = JSON.stringify({ imported, products, priced, stocked }, null, 2).slice(0, 2500);
+          state.textContent = `${label}：创建 ${products.ready.length}/${offers.length}，${priceStatus}，库存 ${stocked.ok.length}/${products.ready.length}`;
         } else {
-          output.textContent = JSON.stringify({ imported, products }, null, 2).slice(0, 2000);
-          state.textContent = `上架完成：创建 ${products.ready.length}/${offers.length}（未设库存：仓库不可用）`;
+          output.textContent = JSON.stringify({ imported, products, priced }, null, 2).slice(0, 2000);
+          state.textContent = `${label}：创建 ${products.ready.length}/${offers.length}，${priceStatus}（未设库存）`;
         }
       } else {
         output.textContent = JSON.stringify({ imported, poll }, null, 2).slice(0, 2000);
@@ -2516,7 +2502,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
    *      每张卡单独 import，一张卡失败不影响其余 54 张，进度也能逐卡显示。
    *   3. 结果落 __SSERP_SPLIT_RESULT__，失败卡片带错误码，便于定点重发。
    */
-  async function runSplitPublish() {
+  async function runSplitPublish(context) {
     const { merged, cards } = await buildSplitPlans();
     lastPlan = merged;
     renderTable(merged);
@@ -2599,7 +2585,8 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
         let retry = false;
       try {
         const imported = await step('import', { items: importItems });
-        if (!imported || !imported.taskId) throw new Error('Ozon 没有返回 task_id');
+        if (!imported || !imported.taskId) throw new Error('Ozon 导入结果待核对，未返回任务号');
+        record.taskId = imported.taskId;
         let poll = { done: false, items: [] };
         for (let i = 0; i < 20 && !poll.done; i += 1) {
           await new Promise((resolve) => setTimeout(resolve, 4000));
@@ -2613,8 +2600,11 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
           products = await step('products', { offers });
           if (!(products.pending || []).length) break;
         }
-        record.created = products.ready || [];
-        record.rows = products.rows || [];
+        record.created = confirmedOffers(poll, products);
+        record.rows = (products.rows || []).filter(item => record.created.includes(item.offerId));
+        if (record.created.length) {
+          await rememberPublished(sourceIdOf(context), merged.offerBase, merged.offerBase, record.created);
+        }
         if (!record.created.length) {
           record.error = 'NOT_CREATED';
         } else if (card.update) {
@@ -2622,17 +2612,12 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
           record.price = 'kept';
           record.stock = 'kept';
         } else {
-          // 价格：import 已经带了价，这里再发一次是为了「已经建好但导入时价格没落库」的情况。
-          // 新建卡在审核前会回 updated:false，所以要退避重试，不是失败。
-          let priced = { ok: [], failed: [] };
-          for (let attempt = 1; attempt <= 3; attempt += 1) {
-            priced = await step('price', {
-              offers: record.created, price: importItems[0].price, oldPrice: importItems[0].oldPrice,
-              currency: importItems[0].currency, vat: importItems[0].vat,
-            }).catch((error) => ({ ok: [], failed: [], error: String((error && error.message) || error) }));
-            if (priced.error || (priced.ok || []).length) break;
-            await new Promise((resolve) => setTimeout(resolve, 5000 * attempt));
-          }
+          const prices = importItems.filter(item => record.created.includes(item.offerId));
+          const priced = await step('price', { prices }).catch(error => ({
+            ok: [], failed: [], unknown: prices.map(item => item.offerId),
+            error: String(error?.message || error),
+          }));
+          record.priceUnknown = priced.unknown;
           record.price = priced && priced.error ? priced.error : `${(priced.ok || []).length}/${record.created.length}`;
           record.priceErrors = [...new Set((priced.failed || []).flatMap((one) => one.codes || []))];
           if (stockCount > 0 && warehouseId > 0) {
@@ -2651,7 +2636,8 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
         }
       } catch (error) {
         const message = String((error && error.message) || error);
-        retry = attempt < 3 && /periodic_limit_exceeded|TOO_MANY_REQUESTS|HTTP 429|超时|连接失败/i.test(message);
+        retry = !error?.outcome && !record.taskId && attempt < 3
+          && /periodic_limit_exceeded|TOO_MANY_REQUESTS|HTTP 429/i.test(message);
         if (retry) {
           state.textContent = `拆卡 ${index + 1}/${cards.length}：限流，等 ${20 * attempt}s 重发（${attempt}/3）`;
           await new Promise((resolve) => setTimeout(resolve, 20000 * attempt));
@@ -2708,7 +2694,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
       total: cards.length, created: createdCount, updated: updatedDone, stocked: stockedCount, skipped: skipped.length,
       offerBase: merged.offerBase,
       failed: failed.map((one) => ({ cardBase: one.cardBase, segment: one.segment, error: one.error, importErrors: one.importErrors, status: one.importStatus })),
-      cards: results.map((one) => ({ cardBase: one.cardBase, segment: one.segment, created: one.created, stock: one.stock, price: one.price })),
+      cards: results.map((one) => ({ cardBase: one.cardBase, segment: one.segment, created: one.created, stock: one.stock, price: one.price, priceUnknown: one.priceUnknown })),
     };
     output.textContent = JSON.stringify(globalThis.__SSERP_SPLIT_RESULT__, null, 1).slice(0, 4000);
     state.textContent = `拆卡上架完成：${createdCount}/${cards.length} 张卡已创建`
@@ -2719,151 +2705,154 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
     onPublished?.({ split: true, total: cards.length, created: createdCount, results });
   }
 
+  async function runVisionDescription() {
+    // 视觉在跑时先锁住下游：提示词/生图都依赖视觉报告，用户连点只会得到「先点视觉描述」。
+    const lockedButtons = [promptPlanBtn, genImageBtn, genAllBtn];
+    for (const button of lockedButtons) button.disabled = true;
+    try {
+      const context = getContext();
+      if (!context || !context.offerBase) throw new Error('请先采集来源商品');
+      // 先给状态反馈：以前拿配置就卡住时，界面连「正在看图」都不显示，像点了没反应。
+      state.textContent = '读取 AI 配置…';
+      // 配置读取也要有上限：storage/SW 异常时不能把整条视觉流程拖死。
+      const cfg = await Promise.race([
+        readTitleAiConfig(),
+        new Promise((_resolve) => setTimeout(() => _resolve(null), 15000)),
+      ]);
+      if (!cfg) throw new Error('先在上面填 AI key（视觉描述和标题用同一把）');
+      // 按精铺的入参形态准备：SKU 表（带中文字段）+ 官方属性 + 类目名
+      const skus = (context.skus || []).map((sku) => {
+        const parsed = parseVariantSpecs([{ label: sku.label }]);
+        return { label: sku.label, color: parsed.colorsZh[0] || '', size: parsed.sizes[0] || '' };
+      });
+      // 把类目 schema 的属性清单交给视觉模型：报告里才会有「属性观察」，
+      // 之后可以用它填补规则没覆盖到的必填项（例如性别）。与具体商品无关。
+      let fields = [];
+      try {
+        const typedCatId = Number(catIdInput.value) || 0;
+        const typedTypeId = Number(typeIdInput.value) || 0;
+        const vCategory = (typedCatId > 0 && typedTypeId > 0)
+          ? { categoryId: typedCatId, typeId: typedTypeId, typeName: (context.category && context.category.typeName) || '' }
+          : ((context.category && context.category.categoryId)
+            ? context.category
+            : await readCachedCategory(String(context.sourceProductId || context.offerBase)));
+        if (vCategory) {
+          const schema = await send('ss-erp:direct-ozon-attributes', { categoryId: vCategory.categoryId, typeId: vCategory.typeId });
+          // 必填字段优先：视觉一次只看十来项，排在后面的必填项（例如性别）会被截掉。与商品无关。
+          const allFields = (schema && schema.fields ? schema.fields : []).filter((field) => field && field.name);
+          const isRequired = (field) => Boolean(field.required || field.isRequired || field.is_required);
+          const orderedFields = allFields.filter(isRequired).concat(allFields.filter((field) => !isRequired(field)));
+          fields = orderedFields.slice(0, 12)
+            .map((field) => ({ name: field.name, description: field.description || '', options: field.options || [] }));
+        }
+      } catch (_error) { /* 没有字段也能跑，只是不做属性观察 */ }
+      try { globalThis.__SSERP_VISION_DEBUG__ = { typedCatId: Number(catIdInput.value) || 0, typedTypeId: Number(typeIdInput.value) || 0, fieldCount: fields.length, names: fields.slice(0, 5).map((f) => f.name) }; } catch (_e) {}
+      state.textContent = `正在看图（${cfg.model}）…`;
+      const result = await describeProductWithAi({
+        baseUrl: cfg.baseUrl,
+        apiKey: cfg.apiKey,
+        model: 'qwen3.8-flash',
+        imageUrls: context.images || [],
+        product: { title: context.sourceTitle || '', skus },
+        fields,
+        categoryTitle: (context.category && context.category.typeName) || '',
+      });
+      if (sourceIdOf(context) !== sourceIdOf(getContext())) return;
+      lastVisionReport = result.report || null;
+      // 纯文本摘要永远有：JSON 解析失败时它仍能提供颜色等关键信息，
+      // 所以颜色兜底也要看它，而不是只依赖结构化报告。
+      lastVisionText = String(result.summary || "");
+      output.textContent = JSON.stringify(result, null, 2).slice(0, 2000);
+      state.textContent = `视觉描述：${result.summary.slice(0, 120)}`;
+    } catch (error) {
+      state.textContent = `视觉描述失败：${String((error && error.message) || error).slice(0, 160)}`;
+      throw error;
+    } finally {
+      for (const button of lockedButtons) button.disabled = false;
+    }
+  }
   describeBtn.addEventListener('click', (event) => {
     if (!SS_ERP_TRUST_GATE.ok(event, event.currentTarget || event.target)) return;
-    void (async () => {
-      // 视觉在跑时先锁住下游：提示词/生图都依赖视觉报告，用户连点只会得到「先点视觉描述」。
-      const lockedButtons = [promptPlanBtn, genImageBtn, genAllBtn];
-      for (const button of lockedButtons) button.disabled = true;
-      try {
-        const context = getContext();
-        if (!context || !context.offerBase) throw new Error('请先采集来源商品');
-        // 先给状态反馈：以前拿配置就卡住时，界面连「正在看图」都不显示，像点了没反应。
-        state.textContent = '读取 AI 配置…';
-        // 配置读取也要有上限：storage/SW 异常时不能把整条视觉流程拖死。
-        const cfg = await Promise.race([
-          readTitleAiConfig(),
-          new Promise((_resolve) => setTimeout(() => _resolve(null), 15000)),
-        ]);
-        if (!cfg) throw new Error('先在上面填 AI key（视觉描述和标题用同一把）');
-        // 按精铺的入参形态准备：SKU 表（带中文字段）+ 官方属性 + 类目名
-        const skus = (context.skus || []).map((sku) => {
-          const parsed = parseVariantSpecs([{ label: sku.label }]);
-          return { label: sku.label, color: parsed.colorsZh[0] || '', size: parsed.sizes[0] || '' };
-        });
-        // 把类目 schema 的属性清单交给视觉模型：报告里才会有「属性观察」，
-        // 之后可以用它填补规则没覆盖到的必填项（例如性别）。与具体商品无关。
-        let fields = [];
-        try {
-          const typedCatId = Number(catIdInput.value) || 0;
-          const typedTypeId = Number(typeIdInput.value) || 0;
-          const vCategory = (typedCatId > 0 && typedTypeId > 0)
-            ? { categoryId: typedCatId, typeId: typedTypeId, typeName: (context.category && context.category.typeName) || '' }
-            : ((context.category && context.category.categoryId)
-              ? context.category
-              : await readCachedCategory(String(context.sourceProductId || context.offerBase)));
-          if (vCategory) {
-            const schema = await send('ss-erp:direct-ozon-attributes', { categoryId: vCategory.categoryId, typeId: vCategory.typeId });
-            // 必填字段优先：视觉一次只看十来项，排在后面的必填项（例如性别）会被截掉。与商品无关。
-            const allFields = (schema && schema.fields ? schema.fields : []).filter((field) => field && field.name);
-            const isRequired = (field) => Boolean(field.required || field.isRequired || field.is_required);
-            const orderedFields = allFields.filter(isRequired).concat(allFields.filter((field) => !isRequired(field)));
-            fields = orderedFields.slice(0, 12)
-              .map((field) => ({ name: field.name, description: field.description || '', options: field.options || [] }));
-          }
-        } catch (_error) { /* 没有字段也能跑，只是不做属性观察 */ }
-        try { globalThis.__SSERP_VISION_DEBUG__ = { typedCatId: Number(catIdInput.value) || 0, typedTypeId: Number(typeIdInput.value) || 0, fieldCount: fields.length, names: fields.slice(0, 5).map((f) => f.name) }; } catch (_e) {}
-        state.textContent = `正在看图（${cfg.model}）…`;
-        const result = await describeProductWithAi({
-          baseUrl: cfg.baseUrl,
-          apiKey: cfg.apiKey,
-          model: 'qwen3.8-flash',
-          imageUrls: context.images || [],
-          product: { title: context.sourceTitle || '', skus },
-          fields,
-          categoryTitle: (context.category && context.category.typeName) || '',
-        });
-        lastVisionReport = result.report || null;
-        // 纯文本摘要永远有：JSON 解析失败时它仍能提供颜色等关键信息，
-        // 所以颜色兜底也要看它，而不是只依赖结构化报告。
-        lastVisionText = String(result.summary || "");
-        output.textContent = JSON.stringify(result, null, 2).slice(0, 2000);
-            for (const button of lockedButtons) button.disabled = false;
-        state.textContent = `视觉描述：${result.summary.slice(0, 120)}`;
-      } catch (error) {
-        state.textContent = `视觉描述失败：${String((error && error.message) || error).slice(0, 160)}`;
-        report?.(error);
-      }
-          for (const button of lockedButtons) button.disabled = false;
-          for (const button of [promptPlanBtn, genImageBtn, genAllBtn]) button.disabled = false;
-    })();
+    void runVisionDescription().catch(error => report?.(error));
   });
 
+  async function runImagePromptPlan() {
+    try {
+// 视觉是增强项：模型偶发不返回时，规则版提示词照样能出图（标题/属性/参考图都在），
+// 不能因为一次视觉失败就把整条上架链堵死。
+if (!lastVisionReport) {
+  state.textContent = '视觉报告缺失，按规则生成提示词';
+  logLine('视觉报告缺失，按规则生成提示词', 'warn');
+}
+      const cfg = await readTitleAiConfig();
+      if (!cfg) throw new Error('先在上面填 AI key');
+      const context = getContext();
+      const skus = (context.skus || []).map((sku, index) => {
+        const parsed = parseVariantSpecs([{ label: sku.label }]);
+        return { rowIndex: index + 1, skuLabel: sku.label, key: sku.key, label: sku.label, imageUrl: sku.imageUrl, specs: { color_name_cn: parsed.colorsZh[0] || '', size_name_cn: parsed.sizes[0] || '' } };
+      });
+      const rawData = {
+// 规划不需要每个 SKU：14 个 SKU 的矩阵会把提示词撑大，模型要 300 秒以上。
+// 取前 8 个足够表达颜色/尺码维度。
+sku_matrix: skus.slice(0, 8),
+        sourceTitle: context.sourceTitle || '',
+        images: (context.images || []).length,
+      };
+      state.textContent = `规划图片提示词（${cfg.model}）…`;
+      // 规则版提示词（与精铺/知了一致）：纯函数、零模型调用，瞬时返回。
+      // 之前用 AI 规划，14 个 SKU 时要 300 秒以上，而参考实现根本不需要模型。
+      const mediaList = (context.images || []).map((url, index) => ({
+        refId: "img" + (index + 1),
+        url: String(url || ""),
+        sourceType: index === 0 ? "main" : "detail",
+        visualRole: index === 0 ? "front" : "",
+      }));
+      const rulePlan = buildDirectPromptPlan({
+        product: {
+          title: String(titleInput.value || context.sourceTitle || "").trim(),
+          attributes: ((lastWorkspaceForPlan && lastWorkspaceForPlan.values) || []).map((row) => {
+            const field = ((lastWorkspaceForPlan && lastWorkspaceForPlan.fields) || []).find((f) => Number(f.attributeId || f.id) === Number(row.attributeId));
+            return { name: field ? String(field.name || "") : "", value: String(row.value || "") };
+          }).filter((one) => one.name && one.value),
+        },
+        media: mediaList,
+        skus: skus.map((sku) => ({ key: sku.key, label: sku.label, imageUrl: sku.imageUrl || "" })),
+        perSkuCount: 8,
+      });
+      // 结构映射：规则版是 sharedSlots/perSku，面板消费 sharedGalleryPlans/skuHeroPlans。
+      const result = {
+        plan: {
+          ...rulePlan,
+          // 实测模块导出的是 sharedGallery（不是 sharedSlots），两者都兼容
+  sharedGalleryPlans: rulePlan.sharedGallery || rulePlan.sharedSlots || [],
+          skuHeroPlans: (rulePlan.perSku || []).flatMap((one) => one.slots || []),
+        },
+        parsed: rulePlan,
+      };
+      lastPromptPlan = result.plan;
+      const slots = (result.plan.sharedGalleryPlans || []).map((slot) => ({
+        slotId: slot.slotId, goal: slot.goalType,
+        sellingPoint: String(slot.sellingPoint || '').slice(0, 60),
+        prompt: String(slot.prompt || '').slice(0, 120),
+      }));
+      output.textContent = JSON.stringify({ parsed: result.parsed, heroes: (result.plan.skuHeroPlans || []).length, slots }, null, 2).slice(0, 3000);
+      const imagePlan = computeImagePlan(getContext());
+    state.textContent = `图片计划：${imagePlan.gallery} 张详情 + ${imagePlan.heroes} 张颜色主图（共 ${imagePlan.total} 张，${imagePlan.colourCount} 个颜色）`;
+    } catch (error) {
+      state.textContent = `提示词规划失败：${String((error && error.message) || error).slice(0, 180)}`;
+      throw error;
+    }
+  }
   promptPlanBtn.addEventListener('click', (event) => {
     if (!SS_ERP_TRUST_GATE.ok(event, event.currentTarget || event.target)) return;
-    void (async () => {
-      try {
-  // 视觉是增强项：模型偶发不返回时，规则版提示词照样能出图（标题/属性/参考图都在），
-  // 不能因为一次视觉失败就把整条上架链堵死。
-  if (!lastVisionReport) {
-    state.textContent = '视觉报告缺失，按规则生成提示词';
-    logLine('视觉报告缺失，按规则生成提示词', 'warn');
-  }
-        const cfg = await readTitleAiConfig();
-        if (!cfg) throw new Error('先在上面填 AI key');
-        const context = getContext();
-        const skus = (context.skus || []).map((sku, index) => {
-          const parsed = parseVariantSpecs([{ label: sku.label }]);
-          return { rowIndex: index + 1, skuLabel: sku.label, specs: { color_name_cn: parsed.colorsZh[0] || '', size_name_cn: parsed.sizes[0] || '' } };
-        });
-        const rawData = {
-  // 规划不需要每个 SKU：14 个 SKU 的矩阵会把提示词撑大，模型要 300 秒以上。
-  // 取前 8 个足够表达颜色/尺码维度。
-  sku_matrix: skus.slice(0, 8),
-          sourceTitle: context.sourceTitle || '',
-          images: (context.images || []).length,
-        };
-        state.textContent = `规划图片提示词（${cfg.model}）…`;
-        // 规则版提示词（与精铺/知了一致）：纯函数、零模型调用，瞬时返回。
-        // 之前用 AI 规划，14 个 SKU 时要 300 秒以上，而参考实现根本不需要模型。
-        const mediaList = (context.images || []).map((url, index) => ({
-          refId: "img" + (index + 1),
-          url: String(url || ""),
-          sourceType: index === 0 ? "main" : "detail",
-          visualRole: index === 0 ? "front" : "",
-        }));
-        const rulePlan = buildDirectPromptPlan({
-          product: {
-            title: String(titleInput.value || context.sourceTitle || "").trim(),
-            attributes: ((lastWorkspaceForPlan && lastWorkspaceForPlan.values) || []).map((row) => {
-              const field = ((lastWorkspaceForPlan && lastWorkspaceForPlan.fields) || []).find((f) => Number(f.attributeId || f.id) === Number(row.attributeId));
-              return { name: field ? String(field.name || "") : "", value: String(row.value || "") };
-            }).filter((one) => one.name && one.value),
-          },
-          media: mediaList,
-          skus: skus.map((sku) => ({ key: sku.key, label: sku.label, imageUrl: sku.imageUrl || "" })),
-          perSkuCount: 8,
-        });
-        // 结构映射：规则版是 sharedSlots/perSku，面板消费 sharedGalleryPlans/skuHeroPlans。
-        const result = {
-          plan: {
-            ...rulePlan,
-            // 实测模块导出的是 sharedGallery（不是 sharedSlots），两者都兼容
-    sharedGalleryPlans: rulePlan.sharedGallery || rulePlan.sharedSlots || [],
-            skuHeroPlans: (rulePlan.perSku || []).flatMap((one) => one.slots || []),
-          },
-          parsed: rulePlan,
-        };
-        lastPromptPlan = result.plan;
-        const slots = (result.plan.sharedGalleryPlans || []).map((slot) => ({
-          slotId: slot.slotId, goal: slot.goalType,
-          sellingPoint: String(slot.sellingPoint || '').slice(0, 60),
-          prompt: String(slot.prompt || '').slice(0, 120),
-        }));
-        output.textContent = JSON.stringify({ parsed: result.parsed, heroes: (result.plan.skuHeroPlans || []).length, slots }, null, 2).slice(0, 3000);
-        const imagePlan = computeImagePlan(getContext());
-      state.textContent = `图片计划：${imagePlan.gallery} 张详情 + ${imagePlan.heroes} 张颜色主图（共 ${imagePlan.total} 张，${imagePlan.colourCount} 个颜色）`;
-      } catch (error) {
-        state.textContent = `提示词规划失败：${String((error && error.message) || error).slice(0, 180)}`;
-        report?.(error);
-      }
-    })();
+    void runImagePromptPlan().catch(error => report?.(error));
   });
 
   /** 按 PromptPlan 出图：hero + 7 个详情槽位，limit 控制本轮张数 */
   async function runPlanImages(limit) {
     if (!lastPromptPlan) throw new Error('先点「生成图片提示词」');
     const context = getContext();
+    const sourceId = sourceIdOf(context);
     const slots = [];
     const hero = (lastPromptPlan.skuHeroPlans || [])[0];
     if (hero && hero.prompt) slots.push({ goalType: 'sku_hero', prompt: hero.prompt });
@@ -2873,35 +2862,34 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
     if (!slots.length) throw new Error('计划里没有可用提示词');
   const chosen = slots.slice(0, Math.max(1, limit));
     const results = [];
-    lastImageResults = results;   // 增量保存：中途失败也能把已成功的图回灌 listing
     for (let index = 0; index < chosen.length; index += 1) {
+      if (sourceIdOf(getContext()) !== sourceId) break;
       const slot = chosen[index];
       state.textContent = `生图 ${index + 1}/${chosen.length}：${slot.goalType}（约 30–60 秒）…`;
       let record = null;
-      // 单张失败不拖垮整批：503（渠道占满）退 6 秒再试一次，仍失败就记下来继续
-      for (let attempt = 1; attempt <= 2; attempt += 1) {
-        try {
-          const result = await send('ss-erp:direct-image-generate', {
-            prompt: slot.prompt,
-            // 采集到的原图作参考，保持同款同色（精铺的 referenceSelection 思路）
-            inputImageUrls: (context.images || []).slice(0, 3),
-            timeoutMs: 180000,
-          });
-          const url = result && (result.url || result.imageUrl || (result.urls && result.urls[0]));
-          record = { index: index + 1, goalType: slot.goalType, url: url || null, elapsedMs: result && result.elapsedMs };
-          break;
-        } catch (error) {
-          const message = String((error && error.message) || error).slice(0, 160);
-          const retryable = /503|502|504|timeout|超时/i.test(message);
-          if (attempt === 1 && retryable) { await new Promise((r) => setTimeout(r, 6000)); continue; }
-          record = { index: index + 1, goalType: slot.goalType, url: null, error: message };
+      try {
+        const result = await send('ss-erp:direct-image-generate', {
+          prompt: slot.prompt,
+          inputImageUrls: (context.images || []).slice(0, 3),
+          timeoutMs: 180000,
+        });
+        const url = result?.url || result?.imageUrl || result?.urls?.[0];
+        record = { index: index + 1, goalType: slot.goalType, url: url || null, elapsedMs: result?.elapsedMs };
+      } catch (error) {
+        const message = String(error?.message || error).slice(0, 160);
+        if (error?.outcome === 'UNKNOWN_OUTCOME' || /HTTP (?:502|503|504)|超时|timeout/i.test(message)) {
+          state.textContent = '生图请求结果待核对，请勿重复提交：' + message;
+          throw Object.assign(new Error(state.textContent), { outcome: 'UNKNOWN_OUTCOME' });
         }
+        record = { index: index + 1, goalType: slot.goalType, url: null, error: message };
       }
       results.push(record);
+      await saveGeneratedImages(sourceId, results);
+      if (sourceIdOf(getContext()) !== sourceId) break;
       lastImageResults = results.slice();
-      void saveGeneratedImages(results);
       output.textContent = JSON.stringify(results, null, 1).slice(0, 3000);
     }
+    if (sourceIdOf(getContext()) !== sourceId) return results;
     const ok = results.filter((one) => one && one.url).length;
     state.textContent = `生图完成：${ok}/${results.length} 张`;
     return results;
@@ -2944,6 +2932,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
     const planned = computeImagePlan(getContext());
     const limit = Math.min(colours.length, planned.heroes);
     const context = getContext();
+    const sourceId = sourceIdOf(context);
     // 每个颜色自己的 1688 原图：作为该颜色主图的参考图。
     // 之前四种颜色共用同一组参考图，模型画出来的四张几乎一样，
     // 结果 Ozon 上三个颜色共用一张首图（实测只有 коричневый 不同）。
@@ -2955,14 +2944,14 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
       }
     }
     let generated = 0;
-    for (let index = 0; index < limit; index += 1) {
+    for (let index = 0; index < limit && sourceIdOf(getContext()) === sourceId; index += 1) {
       const colour = colours[index];
       if (colourHeroMap.has(colour)) { generated += 1; continue; }
       state.textContent = `颜色主图 ${index + 1}/${limit}：${colour}…`;
       const prompt = [
-        "Studio product photograph of a woman wearing a long-sleeve half-turtleneck knit top.",
-        `The garment colour is exactly ${colour} and it must dominate the frame - a viewer must read the colour as ${colour} at a glance.`,
-        "Full front view, plain light background, garment occupying 70-80% of the frame, no text, no watermark.",
+        "Studio product photograph of the exact product in the reference image. Preserve the shape, material, details, and variant.",
+        `Use the selected variant colour (${colour}) for the product, preserving its other details.`,
+        "Full product view on a plain light background, product occupying 70-80% of the frame, no text, no watermark.",
       ].join(" ");
       const ownRef = refByColour.get(colour);
       const refs = ownRef ? [ownRef] : (context.images || []).slice(0, 2);
@@ -2973,7 +2962,7 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
           timeoutMs: 180000,
         });
         const url = result && (result.url || result.imageUrl || (result.urls && result.urls[0]));
-        if (url) { colourHeroMap.set(colour, url); generated += 1; }
+        if (url && sourceIdOf(getContext()) === sourceId) { colourHeroMap.set(colour, url); generated += 1; }
       } catch (_error) { /* 单色失败不拖垮整批 */ }
     }
     globalThis.__SSERP_COLOUR_HEROES__ = Object.fromEntries(colourHeroMap);
@@ -3061,56 +3050,37 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
     })();
   });
 
-  // 一键上架：顺序点击现有按钮并等待状态推进，任一环节失败立即停止。
+  // 人工点击启动流程，各阶段直接调用同一个业务函数。
   async function runOneClick() {
-    // 不能用 claimBusy：本函数依次点击预检/上架，它们各自也会 claimBusy，
-    // 一开始就占用会让后续步骤直接被拒（实测停在第 3 步后空等）。
-    if (oneClickBtn.disabled) return;
+    if (oneClickBtn.disabled || busy) return;
     oneClickBtn.disabled = true;
-    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    const step = async (button, done, failure, label, maxSeconds) => {
-      state.textContent = label;
-      button.click();
-      for (let elapsed = 0; elapsed < maxSeconds; elapsed += 2) {
-        await wait(2000);
-        const text = String(state.textContent || "");
-        if (failure && failure.test(text)) throw new Error(text);
-        if (done.test(text)) return;
-      }
-      throw new Error(label + " 超时");
+    const sourceId = sourceIdOf(getContext());
+    const assertSameSource = () => {
+      if (!sourceId || sourceIdOf(getContext()) !== sourceId) throw new Error('来源商品已切换，请重新开始');
     };
     try {
-      // 视觉是增强项，不是必须项：模型偶发不返回时不能把整条链卡死，
-      // 属性有颜色/性别/标题兜底，缺了视觉仍然能出单。
+      assertSameSource();
       try {
-        await step(describeBtn, /视觉描述：/, /失败/, "1/5 视觉分析…", 150);
-      } catch (visionError) {
-        logLine("视觉分析未返回，按规则继续：" + String((visionError && visionError.message) || visionError).slice(0, 60), "warn");
+        await runVisionDescription();
+      } catch (error) {
+        if (error?.outcome === 'UNKNOWN_OUTCOME') throw error;
+        logLine("视觉分析未返回，按规则继续：" + String(error?.message || error).slice(0, 60), "warn");
       }
-      await step(promptPlanBtn, /图片计划：|图片提示词：/, /失败/, "2/5 生成提示词…", 120);
-      await step(genAllBtn, /生图完成/, /失败/, "3/5 生成图片…", 900);
-      // 标题必须按当前商品重算：输入框的值会跨商品保留，
-      // 之前长裙沿用了上一件短裙的标题（Юбка … короткая）。
-      try {
-        state.textContent = "3.6/5 刷新标题…";
-        // 不再点 AI 生成：规则版标题更稳（见 buildPlan 的规则优先逻辑）。
-        await wait(1200);
-      } catch (_e) { /* 刷不出来就用手里的标题 */ }
-      await step(precheck, /预检通过/, /预检未通过|失败/, "4/5 预检…", 300);
-      // 颜色主图必须在预检之后：预检才建出 workspace（颜色已归一化），
-      // 之前放在生图之后跑，lastWorkspaceForPlan 还是空的，整步被静默跳过。
-      // 多色商品先补每个颜色的主图，否则所有变体显示同一张（买家看到的都是灰的）。
-      state.textContent = "3.5/5 颜色主图…";
-      try {
-        const colourRun = await runColourHeroes();
-        if (colourRun && colourRun.generated) logLine(`颜色主图：${colourRun.generated}/${colourRun.colours} 个颜色`, "ok");
-      } catch (_error) { /* 颜色主图失败不阻断上架 */ }
-      await step(publishBtn, /上架完成/, /失败|补齐/, "5/5 上架…", 1200);
+      assertSameSource();
+      await runImagePromptPlan();
+      assertSameSource();
+      await runPlanImages(computeImagePlan(getContext()).gallery + 1);
+      assertSameSource();
+      if (!await runPrecheck()) return;
+      assertSameSource();
+      const colourRun = await runColourHeroes();
+      if (colourRun?.generated) logLine(`颜色主图：${colourRun.generated}/${colourRun.colours} 个颜色`, "ok");
+      assertSameSource();
+      await runPublish();
     } catch (error) {
-      state.textContent = "一键上架中断：" + String((error && error.message) || error).slice(0, 120);
+      state.textContent = "一键上架中断：" + String(error?.message || error).slice(0, 120);
     } finally {
       oneClickBtn.disabled = false;
-      busy = false;
     }
   }
   oneClickBtn.addEventListener('click', (event) => {
@@ -3277,26 +3247,39 @@ let lastWorkspaceForPlan = null;   // 规则版提示词要读已填属性
     aiModel.value = cfg.model;
     aiStatus.textContent = `AI 已配置：${cfg.model}`;
   })();
-  // 生成图 + 款式主图回填：之前生成过就直接用于 listing（等上下文就绪，最多 15 秒）
-  void (async () => {
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      const context = getContext();
-      const sourceId = sourceIdOf(context);
-      if (!sourceId) continue;
-      const stored = await loadGeneratedImages(sourceId);
-      const heroes = await loadStyleHeroes(sourceId);
-      const titles = await loadStyleTitles(sourceId);
-      if (!Number(catIdInput.value) && !Number(typeIdInput.value)) {
-        const cached = await readCachedCategory(sourceId);
-        if (cached) { catIdInput.value = String(cached.categoryId); typeIdInput.value = String(cached.typeId); }
-      }
-      if (!stored.length && !heroes.size && !titles.size) return;
-      lastImageResults = stored.map((one) => ({ goalType: one.goalType, url: one.url }));
-      state.textContent = `已载入 ${stored.length} 张生成图 / ${heroes.size} 张款式主图 / ${titles.size} 条款式标题`;
-      return;
+  let panelSourceId = '';
+  async function resetForSource() {
+    const current = sourceIdOf(getContext());
+    if (panelSourceId === current) return;
+    panelSourceId = current;
+    sourceOfferBase = '';
+    lastPlan = null;
+    workspaceCache = null;
+    lastWorkspaceForPlan = null;
+    lastVisionReport = null;
+    lastVisionText = '';
+    lastPromptPlan = null;
+    lastImageResults = [];
+    colourHeroMap.clear();
+    styleHeroMap.clear();
+    styleTitleMap.clear();
+    priceInputs.clear();
+    titleInput.value = '';
+    offerBaseInput.value = '';
+    catIdInput.value = '';
+    typeIdInput.value = '';
+    output.textContent = '';
+    table.replaceChildren();
+    if (!current) return;
+    const [stored, cached] = await Promise.all([loadGeneratedImages(current), readCachedCategory(current)]);
+    if (panelSourceId !== current || sourceIdOf(getContext()) !== current) return;
+    if (!lastImageResults.length) lastImageResults = stored;
+    if (cached && !catIdInput.value && !typeIdInput.value) {
+      catIdInput.value = String(cached.categoryId);
+      typeIdInput.value = String(cached.typeId);
     }
-  })();
+  }
+  void resetForSource();
 
-  return { panel, refresh: () => loadWarehouses(), lastPlan: () => lastPlan };
+  return { panel, refresh: () => loadWarehouses(), lastPlan: () => lastPlan, resetForSource };
 }

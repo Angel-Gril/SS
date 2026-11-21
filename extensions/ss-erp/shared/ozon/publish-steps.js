@@ -106,23 +106,33 @@
         };
       }
       case 'price': {
-        if (!offers.length) throw new Error('缺少 offers');
-        const price = String(input.price || '');
-        const oldPrice = String(input.oldPrice || '');
-        const response = await ozon().ozonPost('/v1/product/import/prices', {
-          prices: offers.map((offer_id) => ({
-            offer_id, price, old_price: oldPrice, currency_code: String(input.currency || 'CNY'), vat: String(input.vat || '0'),
-          })),
-        });
-        const rows = asArray(response && response.result);
-        return {
-          action,
-          ok: rows.filter((row) => row && row.updated).map((row) => String(row.offer_id)),
-          failed: rows.filter((row) => row && !row.updated).map((row) => ({
-            offerId: String(row.offer_id || ''),
-            codes: asArray(row.errors).map((e) => String((e && e.code) || '')).filter(Boolean),
-          })),
-        };
+        const prices = new Map();
+        for (const row of asArray(input.prices)) {
+          const offerId = String(row?.offerId || '').trim();
+          const price = String(row?.price ?? '').trim();
+          const oldPrice = String(row?.oldPrice ?? '').trim();
+          const currency = String(row?.currency || 'CNY').trim().toUpperCase();
+          const vat = String(row?.vat ?? '0').trim();
+          if (!offerId || prices.has(offerId) || !/^\d+(?:\.\d+)?$/.test(price)
+            || !Number.isFinite(Number(price)) || Number(price) <= 0 || !/^[A-Z]{3}$/.test(currency)
+            || (oldPrice && (!/^\d+(?:\.\d+)?$/.test(oldPrice) || !Number.isFinite(Number(oldPrice))))
+            || !/^\d+(?:\.\d+)?$/.test(vat)) {
+            throw new Error('货号、价格、币种或税率无效');
+          }
+          prices.set(offerId, { offer_id: offerId, price, old_price: oldPrice, currency_code: currency, vat });
+        }
+        if (!prices.size) throw new Error('缺少逐货号 prices');
+        const response = await ozon().ozonPost('/v1/product/import/prices', { prices: [...prices.values()] });
+        const rows = new Map(asArray(response?.result).map(row => [String(row?.offer_id || ''), row]));
+        const ok = [], failed = [], unknown = [];
+        for (const offerId of prices.keys()) {
+          const row = rows.get(offerId);
+          if (row?.updated === true) ok.push(offerId);
+          else if (row?.updated === false) {
+            failed.push({ offerId, codes: asArray(row.errors).map(error => String(error?.code || '')).filter(Boolean) });
+          } else unknown.push(offerId);
+        }
+        return { action, ok, failed, unknown };
       }
       case 'stock': {
         if (!offers.length) throw new Error('缺少 offers');

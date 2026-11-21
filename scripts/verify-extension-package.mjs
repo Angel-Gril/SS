@@ -946,10 +946,12 @@ const precisionText = [precisionPageText,
   readFileSync(relToAbs('shared/donor-workbench/precision-byok-flow.js'), 'utf8'),
   readFileSync(relToAbs('shared/donor-workbench/precision-byok-edit-flow.js'), 'utf8'),
   ...precisionModules.map((file) => readFileSync(relToAbs(file), 'utf8'))].join('\n');
-if (/\bfetch\s*\(|chrome\.runtime|api-seller\.ozon|chrome\.debugger|https:\/\/\*\/\*/iu.test(precisionText)) {
+// Direct workbench operations use runtime messages. Network clients stay in the worker.
+const precisionExecutableText = precisionText.replace(/^\s*\/\/[^\n]*$/gmu, '');
+if (/\bfetch\s*\(|XMLHttpRequest|\bWebSocket\s*\(|api-seller\.ozon|chrome\.debugger|https:\/\/\*\/\*/iu.test(precisionExecutableText)) {
   fail('precision workbench contains a forbidden direct network path');
 } else {
-  pass('precision workbench UI remains behind the source bridge');
+  pass('precision workbench network requests go through the service worker');
 }
 
 const hostedPreviewWired = [

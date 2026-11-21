@@ -2117,7 +2117,33 @@ function directSend(message, attempt) {
   return queued;
 }
 
+function canRetryDirectRequest(message) {
+  switch (message.type) {
+    case 'ss-erp:direct-ozon-attributes':
+    case 'ss-erp:direct-ozon-attribute-values':
+    case 'ss-erp:direct-ozon-credentials-read':
+    case 'ss-erp:direct-image-provider-read':
+    case 'ss-erp:direct-publish-verify':
+    case 'ss-erp:direct-publish-build':
+      return true;
+    case 'ss-erp:direct-publish-step':
+      return ['poll', 'products', 'verify'].includes(message.payload?.action);
+    case 'ss-erp:direct-ozon-post':
+      return ['/v2/warehouse/list', '/v3/product/info/list', '/v4/product/info/attributes',
+        '/v1/description-category/tree'].includes(message.payload?.path);
+    case 'ss-erp:direct-erp-editor':
+      return true;
+    default:
+      return false;
+  }
+}
+
 async function directSendOnce(message, attempt) {
+  const retryable = canRetryDirectRequest(message);
+  const responseError = (text) => {
+    if (retryable) return new Error(text);
+    return Object.assign(new Error('直连请求结果待核对，请勿重复提交：' + text), { outcome: 'UNKNOWN_OUTCOME' });
+  };
   const tries = Number(attempt) || 0;
   return new Promise((resolve, reject) => {
     const payload = { contractVersion: Contract.CONTRACT_VERSION, ...message };
@@ -2135,24 +2161,18 @@ async function directSendOnce(message, attempt) {
         const lastError = chrome.runtime.lastError;
         if (lastError) {
           const text = String(lastError.message || lastError);
-          // 2026-11：「The message port closed before a response was received」
-          // 是 MV3 service worker 被这次消息唤醒时发生的断开 —— 不是业务失败。
-          // 旧实现只重试 1 次，实测仍然会撞上：SW 正在启动时连发的两条都会丢。
-          // 现在改成有上限的指数退避（总共 5 次，250/500/1000/2000ms）——
-          // 这个 SW 有 389KB、一堆 importScripts，冷启动要 1~3 秒，
-          // 150ms 的窗口根本不够。规则侧另有 schema 会话缓存兜底。
-          if (tries < 4 && /port closed|message port closed|Could not establish|Receiving end does not exist/i.test(text)) {
+          if (retryable && tries < 4 && /port closed|Could not establish|Receiving end does not exist/i.test(text)) {
             const delay = 250 * Math.pow(2, tries);
             // 重试直接在当前队列槽里做（不要再走 directSend 排队），
             // 否则当前这一槽要等自己的重试出结果，两条互相等 = 死锁。
             setTimeout(() => { directSendOnce(message, tries + 1).then(resolve, reject); }, delay);
             return;
           }
-          reject(new Error(text.slice(0, 200)));
+          reject(responseError(text.slice(0, 200)));
           return;
         }
-        if (!response) { reject(new Error('直连通道没有返回')); return; }
-        if (response.ok === false) { reject(new Error(String(response.error || '直连请求失败').slice(0, 300))); return; }
+        if (!response) { reject(responseError('直连通道没有返回')); return; }
+        if (response.ok === false) { reject(Object.assign(new Error(String(response.error || '直连请求失败').slice(0, 300)), { outcome: response.outcome })); return; }
         resolve(response.result);
       });
     } catch (error) {
@@ -2460,6 +2480,7 @@ window.addEventListener('message', (event) => {
       unsavedListingFields.clear(); publishEditRevision += 1; invalidatePublishPreview('来源商品已变化，请重新预览上传。');
     }
     projection = Contract.parseProjection(event.data.projection);
+    void mountDirectLane.panel?.resetForSource().catch(report);
   globalThis.__SSERP_PROJECTION__ = projection;   // 诊断用：临时暴露
     sourceReady = Boolean(projection.source.sourceProductId && projection.skus.length);
     void erpEntry.accept(event.data.entryContext);

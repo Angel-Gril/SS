@@ -251,7 +251,8 @@
         hasNativeEventSlots = false;
       }
     }
-    if (!isNativeEvent || !hasNativeEventSlots || SS_ERP_TRUST_GATE.ok(event, event.currentTarget || event.target)) {
+    if (!isNativeEvent || !hasNativeEventSlots || event.isTrusted !== true
+      || (event.currentTarget || event.target)?.disabled === true) {
       throw permissionError(
         'SS_ERP_BYOK_PERMISSION_GESTURE_REQUIRED',
         'Provider permission must be requested from a trusted user gesture',

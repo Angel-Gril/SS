@@ -18,7 +18,8 @@ const IMPORT_STATUS_PATH = '/v1/product/import/info';
 const PRODUCT_INFO_PATH = '/v3/product/info/list';
 const PRODUCT_ATTRIBUTES_PATH = '/v4/product/info/attributes';
 
-// 2026-11 实测：20 秒常常不够。pictures/import 提交后 Ozon 会先生成 CDN 副本\n// （/v3/product/info/list 的 primary_image 立刻有值），但 images 数组要更久才填。\n// 用 20 秒时多次出现 images:0 且零错误的「成功但无图」商品（product 6919447399）。\nconst PICTURE_SETTLE_MS = 40000;
+// 2026-11 实测：20 秒常常不够。pictures/import 提交后 Ozon 会先生成 CDN 副本\n// （/v3/product/info/list 的 primary_image 立刻有值），但 images 数组要更久才填。\n// 用 20 秒时多次出现 images:0 且零错误的「成功但无图」商品（product 6919447399）。
+const PICTURE_SETTLE_MS = 40000;
 const POLL_INTERVAL_MS = 5000;
 const POLL_MAX = 24;               // 120 秒
 
