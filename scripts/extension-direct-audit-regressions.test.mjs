@@ -146,3 +146,168 @@ test('reuses an accepted task across restarts and allows offer changes after tas
   assert.equal((await second('/v3/product/import', importBody('120'))).result.task_id, 82);
   assert.equal(writes, 2);
 });
+
+test('ERP bridge relays only its approved commands and posts replies to its own origin', () => {
+  const sent = [], posted = [];
+  let handler;
+  const window = {
+    location: new URL('https://app.ss-erp.com/collect'),
+    addEventListener(type, callback) { if (type === 'message') handler = callback; },
+    postMessage(data, origin) { posted.push({ data, origin }); },
+  };
+  const context = vm.createContext({
+    window, URL, document: { documentElement: { setAttribute() {} } },
+    chrome: { runtime: {
+      id: 'fixture', onMessage: { addListener() {} },
+      sendMessage(message, respond) { sent.push(message); respond({ ok: true }); },
+    } },
+  });
+  vm.runInContext(read('shared/message-security/runtime-message-policy.js'), context);
+  vm.runInContext(read('content/erp-collect-bridge.js'), context);
+  const relay = (origin, type) => handler({
+    source: window, origin, data: { direction: 'ss-erp:to-extension', requestId: 'case-1', message: { type } },
+  });
+  relay('https://other.example', 'ss-erp:ping');
+  relay(window.location.origin, 'ss-erp:direct-publish');
+  relay(window.location.origin, 'ss-erp:ping');
+  assert.deepEqual(sent.map(message => message.type), ['ss-erp:ping']);
+  assert.equal(posted.at(-1).origin, window.location.origin);
+});
+
+test('Japanese yen remains JPY through normalization and textual price detection', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(read('shared/currency/price-currency.js'), ctx);
+  assert.equal(ctx.SS_ERP_PRICE_CURRENCY.normalizeCurrencyCode('日元'), 'JPY');
+  assert.equal(ctx.SS_ERP_PRICE_CURRENCY.detectCurrencyFromText('日元 ¥1200', 'CNY'), 'JPY');
+  assert.equal(ctx.SS_ERP_PRICE_CURRENCY.detectCurrencyFromText('¥1200', 'CNY'), 'CNY');
+});
+
+test('concurrent product pool writes keep both products', async () => {
+  const source = read('background/service-worker.js');
+  const start = source.indexOf("  if (message.type === 'ozon-calc:product-pool-upsert')");
+  const end = source.indexOf("\n  if (message.type === ", start + 6);
+  const queueStart = source.indexOf('let localStateWriteQueue =');
+  const queueEnd = queueStart < 0 ? -1 : source.indexOf('\n/**', queueStart);
+  let products = [];
+  const ctx = vm.createContext({
+    OZON_CALC_PRODUCT_POOL_KEY: 'pool',
+    chrome: { storage: { local: {
+      async get() {
+        const copy = structuredClone(products);
+        await new Promise(resolve => setImmediate(resolve));
+        return { pool: copy };
+      },
+      async set(value) { products = value.pool; },
+    } } },
+    OZON_CALC_PRODUCT_POOL_STORE: {
+      upsertProduct: (previous, product) => [...previous, product],
+      normalizeProduct: product => product,
+    },
+  });
+  if (queueStart >= 0) vm.runInContext(source.slice(queueStart, queueEnd), ctx);
+  vm.runInContext('function dispatch(message, sendResponse) {' + source.slice(start, end) + '}', ctx);
+  const write = key => new Promise(resolve => ctx.dispatch({
+    type: 'ozon-calc:product-pool-upsert', payload: { product: { key } },
+  }, resolve));
+  const replies = await Promise.all([write('a'), write('b')]);
+  assert.equal(replies.every(reply => reply.ok), true);
+  assert.deepEqual(products.map(product => product.key), ['a', 'b']);
+});
+
+test('overlapping Ozon collections restore the original language cookie', async () => {
+  const source = read('background/collect-background.js');
+  const a = source.indexOf('let ozonLanguageCookieQueue =');
+  const b = source.indexOf('\nasync function doFetchOzonProductViaTab', a);
+  let language = 'zh';
+  const releases = [];
+  const ctx = vm.createContext({
+    getOzonPublicTab: async () => ({ id: 1 }),
+    resolveOzonCollectionPolicy: () => ({}),
+    async doFetchOzonProductViaTab() {
+      await new Promise(resolve => releases.push(resolve));
+      return { ok: true };
+    },
+    chrome: { cookies: {
+      async getAll() { return [{ name: 'language', value: language, secure: true, domain: '.ozon.ru', path: '/' }]; },
+      async set(cookie) { language = cookie.value; },
+    } },
+  });
+  vm.runInContext(source.slice(a, b), ctx);
+  const first = ctx.fetchOzonProductViaTab('1', '/product/1/');
+  await new Promise(resolve => setImmediate(resolve));
+  const second = ctx.fetchOzonProductViaTab('2', '/product/2/');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(releases.length, 1);
+  releases[0]();
+  await first;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(releases.length, 2);
+  releases[1]();
+  await second;
+  assert.equal(language, 'zh');
+});
+
+test('CSV exports keep spreadsheet formula text inert and retain numeric values', () => {
+  for (const path of ['shared/seller-logistics/seller-logistics-export.js', 'shared/seller-products/seller-products-export.js',
+    'shared/official-freight/official-freight-export.js', 'shared/source-quotes/source-quote-store.js', 'shared/product-pool/product-pool-store.js']) {
+    const source = read(path);
+    const start = source.indexOf('function csvEscape(');
+    const end = source.indexOf('\n  function ', start);
+    const ctx = vm.createContext({ toText: value => value == null ? '' : String(value) });
+    vm.runInContext(source.slice(start, end), ctx);
+    assert.equal(ctx.csvEscape('=1+2'), "'=1+2", path);
+    assert.equal(ctx.csvEscape('  @SUM(A1)'), "'  @SUM(A1)", path);
+    assert.equal(ctx.csvEscape(-3), '-3', path);
+    assert.equal(ctx.csvEscape('Товар'), 'Товар', path);
+  }
+});
+
+test('export numbers support Russian decimal commas and English grouped amounts', () => {
+  for (const path of ['shared/seller-logistics/seller-logistics-export.js', 'shared/seller-products/seller-products-export.js',
+    'shared/official-freight/official-freight-export.js']) {
+    const source = read(path);
+    const start = source.indexOf('function toNumber(');
+    const end = source.indexOf('\n  function ', start);
+    const ctx = vm.createContext({ toText: value => value == null ? '' : String(value) });
+    vm.runInContext(source.slice(start, end), ctx);
+    assert.equal(ctx.toNumber('1,234.50'), 1234.5, path);
+    assert.equal(ctx.toNumber('1 234,50'), 1234.5, path);
+    assert.equal(ctx.toNumber('1.234,50'), 1234.5, path);
+  }
+});
+
+test('malformed category encoding leaves the other source hints available', () => {
+  const source = read('shared/ozon/page-product.js');
+  const start = source.indexOf('function extractCategoryHintsFromHtml(');
+  const end = source.indexOf('\n  function ', start);
+  const ctx = vm.createContext({ extractCharacteristicRows: () => [], uniqueTexts: values => [...new Set(values)] });
+  vm.runInContext(source.slice(start, end), ctx);
+  const result = ctx.extractCategoryHintsFromHtml('<a href="/category/%E4-123/">bad</a>', 'Товар', '');
+  assert.ok(result.includes('Товар'));
+});
+
+test('a Provider connection failure after POST is marked as an unknown paid outcome', async () => {
+  let requests = 0;
+  const ctx = vm.createContext({
+    AbortController, URL, setTimeout, clearTimeout,
+    fetch: async () => { requests++; throw new Error('connection reset'); },
+  });
+  vm.runInContext(read('shared/ozon/direct-image-client.js'), ctx);
+  await assert.rejects(ctx.SSERP_DIRECT_IMAGE.generateImage({
+    provider: { baseUrl: 'https://provider.example/v1', apiKey: 'fixture-key', model: 'model', size: '1024x1024' },
+    prompt: 'Synthetic product photograph',
+  }), error => error.outcome === 'UNKNOWN_OUTCOME');
+  assert.equal(requests, 1);
+});
+
+test('a successful Provider response with no usable output stays unknown', async () => {
+  const ctx = vm.createContext({
+    AbortController, URL, setTimeout, clearTimeout,
+    fetch: async () => ({ ok: true, status: 200, text: async () => '{"data":[]}' }),
+  });
+  vm.runInContext(read('shared/ozon/direct-image-client.js'), ctx);
+  await assert.rejects(ctx.SSERP_DIRECT_IMAGE.generateImage({
+    provider: { baseUrl: 'https://provider.example/v1', apiKey: 'fixture-key', model: 'model' },
+    prompt: 'Synthetic product photograph',
+  }), error => error.outcome === 'UNKNOWN_OUTCOME');
+});

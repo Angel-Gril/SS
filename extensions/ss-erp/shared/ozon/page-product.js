@@ -534,7 +534,11 @@
     });
     var breadcrumbMatches = String(htmlSource || '').match(/\/category\/[^"'<\s]+/gi) || [];
     breadcrumbMatches.slice(0, 8).forEach(function (item) {
-      hints.push(decodeURIComponent(item.replace('/category/', '').replace(/-\d+\/?$/, '').replace(/[-_]+/g, ' ')));
+      try {
+        hints.push(decodeURIComponent(item.replace('/category/', '').replace(/-\d+\/?$/, '').replace(/[-_]+/g, ' ')));
+      } catch {
+        // Ignore a malformed breadcrumb while retaining the product's other hints.
+      }
     });
     return uniqueTexts(hints.map(function (item) {
       return String(item || '').trim();

@@ -29,6 +29,8 @@ function loadMessagePolicy() {
   const context = { Array, Boolean, Object, Set, String, URL };
   context.globalThis = context;
   vm.runInNewContext(source, context, { filename: 'runtime-message-policy.js' });
+  vm.runInNewContext(fs.readFileSync(extensionRoot + '/shared/message-security/runtime-message-authorization.js', 'utf8'),
+    context, { filename: 'runtime-message-authorization.js' });
   return context.SS_ERP_RUNTIME_MESSAGE_POLICY;
 }
 function runErpBridge({ protocol = 'https:', hostname, marker = false, defaults = null }) {
@@ -689,7 +691,7 @@ test('both background message listeners enforce the centralized policy before di
   );
 
   const explicitWorkerTypes = [
-    ...serviceWorkerSource.matchAll(/message\.type === ['"]([^'"]+)['"]/g),
+    ...serviceWorkerSource.matchAll(/(?<!typeof )message\.type === ['"]([^'"]+)['"]/g),
   ].map((match) => match[1]);
   const selfHostedTypes = [
     ...collectBackgroundSource.matchAll(/case ['"](spb-self-hosted:[^'"]+)['"]:/g),

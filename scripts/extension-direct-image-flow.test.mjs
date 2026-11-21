@@ -145,3 +145,12 @@ test('a generation with a missing receipt survives a reopen and is never automat
   assert.equal((await reopened.run([job], { force: true }))[0].status, 'unknown');
   assert.equal(calls, 1);
 });
+
+test('an empty generation receipt cannot become a completed image', async () => {
+  const store = createDirectImageStore({ storage: memoryStorage(), sourceKey: 'empty-output' });
+  const runner = createDirectImageRunner({ send: async () => ({}), store });
+  const [job] = buildDirectImageJobs({ mode: 'ai-suite', product, media, skus: [skus[0]] });
+  const [result] = await runner.run([job]);
+  assert.equal(result.status, 'unknown');
+  assert.equal(result.publishable, false);
+});

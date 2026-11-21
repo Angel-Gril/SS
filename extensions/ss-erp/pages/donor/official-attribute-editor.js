@@ -14,30 +14,6 @@ const displayValue = (value) => value == null ? '' : typeof value === 'object' ?
 // ERP 的 EDITOR_ATTRIBUTES 在草稿刚建/刚改类目时会长时间不返回。
 const LOAD_WAIT_CAP_MS = 45000;
 
-/**
- * 直连读到的 schema 没有 ERP 的 schemaRevision，但上游用 64 位 hex 做校验。
- * 这里按「类目 + 类型 + 字段指纹」拼一个稳定值：同一 schema 反复读得到同一个
- * revision，字段集合变化时才会变（用于丢弃过期编辑）。
- */
-function schemaRevisionFor(categoryId, typeId, fields) {
-  const seed = String(categoryId) + ':' + String(typeId) + '|'
-    + fields.map((f) => String(f.attributeId) + ',' + String(f.name || '') + ',' + String(f.dictionaryId || 0)).join(';');
-  // 简单 32 位 FNV-1a 展开成 64 位 hex（两段并用不同初值，避免碰撞集中）
-  let h1 = 0x811c9dc5, h2 = 0x01000193;
-  for (let i = 0; i < seed.length; i++) {
-    const c = seed.charCodeAt(i);
-    h1 ^= c; h1 = (h1 * 0x01000193) >>> 0;
-    h2 ^= (c + i); h2 = (h2 * 0x85ebca6b) >>> 0;
-  }
-  const part = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
-  let out = '';
-  for (let k = 0; k < 4; k++) {
-    h1 = (h1 * 0x01000193) >>> 0; h2 = (h2 * 0x85ebca6b) >>> 0;
-    out += part(h1 ^ (h2 + k));
-  }
-  return out.slice(0, 64);
-}
-
 export function createOfficialAttributeEditor({ root, send, getEditor, getBinding, getBusy, onSave, onDirty, onReset, onChanged, report, status, getCategory }) {
   const make = (tag, className, text) => {
     const node = document.createElement(tag); if (className) node.className = className;
@@ -116,19 +92,23 @@ export function createOfficialAttributeEditor({ root, send, getEditor, getBindin
   async function load(force = false, clearAfterSave = false) {
     if (loadTask) {
       const pending = loadTask;
-      // 2026-11：这里原来是无条件 await pending.promise。
-      // 一旦某次 EDITOR_ATTRIBUTES 因为 ERP 侧不响应而悬挂，loadTask 永远不会
-      // 被 finally 清掉，之后每次 load() 都 await 这个死掉的 promise ——
-      // 界面永久停在「正在读取官方属性并预填…」，而且一条命令都不再发出
-      // （实测 hook sendMessage 后 __cmdLog 为空）。
-      // 加一个有上限的等待：等不到就放弃这次合并，自己重新发。
-      const settled = await Promise.race([
-        pending.promise.then(() => true).catch(() => true),
-        new Promise((resolve) => setTimeout(() => resolve(false), LOAD_WAIT_CAP_MS)),
-      ]);
-      if (!settled) {
-        if (loadTask === pending) { loadTask = null; loading = false; }
-        throw new Error('读取官方属性超时（' + Math.round(LOAD_WAIT_CAP_MS / 1000) + ' 秒未响应，已重置，请重试）');
+      let timer;
+      try {
+        await Promise.race([
+          pending.promise,
+          new Promise((_resolve, reject) => {
+            timer = setTimeout(() => {
+              if (loadTask === pending) {
+                loadTask = null; loading = false; requestedToken = '';
+              }
+              reject(new Error('读取官方属性超时，请重新读取'));
+            }, LOAD_WAIT_CAP_MS);
+          }),
+        ]);
+      } catch (error) {
+        if (pending.basis === token()) throw error;
+      } finally {
+        clearTimeout(timer);
       }
       if (pending.basis === token() && !clearAfterSave) return;
     }
@@ -141,44 +121,14 @@ export function createOfficialAttributeEditor({ root, send, getEditor, getBindin
     const task = { basis, promise: null };
     task.promise = Promise.resolve().then(async () => {
       if (basis !== token()) return;
-      // 2026-11：属性 schema 改走直连 Ozon。
-      // 原来只有 ERP 的 EDITOR_ATTRIBUTES 一条路，而它在草稿刚建/刚改类目时
-      // 会挂死（实测 100 秒内一条 postMessage 都没发出），界面永久停在
-      // 「正在读取官方属性并预填…」。
-      // 直连失败才回退 ERP —— 保留旧路径作为兜底，但正常情况不会再走它。
-      let value = null;
-      // 用注入的 getCategory（原始 editor.category），不用 getEditor() ——
-      // 后者经 currentEditorForPublish 的 binding 校验，可能返回 null。
-      const cat0 = (typeof getCategory === 'function' ? getCategory() : null) || (getEditor() || {}).category || null;
-      const categoryId = Number(cat0 && cat0.categoryId);
-      const typeId = Number(cat0 && cat0.typeId);
-      if (Number.isSafeInteger(categoryId) && categoryId > 0 && Number.isSafeInteger(typeId) && typeId > 0) {
-        try {
-          const direct = await send('ss-erp:direct-ozon-attributes', { categoryId, typeId });
-          const fields = direct && direct.fields;
-          if (Array.isArray(fields) && fields.length) {
-            value = {
-              fields,
-              // 直连不返回已填值；交给 applyPrefill / 用户填写。
-              // 空数组让 change() 走「新建」分支，不会覆盖任何已有内容。
-              values: [],
-              // schemaRevision 必须是 64 位 hex（上游有正则校验）。
-              // 这里用「类目 + 类型 + 字段数」构造一个稳定值，同一 schema 反复
-              // 读取得到同一个 revision，字段变了才变。
-              schemaRevision: schemaRevisionFor(categoryId, typeId, fields),
-            };
-          }
-        } catch (directError) {
-          try { console.warn('[SSERP] 直连属性读取失败，回退 ERP', directError); } catch (_e) {}
-        }
-      }
-      if (!value) {
-        let reply;
-        try { reply = await send('EDITOR_ATTRIBUTES', { listingWorkflowId: data.binding.listingWorkflowId, binding }); }
-        catch (error) { if (basis !== token()) return; throw error; }
-        if (basis !== token()) return;
-        value = reply.data?.workspace;
-        if (reply.data?.state !== 'ready' || !value || !Array.isArray(value.fields) || !Array.isArray(value.values) || !/^[a-f0-9]{64}$/u.test(value.schemaRevision)) throw new Error('官方属性读取未完成，请重新读取官方属性');
+      let reply;
+      try { reply = await send('EDITOR_ATTRIBUTES', { listingWorkflowId: data.binding.listingWorkflowId, binding }); }
+      catch (error) { if (basis !== token()) return; throw error; }
+      if (basis !== token() || loadTask !== task) return;
+      const value = reply.data?.workspace;
+      if (reply.data?.state !== 'ready' || !value || !Array.isArray(value.fields)
+        || !Array.isArray(value.values) || !/^[a-f0-9]{64}$/u.test(value.schemaRevision)) {
+        throw new Error('官方属性读取未完成，请重新读取官方属性');
       }
       if (workspace && workspace.schemaRevision !== value.schemaRevision || clearAfterSave) {
         if (!clearAfterSave && edits.size) status('官方字段已更新，旧属性编辑需重新填写', 'warn');

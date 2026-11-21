@@ -163,6 +163,9 @@ export function createDirectImageRunner({ send, store, getShopId = () => '', onC
             } });
             const url = String((reply && reply.url) || '');
             const publishable = /^https:\/\//u.test(url);
+            if (!publishable && !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/u.test(String(reply?.dataUrl || ''))) {
+              throw Object.assign(new Error('生图回执缺少可预览结果，请核对原请求'), { outcome: 'UNKNOWN_OUTCOME' });
+            }
             upsert(toResult(job, { status: 'done', url, publishable, hosted: Boolean(reply && reply.hosted),
               reason: String((reply && reply.reason) || ''), elapsedMs: Number(reply && reply.elapsedMs) || 0,
               selected: existing ? existing.selected : true,
@@ -210,12 +213,13 @@ export function summarizeDirectImages(state, jobs = null) {
   const scope = jobs ? state.results.filter(item => jobs.some(job => job.id === item.id)) : state.results;
   const done = scope.filter(item => item.status === 'done').length;
   const failed = scope.filter(item => item.status === 'failed').length;
+  const unknown = scope.filter(item => item.status === 'unknown').length;
   const unhosted = scope.filter(item => item.status === 'done' && !item.hosted).length;
   const total = jobs ? jobs.length : scope.length;
   const running = state.results.find(item => item.id === state.currentId);
   const text = state.busy
     ? `${state.cancelRequested ? '正在停止' : '正在生成'}：${running ? running.label : ''}（${done}/${total}）`
     : !total ? '尚未生成图片'
-      : `已完成 ${done}/${total} 张${failed ? `，${failed} 张失败可重试` : ''}${unhosted ? `，${unhosted} 张未托管到 ERP` : ''}`;
-  return { total, done, failed, unhosted, text };
+      : `已完成 ${done}/${total} 张${failed ? `，${failed} 张失败可重试` : ''}${unknown ? `，${unknown} 张结果待核对` : ''}${unhosted ? `，${unhosted} 张未托管到 ERP` : ''}`;
+  return { total, done, failed, unknown, unhosted, text };
 }

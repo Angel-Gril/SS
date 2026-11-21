@@ -41,13 +41,19 @@
 
     window.addEventListener('message', function (event) {
       if (event.source !== window) return;
-      if (!event.data || event.data.direction !== DIRECTION_TO_EXT) return;
+      if (!event.data || event.data.direction !== DIRECTION_TO_EXT || event.origin !== window.location.origin) return;
 
       var requestId = event.data.requestId;
       var message = event.data.message;
       if (!message || !message.type) return;
 
       var runtimeMessage = Object.assign({}, message, { requestId: requestId });
+      var policy = globalThis.SS_ERP_RUNTIME_MESSAGE_POLICY || globalThis.SS_ERP_LEGACY_MESSAGE_POLICY;
+      if (!policy || typeof policy.isAllowedRuntimeMessageSender !== 'function'
+        || !policy.isAllowedRuntimeMessageSender(message.type, {
+          id: chrome.runtime.id, frameId: 0, url: window.location.href,
+          origin: window.location.origin, tab: { id: -1, url: window.location.href },
+        }, chrome.runtime.id)) return;
       chrome.runtime.sendMessage(runtimeMessage, function (response) {
         var lastError = chrome.runtime.lastError;
         var safeResponse = response || { ok: false, error: 'no response' };
@@ -61,7 +67,7 @@
           direction: DIRECTION_FROM_EXT,
           requestId: requestId,
           response: safeResponse
-        }, '*');
+        }, window.location.origin);
       });
     });
 

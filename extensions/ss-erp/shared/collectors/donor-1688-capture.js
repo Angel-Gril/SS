@@ -49,7 +49,12 @@
     var skuItems = rows.slice(0, 10000).map(function (row, index) {
       var item = record(row);
       var specs = record(item.specs);
-      var specText = [text(specs.color_name_cn, 250), text(specs.size_name_cn, 250)].filter(Boolean).join(' / ');
+      var colour = text(specs.color_name_cn, 250);
+      var size = text(specs.size_name_cn, 250);
+      var specText = [colour, size].filter(Boolean).join(' / ');
+      var attrs = {};
+      if (colour) attrs['颜色'] = colour;
+      if (size) attrs['尺码'] = size;
       var sourceId = text(item.sku_unique_id, 200);
       var generatedId = /^sku_(?:standard|group|combo|1688|industrypro|next|pc|table)/u.test(sourceId);
       var isDerived = generatedId && skuType === 'dom';
@@ -58,7 +63,7 @@
       return {
         skuId: generatedId ? '' : sourceId, specText: specText, name: specText,
         price: positive(record(item.price).amount), stock: isDerived ? null : stock(item.stock_quantity),
-        attrs: specText ? { '规格': specText } : {}, images: image ? [image] : [],
+        attrs: attrs, images: image ? [image] : [],
         source: isDerived ? 'attributeMatrix' : 'donor',
         evidence: evidence(type, '/donor/sku_matrix/' + index, observedAt),
       };

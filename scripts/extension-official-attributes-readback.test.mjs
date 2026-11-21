@@ -9,7 +9,7 @@ function fixture() {
   let binding = { listingWorkflowId: 'draft', draftRevision: 1, draftVersion: 1 };
   let category = { categoryId: 1, typeId: 2, catalogRevision: 'catalog' };
   const calls = [], pending = [];
-  const context = { workspace: null, loadedToken: '', requestedToken: '', loading: false, loadTask: null,
+  const context = { setTimeout, clearTimeout, LOAD_WAIT_CAP_MS: 100, workspace: null, loadedToken: '', requestedToken: '', loading: false, loadTask: null,
     edits: new Map(), getEditor: () => ({ binding, category }),
     getBinding: () => binding, getBusy: () => false, renderState() {}, onChanged() {}, onReset() {}, status() {},
     send: (type, input) => { calls.push({ type, input }); return new Promise(resolve => pending.push(resolve)); } };
@@ -54,4 +54,16 @@ test('shared failed attribute read rejects both callers and explicit refresh can
   assert.deepEqual(results.map(result => result.status), ['rejected', 'rejected']);
   const recovered = f.context.load(true); await tick(); f.resolve(); await recovered;
   assert.equal(f.calls.length, 2); assert.equal(f.context.loading, false);
+});
+
+test('ERP-bound field edits use the server schema revision and retained values', async () => {
+  const f = fixture();
+  const loading = f.context.load();
+  await tick();
+  assert.equal(f.calls[0].type, 'EDITOR_ATTRIBUTES');
+  const values = [{ attributeId: 1, skuKey: 'sku-1', value: 'Blue', dictionaryValueIds: [] }];
+  f.pending.shift()({ data: { state: 'ready', workspace: { fields: [], values, schemaRevision: 'b'.repeat(64) } } });
+  await loading;
+  assert.equal(f.context.workspace.schemaRevision, 'b'.repeat(64));
+  assert.deepEqual(f.context.workspace.values, values);
 });

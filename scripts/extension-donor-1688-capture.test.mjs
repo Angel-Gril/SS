@@ -5,10 +5,10 @@ import { webcrypto } from 'node:crypto';
 import { test } from 'node:test';
 
 const url = 'https://detail.1688.com/offer/845581683597.html';
-function environment(videoUrls = []) {
+function environment(videoUrls = [], nativeSkuIds = true) {
   const model = { skuProps: [{ prop: '规格', value: Array.from({ length: 16 }, (_, index) => ({ name: `白色 ${index} / M` })) }], skuInfoMap: {} };
   for (let index = 0; index < 16; index += 1) model.skuInfoMap[`白色 ${index} / M`] = {
-    skuId: `native-${index}`, price: index === 2 ? undefined : 11.5,
+    skuId: nativeSkuIds ? `native-${index}` : undefined, price: index === 2 ? undefined : 11.5,
     canBookCount: index === 0 ? 0 : index === 1 ? undefined : 100,
   };
   const inline = { textContent: `window.__INIT_DATA__=${JSON.stringify({ skuModel: model })};`, getAttribute: () => null };
@@ -128,4 +128,25 @@ test('navigation during collection and foreign source URLs are rejected', async 
     return { meta_info: { source_url: url }, global_data: {}, sku_matrix: [] };
   };
   await assert.rejects(context.SS_ERP_DONOR_1688_CAPTURE.collect({ url }), /已变化/);
+});
+
+test('the donor keeps source colour and size as separate SKU dimensions', async () => {
+  const context = environment();
+  const raw = await context.SS_ERP_DONOR_STRATEGIES.adapter1688.scrape();
+  raw.sku_matrix[0].specs = { color_name_cn: '蓝色', size_name_cn: 'L' };
+  vm.runInNewContext(readFileSync('extensions/ss-erp/shared/collectors/donor-1688-capture.js', 'utf8'), context);
+  const product = context.SS_ERP_DONOR_1688_CAPTURE.compile(raw, { url });
+  assert.deepEqual(JSON.parse(JSON.stringify(product.skuItems[0].attrs)), { '颜色': '蓝色', '尺码': 'L' });
+  assert.equal(product.captureV2.skus[0].sourceSkuId, 'native-0');
+});
+
+test('source rows without native IDs keep stable derived identity on repeated collection', async () => {
+  const context = environment([], false);
+  const first = await context.SS_ERP_DONOR_STRATEGIES.adapter1688.scrape();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const second = await context.SS_ERP_DONOR_STRATEGIES.adapter1688.scrape();
+  assert.deepEqual(Array.from(first.sku_matrix, row => row.sku_unique_id), Array.from(second.sku_matrix, row => row.sku_unique_id));
+  vm.runInNewContext(readFileSync('extensions/ss-erp/shared/collectors/donor-1688-capture.js', 'utf8'), context);
+  const product = context.SS_ERP_DONOR_1688_CAPTURE.compile(second, { url });
+  assert.equal(product.captureV2.skus[0].sourceSkuId, null);
 });

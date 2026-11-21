@@ -295,6 +295,7 @@
 
   function csvEscape(value) {
     var text = toText(value);
+    if (typeof value !== 'number' && /^\s*[=+\-@\t\r]/u.test(text)) text = "'" + text;
     return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
   }
 

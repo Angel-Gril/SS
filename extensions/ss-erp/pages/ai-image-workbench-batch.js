@@ -778,11 +778,16 @@
 
     async function handleWorkspaceIntent(value) {
       var intent = value;
-      if (!started || busy || !isRecord(intent)
+      if (!isRecord(intent)
         || intent.contractVersion !== WORKSPACE_INTENT_VERSION
         || !WORKSPACE_INTENT_ACTIONS.includes(intent.action)
         || !bootstrapState || !sameBinding(intent.binding, bootstrapState.binding)) {
         fail('SS_ERP_BYOK_BATCH_PAGE_INTENT_INVALID');
+      }
+      if (!started || busy) {
+        var errorCode = 'SS_ERP_BYOK_BATCH_PAGE_INTENT_INVALID';
+        emit('ss-erp:workspace-intent-outcome', outcomeDetail(intent, 'REJECTED', errorCode));
+        fail(errorCode);
       }
       workspaceRevision = Math.max(workspaceRevision, intent.expectedWorkspaceRevision);
       busy = true;
