@@ -82,6 +82,75 @@ function describeFailure({ path, status, body, error }) {
   return `Ozon 返回 ${status}（${path}）：${snippet}`;
 }
 
+const DIRECT_JOURNALED_IMPORT_PATH = '/v3/product/import';
+const DIRECT_JOURNALED_STATUS_PATH = '/v1/product/import/info';
+const MAX_TRACKED_IMPORTS = 100;
+
+function importJournalKey(clientId) {
+  return 'ss-erp:ozon:direct-imports:v1:' + clientId;
+}
+
+async function loadImportJournal(key) {
+  const stored = await chrome.storage.local.get(key);
+  return Array.isArray(stored?.[key]) ? stored[key] : [];
+}
+
+async function inspectProductImport(clientId, body, reserve = false) {
+  const offers = (Array.isArray(body?.items) ? body.items : []).map(item => String(item?.offer_id || '').trim());
+  if (!offers.length || offers.length > 100 || offers.some(id => !id || id.length > 200) || new Set(offers).size !== offers.length) {
+    throw new Error('导入商品需要有效且不重复的货号');
+  }
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(body)));
+  const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  const key = importJournalKey(clientId);
+  const records = await loadImportJournal(key);
+  const exact = records.find(record => record.fingerprint === fingerprint);
+  if (exact?.taskId) return { replayTaskId: exact.taskId };
+  const overlaps = record => record.offers.some(offer => offers.includes(offer));
+  const pending = records.find(record => !record.confirmed && overlaps(record));
+  if (pending) {
+    const message = pending.taskId
+      ? '货号已有待核对的 Ozon 导入任务：' + pending.taskId
+      : '上次导入回执未返回，请先到 Ozon 核对这些货号';
+    throw Object.assign(new Error(message), { outcome: 'UNKNOWN_OUTCOME' });
+  }
+  if (!reserve) return null;
+  const active = records.filter(record => !record.confirmed);
+  if (active.length >= MAX_TRACKED_IMPORTS) throw new Error('待核对的 Ozon 导入任务过多');
+  const historyLimit = MAX_TRACKED_IMPORTS - active.length - 1;
+  const history = historyLimit > 0
+    ? records.filter(record => record.confirmed && !overlaps(record)).slice(-historyLimit) : [];
+  const record = { offers, fingerprint, taskId: null, confirmed: false };
+  const next = [...history, ...active, record];
+  await chrome.storage.local.set({ [key]: next });
+  return {
+    async accept(data) {
+      const taskId = Number(data?.result?.task_id);
+      if (!Number.isSafeInteger(taskId) || taskId < 1) throw new Error('Ozon 导入回执缺少任务号');
+      record.taskId = taskId;
+      await chrome.storage.local.set({ [key]: next });
+    },
+    async reject() {
+      await chrome.storage.local.set({ [key]: records });
+    },
+  };
+}
+
+async function observeImportResult(clientId, taskId, result) {
+  const key = importJournalKey(clientId);
+  const records = await loadImportJournal(key);
+  const record = records.find(entry => entry.taskId === Number(taskId) && !entry.confirmed);
+  if (!record) return;
+  const rows = Array.isArray(result?.items) ? result.items : [];
+  const statuses = new Map(rows.map(item => [String(item?.offer_id || ''), String(item?.status || '').toLowerCase()]));
+  const observed = record.offers.map(offer => statuses.get(offer));
+  const failed = result?.status === 'failed' || observed.every(status => status === 'failed');
+  const terminal = observed.every(status => ['imported', 'partial_success', 'failed'].includes(status));
+  if (!failed && !terminal) return;
+  record.confirmed = true;
+  await chrome.storage.local.set({ [key]: failed ? records.filter(entry => entry !== record) : records });
+}
+
 /**
  * 发一次 Ozon POST。串行化 + 限流 + 429 重试 + 超时。
  * @returns 解析后的 JSON
@@ -96,6 +165,8 @@ async function ozonPost(path, body, options = {}) {
   if (!credentials) throw new Error('尚未配置 Ozon 直连凭据（Client-Id / Api-Key）');
 
   const task = serial.then(async () => {
+    const reservation = path === DIRECT_JOURNALED_IMPORT_PATH ? await inspectProductImport(credentials.clientId, body, true) : null;
+    if (reservation?.replayTaskId) return { result: { task_id: reservation.replayTaskId } };
     await throttle();
     let lastError = null;
     for (let attempt = 0; attempt < MAX_RETRY; attempt++) {
@@ -118,17 +189,28 @@ async function ozonPost(path, body, options = {}) {
         }
         const text = await response.text();
         if (!response.ok) {
+          if (response.status < 500 && response.status !== 408) await reservation?.reject();
           throw Object.assign(new Error(describeFailure({ path, status: response.status, body: text })), {
             httpStatus: response.status,
             ozonPath: path,
             outcome: !readOnly && (response.status === 408 || response.status >= 500) ? 'UNKNOWN_OUTCOME' : undefined,
           });
         }
+        let data;
         try {
-          return JSON.parse(text);
+          data = JSON.parse(text);
         } catch {
           throw new Error('Ozon 响应正文无法解析：' + path);
         }
+        if (reservation) await reservation.accept(data);
+        if (path === DIRECT_JOURNALED_STATUS_PATH) {
+          try {
+            await observeImportResult(credentials.clientId, body?.task_id, data?.result);
+          } catch {
+            // Status readback is still useful when the local journal cannot be updated.
+          }
+        }
+        return data;
       } catch (error) {
         clearTimeout(timer);
         if (error && error.httpStatus) throw error;              // 已带可读信息，不再包装
@@ -295,6 +377,12 @@ globalThis.SSERP_DIRECT_OZON = Object.freeze({
   readCredentials,
   writeCredentials,
   ozonPost,
+  async existingImportTask(body) {
+    const credentials = await readCredentials();
+    if (!credentials) throw new Error('尚未配置 Ozon 直连凭据');
+    const result = await inspectProductImport(credentials.clientId, body);
+    return result?.replayTaskId || null;
+  },
   probe,
   // 2026-11：属性 schema 与字典也走直连，不再依赖 ERP 的 EDITOR_ATTRIBUTES /
   // EDITOR_DICTIONARY（那条路实测会挂死，且一条 postMessage 都不发出）。

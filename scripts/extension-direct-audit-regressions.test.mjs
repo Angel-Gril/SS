@@ -94,16 +94,55 @@ test('reads terminal import results per offer and does not verify a rejected off
   assert.equal(result.items[1].productId, null);
 });
 
-test('Ozon transport never resends a write after its connection fails', async () => {
-  let calls = 0;
+function importWorker(storage, fetch) {
   const context = vm.createContext({
     setTimeout: (callback, delay) => delay < 10000 ? setTimeout(callback, 0) : 0,
-    clearTimeout, AbortController,
-    async fetch() { calls++; throw new Error('fixture connection reset'); },
+    clearTimeout, AbortController, TextEncoder, crypto: globalThis.crypto,
+    chrome: { storage: { local: storage } },
+    fetch,
   });
   vm.runInContext(read('shared/ozon/direct-ozon-client.js'), context);
-  await assert.rejects(context.SSERP_DIRECT_OZON.ozonPost('/v3/product/import', {}, {
-    credentials: { clientId: 'fixture-shop', apiKey: 'fixture-key' },
-  }), error => error.outcome === 'UNKNOWN_OUTCOME');
+  vm.runInContext(read('shared/ozon/direct-publish.js'), context);
+  const credentials = { clientId: 'fixture-shop', apiKey: 'fixture-key' };
+  return (path, body) => context.SSERP_DIRECT_OZON.ozonPost(path, body, { credentials });
+}
+
+function importStorage() {
+  const saved = new Map();
+  return {
+    get: async key => ({ [key]: structuredClone(saved.get(key)) }),
+    set: async items => { for (const [key, item] of Object.entries(items)) saved.set(key, structuredClone(item)); },
+  };
+}
+
+const importBody = price => ({ items: [{ offer_id: 'qa-offer', price }] });
+
+test('Ozon transport never resends a write after its connection fails, even after a worker restart', async () => {
+  let calls = 0;
+  const storage = importStorage();
+  const fetch = async () => { calls++; throw new Error('fixture connection reset'); };
+  const send = importWorker(storage, fetch);
+  await assert.rejects(send('/v3/product/import', importBody('100')), error => error.outcome === 'UNKNOWN_OUTCOME');
+  const reopened = importWorker(storage, fetch);
+  await assert.rejects(reopened('/v3/product/import', importBody('100')), error => error.outcome === 'UNKNOWN_OUTCOME');
   assert.equal(calls, 1);
+});
+
+test('reuses an accepted task across restarts and allows offer changes after task confirmation', async () => {
+  let writes = 0;
+  const storage = importStorage();
+  const fetch = async url => {
+    const result = url.endsWith('/import/info') ? {
+      items: [{ offer_id: 'qa-offer', status: 'imported' }],
+    } : { task_id: 80 + (++writes) };
+    return { status: 200, ok: true, text: async () => JSON.stringify({ result }) };
+  };
+  const first = importWorker(storage, fetch);
+  assert.equal((await first('/v3/product/import', importBody('100'))).result.task_id, 81);
+  const second = importWorker(storage, fetch);
+  assert.equal((await second('/v3/product/import', importBody('100'))).result.task_id, 81);
+  await assert.rejects(second('/v3/product/import', importBody('120')), /81/);
+  await second('/v1/product/import/info', { task_id: 81 });
+  assert.equal((await second('/v3/product/import', importBody('120'))).result.task_id, 82);
+  assert.equal(writes, 2);
 });

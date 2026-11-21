@@ -139,7 +139,11 @@ function createDirectListingQueries(prisma: Prisma.TransactionClient): DirectLis
     },
     async update({ id, ownerUserId, metadata }) {
       // updateMany 带 userId 条件：即使 id 被猜中也无法改到别的租户的记录。
-      await prisma.supplyGoods.updateMany({ where: { id, userId: ownerUserId }, data: { metadata: metadata as any } });
+      const updated = await prisma.supplyGoods.updateMany({
+        where: { id, userId: ownerUserId },
+        data: { metadata: metadata as Prisma.InputJsonValue },
+      });
+      if (updated.count !== 1) throw new Error('Direct listing source record disappeared during sync');
     },
     async create({ ownerUserId, sourcePlatform, sourceProductId, sourceUrl, title, images, metadata }) {
       return prisma.supplyGoods.create({
@@ -151,7 +155,7 @@ function createDirectListingQueries(prisma: Prisma.TransactionClient): DirectLis
           sourceProductId,
           sku: sourceProductId,
           images: images.length ? images : undefined,
-          metadata: metadata as any,
+          metadata: metadata as Prisma.InputJsonValue,
           status: 'collected',
         },
         select: { id: true },
@@ -160,14 +164,13 @@ function createDirectListingQueries(prisma: Prisma.TransactionClient): DirectLis
   };
 }
 
-
 export function createPrismaDirectListingRepository(prisma: PrismaClient): DirectListingRepository {
   return {
     ...createDirectListingQueries(prisma),
     async withSourceLock(source, run) {
       const lockKey = JSON.stringify(['direct-listing-sync', source.ownerUserId, source.sourcePlatform, source.sourceProductId]);
       return prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(@$@{lockKey}, 0))`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
         return run(createDirectListingQueries(tx));
       }, { isolationLevel: 'ReadCommitted' });
     },

@@ -1,6 +1,8 @@
+import type { PrismaClient } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createDirectListingSync,
+  createPrismaDirectListingRepository,
   directListingSyncSchema,
   type DirectListingRepository,
 } from '../services/direct-listing-sync.js';
@@ -137,6 +139,24 @@ describe('direct listing sync', () => {
         items: [{ ...item, status: 'verified' }],
       }) }),
     }));
+  });
+
+  it('uses a parameterized per-source lock inside the same transaction as the write', async () => {
+    const tx = {
+      $executeRaw: vi.fn(async (_parts: TemplateStringsArray, _key: string) => 1),
+      supplyGoods: {
+        findFirst: vi.fn(async () => null),
+        create: vi.fn(async () => ({ id: 'goods-1' })),
+      },
+    };
+    const prisma = { $transaction: async (run: (transaction: typeof tx) => Promise<unknown>) => run(tx) };
+    const sync = createDirectListingSync({ repository: createPrismaDirectListingRepository(prisma as unknown as PrismaClient) });
+    await sync({ ownerUserId: 'owner-1', payload: directListingSyncSchema.parse(payload()) });
+    const [parts, key] = tx.$executeRaw.mock.calls[0]!;
+    expect(parts).toHaveLength(2);
+    expect(parts.join('?')).toContain('pg_advisory_xact_lock(hashtextextended(?, 0))');
+    expect(JSON.parse(key)).toEqual(['direct-listing-sync', 'owner-1', '1688', '715234567890']);
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.supplyGoods.create.mock.invocationCallOrder[0]!);
   });
 
 });
