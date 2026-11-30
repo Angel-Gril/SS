@@ -5,6 +5,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES,
+  EXTENSION_JINGPU_LANE_PAGE,
+  EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES,
   EXTENSION_MARKETPLACE_WEB_RESOURCE_MATCHES,
   EXTENSION_RETIRED_WORKBENCH_UI_FILES,
   parseExpectedReleaseOrigins,
@@ -910,6 +912,17 @@ if (!donorResourceGroup
   fail('donor workbench web-accessible boundary is not exact');
 } else {
   pass('donor workbench web-accessible boundary is exact');
+}
+
+const laneResourceGroup = (manifest.web_accessible_resources || []).find((group) => (
+  Array.isArray(group.resources) && group.resources.includes(EXTENSION_JINGPU_LANE_PAGE)
+));
+if (!laneResourceGroup
+  || !containsExactUniqueSet(laneResourceGroup.resources, [EXTENSION_JINGPU_LANE_PAGE])
+  || !containsExactUniqueSet(laneResourceGroup.matches, EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES)) {
+  fail('jingpu lane web-accessible boundary is not exact');
+} else {
+  pass('jingpu lane web-accessible boundary is exact');
 }
 
 const donorBridgeText = readFileSync(relToAbs('content/donor-workbench-bridge.js'), 'utf8');

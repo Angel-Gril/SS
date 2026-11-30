@@ -201,6 +201,19 @@
     },
     {
       "matches": [
+        "https://detail.1688.com/*"
+      ],
+      "js": [
+        "lanes/jingpu/entry.js"
+      ],
+      "css": [
+        "shared/ui/tokens.css",
+        "lanes/jingpu/entry.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "https://detail.1688.com/*",
         "https://*.pinduoduo.com/*",
         "https://*.yangkeduo.com/*",
@@ -310,6 +323,14 @@
         "https://*.yangkeduo.com/*",
         "https://item.taobao.com/*",
         "https://detail.tmall.com/*"
+      ]
+    },
+    {
+      "resources": [
+        "lanes/jingpu/workbench.html"
+      ],
+      "matches": [
+        "https://detail.1688.com/*"
       ]
     },
     {

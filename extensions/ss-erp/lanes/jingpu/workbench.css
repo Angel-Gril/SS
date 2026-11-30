@@ -1,0 +1,70 @@
+@import url("../../shared/ui/tokens.css");
+
+/* 精铺上架页面：透明 iframe 外壳里一张磨砂卡片。颜色、圆角、阴影、字体、模糊只取 tokens.css。 */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+}
+
+body {
+  display: grid;
+  place-items: center;
+  color: var(--ss-text);
+  font-family: var(--ss-font);
+}
+
+.jingpu-shell {
+  box-sizing: border-box;
+  width: min(960px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  border: 1px solid var(--ss-glass-border);
+  border-radius: var(--ss-radius-lg);
+  background: var(--ss-glass-shell);
+  box-shadow: var(--ss-shadow-lg);
+  backdrop-filter: var(--ss-glass-blur);
+  -webkit-backdrop-filter: var(--ss-glass-blur);
+}
+
+.jingpu-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--ss-line);
+  background: var(--ss-glass-bar);
+}
+
+.jingpu-bar h1 {
+  margin: 0;
+  font-size: 16px;
+}
+
+#jingpu-close {
+  padding: 6px 14px;
+  border: 1px solid var(--ss-line-strong);
+  border-radius: var(--ss-radius-pill);
+  background: var(--ss-glass-card);
+  color: var(--ss-text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+#jingpu-close:hover {
+  border-color: var(--ss-brand-line);
+  background: var(--ss-brand-soft);
+}
+
+#jingpu-close[hidden] {
+  display: none;
+}
+
+.jingpu-empty {
+  padding: 40px 24px;
+  color: var(--ss-muted);
+  line-height: 1.7;
+  text-align: center;
+}

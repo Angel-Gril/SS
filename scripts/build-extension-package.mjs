@@ -4,6 +4,8 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import {
   EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES,
+  EXTENSION_JINGPU_LANE_PAGE,
+  EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES,
   EXTENSION_MARKETPLACE_WEB_RESOURCE_MATCHES,
   EXTENSION_RETIRED_WORKBENCH_UI_FILES,
 } from './extension-release-contract.mjs';
@@ -316,10 +318,11 @@ function stripLocalAndBroad(values) {
 }
 
 function webResourceMatches(group, fallback) {
-  return Array.isArray(group.resources)
-    && group.resources.includes('pages/precision-workbench.html')
-    ? EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES
-    : fallback;
+  if (!Array.isArray(group.resources)) return fallback;
+  if (group.resources.includes('pages/precision-workbench.html')) return EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES;
+  // The jingpu lane page stays embeddable only by 1688 product pages in every package.
+  if (group.resources.includes(EXTENSION_JINGPU_LANE_PAGE)) return EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES;
+  return fallback;
 }
 
 if (target === 'cloud') {

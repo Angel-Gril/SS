@@ -33,6 +33,12 @@ export const EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES = Object.freeze([
   'https://item.taobao.com/*',
   'https://detail.tmall.com/*',
 ]);
+// The jingpu lane page (dev-docs/jingpu-lane.md) is embedded only by 1688 product pages.
+// Packaging must not widen it to the ERP and marketplace origins of the other resource groups.
+export const EXTENSION_JINGPU_LANE_PAGE = 'lanes/jingpu/workbench.html';
+export const EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES = Object.freeze([
+  'https://detail.1688.com/*',
+]);
 export const EXTENSION_MARKETPLACE_WEB_RESOURCE_MATCHES = Object.freeze([
   'https://seller.ozon.ru/*',
   'https://globalcalculator.ozon.ru/*',

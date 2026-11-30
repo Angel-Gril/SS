@@ -4,7 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES } from './extension-release-contract.mjs';
+import {
+  EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES,
+  EXTENSION_JINGPU_LANE_PAGE,
+  EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES,
+} from './extension-release-contract.mjs';
 
 function read(path) {
   return fs.readFileSync(path, 'utf8');
@@ -196,10 +200,17 @@ test('cloud extension packaging rejects mixed SS ERP roots without blocking cust
     entry.js.includes('content/erp-collect-bridge.js'));
   const customDonorResources = customManifest.web_accessible_resources.find((group) =>
     group.resources.includes('pages/precision-workbench.html'));
+  const customLaneResources = customManifest.web_accessible_resources.find((group) =>
+    group.resources.includes(EXTENSION_JINGPU_LANE_PAGE));
   assert.ok(customErpBridge);
   assert.deepEqual(
     customDonorResources?.matches,
     [...EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES],
+  );
+  // The jingpu lane page keeps its own 1688-only embedding boundary; it never gains ERP origins.
+  assert.deepEqual(
+    customLaneResources?.matches,
+    [...EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES],
   );
   for (const match of [
     'https://erp.internal.example/*',
@@ -208,7 +219,7 @@ test('cloud extension packaging rejects mixed SS ERP roots without blocking cust
     assert.ok(customManifest.externally_connectable.matches.includes(match));
     assert.ok(customErpBridge.matches.includes(match));
     assert.ok(customManifest.web_accessible_resources
-      .filter((group) => group !== customDonorResources)
+      .filter((group) => group !== customDonorResources && group !== customLaneResources)
       .every((group) => group.matches.includes(match)));
   }
   assert.ok(customManifest.host_permissions.includes('https://api.internal.example/*'));
@@ -233,6 +244,11 @@ test('cloud extension packaging rejects mixed SS ERP roots without blocking cust
   assert.deepEqual(
     localDonorResources?.matches,
     [...EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES],
+  );
+  assert.deepEqual(
+    localManifest.web_accessible_resources.find((group) =>
+      group.resources.includes(EXTENSION_JINGPU_LANE_PAGE))?.matches,
+    [...EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES],
   );
 });
 
