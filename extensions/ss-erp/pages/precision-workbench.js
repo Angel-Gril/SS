@@ -2162,6 +2162,8 @@ function directProductProfile() {
     title: projection.source.title || '',
     categoryName: projection.source.categoryName || '',
     attributes: [],
+    // 上架面板做过「视觉描述」时，外观总结作为附加证据进入生图提示词；没做过则为空，提示词不变
+    visualSummary: directLane.visionSummary(),
   };
 }
 

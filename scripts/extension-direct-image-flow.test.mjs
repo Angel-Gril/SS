@@ -36,6 +36,30 @@ test('ai-suite builds one hero per SKU plus the shared gallery, with stable ids'
   assert.deepEqual(jobs.map(job => job.id), buildDirectImageJobs({ mode: 'ai-suite', product, media, skus }).map(job => job.id));
 });
 
+test('a vision summary is optional extra evidence in the AI prompts and never changes the job list', () => {
+  const summary = '粉色雪纺连衣裙，V 领，腰部有同色系带';
+  const plain = buildDirectImageJobs({ mode: 'ai-suite', product, media, skus });
+  const withVision = buildDirectImageJobs({ mode: 'ai-suite', product: { ...product, visualSummary: summary }, media, skus });
+  // 没有视觉总结时提示词里不出现这一行（视觉不可用时行为不变）
+  assert.equal(plain.some(job => job.prompt.includes('Visual evidence summary')), false);
+  // 有视觉总结时：任务清单（id、参考图）不变，每条 AI 提示词只多出这一行，并声明不得把这些文字画进图里
+  assert.deepEqual(withVision.map(job => [job.id, job.inputImageUrls]), plain.map(job => [job.id, job.inputImageUrls]));
+  const line = 'Visual evidence summary (appearance only, do not render these words): ' + summary + '.';
+  for (const [index, job] of withVision.entries()) {
+    assert.deepEqual(job.prompt.split('\n').filter(part => part !== line), plain[index].prompt.split('\n'), job.id);
+    assert.equal(job.prompt.split('\n').filter(part => part === line).length, 1, job.id);
+  }
+  // 翻译任务不使用视觉总结
+  const translate = buildDirectImageJobs({ mode: 'translate', product: { ...product, visualSummary: summary }, media, skus,
+    translationUrls: ['https://img.example.test/main-1.jpg'] });
+  assert.equal(translate.some(job => job.prompt.includes('Visual evidence summary')), false);
+  // 过长的总结被截断，空白的总结等同于没有
+  const long = buildDirectImageJobs({ mode: 'ai-suite', product: { ...product, visualSummary: '长'.repeat(2000) }, media, skus });
+  assert.ok(long.every(job => job.prompt.length < plain[0].prompt.length + 700));
+  assert.deepEqual(buildDirectImageJobs({ mode: 'ai-suite', product: { ...product, visualSummary: '   ' }, media, skus }).map(job => job.prompt),
+    plain.map(job => job.prompt));
+});
+
 test('translate builds one job per selected source image and nothing else', () => {
   const jobs = buildDirectImageJobs({
     mode: 'translate', product, media, skus,

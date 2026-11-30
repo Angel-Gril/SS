@@ -65,6 +65,7 @@ Ozon Client-Id/Api-Key、生图 Provider Key 与 AI 文本服务 Key（视觉描
 | 事项 | 文件 |
 | --- | --- |
 | 生图任务清单、执行器、落盘、上架用图 | `extensions/ss-erp/pages/donor/direct-image-flow.js` |
+| 生图提示词（按规则生成；上架面板做过视觉描述时，外观总结作为可选的附加证据，绑定到当前来源商品） | `extensions/ss-erp/shared/ozon/direct-prompt-plan.js`；总结取自 `shared/ozon/vision-ai.js` |
 | 生图结果面板 | `extensions/ss-erp/pages/donor/direct-image-panel.js` |
 | 生成图片托管（含降级规则） | `extensions/ss-erp/shared/ozon/direct-image-host.js` |
 | 本机类目、无草稿属性工作区、ERP 同步载荷 | `extensions/ss-erp/shared/publish/direct-workspace.js` |

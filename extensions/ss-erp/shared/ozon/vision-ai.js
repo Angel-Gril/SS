@@ -81,6 +81,15 @@ export async function describeProductWithAi(input) {
   return { report, pairs, summary: summary || raw.slice(0, 200), raw, model, images: images.length };
 }
 
+/**
+ * 报告 → 生图提示词用的外观总结（可选增强，见 direct-prompt-plan.js）。
+ * 精铺的 Visual evidence summary 同样只取视觉总结；没有结构化报告时为空串。
+ */
+export function visionToImageSummary(report) {
+  const summary = report && report['视觉总结'];
+  return typeof summary === 'string' ? summary.trim() : '';
+}
+
 /** 兼容旧调用：把报告转成标题用的属性对 */
 export function visionToAttributePairs(reportOrFields) {
   if (!reportOrFields) return [];

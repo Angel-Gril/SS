@@ -1,7 +1,7 @@
 import { planDirectItems, offerIdFor } from '../../shared/publish/direct-lane.js';
 import { buildRuTitle } from '../../shared/ozon/title-rules.js';
 import { generateTitleWithAi, readTitleAiConfig } from '../../shared/ozon/title-ai.js';
-import { describeProductWithAi, visionToAttributePairs } from '../../shared/ozon/vision-ai.js';
+import { describeProductWithAi, visionToAttributePairs, visionToImageSummary } from '../../shared/ozon/vision-ai.js';
 import { parseVariantSpecs } from '../../shared/ozon/attribute-prefill.js';
 import { buildDirectWorkspace } from '../../shared/publish/direct-workspace.js';
 
@@ -63,6 +63,7 @@ export function createDirectLanePanel({ root, make, send, getContext, status, re
   titleWrap.append(titleInput);
   const generateTitle = make('button', 'ghost', '生成标题');
   const describeBtn = make('button', 'ghost', '视觉描述');
+  describeBtn.setAttribute('data-direct-vision', '1');
   const descWrap = make('label', '', '俄文描述 ');
   const descInput = make('input');
   descInput.type = 'text';
@@ -96,6 +97,9 @@ export function createDirectLanePanel({ root, make, send, getContext, status, re
   let warehouses = [];
   let workspaceCache = null;
   let lastVisionReport = null;   // 精铺形态的视觉报告（一次），喂标题/属性/生图
+  // 生图提示词用的外观总结，绑定到产生它的来源商品：工作台换了商品就不再沿用
+  let lastVisionSummary = { sourceKey: '', text: '' };
+  const visionSourceKey = (context) => String((context && context.offerBase) || '');
   // offerId → { priceInput, oldPriceInput }
   const priceInputs = new Map();
 
@@ -575,6 +579,7 @@ export function createDirectLanePanel({ root, make, send, getContext, status, re
           categoryTitle: (context.category && context.category.typeName) || '',
         });
         lastVisionReport = result.report || null;
+        lastVisionSummary = { sourceKey: visionSourceKey(context), text: visionToImageSummary(result.report) };
         output.textContent = JSON.stringify(result, null, 2).slice(0, 2000);
         state.textContent = `视觉描述：${result.summary.slice(0, 120)}`;
       } catch (error) {
@@ -678,5 +683,11 @@ export function createDirectLanePanel({ root, make, send, getContext, status, re
   }
   void refreshAi();
 
-  return { panel, refresh: () => loadWarehouses(), refreshAi, lastPlan: () => lastPlan };
+  /** 当前来源商品最近一次视觉描述的外观总结；没做过视觉描述或已换商品时为空串。 */
+  function visionSummary() {
+    const sourceKey = visionSourceKey(getContext());
+    return sourceKey && sourceKey === lastVisionSummary.sourceKey ? lastVisionSummary.text : '';
+  }
+
+  return { panel, refresh: () => loadWarehouses(), refreshAi, visionSummary, lastPlan: () => lastPlan };
 }

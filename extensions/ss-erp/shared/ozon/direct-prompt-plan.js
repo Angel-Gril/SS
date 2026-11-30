@@ -11,6 +11,9 @@
 // 关键结论：提示词不需要视觉模型。精铺的 vision 失败时 run-workflow 直接
 // `.catch(() => ({}))` 然后照常进入 IMAGE 阶段，说明生图不依赖视觉理解。
 // 结构化输入（标题 + 1688 属性 + 索引选的参考图）已经足够。
+// 视觉总结只是可选增强：精铺有视觉产物时把它作为 Visual evidence summary 带进提示词
+// （direct-prompt-text.js）；这里同样只在调用方提供 product.visualSummary 时多加一行，
+// 没有时提示词与原来完全一致。
 
 import {
   SELECTED_REFERENCE_LIMIT,
@@ -92,7 +95,8 @@ export function buildNegativePrompt() {
  * 生成一张图的提示词。
  *
  * @param {object} input
- *   product  { title, categoryName?, attributes?[] }
+ *   product  { title, categoryName?, attributes?[], visualSummary? }
+ *            visualSummary：视觉模型看图得到的外观描述，可选；没有时不加这一行
  *   slot     SLOT_BLUEPRINTS 中的一项
  *   refs     selectReferences() 的结果
  *   variant  { label?, facts? }  SKU 变体
@@ -101,6 +105,7 @@ export function buildSlotPrompt({ product, slot, refs, variant }) {
   const facts = variant && variant.facts ? variant.facts : extractFacts(product && product.attributes);
   const title = clean(product && product.title, 180);
   const category = clean(product && product.categoryName, 80);
+  const visualSummary = visualSummaryOf(product);
 
   const factLine = Object.entries(facts)
     .filter(([, v]) => v)
@@ -119,6 +124,8 @@ export function buildSlotPrompt({ product, slot, refs, variant }) {
       ? `Hidden product identity (do not render, transliterate or copy these words): ${title}.`
       : '',
     factLine ? `Grounded product facts (use as visual truth, never as invented numbers): ${factLine}.` : '',
+    // 总结描述的是外观，文字本身（多为中文）不得被画进图里
+    visualSummary ? `Visual evidence summary (appearance only, do not render these words): ${visualSummary}.` : '',
     refLines ? `Reference images and their roles:\n${refLines}` : '',
     `Russian headline required: ${slot.sellingPoint}`,
     `Negative: ${buildNegativePrompt()}.`,
@@ -131,7 +138,7 @@ export function buildSlotPrompt({ product, slot, refs, variant }) {
  * 生成整个计划：7 个共享槽位 + 每个 SKU 一张英雄图。
  *
  * @param {object} input
- *   product    { title, categoryName?, attributes?[] }
+ *   product    { title, categoryName?, attributes?[], visualSummary? }
  *   media      projection.media
  *   skus       [{ key, label, facts? }]
  *   perSkuCount 每 SKU 图数（精铺默认 8）
@@ -179,9 +186,9 @@ export function buildDirectPromptPlan({ product, media, skus, perSkuCount = 8 } 
     sharedGallery: sharedSlots,
     perSku,
     negativePrompt: buildNegativePrompt(),
-    // 明确记录：本计划不依赖任何视觉模型输出
+    // 明确记录：本计划不依赖视觉模型；有视觉总结时只作为附加证据带进提示词
     requiresVision: false,
-    usesVisionReport: false,
+    usesVisionReport: Boolean(visualSummaryOf(product)),
   };
 }
 
@@ -216,6 +223,11 @@ function uniqueUrls(list) {
 
 function clean(value, max) {
   return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+/** 视觉总结（可选）：压成一行并限长，空白等同于没有 */
+function visualSummaryOf(product) {
+  return clean(product && product.visualSummary, 500);
 }
 
 export function directPromptInfo() {

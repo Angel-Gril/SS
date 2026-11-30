@@ -6,7 +6,8 @@
 //   - 工作台在 ERP 不可用时仍能加载并完成生图；
 //   - 生图只有一个入口、三种模式，没有“自带 API”和旁路按钮；
 //   - 结果进入「处理结果」，单张失败不丢已完成的图片，可只重试失败项；
-//   - 结果落盘，可勾选用于上架。
+//   - 结果落盘，可勾选用于上架；
+//   - 上架面板做过「视觉描述」后，外观总结作为附加证据进入每一张 AI 图的提示词。
 //
 // 用法：node scripts/extension-direct-image-browser-smoke.mjs [--screenshot <png 路径>]
 import assert from 'node:assert/strict';
@@ -17,6 +18,7 @@ import { EXTENSION_ROOT, extensionFile, until, withFixtureBrowser } from './exte
 const PAGE_ORIGIN = 'https://detail.1688.com';
 const PAGE_URL = `${PAGE_ORIGIN}/offer/715234567890.html`;
 const IMAGE_ORIGIN = 'https://images.ss-erp-fixture.invalid';
+const VISION_SUMMARY = '粉色雪纺连衣裙，V 领，腰部有同色系带';
 const SCREENSHOT = process.argv.includes('--screenshot') ? process.argv[process.argv.indexOf('--screenshot') + 1] : '';
 
 function fixtureProduct() {
@@ -86,7 +88,8 @@ const chromeFixtureScript = `(() => {
         return done(type === 'ss-erp:precision-frame-ui-register'
           ? { ok: true, data: { state: 'UI_REGISTERED', registered: true } } : { ok: false, errorCode: 'FIXTURE_OPERATION_NOT_IMPLEMENTED' });
       }
-      parent.__smokeDirect.push({ type, jobId: payload.jobId || null, refs: (payload.inputImageUrls || []).length, shopId: payload.shopId || null });
+      parent.__smokeDirect.push({ type, jobId: payload.jobId || null, refs: (payload.inputImageUrls || []).length, shopId: payload.shopId || null,
+        visual: (String(payload.prompt || '').match(/^Visual evidence summary.*$/m) || [''])[0] });
       if (type === 'ss-erp:direct-ozon-credentials-read') return done({ ok: true, result: ozonSaved });
       if (type === 'ss-erp:direct-ozon-credentials-write') {
         if (!/^[0-9]{4,12}$/.test(String(payload.clientId)) || String(payload.apiKey).length < 20) return done({ ok: false, error: 'Client-Id 应为 4-12 位数字' });
@@ -109,6 +112,10 @@ const chromeFixtureScript = `(() => {
         }
         generated += 1;
         return done({ ok: true, result: { url: '${IMAGE_ORIGIN}/generated-' + generated + '.png', hosted: true, elapsedMs: 40 } }, 40);
+      }
+      // 视觉描述：模型按 vision-prompt.js 的报告结构回复
+      if (type === 'ss-erp:direct-ai-text') {
+        return done({ ok: true, result: { content: JSON.stringify({ 视觉总结: ${JSON.stringify(VISION_SUMMARY)}, 核心卖点: ['轻薄透气'] }) } }, 20);
       }
       return done({ ok: false, error: '夹具未实现：' + type });
     } };
@@ -183,6 +190,10 @@ async function run() {
     await shot('-1b-credentials');
     await click('#basic-modal [data-close-modal="basic-modal"]');
 
+    // 2c. 上架面板的「视觉描述」：外观总结之后进入每一张 AI 图的提示词（第 5 步核对）
+    await click('[data-direct-lane] [data-direct-vision]');
+    await until(() => workspace('document.querySelector("[data-direct-lane]").textContent.includes(' + JSON.stringify('视觉描述：' + VISION_SUMMARY) + ')'), 'vision description shown');
+
     // 3. 打开图片工作区 → 生成套图 → 工作区内确认
     await click('#image-workflow-start-btn');
     await until(() => workspace('document.getElementById("precision-image-manager").hidden === false'), 'image workspace open');
@@ -221,6 +232,8 @@ async function run() {
     assert.equal(calls.length, 10, '重试只应多发 1 次生图请求');
     assert.equal(calls.at(-1).jobId, 'gallery:shared_gallery_2');
     assert.ok(calls.every(call => call.refs >= 1), '每张图都带参考图');
+    const visionLine = `Visual evidence summary (appearance only, do not render these words): ${VISION_SUMMARY}.`;
+    assert.deepEqual(calls.filter(call => call.visual !== visionLine).map(call => call.jobId), [], '每张 AI 图的提示词都带上视觉描述的外观总结');
 
     // 6. 结果落盘、默认用于上架；SKU 行显示生成进度与缩略图
     const stored = await evaluate('window.__smokeStorage["ss-erp:direct-images:v1:1688:715234567890"]');
