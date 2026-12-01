@@ -477,8 +477,11 @@
     }
     // 直连通道（Ozon / 生图 / 上架）只允许从工作台 iframe 发起，
     // 与 product-analysis 同一套来源约束：必须嵌在来源商品页里、frameId > 0。
+    // 精铺上架通道页面（lanes/jingpu/workbench.html）只放行这一组，约束相同。
     if (DIRECT_API_TYPES.has(messageType)) {
-      return __trace('direct-api', sender?.id === runtimeId && sender?.url === 'chrome-extension://' + runtimeId + '/pages/precision-workbench.html'
+      return __trace('direct-api', sender?.id === runtimeId
+        && (sender?.url === 'chrome-extension://' + runtimeId + '/pages/precision-workbench.html'
+          || sender?.url === 'chrome-extension://' + runtimeId + '/lanes/jingpu/workbench.html')
         && sender?.origin === 'chrome-extension://' + runtimeId && Number.isSafeInteger(sender?.tab?.id)
         && Number.isSafeInteger(sender?.frameId) && sender.frameId > 0 && typeof sender?.documentId === 'string' && Boolean(sender.documentId));
     }
