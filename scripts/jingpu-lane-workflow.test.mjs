@@ -6,6 +6,7 @@ import test from 'node:test';
 import { STAGES } from '../extensions/ss-erp/lanes/jingpu/stages.js';
 import { createRunStore, runKey } from '../extensions/ss-erp/lanes/jingpu/run-store.js';
 import { createWorkflow } from '../extensions/ss-erp/lanes/jingpu/workflow.js';
+import { memoryLocks, memoryStorage } from './jingpu-lane-fakes.mjs';
 
 const PRODUCT = Object.freeze({ platform: '1688', productId: '1087518215857' });
 const OTHER = Object.freeze({ platform: '1688', productId: '765432109876' });
@@ -14,25 +15,6 @@ const CONFIRMATIONS = Object.freeze({
   category: { categoryId: 17028922, typeId: 92851 },
   review: { title: 'Платье летнее', offers: ['RED-S', 'RED-M'] },
 });
-
-// chrome.storage.local 的替身：读写都复制一份，和真实存储一样不共享对象
-function memoryStorage() {
-  const data = new Map();
-  return {
-    async get(key) { return data.has(key) ? structuredClone(data.get(key)) : undefined; },
-    async set(key, value) { data.set(key, structuredClone(value)); },
-  };
-}
-
-// navigator.locks.request 的替身：同名的任务依次执行
-function memoryLocks() {
-  const tails = new Map();
-  return (name, task) => {
-    const result = (tails.get(name) || Promise.resolve()).then(() => task());
-    tails.set(name, result.catch(() => {}));
-    return result;
-  };
-}
 
 function deferred() {
   let resolve;

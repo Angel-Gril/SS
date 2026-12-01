@@ -11,14 +11,17 @@
 ## 边界（由 `scripts/jingpu-lane-boundary.test.mjs` 强制检查）
 
 - 通道内的文件只能引用：`lanes/jingpu/**`、`shared/ozon/**`、`shared/publish/direct-lane.js`、
-  `pages/donor/ui/modules/product-editor*.js`、`content/donor/adapter-1688.js`、`shared/ui/tokens.css`。
+  `pages/donor/ui/modules/product-editor*.js`、`content/donor/adapter-1688.js`、`content/page-bridge.js`（P2a 加入）、
+  `pages/donor/ui/modules/sku-upload-selection.js`（P2a 加入）、`shared/ui/tokens.css`。
   检查覆盖 import、export from、动态 import、HTML 的 src/href、CSS 的 `@import` 与 `chrome.runtime.getURL`；
   动态 import 与 getURL 只能写字面量路径。
 - 不出现 `SS_ERP_BYOK_`、`SS_ERP_HOSTED_`、`globalThis.__SSERP_`；不用程序点击按钮（`.click()`）。
 - 计时器（`setTimeout`、`setInterval`）只允许在 `lanes/jingpu/retry.js`。
 - 单个文件不超过 600 行，`workflow.js` 不超过 400 行，整个目录不超过 8000 行。
 - 旧面板 `pages/donor/direct-lane-panel.js` 只许减少：上限是建立通道时的 3286 行。
-- manifest 里只有一个内容脚本加载通道文件，它只加载通道文件和 `shared/ui/tokens.css`，只在 `https://detail.1688.com/*` 上运行。
+- manifest 里只有一个内容脚本加载通道文件，它只加载通道文件、`shared/ui/tokens.css` 和采集器 `content/donor/adapter-1688.js`
+  （P2a 加入，排在 `entry.js` 前面），只在 `https://detail.1688.com/*` 上运行。旧「工作台」的内容脚本组也加载同一个 adapter，
+  两份在同一个隔离环境里，后载入的那份覆盖 `SS_ERP_DONOR_STRATEGIES.adapter1688`，代码相同。
 
 一个扩展只有一个后台脚本，所以后台仍照常加载旧模块；隔离只在页面这一侧。通道的网络请求将复用后台已有的
 `ss-erp:direct-*` 消息；目前还不发任何消息，接入前要先解决「接入前要处理的问题」里的第一条。
@@ -28,7 +31,7 @@
 | 事项 | 文件 |
 | --- | --- |
 | 1688 商品页上的悬浮标签「精铺上架」与同页全屏 iframe | `extensions/ss-erp/lanes/jingpu/entry.js`、`entry.css` |
-| 通道页面（P0 为空页面，只有「关闭」） | `extensions/ss-erp/lanes/jingpu/workbench.html`、`workbench.js`、`workbench.css` |
+| 通道页面（P2a 起：阶段状态、开始/继续、放弃本次运行、确认 SKU） | `extensions/ss-erp/lanes/jingpu/workbench.html`、`workbench.js`、`workbench.css` |
 | 设计变量 | `extensions/ss-erp/shared/ui/tokens.css`（取自 `feat/extension-direct-unified`） |
 
 - 只在 1688 商品详情页（`/offer/<id>.html`）显示标签。iframe 在第一次点开时才创建，页面加载时不载入通道页面。
@@ -42,7 +45,7 @@
 
 ## 流程骨架（P1）
 
-只有流程和状态记录，外部依赖（存储、互斥、各阶段的实现、发消息）全部由调用方注入。页面还没有接上它。
+只有流程和状态记录，外部依赖（存储、互斥、各阶段的实现、发消息）全部由调用方注入。页面在 P2a 接上它（见下一节）。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -84,6 +87,38 @@
   设价格、设库存、生图、AI 文本、写配置，以及以后新加的消息）只发一次，传输断开时报 `UNKNOWN_OUTCOME`，交给所在阶段重试前的
   `check`。后台回 `ok: false` 时原样报错，不重发。
 
+## 采集和确认 SKU（P2a）
+
+页面接上了流程：`workbench.js` 用 `chrome.storage.local` 存状态记录、`navigator.locks.request` 做互斥，`handlers.js` 交出各阶段实现。
+已接上第 1、2 阶段；其余阶段执行到就报「还没接上」停下（类目阶段照样停下等人，确认也报同样的错）。
+
+| 文件 | 内容 |
+| --- | --- |
+| `lanes/jingpu/collect.js` | 第 1 阶段：核对入口回来的采集结果是这个商品的；本页与入口之间的两条消息 |
+| `lanes/jingpu/sku.js` | 第 2 阶段：采集到的 SKU → 给人选的草稿；校验人勾选的 SKU 和补填的进价 |
+| `lanes/jingpu/handlers.js` | 交给 `workflow.js` 的十个阶段实现 |
+| `lanes/jingpu/entry.js` | 入口在 1688 商品页上采集：向 page-bridge 要数据，交给 adapter 解析 |
+
+- 消息：通道页面用 `chrome.tabs.getCurrent()` 找到所在标签页，`chrome.tabs.sendMessage(tab, msg, { frameId: 0 })` 发给顶层页面的
+  入口。`ss-erp:jingpu-page-info` 回当前地址，`ss-erp:jingpu-capture` 回 `{ pageUrl, bridgeUrl, product }`。入口只回应
+  `sender.id` 是本扩展、`sender.url` 是 `lanes/jingpu/workbench.html` 的消息。宿主页脚本发不出这类消息。
+- 采集只信 page-bridge 按 offerId 隔离过的数据（方案第 10 节第 2 条）：入口注入 `content/page-bridge.js`（节点 id 与
+  `collect-content-script.js` 相同，已经有就不再注入），要一次 `GET_PAGE_STATE`，把回复作为 `scrape({ pageState })` 交给 adapter。
+  adapter 收到 `pageState` 时：SKU 模型先取 `targetedInlineEvidenceSources[].skuModel`，再取 `knownGlobals`；类目路径、类目 ID、
+  视频只取 `targetedInlineEvidenceSources` 里的；不扫全部内联脚本；不再发第二次请求、不等 8 秒。DOM 照常读。不传 `pageState`
+  （旧「工作台」）时行为不变。
+- 等 page-bridge 回复不设超时：先问一次，脚本节点载入完成时再问一次（同一个 requestId，只收第一份）。一直没有回复时那次运行停在
+  「进行中」，由人点「放弃本次运行」。
+- `collect.js` 要求采集后的页面地址、page-bridge 看到的地址、adapter 记下的来源地址三处的商品号都等于这个商品，否则第 1 阶段失败。
+  page-bridge 的回复走 `window.postMessage`，宿主页脚本能伪造；伪造的也只是这个页面自己的数据，三处核对挡住的是串商品。
+- adapter 读不到价格时给 `null`（以前给 `"0"`）。旧流程的 `donor-1688-capture.js` 本来就把 0 当作没有价格，行为不变。
+- 确认 SKU：草稿的标识是 adapter 的 `sku_unique_id`（有原生 skuId 用原生的，否则是由颜色和尺码派生的固定值）；两个 SKU 标识相同就报错，
+  不合并。库存为 0 的默认不勾，显示「无货」。勾选的 SKU 都要有进价：页面上读到的进价不能改，读不到的必须填大于 0 的数。
+  第 2 阶段的产出是 `{ skus: [{ key, colour, size, priceCny, priceSource, stock, image }] }`，`priceSource` 是 `source` 或 `manual`。
+- 夹具 `scripts/fixtures/jingpu/1688-real-cases.json`：984846846501（裙子，4 色 × 4 码）与 1087518215857（袜子，55 个款式 × 均码）
+  的颜色、规格数量、价格分组取自提交记录 d0b4d414、6495bd2a、66fa770a、74ba9c4e、e26912ab；尺码名、款式名、裙子进价、skuId
+  没有记录，是占位值，文件里逐项写明。不登录打开公开商品页被跳到登录页，没有取到真实的页面数据。
+
 ## 接入前要处理的问题（P2 起）
 
 - 通道页面现在发不出 `ss-erp:direct-*` 消息：后台的消息来源校验（`shared/message-security/runtime-message-authorization.js` 和
@@ -91,15 +126,20 @@
   `lanes/jingpu/workbench.html`；它们由后台加载，和方案「第 1～3 阶段不改后台脚本」冲突，需要先定下来。
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。
 
-## 验证状态（2026-12-01）
+## 验证状态（2026-12-01，P2a 更新）
 
 - `node --test scripts/jingpu-lane-boundary.test.mjs`：边界守卫，含守卫自身能识别每一类违规的用例。
 - `node --test scripts/jingpu-lane-workflow.test.mjs`：流程骨架，全部用假实现。覆盖：跑完全部阶段并在三处停下等确认；失败后重开页面
   从失败的那一步续跑、不重跑已完成的阶段；有副作用的阶段每次重试前先查询、查询失败就不重跑；同一商品不能同时跑两次（同一页面、
   另一个标签页、同一时刻开始）；卡住的运行一天后仍持有锁，只能由人放弃，它迟到的结果被丢弃；暂停；各阶段的失败处理；确认内容的校验。
 - `node --test scripts/jingpu-lane-messages.test.mjs`：消息分类和重发规则，后台是假实现。
+- `node --test scripts/jingpu-lane-collect.test.mjs`（P2a）：adapter 收到 page-bridge 数据时只用本商品的 SKU、类目和视频，页面上
+  别的商品的数据不会混进来，不再等页面桥接；读不到价格给 null；SKU 标识重复采集不变；第 1 阶段三处商品号核对；确认 SKU 的勾选、
+  补填进价、无货默认不勾、重复或未知标识被拒；真实阶段实现下流程停在确认 SKU，确认后停在类目。
 - `node scripts/jingpu-lane-browser-smoke.mjs`：Chromium 按 manifest 加载扩展，1688 商品页是拦截的夹具页面。
-  覆盖：标签出现、皮肤变量来自 tokens.css、模拟点击打不开、真实点击后全屏 iframe 打开通道页面、「关闭」收起、原「工作台」入口仍在。
+  覆盖：标签出现、皮肤变量来自 tokens.css、模拟点击打不开、真实点击后全屏 iframe 打开通道页面；通道页面经入口认出商品，
+  「开始」后经 page-bridge 采集，推荐位里别的商品的 SKU 没有混进来；没读到进价的 SKU 不填不能确认，填上后确认，停在类目；
+  「关闭」收起、原「工作台」入口仍在。
 - `node scripts/verify-extension-package.mjs` 通过；cloud（严格模式）与 local 两个构建产物通过包校验。
 
-未验证：真实的 1688 页面（宿主页样式对标签的影响、与页面上其它悬浮按钮是否重叠）。
+未验证：真实的 1688 页面（宿主页样式对标签的影响、与页面上其它悬浮按钮是否重叠；page-bridge 在真实页面上能否取到 SKU 模型）。

@@ -9,7 +9,11 @@
       el.setAttribute('data-adapter-diag', (prev + ' >> ' + String(msg)).slice(-1500));
     } catch (_e) {}
   }
-  async function scrape1688Product() {
+  // options.pageState：精铺上架通道传入的 page-bridge GET_PAGE_STATE 回复（方案第 10 节第 2 条）。
+  // 给了它，页面脚本里的数据只取 page-bridge 按当前 offerId 隔离过的部分（见 boundPageEvidence），
+  // 不再扫全部内联脚本，也不再向页面桥接要数据、等 8 秒；DOM 照常读。没给时（旧流程）行为不变。
+  async function scrape1688Product(options) {
+    const pageState = options && options.pageState && typeof options.pageState === 'object' ? options.pageState : null;
     skuSourceType = 'dom';
     let cpShopName = '';
     let cpLeafCategory = '';
@@ -52,6 +56,15 @@
         }
         return "";
       }(arg3) || function (arg8) {
+        if (pageState) {
+          for (const local9 of boundPageEvidence(pageState, "categoryPath")) {
+            const extractedValue5 = normalizeCategoryPath(Array.isArray(local9) ? local9.map(item => typeof item === "string" ? item : item?.name || "").join(" > ") : local9, arg8);
+            if (isValidCategoryPath(extractedValue5)) {
+              return extractedValue5;
+            }
+          }
+          return "";
+        }
         const arrayList3 = ["categoryPath", "category_path", "categoryNamePath", "catPath", "breadcrumb", "breadCrumb", "leafCategoryName", "leaf_category_name", "categoryName", "catName"];
         for (const local9 of document.querySelectorAll("script:not([src])")) {
           const local10 = local9.textContent || "";
@@ -180,7 +193,13 @@
           });
         });
       });
-      document.querySelectorAll("script").forEach(arg27 => {
+      boundPageEvidence(pageState, "videoUrls").flat().forEach(arg27 => {
+        const extractedValue16 = normalizeUrl(arg27);
+        if (extractedValue16 && isVideoUrl(extractedValue16)) {
+          videoUrlCandidates.push(extractedValue16);
+        }
+      });
+      (pageState ? [] : document.querySelectorAll("script")).forEach(arg27 => {
         videoUrlCandidates.push(...function (arg28, arg29 = window.location.href) {
           const arrayList8 = [];
           [/https?:\\\/\\\/[^"'\\\s<>]+?\.(?:mp4|m3u8|mov|webm|m4v|flv|avi|qt|mpeg|mpg|mkv)(?:\?[^"'\\\s<>]*)?/gi, /https?:\/\/[^"'\\\s<>]+?\.(?:mp4|m3u8|mov|webm|m4v|flv|avi|qt|mpeg|mpg|mkv)(?:\?[^"'\\\s<>]*)?/gi, /\/\/[^"'\\\s<>]+?\.(?:mp4|m3u8|mov|webm|m4v|flv|avi|qt|mpeg|mpg|mkv)(?:\?[^"'\\\s<>]*)?/gi].forEach(arg30 => {
@@ -409,7 +428,7 @@
     }(featureRows, productName);
     const skuRows = function () {
       const skuRowsFromData = function () {
-        const extractedValue30 = collectSkuModel();
+        const extractedValue30 = pageState ? skuModelFromPageState(pageState) : collectSkuModel();
         if (extractedValue30) {
           return buildSkuRowsFromSkuModel(extractedValue30, 0, "sku_1688_data");
         } else {
@@ -422,6 +441,10 @@
       if (document.querySelector("#skuSelection .gyp-pro-table, #skuSelection .ant-table-wrapper")) {
         const industrySkuRows = function () {
           const industrySkuModel = function () {
+            // 带 page-bridge 数据时，上面已经用过它的 SKU 模型；这里不再扫全部内联脚本，直接读表格
+            if (pageState) {
+              return null;
+            }
             const extractedValue31 = collectSkuModel();
             if (extractedValue31) {
               return extractedValue31;
@@ -472,14 +495,14 @@
                 const local46 = (local44?.querySelector("p")?.textContent || "").trim() || "SKU " + (arg52 + 1);
                 const local47 = arrayList13.find(arg53 => arg53.querySelector(".gyp-pro-table-price"))?.querySelector(".gyp-pro-table-price");
                 const local48 = local47 ? [...local47.querySelectorAll("span")] : [];
-                const local49 = (local48[0]?.textContent || "0").replace(/[^\d.]/g, "");
+                const local49 = (local48[0]?.textContent || "").replace(/[^\d.]/g, "");
                 const local50 = (local48[1]?.textContent || "").replace(/[^\d]/g, "");
                 const objectValue5 = {
                   color_name_cn: local46,
                   size_name_cn: ""
                 };
                 const objectValue6 = {
-                  amount: local49 || "0",
+                  amount: local49 || null,
                   currency: "CNY"
                 };
                 return {
@@ -529,7 +552,7 @@
           }(local51);
           const local55 = [...local51.querySelectorAll(".sku-item-wrapper")].map((arg60, arg61) => ({
             sizeName: readChildText(arg60, ".sku-item-name") || "SKU " + (arg61 + 1),
-            priceText: readChildText(arg60, ".discountPrice-price") || "0",
+            priceText: readChildText(arg60, ".discountPrice-price") || "",
             stockText: readChildText(arg60, ".sku-item-sale-num") || ""
           })).filter(arg62 => arg62.sizeName);
           const local56 = helperResult16.length > 0 ? helperResult16 : [{
@@ -553,7 +576,7 @@
                 sku_unique_id: "sku_pc_" + Date.now() + "_" + (arg64 + 1) + "_" + (arg66 + 1),
                 specs: objectValue8,
                 price: {
-                  amount: String(arg65.priceText || "0").replace(/[^\d.]/g, "") || "0",
+                  amount: String(arg65.priceText || "").replace(/[^\d.]/g, "") || null,
                   currency: "CNY"
                 },
                 stock_quantity: parseStockQuantity(arg65.stockText),
@@ -644,7 +667,7 @@
                 size_name_cn: arrayList17.length > 0 ? arrayList17.join(" ") : ""
               },
               price: {
-                amount: stateObject9.price >= 0 && local63[stateObject9.price] && local63[stateObject9.price].txt.replace(/[^\d.]/g, "") || "0",
+                amount: stateObject9.price >= 0 && local63[stateObject9.price] && local63[stateObject9.price].txt.replace(/[^\d.]/g, "") || null,
                 currency: "CNY"
               },
               stock_quantity: stateObject9.stock >= 0 && local63[stateObject9.stock] ? parseStockQuantity(local63[stateObject9.stock].txt) : null,
@@ -728,7 +751,7 @@
               size_name_cn: ""
             },
             price: {
-              amount: arg77.price || "0",
+              amount: arg77.price || null,
               currency: "CNY"
             },
             stock_quantity: parseStockQuantity(arg77.stock),
@@ -746,7 +769,7 @@
             size_name_cn: arg85.name || ""
           },
           price: {
-            amount: arg85.price || arg83.price || "0",
+            amount: arg85.price || arg83.price || null,
             currency: "CNY"
           },
           stock_quantity: parseStockQuantity(arg85.stock ?? arg83.stock),
@@ -857,7 +880,7 @@
     let cpProduct = null;
     try {
       adapterDiag('before-requestContextPath');
-      cpProduct = await (function requestContextPath() {
+      cpProduct = pageState ? pageState.contextPathProduct || null : await (function requestContextPath() {
         const REQ = 'spb-self-hosted:content';
         const RES = 'spb-self-hosted:bridge';
         const requestId = 'ctx-' + Date.now() + '-' + Math.random().toString(36).slice(2);
@@ -902,7 +925,7 @@
         sku_source_type: skuSourceType,
         source_category_path: sourceCategoryPath,
         source_category: (local77 = sourceCategoryPath, String(local77 || "").split(" > ").filter(Boolean).pop() || ""),
-        source_category_id: findCategoryIdFromWindowData() || findCategoryIdFromScripts() || 0,
+        source_category_id: findCategoryIdFromWindowData() || (pageState ? Number(boundPageEvidence(pageState, "categoryId")[0]) || 0 : findCategoryIdFromScripts()) || 0,
         ...(cpProduct ? { context_path_used: true } : {})
       },
       global_data: {
@@ -1141,7 +1164,7 @@
         }
       } catch {}
       return null;
-    }() || "0";
+    }();
   }
   function findPriceInShadowRoots(arg120, arg121) {
     const local112 = document.createTreeWalker(arg120, NodeFilter.SHOW_ELEMENT);
@@ -1223,6 +1246,27 @@
       ...arg128,
       row_id: arg129 + 1
     }));
+  }
+  // page-bridge 已按当前 offerId 隔离过的证据：绑定当前商品的内联脚本（targetedInlineEvidenceSources[].key）。
+  // 没有 pageState（旧流程）时返回空数组。
+  function boundPageEvidence(pageState, key) {
+    const sources = Array.isArray(pageState?.targetedInlineEvidenceSources) ? pageState.targetedInlineEvidenceSources : [];
+    return sources.map(source => source && typeof source === "object" ? source[key] : null).filter(value => value != null && value !== "");
+  }
+  // SKU 模型先取绑定当前商品的内联脚本，再取裁掉别的商品分支后的页面全局变量（knownGlobals）
+  function skuModelFromPageState(pageState) {
+    for (const local124 of boundPageEvidence(pageState, "skuModel")) {
+      const extractedValue52 = findSkuModelInObject(local124, 0);
+      if (extractedValue52) {
+        skuSourceType = 'script';
+        return extractedValue52;
+      }
+    }
+    const helperResult20 = findSkuModelInObject(pageState.knownGlobals, 0);
+    if (helperResult20) {
+      skuSourceType = 'main_world';
+    }
+    return helperResult20;
   }
   function collectSkuModel() {
     const helperResult20 = function () {

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "ss-erp-jingpu-collect-fixture-v1",
+  "note": "精铺上架第 1、2 阶段（采集、确认 SKU）的夹具。商品号、颜色、规格数量、价格分组来自提交记录里的真实上架结果；提交记录没有写下的字段用占位值，并在 placeholders 里逐项说明。2026-12-01 不登录打开 984846846501 的公开商品页被跳到 login.taobao.com（_____tmd_____），没有取到页面数据。测试按这里的模板拼出 page-bridge 的 GET_PAGE_STATE 回复。",
+  "cases": {
+    "skirt": {
+      "offerId": "984846846501",
+      "sources": ["d0b4d414", "6495bd2a"],
+      "recorded": "4 色 × 4 码 = 16 个变体；颜色 米色/灰色/黑色/棕色；Ozon 售价 96.00",
+      "title": "半身裙女短款A字裙",
+      "colours": ["米色", "灰色", "黑色", "棕色"],
+      "sizes": ["S", "M", "L", "XL"],
+      "priceCny": "32.00",
+      "placeholders": {
+        "title": "提交记录只有俄文标题 Юбка женская короткая А-силуэт，中文标题按它回写",
+        "sizes": "提交记录只写了 4 个尺码，没有写尺码名",
+        "priceCny": "提交记录只有 Ozon 售价 96.00；按同期 1087518215857 的「进价 × 3.0」反推为 32.00，不是原始进价",
+        "skuId": "提交记录没有 1688 的 skuId，夹具里不放，测试走「没有原生 ID」的路径"
+      }
+    },
+    "socks": {
+      "offerId": "1087518215857",
+      "sources": ["66fa770a", "74ba9c4e", "e26912ab"],
+      "recorded": "55 个款式都在「颜色」这一维，尺码只有 均码；Ozon 售价 57.00×33、60.00×7、54.00×14、69.00×1（进价 × 3.0）",
+      "title": "袜子女中筒棉袜",
+      "size": "均码",
+      "styleName": "款式{n}",
+      "priceGroups": [
+        { "priceCny": "19.00", "count": 33 },
+        { "priceCny": "20.00", "count": 7 },
+        { "priceCny": "18.00", "count": 14 },
+        { "priceCny": "23.00", "count": 1 }
+      ],
+      "placeholders": {
+        "title": "提交记录只有俄文标题 Носки женские хлопковые，中文标题按它回写",
+        "styleName": "提交记录没有写 55 个款式名，用 款式01…款式55",
+        "priceGroups": "进价按售价 ÷ 3.0 反推；哪个款式是哪个价没有记录，按分组顺序排",
+        "skuId": "提交记录没有 1688 的 skuId，夹具里放 1087518215857-01…-55 作为原生 ID 的占位"
+      }
+    }
+  },
+  "foreignOffer": {
+    "note": "合成数据：同一页面里推荐位带着另一个商品的 skuModel、类目和视频，用来测试只信按当前 offerId 隔离过的数据。",
+    "offerId": "700000000001",
+    "colour": "别家红色",
+    "size": "别家XL",
+    "priceCny": "1.00",
+    "categoryId": "999999",
+    "categoryPath": "别家类目 > 别家子类目",
+    "videoUrl": "https://cloud.video.taobao.com/play/u/foreign-offer.mp4"
+  }
+}

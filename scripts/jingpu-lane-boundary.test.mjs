@@ -24,8 +24,12 @@ const ALLOWED = [
   /^shared\/publish\/direct-lane\.js$/u,
   /^pages\/donor\/ui\/modules\/product-editor[^/]*\.js$/u,
   /^content\/donor\/adapter-1688\.js$/u,
+  /^content\/page-bridge\.js$/u,
+  /^pages\/donor\/ui\/modules\/sku-upload-selection\.js$/u,
   /^shared\/ui\/tokens\.css$/u,
 ];
+// 入口内容脚本组里除了通道文件只能有这些：设计变量，以及第 1 阶段在 1688 商品页上运行的采集器
+const ENTRY_EXTRAS = new Set(['shared/ui/tokens.css', 'content/donor/adapter-1688.js']);
 const FORBIDDEN_MARKERS = ['SS_ERP_BYOK_', 'SS_ERP_HOSTED_', 'globalThis.__SSERP_'];
 const TIMER_FILE = `${LANE}/retry.js`;
 // 相对当前文件解析的引用
@@ -106,12 +110,12 @@ test('the legacy listing panel only shrinks', () => {
   assert.ok(lines <= LEGACY_PANEL_MAX_LINES, `${LEGACY_PANEL} 有 ${lines} 行，超过上限 ${LEGACY_PANEL_MAX_LINES}；旧面板冻结，只许删减`);
 });
 
-test('the manifest loads the lane entry with nothing but lane files and the design tokens', () => {
+test('the manifest loads the lane entry with nothing but lane files, the design tokens and the collector', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(EXTENSION_ROOT, 'manifest.json'), 'utf8'));
   const loads = (script) => [...(script.js || []), ...(script.css || [])];
   const entries = (manifest.content_scripts || []).filter((script) => loads(script).some((file) => file.startsWith(`${LANE}/`)));
   assert.equal(entries.length, 1, '通道只有一个入口内容脚本，不混进其它内容脚本');
-  assert.deepEqual(loads(entries[0]).filter((file) => !file.startsWith(`${LANE}/`) && file !== 'shared/ui/tokens.css'), []);
+  assert.deepEqual(loads(entries[0]).filter((file) => !file.startsWith(`${LANE}/`) && !ENTRY_EXTRAS.has(file)), []);
   assert.deepEqual(entries[0].matches, ['https://detail.1688.com/*']);
 });
 
@@ -123,6 +127,8 @@ test('the guard reports each kind of violation', () => {
     "import{buildRuTitle}from'../../shared/ozon/title-rules.js';",
     "export { createProductEditor } from '../../pages/donor/ui/modules/product-editor.js';",
     "const page = chrome.runtime.getURL('lanes/jingpu/workbench.html');",
+    "script.src = chrome.runtime.getURL('content/page-bridge.js');",
+    "import { filterUploadEnabledDrafts } from '../../pages/donor/ui/modules/sku-upload-selection.js';",
     "const workflow = await import('./workflow.js');",
   ].join('\n')), []);
   assert.deepEqual(rulesOf('ok.css', '@import url("../../shared/ui/tokens.css");'), []);

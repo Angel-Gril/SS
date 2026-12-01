@@ -5,17 +5,42 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>精铺上架</title>
   <link rel="stylesheet" href="workbench.css">
-  <script src="workbench.js" defer></script>
+  <script type="module" src="workbench.js"></script>
 </head>
 <body>
   <main class="jingpu-shell" aria-labelledby="jingpu-title">
     <header class="jingpu-bar">
       <h1 id="jingpu-title">精铺上架</h1>
+      <span id="jingpu-product" class="jingpu-product"></span>
       <button id="jingpu-close" type="button">关闭</button>
     </header>
-    <section class="jingpu-empty">
-      <p>这个页面还在搭建中，暂时没有可用的操作。</p>
-      <p>上架请继续使用页面上的「工作台」。</p>
+    <section class="jingpu-body">
+      <p id="jingpu-notice" class="jingpu-notice" role="status" aria-live="polite">正在连接商品页…</p>
+      <ol id="jingpu-stages" class="jingpu-stages" aria-label="各阶段状态"></ol>
+      <div class="jingpu-actions">
+        <button id="jingpu-start" class="jingpu-primary" type="button" disabled>开始</button>
+        <button id="jingpu-abandon" type="button" hidden>放弃本次运行</button>
+      </div>
+      <section id="jingpu-sku" class="jingpu-sku" aria-labelledby="jingpu-sku-title" hidden>
+        <h2 id="jingpu-sku-title">确认 SKU</h2>
+        <p class="jingpu-hint">勾选这次要上架的 SKU。没有读到进价的要填上进价；无货的默认不勾。</p>
+        <div class="jingpu-table-wrap">
+          <table class="jingpu-table">
+            <thead>
+              <tr>
+                <th scope="col"><input id="jingpu-sku-all" type="checkbox" aria-label="全选"></th>
+                <th scope="col">图</th>
+                <th scope="col">颜色 / 款式</th>
+                <th scope="col">尺码</th>
+                <th scope="col">进价（元）</th>
+                <th scope="col">库存</th>
+              </tr>
+            </thead>
+            <tbody id="jingpu-sku-rows"></tbody>
+          </table>
+        </div>
+        <button id="jingpu-sku-confirm" class="jingpu-primary" type="button">确认</button>
+      </section>
     </section>
   </main>
 </body>

@@ -204,6 +204,7 @@
         "https://detail.1688.com/*"
       ],
       "js": [
+        "content/donor/adapter-1688.js",
         "lanes/jingpu/entry.js"
       ],
       "css": [

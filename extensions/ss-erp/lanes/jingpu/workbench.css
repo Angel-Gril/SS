@@ -62,9 +62,179 @@ body {
   display: none;
 }
 
-.jingpu-empty {
-  padding: 40px 24px;
+.jingpu-product {
+  margin-right: auto;
   color: var(--ss-muted);
-  line-height: 1.7;
-  text-align: center;
+  font-size: 13px;
+}
+
+.jingpu-body {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px 20px;
+}
+
+.jingpu-notice {
+  margin: 0;
+  min-height: 1.5em;
+  color: var(--ss-text-2);
+  line-height: 1.5;
+}
+
+.jingpu-stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jingpu-stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-md);
+  background: var(--ss-glass-card);
+  font-size: 13px;
+}
+
+.jingpu-step {
+  color: var(--ss-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.jingpu-status {
+  margin-left: auto;
+  color: var(--ss-muted);
+}
+
+.jingpu-stage.is-running .jingpu-status,
+.jingpu-stage.is-waiting .jingpu-status {
+  color: var(--ss-brand-strong);
+  font-weight: 600;
+}
+
+.jingpu-stage.is-done .jingpu-status {
+  color: var(--ss-ok);
+}
+
+.jingpu-stage.is-failed .jingpu-status,
+.jingpu-error {
+  color: var(--ss-err);
+}
+
+.jingpu-stage.is-skipped .jingpu-status {
+  color: var(--ss-warn);
+}
+
+.jingpu-error {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.jingpu-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.jingpu-body button {
+  padding: 7px 16px;
+  border: 1px solid var(--ss-line-strong);
+  border-radius: var(--ss-radius-pill);
+  background: var(--ss-glass-card);
+  color: var(--ss-text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.jingpu-body button.jingpu-primary {
+  border-color: transparent;
+  background: var(--ss-brand-gradient);
+  color: var(--ss-on-brand);
+  font-weight: 600;
+}
+
+.jingpu-body button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.jingpu-body button[hidden],
+.jingpu-sku[hidden] {
+  display: none;
+}
+
+.jingpu-sku {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.jingpu-sku h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.jingpu-hint {
+  margin: 0;
+  color: var(--ss-muted);
+  font-size: 13px;
+}
+
+.jingpu-table-wrap {
+  justify-self: stretch;
+  max-height: 46vh;
+  overflow: auto;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-md);
+  background: var(--ss-glass-card);
+}
+
+.jingpu-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.jingpu-table th,
+.jingpu-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ss-line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.jingpu-table th {
+  position: sticky;
+  top: 0;
+  background: var(--ss-neutral-soft);
+  color: var(--ss-text-2);
+  font-weight: 600;
+}
+
+.jingpu-table img {
+  display: block;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.jingpu-table tr.is-sold-out td {
+  color: var(--ss-muted);
+}
+
+.jingpu-price {
+  width: 88px;
+  padding: 4px 6px;
+  border: 1px solid var(--ss-warn);
+  border-radius: 6px;
+  background: var(--ss-warn-soft);
+  font: inherit;
 }
