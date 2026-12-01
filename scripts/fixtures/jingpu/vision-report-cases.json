@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "ss-erp-jingpu-vision-fixture-v1",
+  "note": "精铺上架第 4 阶段（视觉分析）产出的夹具，合成数据：仓库和提交记录里都没有存下视觉模型的真实回复（2026-12-02 查过 scripts、dev-docs、reports 和提交正文）。报告按 shared/ozon/vision-prompt.js 的输出结构和旧面板 buildPlan 注释里写下的两种「属性观察」形状（扁平；嵌套的 label/desc 列表）拼成，summary 按 shared/ozon/vision-ai.js 的算法（视觉总结 ｜ 前 3 条核心卖点）写出，内容都是占位。属性观察的值写成俄文才对得上字典：规则不做中俄对照，模型按中文回答的值对不上（旧面板一样）。",
+  "skirtExtraFields": [
+    { "attributeId": 6383, "name": "材质", "required": true, "dictionary": true },
+    { "attributeId": 4495, "name": "季节", "required": false, "dictionary": true }
+  ],
+  "skirtExtraDictionaries": {
+    "6383": [{ "id": 9400001, "value": "Полиэстер" }, { "id": 9400002, "value": "Хлопок" }],
+    "4495": [{ "id": 9500001, "value": "На любой сезон" }, { "id": 9500002, "value": "Лето" }]
+  },
+  "placeholders": {
+    "skirtExtraFields": "给裙子类目（ozon-attribute-cases.json）补两个规则不填的属性。6383 是 attribute-prefill.js 里「材质」规则认的属性 ID；4495「季节」的 ID、两个属性的必填标记和字典值都是占位。季节定为非必填：视觉补上、只有一个取值的非必填属性会在成组判断时被剔除（旧面板一样），用它把这一点测出来"
+  },
+  "cases": {
+    "flat": {
+      "report": {
+        "视觉总结": "短款A字半身裙，高腰，纯色，适合夏季日常穿着",
+        "核心卖点": ["A字版型", "高腰显瘦", "百搭纯色", "透气面料"],
+        "材质判断": "棉质",
+        "属性观察": { "材质": "Хлопок", "季节": "Лето", "性别": "Мужской" }
+      },
+      "summary": "短款A字半身裙，高腰，纯色，适合夏季日常穿着 ｜ A字版型；高腰显瘦；百搭纯色"
+    },
+    "nested": {
+      "report": {
+        "视觉总结": "短款A字半身裙，高腰",
+        "核心卖点": ["A字版型"],
+        "属性观察": {
+          "类目": "Юбка",
+          "以下字段需要根据图片判断": [{ "label": "材质", "desc": "棉、Полиэстер" }, { "label": "季节", "desc": "Лето" }]
+        }
+      },
+      "summary": "短款A字半身裙，高腰 ｜ A字版型"
+    },
+    "summaryOnly": {
+      "report": null,
+      "summary": "黑色中筒棉袜，罗纹袜口"
+    }
+  }
+}

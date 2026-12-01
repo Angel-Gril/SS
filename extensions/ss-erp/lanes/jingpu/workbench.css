@@ -298,3 +298,64 @@ body {
   background: var(--ss-warn-soft);
   font: inherit;
 }
+
+/* 设置 → 直连密钥 */
+.jingpu-settings {
+  padding: 8px 12px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-md);
+  background: var(--ss-glass-card);
+}
+
+.jingpu-settings summary {
+  color: var(--ss-text-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.jingpu-settings > .jingpu-hint {
+  margin-top: 6px;
+}
+
+.jingpu-settings-form {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ss-line);
+}
+
+.jingpu-settings-form h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.jingpu-settings-form label {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 320px);
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.jingpu-settings-form input {
+  padding: 5px 8px;
+  border: 1px solid var(--ss-line);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.jingpu-settings-more {
+  display: grid;
+  gap: 6px;
+}
+
+.jingpu-settings-more summary {
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.jingpu-hint.is-warn {
+  color: var(--ss-warn);
+}

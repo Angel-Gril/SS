@@ -6,6 +6,8 @@
 //   - 通道页面经入口认出商品；「开始」后第 1 阶段经 page-bridge 采集，页面上别的商品的 SKU 不会混进来，
 //     停在「确认 SKU」；没读到进价的 SKU 不填进价不能确认，填上后确认，停在「类目」；
 //   - 类目阶段向后台读 Ozon 类目树的消息通过了后台的消息来源校验（没有凭据，后台在联网前报错），页面显示类目搜索；
+//   - 「设置 → 直连密钥」默认收起，标题上写着哪几处没填；真实点击展开、输入后保存阿里云 Key（存进本机存储）、Ozon 店铺和
+//     生图服务（经后台写入，不联网），存过的 Key 不回显；
 //   - 页面里的「关闭」收起 iframe，标签回来；
 //   - 原来的「工作台」入口照常存在（两个入口互不影响）；
 //   - 审核的编辑表（裙子夹具的审核草稿）：16 行、默认价格，真实点击和输入改价格、在对话框里改标题、勾掉一行后确认，
@@ -70,7 +72,7 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   const target = await until(async () => ((await cdp.send('Target.getTargets')).targetInfos || [])
     .find((item) => item.type === 'iframe' && item.url === lanePageUrl), 'lane frame target');
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
-  const inFrame = async (expression) => (await cdp.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId)).result.value;
+  const inFrame = async (expression) => (await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId)).result.value;
   const closeButton = 'document.getElementById("jingpu-close")';
   await until(() => inFrame(`document.readyState === "complete" && !!${closeButton} && !${closeButton}.hidden`), 'lane page ready');
   assert.equal(await inFrame('document.title'), '精铺上架');
@@ -120,14 +122,48 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   assert.deepEqual(await inFrame(`[document.getElementById("jingpu-category").hidden,
     document.getElementById("jingpu-category-empty").hidden]`), [false, false], '没有候选时显示类目搜索');
 
-  // 6. 页面里的「关闭」
+  // 6. 设置 → 直连密钥：默认收起，标题上写着哪几处没填；真实点击展开、输入后保存。Ozon 店铺和生图服务经后台写进本机存储，
+  //    写入不联网；之后不再跑流程，所以这里的假凭据不会被拿去请求 Ozon 或生图服务
+  const statusOf = (form) => inFrame(`document.querySelector('#jingpu-settings-${form} [data-status]').textContent`);
+  const settingsTitle = () => inFrame('document.querySelector("#jingpu-settings > summary").textContent');
+  const keyInput = (form) => `#jingpu-settings-${form} input[name="apiKey"]`;
+  const typeInto = async (selector, text) => {
+    await pressInFrame(selector, selector);
+    await page.send('Input.insertText', { text });
+  };
+  assert.equal(await settingsTitle(), '设置 → 直连密钥（还没填：Ozon 店铺、阿里云 API Key、生图服务）');
+  assert.equal(await inFrame('document.getElementById("jingpu-settings").open'), false, '默认收起');
+  await pressInFrame('#jingpu-settings > summary', 'settings title');
+  await until(() => inFrame('document.getElementById("jingpu-settings").open'), 'settings open');
+  assert.deepEqual([await statusOf('ozon'), await statusOf('aliyun'), await statusOf('image')],
+    ['还没填', '还没填：视觉分析会跳过，标题和描述用规则生成', '还没填']);
+  await typeInto(keyInput('aliyun'), 'sk-smoke-0123456789abcdef');
+  await pressInFrame('#jingpu-settings-aliyun button[type="submit"]', 'save the Aliyun key');
+  await until(async () => /^已保存：视觉 qwen3\.6-flash，文案 qwen3-max$/.test(await statusOf('aliyun')), 'Aliyun key saved');
+  assert.deepEqual(await inFrame(`chrome.storage.local.get('ss-erp:jingpu:aliyun:v1').then((stored) => {
+    const saved = stored['ss-erp:jingpu:aliyun:v1'];
+    return [saved.apiKey, saved.baseUrl, saved.visionModel, saved.textModel, document.querySelector(${JSON.stringify(keyInput('aliyun'))}).value];
+  })`), ['sk-smoke-0123456789abcdef', '', '', '', ''], '高级里留空，Key 存下后输入框清空');
+  await typeInto('#jingpu-settings-ozon input[name="clientId"]', '1234567');
+  await typeInto(keyInput('ozon'), 'smoke-ozon-api-key-0123456789');
+  await pressInFrame('#jingpu-settings-ozon button[type="submit"]', 'save the Ozon store');
+  await until(async () => (await statusOf('ozon')) === '已保存：Client-Id 1234567', 'Ozon store saved through the background');
+  await typeInto('#jingpu-settings-image input[name="baseUrl"]', 'https://images.example.test/v1');
+  await typeInto(keyInput('image'), 'smoke-image-key-0123');
+  await pressInFrame('#jingpu-settings-image button[type="submit"]', 'save the image service');
+  await until(async () => (await statusOf('image')) === '已保存：images.example.test，模型 gpt-image-2', 'image service saved with the default model');
+  assert.deepEqual(await inFrame(`['ozon', 'image'].map((form) => document.querySelector('#jingpu-settings-' + form + ' input[name="apiKey"]').value)`),
+    ['', ''], '存过的 Key 不回显');
+  assert.equal(await settingsTitle(), '设置 → 直连密钥', '三处都填了');
+
+  // 7. 页面里的「关闭」
   await pressInFrame('#jingpu-close', 'close button');
   await until(() => evaluate(`${frame}.hidden && ${tab}.getClientRects().length > 0`), 'lane frame closed and tab back');
 
-  // 7. 原来的「工作台」入口照常存在
+  // 8. 原来的「工作台」入口照常存在
   await until(() => evaluate('!!document.getElementById("ss-erp-donor-workbench-trigger")'), '原「工作台」入口仍在');
 
-  // 8. 审核的编辑表（第 7 阶段）：浏览器里没有 Ozon 凭据，流程走不到审核，所以单独打开通道页面，
+  // 9. 审核的编辑表（第 7 阶段）：浏览器里没有真实的 Ozon 凭据，流程走不到审核，所以单独打开通道页面，
   //    用裙子夹具的审核草稿（scripts/jingpu-lane-publish-fixtures.mjs）画出编辑表，真实点击、输入后确认
   //    通道页面在新的标签页里单独打开（不嵌在商品页里时页面只提示、不连商品页），经它自己的调试会话求值和点击
   const { prepared } = await reviewed('skirt');

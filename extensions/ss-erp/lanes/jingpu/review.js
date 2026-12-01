@@ -7,7 +7,8 @@
 //   - 已经在 Ozon 上的货号（按货号查商品信息）和台账里记着上架成功的货号默认不上传，通道不更新已有商品；
 //     旧面板用别的前缀上架过这个货源时整个审核拦下（ledger.js）；
 //   - 上传前硬校验（方案第 10 节第 3 条第 1 项）：图片只能是生成图或翻译图、多个颜色的首图各不相同（variant-images.js）；
-//     价格按货号逐条设、必须大于 0；必填属性、标题、重量和尺寸不能缺。
+//     价格按货号逐条设、必须大于 0；必填属性、标题、重量和尺寸不能缺；
+//   - 标题、描述用的是 AI 还是规则（第 5 阶段的 textNotes，copy-ai.js）排在 notes 最前面给人看。
 // 和旧面板不同：字典里对不上的属性行不发（旧面板会把对不上字典的原文一起发出去），对不上的属性写进 notes 给人看；
 // 货号后缀按规格名取（旧面板查重用的 offerIdFor 规则），因为 planDirectItems 从 SKU 标识取后缀，通道的 SKU 标识是 adapter 的编码串。
 import { pickUsableWarehouse } from '../../shared/ozon/publish-flow.js';
@@ -65,7 +66,7 @@ export function prepareReview({ outputs, offerBase, existing = new Set(), ledger
   if (!images?.slots?.length) throw new Error('还没有生成图');
   const skuByKey = new Map((outputs.sku?.skus || []).map((sku) => [String(sku.key), sku]));
   const split = Boolean(copy.split?.enabled);
-  const notes = [];
+  const notes = (Array.isArray(copy.textNotes) ? copy.textNotes : []).map(text).filter(Boolean);
   const cards = cardsOf(copy).map((card) => {
     const cardBase = card.cardBase || offerBase;
     const skus = card.skuKeys.map((key) => skuByKey.get(key)).filter(Boolean);

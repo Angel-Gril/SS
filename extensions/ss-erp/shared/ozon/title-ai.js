@@ -55,8 +55,10 @@ const SYSTEM_PROMPT = [
  * 生成 Ozon 商品描述（俄文）。
  * 输入可能是中文的视觉摘要，必须翻译+改写，不能直接发中文：
  * 实测把中文摘要当描述发过去，Ozon 侧存成空字符串（卡片被判「Не удалось создать описание」）。
+ * send 可选（两个生成函数都一样）：send(type, payload) 发消息并返回后台回复里的 result（精铺上架通道传
+ * lanes/jingpu/messages.js 的 send）；不给时照旧直接用 chrome.runtime.sendMessage。
  */
-export async function generateDescriptionWithAi(input) {
+export async function generateDescriptionWithAi(input, send) {
   const baseUrl = String(input.baseUrl || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(baseUrl)) throw new Error("AI baseUrl 必须是 https 地址");
   const points = (input.sellingPoints || []).slice(0, 5).join("; ");
@@ -70,23 +72,20 @@ export async function generateDescriptionWithAi(input) {
     "Только русский текст, без китайских иероглифов, без эмодзи, без Markdown.",
     "Структура: 1–2 предложения о товаре, затем особенности списком через перевод строки.",
   ].join("\n");
-  const reply = await new Promise((resolve, reject) => {
+  const payload = {
+    baseUrl, apiKey: input.apiKey, model: input.model,
+    temperature: 0.3, maxTokens: 900, timeoutMs: 180000,
+    messages: [{ role: "user", content: user }],
+  };
+  const bodyText = (body) => String((body && (body.content || body.text)) || "");
+  const reply = send ? bodyText(await send("ss-erp:direct-ai-text", payload)) : await new Promise((resolve, reject) => {
     try {
-      chrome.runtime.sendMessage({
-        contractVersion: 3,
-        type: "ss-erp:direct-ai-text",
-        payload: {
-          baseUrl, apiKey: input.apiKey, model: input.model,
-          temperature: 0.3, maxTokens: 900, timeoutMs: 180000,
-          messages: [{ role: "user", content: user }],
-        },
-      }, (response) => {
+      chrome.runtime.sendMessage({ contractVersion: 3, type: "ss-erp:direct-ai-text", payload }, (response) => {
         const lastError = chrome.runtime.lastError;
         if (lastError) { reject(new Error(String(lastError.message || lastError))); return; }
         if (!response || response.ok === false) { reject(new Error(String((response && response.error) || "描述生成失败"))); return; }
         // SW 的回复是 { ok, result: { content, model } }，不是在顶层
-        const body = (response && response.result) || response || {};
-        resolve(String(body.content || body.text || ""));
+        resolve(bodyText((response && response.result) || response || {}));
       });
     } catch (error) { reject(error); }
   });
@@ -94,7 +93,7 @@ export async function generateDescriptionWithAi(input) {
   if (!text) throw new Error("描述生成返回空");
   return text.slice(0, 3000);
 }
-export async function generateTitleWithAi(input) {
+export async function generateTitleWithAi(input, send) {
   const baseUrl = String(input.baseUrl || '').replace(/\/+$/, '');
   if (!/^https:\/\//.test(baseUrl)) throw new Error('AI baseUrl 必须是 https 地址');
   const user = [
@@ -103,25 +102,22 @@ export async function generateTitleWithAi(input) {
     `Заполненные атрибуты: ${(input.attributes || []).map((one) => `${one.name}=${one.value}`).join('; ') || '—'}`,
     'Напиши название товара для Ozon.',
   ].join('\n');
+  const payload = {
+    baseUrl,
+    apiKey: input.apiKey,
+    model: input.model,
+    temperature: 0.3,
+    maxTokens: 600,
+    messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: user },
+    ],
+  };
 
   // 走 SW 调用：扩展页 origin 的 fetch 会被 CORS 挡（和 Ozon 直连一样）
-  const reply = await new Promise((resolve, reject) => {
+  const reply = send ? await send('ss-erp:direct-ai-text', payload) : await new Promise((resolve, reject) => {
     try {
-      chrome.runtime.sendMessage({
-        contractVersion: 3,
-        type: 'ss-erp:direct-ai-text',
-        payload: {
-          baseUrl,
-          apiKey: input.apiKey,
-          model: input.model,
-          temperature: 0.3,
-          maxTokens: 600,
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: user },
-          ],
-        },
-      }, (response) => {
+      chrome.runtime.sendMessage({ contractVersion: 3, type: 'ss-erp:direct-ai-text', payload }, (response) => {
         const lastError = chrome.runtime.lastError;
         if (lastError) { reject(new Error(String(lastError.message || lastError).slice(0, 200))); return; }
         if (!response) { reject(new Error('AI 通道没有返回')); return; }

@@ -23,20 +23,22 @@ function normalizeBase(url) {
  *   fields    官方属性字段（{name,description,options}）
  *   categoryTitle
  *   imageUrls [https]
+ * @param {Function} [send] 可选：send(type, payload) 发消息并返回后台回复里的 result
+ *   （精铺上架通道传 lanes/jingpu/messages.js 的 send）；不给时照旧直接用 chrome.runtime.sendMessage。
  */
 // 实测：浏览器刚重启时第一次视觉调用经常卡到超时（冷启动）。
 // 这里超时自动重试一次，避免整条流程因为一次冷启动而失败。
-export async function describeProductWithAi(input) {
+export async function describeProductWithAi(input, send) {
   try {
-    return await describeProductWithAiOnce(input);
+    return await describeProductWithAiOnce(input, send);
   } catch (error) {
     const message = String((error && error.message) || error);
     if (!/超时|timeout/i.test(message)) throw error;
-    return describeProductWithAiOnce(input);
+    return describeProductWithAiOnce(input, send);
   }
 }
 
-async function describeProductWithAiOnce(input) {
+async function describeProductWithAiOnce(input, send) {
   const baseUrl = normalizeBase(input.baseUrl);
   const images = (Array.isArray(input.imageUrls) ? input.imageUrls : [])
     .filter((url) => /^https:\/\//.test(String(url))).slice(0, 3);
@@ -53,28 +55,25 @@ async function describeProductWithAiOnce(input) {
     prompt,
   ].filter(Boolean).join('\n\n');
 
-  const reply = await new Promise((resolve, reject) => {
+  const payload = {
+    baseUrl,
+    apiKey: input.apiKey,
+    model,
+    temperature: 0.2,
+    maxTokens: 1200,
+    // 视觉比纯文本慢：给 150 秒预算（SW 默认 60 秒实测会超时）
+    timeoutMs: 240000,
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: userText },
+        ...images.map((url) => ({ type: 'image_url', image_url: { url } })),
+      ],
+    }],
+  };
+  const reply = send ? await send('ss-erp:direct-ai-text', payload) : await new Promise((resolve, reject) => {
     try {
-      chrome.runtime.sendMessage({
-        contractVersion: 3,
-        type: 'ss-erp:direct-ai-text',
-        payload: {
-          baseUrl,
-          apiKey: input.apiKey,
-          model,
-          temperature: 0.2,
-          maxTokens: 1200,
-          // 视觉比纯文本慢：给 150 秒预算（SW 默认 60 秒实测会超时）
-          timeoutMs: 240000,
-          messages: [{
-            role: 'user',
-            content: [
-              { type: 'text', text: userText },
-              ...images.map((url) => ({ type: 'image_url', image_url: { url } })),
-            ],
-          }],
-        },
-      }, (response) => {
+      chrome.runtime.sendMessage({ contractVersion: 3, type: 'ss-erp:direct-ai-text', payload }, (response) => {
         const lastError = chrome.runtime.lastError;
         if (lastError) { reject(new Error(String(lastError.message || lastError).slice(0, 200))); return; }
         if (!response) { reject(new Error('视觉通道没有返回')); return; }

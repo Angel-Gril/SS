@@ -1,7 +1,8 @@
 // 精铺上架页面（lanes/jingpu/workbench.html），嵌在 1688 商品页的 iframe 里。
 // 界面只显示状态、接收人工操作，不驱动流程（见 workflow.js）：开始、继续、确认都是调用 workflow.start()。
 // 状态记录在 chrome.storage.local，互斥用 navigator.locks；记录变了（包括别的标签页里的运行）就重画。
-// 发给后台的 ss-erp:direct-* 消息经 messages.js；第 3 阶段的选择区在 category-view.js，第 7 阶段的编辑表在 review-view.js。
+// 发给后台的 ss-erp:direct-* 消息经 messages.js；第 3 阶段的选择区在 category-view.js，第 7 阶段的编辑表在 review-view.js，
+// 「设置 → 直连密钥」在 settings-view.js（后台只收嵌在商品页里的本页发的消息，所以单独打开本页时设置不显示）。
 // 「关闭」只通知嵌入本页的 1688 商品页；不是嵌在那里时（例如单独打开本页）什么都不做，只提示。
 import { isDraftUploadEnabled, setDraftUploadEnabled } from '../../pages/donor/ui/modules/sku-upload-selection.js';
 import { createCategoryView } from './category-view.js';
@@ -11,6 +12,7 @@ import { createHandlers } from './handlers.js';
 import { createMessenger } from './messages.js';
 import { createReviewView } from './review-view.js';
 import { createRunStore, runKey } from './run-store.js';
+import { createSettingsView } from './settings-view.js';
 import { priceOf } from './sku.js';
 import { STAGES, STAGE_STATUS } from './stages.js';
 import { createWorkflow } from './workflow.js';
@@ -37,6 +39,9 @@ const ui = {
     stock: $('jingpu-review-stock'), warehouse: $('jingpu-review-warehouse'), dialog: $('jingpu-review-text'),
     dialogTitle: $('jingpu-review-text-title'), dialogValue: $('jingpu-review-text-value'), dialogSave: $('jingpu-review-text-save'),
     confirm: $('jingpu-review-confirm'),
+  },
+  settings: {
+    section: $('jingpu-settings'), ozon: $('jingpu-settings-ozon'), aliyun: $('jingpu-settings-aliyun'), image: $('jingpu-settings-image'),
   },
 };
 
@@ -174,6 +179,7 @@ async function main() {
   const embedded = window.parent !== window && location.ancestorOrigins?.[0] === PARENT_ORIGIN;
   if (!embedded) {
     ui.close.hidden = true;
+    ui.settings.section.hidden = true;
     setNotice('请在 1688 商品页上点「精铺上架」打开本页。');
     return;
   }
@@ -185,6 +191,7 @@ async function main() {
   ui.product.textContent = `1688 商品 ${productId}`;
   const store = createStore();
   const { send } = createMessenger({ sendMessage: (message) => chrome.runtime.sendMessage(message) });
+  createSettingsView({ ui: ui.settings, send, storage: localArea }).load().catch((error) => setNotice(errorText(error)));
   const handlers = createHandlers({
     requestCapture: async () => (await askPage(CAPTURE_MESSAGE)).capture, send, storage: localArea,
   });

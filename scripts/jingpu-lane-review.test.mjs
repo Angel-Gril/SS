@@ -41,6 +41,8 @@ test('the split socks draft: one offer per card, the card number is the offer id
   // 字典里对不上的行（款式名里的 01 被当成尺码）不发，只提示
   assert.ok(allItems(prepared).every((item) => item.attributes.find((one) => one.id === 4295).values.length === 1));
   assert.match(prepared.notes.join('\n'), /属性「俄罗斯尺码」字典里对不上，没有发/);
+  // 标题和描述用的是 AI 还是规则（第 5 阶段的 textNotes）排在最前面；夹具里没填阿里云 Key
+  assert.equal(prepared.notes[0], '没填阿里云 Key：标题和描述用规则生成');
 });
 
 test('offers already on Ozon or in the ledger are not uploaded by default and cannot be ticked', async () => {

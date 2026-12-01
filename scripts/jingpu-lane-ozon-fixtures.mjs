@@ -120,20 +120,24 @@ export function fakeAttributeBackend({ fields, dictionaries, fail = {} }) {
 
 /**
  * 旧面板 buildPlan 对一个新商品（Ozon 上还没有这些货号）算出的属性、标题和描述。从冻结的旧面板原样取出 buildPlan、
- * attributesFromRules 和它们用到的函数，在 vm 里跑；面板的输入框、视觉报告、AI 配置、生图结果都是空的，
+ * attributesFromRules 和它们用到的函数，在 vm 里跑；面板的输入框、AI 配置、生图结果都是空的，
  * 类目由输入框给定，类目俄文名由 russianTypeName 给（旧面板从俄文类目树取）。
+ * vision = { report, summary } 是旧面板「视觉描述」留下的 lastVisionReport、lastVisionText，不给时为空。
  * skus 是旧工作台交给旧面板的形状 [{ key, label }]。modules 是旧面板 import 的 shared/ozon 函数。
  */
-export async function legacyBuildPlan({ send, modules, category, ruName, sourceTitle, offerId, skus }) {
+export async function legacyBuildPlan({ send, modules, category, ruName, sourceTitle, offerId, skus, vision = null }) {
   const waits = [];
   const context = vm.createContext({
     ...modules, send, console, waits,
     setTimeout: (resolve, ms) => { waits.push(ms); resolve(); },
     chrome: { storage: { local: { get: async () => ({}), set: async () => {} } } },
-    host: { category, ruName, context: { binding: null, category: null, offerBase: offerId, sourceProductId: offerId, sourceTitle, skus, images: [] } },
+    host: {
+      category, ruName, visionReport: structuredClone(vision?.report ?? null), visionText: String(vision?.summary ?? ''),
+      context: { binding: null, category: null, offerBase: offerId, sourceProductId: offerId, sourceTitle, skus, images: [] },
+    },
   });
   vm.runInContext(`
-    let sourceOfferBase = '', titleTouched = false, lastVisionReport = null, lastVisionText = '';
+    let sourceOfferBase = '', titleTouched = false, lastVisionReport = host.visionReport, lastVisionText = host.visionText;
     let lastWorkspaceForPlan = null, workspaceCache = null;
     const field = (value = '') => ({ value }), boxed = (value) => ({ input: field(value) });
     const offerBaseInput = field(), skuLimitInput = field('0'), variantGroupInput = field('0'), titleInput = field(), descInput = field();

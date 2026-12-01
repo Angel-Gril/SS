@@ -21,6 +21,39 @@
         <button id="jingpu-start" class="jingpu-primary" type="button" disabled>开始</button>
         <button id="jingpu-abandon" type="button" hidden>放弃本次运行</button>
       </div>
+      <details id="jingpu-settings" class="jingpu-settings">
+        <summary>设置 → 直连密钥</summary>
+        <p class="jingpu-hint">只填这 3 处，都只存在本机浏览器里。存过的 Key 不再显示。</p>
+        <form id="jingpu-settings-ozon" class="jingpu-settings-form" autocomplete="off">
+          <h3>Ozon 店铺</h3>
+          <label>Client-Id <input name="clientId" inputmode="numeric" maxlength="12" required></label>
+          <label>Api-Key <input name="apiKey" type="password" maxlength="200" required></label>
+          <button type="submit">保存</button>
+          <p class="jingpu-hint" data-status role="status"></p>
+        </form>
+        <form id="jingpu-settings-aliyun" class="jingpu-settings-form" autocomplete="off">
+          <h3>阿里云 API Key</h3>
+          <p class="jingpu-hint">视觉分析、标题和描述共用这一把。请到阿里云百炼控制台建一把按量计费的 Key（sk- 开头）；套餐 Key（sk-sp- 开头）阿里云只许用在 AI 编程工具里。旧面板里填过的 AI Key 不会搬过来。</p>
+          <label>Key <input name="apiKey" type="password" maxlength="200"></label>
+          <details class="jingpu-settings-more">
+            <summary>高级（留空用默认值）</summary>
+            <label>地址 <input name="baseUrl" type="url" maxlength="200"></label>
+            <label>视觉模型 <input name="visionModel" maxlength="100"></label>
+            <label>文案模型 <input name="textModel" maxlength="100"></label>
+          </details>
+          <button type="submit">保存</button>
+          <p class="jingpu-hint" data-status role="status"></p>
+        </form>
+        <form id="jingpu-settings-image" class="jingpu-settings-form" autocomplete="off">
+          <h3>生图服务</h3>
+          <p class="jingpu-hint">AI 套图用，OpenAI 兼容接口（有参考图时走 /images/edits）。</p>
+          <label>地址 <input name="baseUrl" type="url" maxlength="200" required></label>
+          <label>Key <input name="apiKey" type="password" maxlength="200" required></label>
+          <label>模型 <input name="model" maxlength="100"></label>
+          <button type="submit">保存</button>
+          <p class="jingpu-hint" data-status role="status"></p>
+        </form>
+      </details>
       <section id="jingpu-sku" class="jingpu-sku" aria-labelledby="jingpu-sku-title" hidden>
         <h2 id="jingpu-sku-title">确认 SKU</h2>
         <p class="jingpu-hint">勾选这次要上架的 SKU。没有读到进价的要填上进价；无货的默认不勾。</p>

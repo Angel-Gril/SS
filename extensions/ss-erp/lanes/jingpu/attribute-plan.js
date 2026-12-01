@@ -2,9 +2,11 @@
 // 规则从旧面板 pages/donor/direct-lane-panel.js 的 attributesFromRules 和 buildPlan 里属于属性的部分搬来，按旧面板的顺序拆成几步：
 //   1. ruleValues：shared/ozon/attribute-prefill.js 给出要填的属性和查询词，按字典选值；变体行（颜色、尺码）先占位，
 //      产品级的行按 SKU 展开（直连客户端读回的属性一律标成 SKU 归属，所以实际上每一行都按 SKU 展开）；
-//   2. fillMissing：规则没填上的颜色、尺码、性别，按旧面板的四段兜底依次补；
+//   2. fillMissing：规则没填上的颜色、尺码、性别，按旧面板的四段兜底依次补，再用第 4 阶段视觉报告的「属性观察」补；
 //   3. pruneForVariants：类目能不能把多个 SKU 合成一张卡；只有一个取值的非必填集合属性剔除；
 //   4. normaliseColours、fillDictionaryText：颜色换成俄文字典值，只有字典 ID 的行补上字典文本。
+// 视觉报告（第 4 阶段的产出，跳过时为空）照旧面板用在两处：找颜色时视觉总结和标题一起看；规则和兜底都没填的属性按
+// 「属性观察」查字典补上。视觉报告为空时结果和没有视觉时一样。
 // 字典由调用方给：dictionary(attributeId) → 这个类目下该属性的完整字典 [{ id, value }]（dictionary-match.js，俄文）。
 // 一行属性是 { attributeId, skuKey, value, dictionaryValueIds, unresolved }；skuKey 为 null 是产品级，unresolved 为真表示
 // 规则想填但字典里对不上（照旧面板保留在结果里，由上传前的预检报出来）。
@@ -13,7 +15,7 @@
 //   - 字典读失败时报错、这一阶段失败后续跑；旧面板把读失败当成空字典往下走，也就不会再补。
 //   - 尺码兜底用 SKU 自己的尺码；旧面板取规格名「/」后的最后一段，没有尺码的 SKU 会拿颜色名去对尺码字典。
 //   - 类目不能把多个 SKU 合成一张卡时不报错，记进 blockers 交给后面的阶段（拆卡在 P3）；旧面板直接报错停下。
-//   - 视觉报告还没接上（第 4 阶段），旧面板里用视觉报告补属性、找颜色的地方这里都没有；视觉报告为空时两边结果相同。
+//   - 按「属性观察」补属性时只查有字典的属性（旧面板对没有字典的属性也去读字典，读回空的，结果一样）。
 import { pickDictionaryValue, planPrefill, planVariantPrefill } from '../../shared/ozon/attribute-prefill.js';
 import { colorsFromText } from '../../shared/ozon/color-lexicon.js';
 import { variantBlockers } from '../../shared/ozon/variant-key.js';
@@ -114,12 +116,12 @@ const findField = (fields, ...tests) => {
 const byId = (id) => (field) => fieldId(field) === id;
 const SIZE_NAME = /размер|尺码|尺寸/iu;
 
-// 2a. 规格名里一个颜色词都没有时（款式名、套装名），按标题里的颜色、没有就用米色，补给还没有颜色的 SKU
-async function colourFromTitle(rows, { fields, skus, sourceTitle, dictionary }) {
+// 2a. 规格名里一个颜色词都没有时（款式名、套装名），按标题和视觉总结里的颜色、没有就用米色，补给还没有颜色的 SKU
+async function colourFromTitle(rows, { fields, skus, sourceTitle, visionText, dictionary }) {
   const field = findField(fields, byId(COLOUR_ID), nameIs(/颜色/iu));
   if (!field) return rows;
   const id = fieldId(field);
-  const chosen = matchOrPick(await dictionary(id), colorsFromText(sourceTitle)[0] || DEFAULT_COLOUR);
+  const chosen = matchOrPick(await dictionary(id), colorsFromText([sourceTitle, visionText].join(' '))[0] || DEFAULT_COLOUR);
   if (!chosen || skus.some((sku) => colorsFromText(skuLabelOf(sku)).length)) return rows;
   const done = new Set(rows.filter((row) => row.attributeId === id && !row.unresolved && row.skuKey).map((row) => row.skuKey));
   const kept = rows.filter((row) => !(row.attributeId === id && row.unresolved));
@@ -157,14 +159,14 @@ async function genderFromTitle(rows, { fields, skus, sourceTitle, dictionary }) 
   return [...rows.filter((row) => !(row.attributeId === id && row.unresolved)), ...skus.map((sku) => dictionaryRow(id, String(sku.key), chosen))];
 }
 
-// 2d. 一个 SKU 都还没有颜色时：标题和规格名里出现的颜色；每个 SKU 优先用自己规格名里的颜色，
+// 2d. 一个 SKU 都还没有颜色时：标题、视觉总结和规格名里出现的颜色；每个 SKU 优先用自己规格名里的颜色，
 //     全填同一个颜色会让同尺码的两个 SKU 变成同一个变体
-async function colourFromText(rows, { fields, skus, sourceTitle, dictionary }) {
+async function colourFromText(rows, { fields, skus, sourceTitle, visionText, dictionary }) {
   const field = findField(fields, (one) => /颜色|色彩/u.test(String(one.name || '')) && skuOwned(one), byId(COLOUR_ID), nameIs(/颜色|色彩/u));
   if (!field) return rows;
   const id = fieldId(field);
   if (rows.some((row) => row.attributeId === id && row.skuKey && !row.unresolved && hasValue(row))) return rows;
-  const candidates = colorsFromText([sourceTitle, ...skus.map(skuLabelOf)].join(' '));
+  const candidates = colorsFromText([sourceTitle, visionText, ...skus.map(skuLabelOf)].join(' '));
   if (!candidates.length) return rows;
   const list = await dictionary(id);
   const chosen = candidates.map((one) => matchOrPick(list, one)).find(Boolean);
@@ -176,10 +178,56 @@ async function colourFromText(rows, { fields, skus, sourceTitle, dictionary }) {
   return [...rows.filter((row) => !(row.attributeId === id && row.unresolved)), ...skus.map((sku) => dictionaryRow(id, String(sku.key), own(sku)))];
 }
 
-/** 第 2 步：旧面板的四段兜底，顺序不能换（前一段补上了，后一段就不再动）。 */
+/**
+ * 视觉报告的「属性观察」拍平成 { 属性名: 值 }。模型有两种答法：扁平的 { 性别: "女性" }，或者嵌套的
+ * { 类目: "Юбка", "以下字段…": [{ label, desc }] }（qwen3.6 常这么答）；名字超过 24 个字的不要，同名的后来的盖掉先来的。
+ */
+export function flattenObserved(raw) {
+  const out = {};
+  const take = (name, value) => {
+    const key = text(name);
+    if (Array.isArray(value)) {
+      for (const one of value) take(key, one);
+      return;
+    }
+    if (value && typeof value === 'object') {
+      if ('label' in value || 'desc' in value) take(value.label, value.desc);
+      else for (const [childName, child] of Object.entries(value)) take(childName, child);
+      return;
+    }
+    if (!key || key.length > 24) return;
+    if (text(value)) out[key] = text(value);
+  };
+  take('', raw);
+  return out;
+}
+
+// 2e. 视觉报告的「属性观察」：按名字找类目属性（先全等、再包含），这个属性还一行值都没有才补；值按 ; , 、 / | 拆开
+//     逐个对字典，对上第一个就用，SKU 归属的属性给每个 SKU 一行
+async function visionObserved(rows, { fields, skus, observed, dictionary }) {
+  let out = rows;
+  for (const [name, value] of Object.entries(observed || {})) {
+    const field = fields.find((one) => String(one?.name || '') === name) || fields.find((one) => String(one?.name || '').includes(name));
+    const id = fieldId(field);
+    if (!id || !(Number(field.dictionaryId) > 0)) continue;
+    if (out.some((row) => row.attributeId === id && hasValue(row))) continue;
+    const list = await dictionary(id);
+    let chosen = null;
+    for (const candidate of value.split(/[;,、/|]/u).map(text).filter(Boolean)) {
+      chosen = matchOrPick(list, candidate);
+      if (chosen) break;
+    }
+    if (!chosen) continue;
+    const targets = skuOwned(field) ? skus.map((sku) => String(sku.key)) : [null];
+    out = [...out, ...targets.map((skuKey) => dictionaryRow(id, skuKey, chosen))];
+  }
+  return out;
+}
+
+/** 第 2 步：旧面板的四段兜底，再按视觉报告的「属性观察」补。顺序不能换（前一段补上了，后一段就不再动）。 */
 export async function fillMissing(rows, input) {
   let filled = rows;
-  for (const step of [colourFromTitle, sizeFromSku, genderFromTitle, colourFromText]) filled = await step(filled, input);
+  for (const step of [colourFromTitle, sizeFromSku, genderFromTitle, colourFromText, visionObserved]) filled = await step(filled, input);
   return filled;
 }
 
@@ -241,11 +289,15 @@ export async function fillDictionaryText(rows, { dictionary }) {
 
 /**
  * 第 1～3 步。fields：direct-ozon-attributes 读回的类目属性；skus：第 2 阶段确认的 SKU（规格名相同的先用 uniqueByLabel 去掉）；
- * category：第 3 阶段选定的 { categoryId, typeId }；offerId：1688 商品号，作型号（同款合并成一张卡）。
+ * category：第 3 阶段选定的 { categoryId, typeId }；offerId：1688 商品号，作型号（同款合并成一张卡）；
+ * vision：第 4 阶段的产出 { report, summary }，跳过时为空。
  * 返回 { rows, variant, blockers, singleCard }。旧面板在这之后、第 4 步之前生成标题、加上描述行（4191），见 copy.js。
  */
-export async function planAttributes({ fields, skus, sourceTitle, offerId, category, dictionary }) {
-  const input = { fields, skus, sourceTitle: text(sourceTitle), offerId, category, dictionary };
+export async function planAttributes({ fields, skus, sourceTitle, offerId, category, dictionary, vision }) {
+  const input = {
+    fields, skus, sourceTitle: text(sourceTitle), offerId, category, dictionary,
+    visionText: text(vision?.summary), observed: flattenObserved(vision?.report?.['属性观察']),
+  };
   const filled = await fillMissing(await ruleValues(input), input);
   return pruneForVariants({ fields, rows: filled, skuCount: skus.length });
 }
