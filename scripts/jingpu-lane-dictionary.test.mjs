@@ -1,6 +1,6 @@
 // 精铺上架的 Ozon 属性字典（extensions/ss-erp/lanes/jingpu/dictionary-match.js）。
-// 字典值来自提交记录里的真实上架结果（scripts/fixtures/jingpu/ozon-recorded.json）；匹配规则逐项和冻结的旧面板
-// matchDictionaryValue 比对。后台和存储是假实现。
+// 字典值来自提交记录里的真实上架结果（scripts/fixtures/jingpu/ozon-recorded.json）；匹配规则和冻结的旧面板
+// matchDictionaryValue 比对，旧面板排错的两处（数值尺码、前两字）单独写了新预期。后台和存储是假实现。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -15,17 +15,40 @@ const DAY = 24 * 60 * 60 * 1000;
 // 数值型字典（尺码）：提交记录没有写下 4295 的取值，这几行是占位，只用来和旧面板比数值规则
 const NUMBERS = [{ id: 1, value: '116' }, { id: 2, value: '122' }, { id: 3, value: '128' }, { id: 4, value: '134' }, { id: 5, value: '44' }];
 
-test('matching text to a dictionary value gives the same row as the old panel', () => {
+test('matching text to a dictionary value gives the same row as the old panel where the old order was right', () => {
   const legacy = legacyMatchDictionaryValue();
+  // 旧面板对 '120'、'130cm' 给 116，是排错的那一处，见下一个测试
   const cases = [
     [COLOUR.values, ['бежевый', 'Черный', ' темно серый ', 'тёмно-серый', 'коричневый', 'серый', 'белый', 'зеленый', '', null]],
     [ONE_SIZE.values, ['универсальный', 'Универсальный', 'one size', '均码', 'у']],
-    [NUMBERS, ['120', '130cm', '44', '50', 'XL', '9']],
+    [NUMBERS, ['44', '50', 'XL', '9']],
     [[], ['бежевый']],
   ];
   for (const [list, inputs] of cases) {
     for (const input of inputs) assert.deepEqual(matchDictionaryValue(list, input), legacy(list, input), String(input));
   }
+});
+
+test('a size number goes to the nearest size, not to the first size that starts with the same digit', () => {
+  // 旧面板把「首字相同」排在「数值最近」前面：116、122、128、134 首位都是 1，凡是 1 开头的尺码都落到排在最前的 116。
+  // 它自己的注释写的是「字典里没有这个数就取最近的」。新顺序把数值最近提到首字、前两字前面。
+  const legacy = legacyMatchDictionaryValue();
+  const cases = [['130', 128], ['130cm', 128], ['120', 122], ['133', 134], ['125', 122]];
+  for (const [input, expected] of cases) {
+    assert.equal(matchDictionaryValue(NUMBERS, input).value, String(expected), input);
+    assert.equal(legacy(NUMBERS, input).value, '116', `旧面板 ${input}`);
+  }
+  // 一样近时取字典里排在前面的那个（125 离 122、128 都是 3）
+});
+
+test('two leading letters in common beat one', () => {
+  // 旧面板「首字相同」在「前两字相同」前面，而前两字相同的行首字一定相同，所以前两字那一级永远轮不到。
+  // бордовый 是占位行（提交记录没有写下它的 ID），бежевый 是裙子字典里的真实值。
+  const list = [COLOUR.values[0], { id: 1, value: 'бордовый' }];
+  assert.equal(matchDictionaryValue(list, 'бордово-черный').value, 'бордовый');
+  assert.equal(legacyMatchDictionaryValue()(list, 'бордово-черный').value, 'бежевый');
+  // 前两字都对不上时仍按首字
+  assert.equal(matchDictionaryValue(list, 'бирюзовый').value, 'бежевый');
 });
 
 test('the recorded skirt colours and the socks one-size value resolve to their recorded dictionary ids', () => {

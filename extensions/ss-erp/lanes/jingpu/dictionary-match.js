@@ -1,5 +1,6 @@
 // Ozon 属性字典（方案第 3 节）：取字典、把文本对到字典值。第 5 阶段「文案和属性」用（P2c 接入）。
-// 规则从旧面板 pages/donor/direct-lane-panel.js 的 dictionaryFor、writeCachedDict、matchDictionaryValue、lookupColourValue 搬来：
+// 规则从旧面板 pages/donor/direct-lane-panel.js 的 dictionaryFor、writeCachedDict、matchDictionaryValue、lookupColourValue 搬来
+// （matchDictionaryValue 的放宽顺序改过，见函数注释）：
 //   - 字典按「类目 | 类型 | 属性」分开存：同一个属性在不同类目下字典不同（10096 用睡衣的值发到半身裙会被 Ozon 拒）；
 //   - Ozon 会忽略查询词，所以翻页取全量再在本地匹配（每页 1000 条，最多 5 页）；
 //   - 取到过的完整字典存进 chrome.storage.local，7 天内直接用；实时读失败（多半是限流）时用存过的那份顶上。
@@ -14,38 +15,41 @@ const FRESH_MS = 7 * 24 * 60 * 60 * 1000;
 const norm = (value) => String(value || '').toLowerCase().replace(/[\s\-_,.()]/g, '');
 const numberIn = (value) => Number(String(value || '').replace(/[^0-9.]/g, ''));
 
+// 数值型（尺码等）：字典里没有这个数就取最近的，一样近取排在前面的
+function nearestNumber(rows, value) {
+  const wanted = numberIn(value);
+  if (!(Number.isFinite(wanted) && wanted > 0)) return null;
+  let best = null;
+  let bestGap = Infinity;
+  for (const one of rows) {
+    const number = numberIn(one.value);
+    if (!Number.isFinite(number) || number <= 0) continue;
+    const gap = Math.abs(number - wanted);
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = one;
+    }
+  }
+  return best;
+}
+
 /**
- * 文本 → 字典值，逐级放宽（与旧面板相同）：归一化全等 → 互相包含 → 首字相同 → 数值最近 → 前两字相同。
+ * 文本 → 字典值，逐级放宽：归一化全等 → 互相包含 → 数值最近 → 前两字相同 → 首字相同。
  * 归一化是转小写、去掉空白和 -_,.()。返回字典里的那一行 { id, value }，对不上返回 null。
+ * 旧面板的顺序是「全等 → 包含 → 首字 → 数值最近 → 前两字」，排错了两处：130 对 [116, 122, 128, 134] 因为首位都是 1
+ * 落到 116；前两字相同的行首字一定相同，前两字那一级永远轮不到。
  */
 export function matchDictionaryValue(list, value) {
   const rows = Array.isArray(list) ? list : [];
   const needle = norm(value);
   if (!needle) return null;
-  const byExact = rows.find((one) => norm(one.value) === needle);
-  if (byExact) return byExact;
-  const byIncludes = rows.find((one) => norm(one.value).includes(needle) || needle.includes(norm(one.value)));
-  if (byIncludes) return byIncludes;
-  const byFirst = rows.find((one) => norm(one.value).slice(0, 1) === needle.slice(0, 1));
-  if (byFirst) return byFirst;
-  const byTwo = rows.find((one) => norm(one.value).slice(0, 2) === needle.slice(0, 2));
-  // 数值型（尺码等）：字典里没有这个数就取最近的
-  const wanted = numberIn(value);
-  if (Number.isFinite(wanted) && wanted > 0) {
-    let best = null;
-    let bestGap = Infinity;
-    for (const one of rows) {
-      const number = numberIn(one.value);
-      if (!Number.isFinite(number) || number <= 0) continue;
-      const gap = Math.abs(number - wanted);
-      if (gap < bestGap) {
-        bestGap = gap;
-        best = one;
-      }
-    }
-    if (best) return best;
-  }
-  return byTwo || null;
+  const prefix = (size) => rows.find((one) => norm(one.value).slice(0, size) === needle.slice(0, size));
+  return rows.find((one) => norm(one.value) === needle)
+    || rows.find((one) => norm(one.value).includes(needle) || needle.includes(norm(one.value)))
+    || nearestNumber(rows, value)
+    || prefix(2)
+    || prefix(1)
+    || null;
 }
 
 /** 按名字精确查一个字典值（旧面板 lookupColourValue 的匹配）：去掉首尾空白、不分大小写全等。 */

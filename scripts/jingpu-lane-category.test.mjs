@@ -1,5 +1,6 @@
 // 精铺上架第 3 阶段「类目」（extensions/ss-erp/lanes/jingpu/category-detect.js）。
-// 类目树来自仓库里的 Ozon 官方快照；排第一的候选逐项和冻结的旧面板 resolveCategoryFromText 比对。后台是假实现。
+// 类目树来自仓库里的 Ozon 官方快照；推荐用旧工作台的同义词打分（pages/donor/ozon-category-search.js），
+// 排第一的候选和冻结的旧面板 resolveCategoryFromText 比对，不一致的几段单独写明新预期和原因。后台是假实现。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -27,34 +28,59 @@ const TEXTS = [
   '蝴蝶结蕾丝连衣裙', 'Юбка', 'юбка женская короткая', 'Платье летнее', '收纳盒', '', '   ',
 ];
 
-test('the first candidate is what the old panel picks from the same text', async () => {
+// 旧面板和通道排第一的不一样的几段，以及原因
+const DIFFERENT = new Map([
+  // 旧面板要标题里有完整的中文类型名，「半身裙」不是类型名，认不出来；同义词打分按「裙」后缀给几个裙类同分（10 分），
+  // 提交记录里的短裙 93283 排进前三（第一是同分里名字一样长、快照里排在前面的衬裙），由人选
+  ['半身裙女短款A字裙', { top: '200000933/971107305', within: `${SKIRT.categoryId}/${SKIRT.typeId}` }],
+  // 同义词打分只认中文和英文词，不认俄文；1688 的标题是中文，旧面板认俄文是为了视觉报告里的俄文类型，通道里视觉在类目之后。
+  // 俄文名可以在搜索框里搜
+  ['Юбка', null], ['юбка женская короткая', null], ['Платье летнее', null],
+]);
+
+test('the first candidate is what the old panel picks, except where the synonym scoring is known to differ', async () => {
   const legacy = legacyResolveCategory();
   for (const value of TEXTS) {
     const old = await legacy(value);
     const { candidates } = await recommendCategories({ collected: collected(value), types, storage: memoryStorage(), productId: '1' });
-    const top = candidates[0];
-    const lane = top ? { categoryId: top.categoryId, typeId: top.typeId, typeName: top.ruName || top.zhName } : null;
-    assert.deepEqual(lane, old && { categoryId: old.categoryId, typeId: old.typeId, typeName: old.typeName }, value);
+    const lane = ids(candidates);
+    if (!DIFFERENT.has(value)) {
+      assert.deepEqual(lane[0] ?? null, old && `${old.categoryId}/${old.typeId}`, value);
+      continue;
+    }
+    const expected = DIFFERENT.get(value);
+    assert.notDeepEqual(lane[0] ?? null, old && `${old.categoryId}/${old.typeId}`, `${value} 和旧面板应当不同`);
+    if (!expected) assert.deepEqual(lane, [], value);
+    else {
+      assert.equal(lane[0], expected.top, value);
+      assert.ok(lane.includes(expected.within), `${value} 的前三里应有 ${expected.within}`);
+    }
   }
 });
 
 test('the recorded skirt category comes first when the title names a short skirt, and the socks title finds socks', () => {
-  assert.deepEqual(ids(rankCategories('羊毛A字短裙女', types)).slice(0, 1), [`${SKIRT.categoryId}/${SKIRT.typeId}`]);
-  assert.deepEqual(ids(rankCategories('袜子女中筒棉袜', types)).slice(0, 1), [`${SOCKS.categoryId}/${SOCKS.typeId}`]);
-  // 夹具里裙子的标题没有任何一个完整的中文类型名，旧面板也认不出来，交给 1688 类目或人
-  assert.deepEqual(rankCategories('半身裙女短款A字裙', types), []);
+  assert.deepEqual(ids(rankCategories({ title: '羊毛A字短裙女' }, types)).slice(0, 1), [`${SKIRT.categoryId}/${SKIRT.typeId}`]);
+  assert.deepEqual(ids(rankCategories({ title: '袜子女中筒棉袜' }, types)).slice(0, 1), [`${SOCKS.categoryId}/${SOCKS.typeId}`]);
+  // 夹具里裙子的标题加上 1688 类目「短裙」，短裙排第一
+  assert.deepEqual(ids(rankCategories({ title: '半身裙女短款A字裙', sourceCategory: '短裙' }, types)).slice(0, 1), [`${SKIRT.categoryId}/${SKIRT.typeId}`]);
 });
 
-test('later candidates follow the same rule: modifier words rank last, Russian exact names before contained ones', () => {
-  const ranked = rankCategories('蝴蝶结蕾丝连衣裙', types);
-  const names = ranked.map((pick) => types.zh.find((one) => one.typeId === pick.typeId).name);
-  // 快照里有「蝴蝶」（旧面板注释里把类目带到 Бабочка 的那个词），它排在后面
-  assert.deepEqual(names, ['连衣裙', '蝴蝶']);
-  // 俄文全等排在俄文包含前面
-  assert.deepEqual(ids(rankCategories('Платье', types)), ['200000933/93182', '200000933/93211']);
+test('modifier words rank last, and a scored category missing from the live tree is not offered', () => {
+  // 同义词打分给「蝴蝶」60 分（标题里的两字词和类型名全等），比连衣裙高；旧面板的规则把「蝴蝶 / 蕾丝 / 花边 / 绣花」垫底，这里照旧
+  const ranked = rankCategories({ title: '蝴蝶结蕾丝连衣裙' }, types);
+  assert.deepEqual(ids(ranked).slice(0, 1), ['200000933/93182']);
+  const names = ranked.map((one) => one.zhName);
+  const firstModifier = names.findIndex((name) => /蝴蝶|蕾丝|花边|绣花/u.test(name));
+  assert.ok(names.includes('蝴蝶') && firstModifier > 0);
+  assert.ok(names.slice(firstModifier).every((name) => /蝴蝶|蕾丝|花边|绣花/u.test(name)), names.join(','));
+  // 快照里有、读回的类目树里没有的不推荐（俄文树只有提交记录里的几个类型）：完整的树上排第二的「羊毛」96604 不在俄文树里
+  assert.deepEqual(ids(rankCategories({ title: '羊毛A字短裙女' }, types)).slice(0, 2), [`${SKIRT.categoryId}/${SKIRT.typeId}`, '17028965/96604']);
+  const ruOnly = ids(rankCategories({ title: '羊毛A字短裙女' }, typesFromTrees(ruTree(), null)));
+  assert.equal(ruOnly[0], `${SKIRT.categoryId}/${SKIRT.typeId}`);
+  assert.ok(!ruOnly.includes('17028965/96604'));
 });
 
-test('candidates: what the old workbench confirmed, then the title, then the 1688 category, at most three', async () => {
+test('candidates: what the old workbench confirmed, then the scoring of title and 1688 category together, at most three', async () => {
   const storage = memoryStorage();
   await storage.set(LEGACY_CATEGORY_KEY_PREFIX + SKIRT.offerId, { categoryId: 200000933, typeId: 93182, typeName: '连衣裙', at: 1 });
   const { candidates, title, sourceCategory } = await recommendCategories({
@@ -62,15 +88,18 @@ test('candidates: what the old workbench confirmed, then the title, then the 168
   });
   assert.equal(title, '羊毛A字短裙女');
   assert.equal(sourceCategory, '短裙');
-  assert.deepEqual(candidates.map((one) => [one.typeId, one.from]), [[93182, 'legacy'], [93283, 'title'], [96604, 'title']]);
+  // 同义词打分把标题和 1688 类目一起算（1688 类目权重 0.45），不再分成「按标题」「按 1688 类目」两段，from 统一是 recommend
+  assert.deepEqual(candidates.map((one) => [one.typeId, one.from]), [[93182, 'legacy'], [93283, 'recommend'], [96604, 'recommend']]);
   assert.deepEqual(candidates[1], {
-    categoryId: SKIRT.categoryId, typeId: SKIRT.typeId, ruName: 'Юбка', zhName: '短裙', path: ['服装', '服装'], from: 'title',
+    categoryId: SKIRT.categoryId, typeId: SKIRT.typeId, ruName: 'Юбка', zhName: '短裙', path: ['服装', '服装'], from: 'recommend',
   });
-  // 1688 类目补位；旧工作台的类目不在类目树里就不推荐
+  // 旧工作台的类目不在类目树里就不推荐；1688 类目把短裙顶到第一
   await storage.set(LEGACY_CATEGORY_KEY_PREFIX + SKIRT.offerId, { categoryId: 1, typeId: 2 });
   const fallback = await recommendCategories({ collected: collected('半身裙女短款A字裙', '短裙'), types, storage, productId: SKIRT.offerId });
-  assert.deepEqual(fallback.candidates.map((one) => [one.typeId, one.from]), [[93283, 'source']]);
-  const none = await recommendCategories({ collected: collected('半身裙女短款A字裙'), types, storage: memoryStorage(), productId: SKIRT.offerId });
+  assert.equal(fallback.candidates.length, 3);
+  assert.deepEqual([fallback.candidates[0].typeId, fallback.candidates[0].from], [93283, 'recommend']);
+  // 一个词都对不上时没有候选，由人搜索
+  const none = await recommendCategories({ collected: collected('ABC-123'), types, storage: memoryStorage(), productId: SKIRT.offerId });
   assert.deepEqual(none.candidates, []);
 });
 
@@ -98,8 +127,12 @@ test('the old panel loses the Chinese tree on its second load; the lane keeps bo
 test('the Russian tree is required, the Chinese tree is optional, and a failed read is tried again', async () => {
   const noZh = fakeTreeBackend({ fail: { ZH_HANS: 'rate limited' } });
   const ruOnly = await createCategoryStage({ send: noZh.send, storage: memoryStorage() })
-    .run({ productId: '1', outputs: { collect: collected('Юбка') } });
-  assert.deepEqual(ruOnly.candidates.map((one) => [one.typeId, one.ruName, one.zhName]), [[93283, 'Юбка', '']]);
+    .run({ productId: '1', outputs: { collect: collected('羊毛A字短裙女') } });
+  // 没有中文树时中文名和路径取自快照（同义词打分用的那份）；只推荐俄文树里有的
+  assert.deepEqual(ruOnly.candidates[0], {
+    categoryId: SKIRT.categoryId, typeId: SKIRT.typeId, ruName: 'Юбка', zhName: '短裙', path: ['服装', '服装'], from: 'recommend',
+  });
+  assert.ok(ruOnly.candidates.every((one) => one.ruName));
 
   const backend = fakeTreeBackend({ fail: { DEFAULT: '429 Too Many Requests' } });
   const stage = createCategoryStage({ send: backend.send, storage: memoryStorage() });

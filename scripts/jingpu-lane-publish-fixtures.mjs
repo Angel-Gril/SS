@@ -42,7 +42,7 @@ export async function outputsOf(name, { styles, fields: pickFields = (list) => l
   const fixture = ATTRIBUTE_CASES[name];
   const { offerId, title } = { offerId: fixture.offerId, title: REAL[name].title };
   const backend = fakeAttributeBackend({ fields: schemaFields(pickFields(fixture.fields)), dictionaries: fixture.dictionaries });
-  const category = { categoryId: fixture.categoryId, typeId: fixture.typeId, ruName: fixture.ruName, zhName: '', path: [], from: 'title' };
+  const category = { categoryId: fixture.categoryId, typeId: fixture.typeId, ruName: fixture.ruName, zhName: '', path: [], from: 'recommend' };
   const collect = { product: { global_data: { product_name: title, media_gallery: {
     main_images: [1, 2, 3, 4].map((n) => `https://cbu01.alicdn.com/fixture/${offerId}/main-${n}.jpg`),
   } } } };

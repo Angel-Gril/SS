@@ -1,16 +1,18 @@
 // 第 3 阶段「类目」（方案第 2、3 节）：推荐最多 3 个 Ozon 类目，由人选定；推荐失败时人可以按名称搜索后手动选。
-// 规则从旧面板 pages/donor/direct-lane-panel.js 的 loadOzonTypes、resolveCategoryFromText、readCachedCategory 搬来：
-//   - 类目树向 Ozon 要两份：俄文（DEFAULT，必须有）和中文（ZH_HANS，拿不到就只用俄文）；
-//   - 排序：俄文类型名和文本全等 → 文本里含俄文类型名（至少 3 个字）→ 文本里含中文类型名（至少 2 个字），
-//     中文命中时「服装」类大类优先，名字长的、在文本里出现得靠后的优先，「蝴蝶 / 蕾丝 / 花边 / 绣花」这类修饰词垫底。
-//     排第一的就是旧面板给的那一个，后面的按同一规则往下排；
+//   - 类目树向 Ozon 要两份：俄文（DEFAULT，必须有）和中文（ZH_HANS，拿不到就只用俄文），规则从旧面板
+//     pages/donor/direct-lane-panel.js 的 loadOzonTypes、readCachedCategory 搬来；
+//   - 推荐用旧工作台的同义词打分 pages/donor/ozon-category-search.js（在内置的官方快照上，标题和 1688 类目一起算），
+//     只留读回的类目树里有的；旧面板的规则里只保留一条：类型名含「蝴蝶 / 蕾丝 / 花边 / 绣花」这类修饰词的垫底；
 //   - 旧工作台确认过的类目（ss-erp:direct-lane:category:<商品号>）排在最前，但必须还在类目树里。
 // 旧面板的类目树缓存第二次读取时丢掉中文树，之后中文标题一律匹配不到；这里每页只读一次树，结果整份留在内存里。
+import { recommendCategories as scoreCategories } from '../../pages/donor/ozon-category-search.js';
+
 export const LEGACY_CATEGORY_KEY_PREFIX = 'ss-erp:direct-lane:category:';
 export const CANDIDATE_LIMIT = 3;
 const SEARCH_LIMIT = 10;
+// 打分结果多取一些：快照里有、读回的类目树里没有的会被去掉
+const SCORED_LIMIT = 20;
 const TREE_PATH = '/v1/description-category/tree';
-const APPAREL = /服饰|服装|女装|男装|衣着|内衣/u;
 const MODIFIER = /蝴蝶|蕾丝|花边|绣花/u;
 
 const text = (value) => String(value ?? '').trim();
@@ -49,31 +51,25 @@ export async function loadOzonTypes(send) {
   return types;
 }
 
-// 候选的统一形状：俄文名给标题用，中文名和路径给人看
-function candidateOf(types, { categoryId, typeId }, from) {
+// 候选的统一形状：俄文名给标题用，中文名和路径给人看；没有中文树时用打分结果里快照的中文名和路径
+function candidateOf(types, { categoryId, typeId, zhName = '', path = [] }, from) {
   const ru = types.ru.find((one) => one.categoryId === categoryId && one.typeId === typeId)
     || types.ru.find((one) => one.typeId === typeId);
   const zh = types.zh.find((one) => one.categoryId === categoryId && one.typeId === typeId);
-  return { categoryId, typeId, ruName: ru?.name || '', zhName: zh?.name || '', path: zh?.path || ru?.path || [], from };
+  return { categoryId, typeId, ruName: ru?.name || '', zhName: zh?.name || zhName, path: zh?.path || ru?.path || path, from };
 }
 
-/** 文本 → 按旧面板规则排好序的 [{ categoryId, typeId }]（不截断）。 */
-export function rankCategories(value, types) {
-  const raw = text(value);
-  if (!raw) return [];
-  const needle = raw.toLowerCase();
-  const exact = types.ru.filter((one) => one.name.toLowerCase() === needle);
-  const contains = types.ru.filter((one) => one.name.length >= 3 && needle.includes(one.name.toLowerCase()));
-  const matches = types.zh.filter((one) => one.name.length >= 2 && raw.includes(one.name));
-  const apparel = (one) => APPAREL.test(one.path[0] || '');
-  const score = (one) => one.name.length * 100 + raw.lastIndexOf(one.name) + (MODIFIER.test(one.name) ? -1000 : 0);
-  const byScore = (a, b) => score(b) - score(a);
-  const zh = [...matches.filter(apparel).sort(byScore), ...matches.filter((one) => !apparel(one)).sort(byScore)];
-  const ranked = [];
-  for (const one of [...exact, ...contains, ...zh]) {
-    if (!ranked.some((seen) => sameType(seen, one))) ranked.push({ categoryId: one.categoryId, typeId: one.typeId });
-  }
-  return ranked;
+const exists = (types, pick) => types.ru.some((one) => sameType(one, pick)) || types.zh.some((one) => sameType(one, pick));
+
+/**
+ * { title, sourceCategory } → 同义词打分排好序、读回的类目树里有的 [{ categoryId, typeId, zhName, path }]，
+ * 修饰词类型垫底（打分会让「蝴蝶结蕾丝连衣裙」里的「蝴蝶」和类型名全等、排在连衣裙前面）。
+ */
+export function rankCategories({ title = '', sourceCategory = '' }, types) {
+  const scored = scoreCategories({ title: text(title), sourceCategory: text(sourceCategory) }, SCORED_LIMIT)
+    .filter((one) => exists(types, one))
+    .map(({ categoryId, typeId, label, pathTitles }) => ({ categoryId, typeId, zhName: label, path: pathTitles }));
+  return [...scored.filter((one) => !MODIFIER.test(one.zhName)), ...scored.filter((one) => MODIFIER.test(one.zhName))];
 }
 
 /** 人输入的名称 → 中文或俄文类型名里含这个词的类目，名字短的在前。 */
@@ -104,10 +100,8 @@ export async function readCachedCategory(storage, productId) {
   return categoryId && typeId ? { categoryId, typeId } : null;
 }
 
-const exists = (types, pick) => types.ru.some((one) => sameType(one, pick)) || types.zh.some((one) => sameType(one, pick));
-
 /**
- * 第 1 阶段的产出 → 最多 3 个候选：旧工作台确认过的、按商品标题排的、按 1688 类目排的，依次去重。
+ * 第 1 阶段的产出 → 最多 3 个候选：旧工作台确认过的、按商品标题和 1688 类目打分的，依次去重。
  * 返回 { title, sourceCategory, candidates }；一个都没有时 candidates 是空数组，由人搜索。
  */
 export async function recommendCategories({ collected, types, storage, productId }) {
@@ -116,8 +110,7 @@ export async function recommendCategories({ collected, types, storage, productId
   const cached = await readCachedCategory(storage, productId);
   const picks = [
     ...(cached && exists(types, cached) ? [{ ...cached, from: 'legacy' }] : []),
-    ...rankCategories(title, types).map((pick) => ({ ...pick, from: 'title' })),
-    ...rankCategories(sourceCategory, types).map((pick) => ({ ...pick, from: 'source' })),
+    ...rankCategories({ title, sourceCategory }, types).map((pick) => ({ ...pick, from: 'recommend' })),
   ];
   const candidates = [];
   for (const pick of picks) {

@@ -273,8 +273,11 @@ test('with the page handlers a run collects, waits for the SKU confirmation, the
   assert.equal(result.stageId, 'category');
   assert.equal(result.error, undefined);
   const record = await store.read('1688', SKIRT.offerId);
-  // 夹具里裙子的标题认不出类目，1688 类目也没采到：没有候选，由人搜索（见 jingpu-lane-category.test.mjs）
-  assert.deepEqual(record.stages.category.prepared.candidates, []);
+  // 夹具里裙子的标题没有完整的中文类型名，旧面板的规则认不出、没有候选；P2c 起推荐改用同义词打分，按「裙」给出 3 个裙类，
+  // 提交记录里的短裙 93283 在其中（见 jingpu-lane-category.test.mjs）
+  const { candidates } = record.stages.category.prepared;
+  assert.equal(candidates.length, 3);
+  assert.ok(candidates.some((one) => one.typeId === 93283));
   assert.deepEqual(record.stages.sku.output.skus.map((sku) => sku.size), SKIRT.sizes);
   assert.equal(record.lock, null);
   assert.deepEqual(requests, ['capture'], '确认 SKU 不会重新采集');

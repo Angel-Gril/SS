@@ -26,6 +26,8 @@ const ALLOWED = [
   /^content\/donor\/adapter-1688\.js$/u,
   /^content\/page-bridge\.js$/u,
   /^pages\/donor\/ui\/modules\/sku-upload-selection\.js$/u,
+  // 第 3 阶段的类目推荐（P2c 加入）；它自己再引用同目录的官方快照 ozon-categories-data.js
+  /^pages\/donor\/ozon-category-search\.js$/u,
   /^shared\/ui\/tokens\.css$/u,
 ];
 // 入口内容脚本组里除了通道文件只能有这些：设计变量，以及第 1 阶段在 1688 商品页上运行的采集器
@@ -130,6 +132,7 @@ test('the guard reports each kind of violation', () => {
     "const page = chrome.runtime.getURL('lanes/jingpu/workbench.html');",
     "script.src = chrome.runtime.getURL('content/page-bridge.js');",
     "import { filterUploadEnabledDrafts } from '../../pages/donor/ui/modules/sku-upload-selection.js';",
+    "import { recommendCategories as scoreCategories } from '../../pages/donor/ozon-category-search.js';",
     "const workflow = await import('./workflow.js');",
     // 字符串里的 import（例如上架步骤名）不是引用
     "const imported = await step('import', { items: pending });",
@@ -144,6 +147,8 @@ test('the guard reports each kind of violation', () => {
   assert.deepEqual(rulesOf('d.js', 'const loaded = await import(name);'), ['reference']);
   assert.deepEqual(rulesOf('e.js', 'chrome.runtime.getURL(page);'), ['reference']);
   assert.deepEqual(rulesOf('f.html', '<script src="https://cdn.example/x.js"></script>'), ['reference']);
+  // 允许的是类目推荐本身，不是旁边的快照和别的旧工作台模块
+  assert.deepEqual(rulesOf('l.js', "import { OZON_CATEGORIES } from '../../pages/donor/ozon-categories-data.js';"), ['reference']);
   // ② ③ ④
   assert.deepEqual(rulesOf('g.js', 'globalThis.__SSERP_DEBUG = true;'), ['marker']);
   assert.deepEqual(rulesOf('h.js', 'button.click();'), ['click']);

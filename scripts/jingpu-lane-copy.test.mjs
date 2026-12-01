@@ -33,7 +33,7 @@ function caseOf(name, { fields: pickFields = (list) => list, fail } = {}) {
   const fixture = ATTRIBUTE_CASES[name];
   const fields = schemaFields(pickFields(fixture.fields));
   const backend = fakeAttributeBackend({ fields, dictionaries: fixture.dictionaries, fail });
-  const category = { categoryId: fixture.categoryId, typeId: fixture.typeId, ruName: fixture.ruName, zhName: '', path: [], from: 'title' };
+  const category = { categoryId: fixture.categoryId, typeId: fixture.typeId, ruName: fixture.ruName, zhName: '', path: [], from: 'recommend' };
   return { fixture, fields, backend, category, title: REAL[name].title, offerId: fixture.offerId };
 }
 

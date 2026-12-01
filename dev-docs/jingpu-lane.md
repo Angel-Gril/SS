@@ -12,7 +12,8 @@
 
 - 通道内的文件只能引用：`lanes/jingpu/**`、`shared/ozon/**`、`shared/publish/direct-lane.js`、
   `pages/donor/ui/modules/product-editor*.js`、`content/donor/adapter-1688.js`、`content/page-bridge.js`（P2a 加入）、
-  `pages/donor/ui/modules/sku-upload-selection.js`（P2a 加入）、`shared/ui/tokens.css`。
+  `pages/donor/ui/modules/sku-upload-selection.js`（P2a 加入）、`pages/donor/ozon-category-search.js`（P2c 补做加入，第 3 阶段的
+  类目推荐；它再引用同目录约 540 KB 的官方快照 `ozon-categories-data.js`，通道文件不直接引用快照）、`shared/ui/tokens.css`。
   检查覆盖 import、export from、动态 import、HTML 的 src/href、CSS 的 `@import` 与 `chrome.runtime.getURL`；
   动态 import 与 getURL 只能写字面量路径。
 - 不出现 `SS_ERP_BYOK_`、`SS_ERP_HOSTED_`、`globalThis.__SSERP_`；不用程序点击按钮（`.click()`）。
@@ -139,11 +140,15 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 
 - 类目树：`direct-ozon-post` 读 `/v1/description-category/tree` 两次，俄文（`DEFAULT`）必须有，中文（`ZH_HANS`）读不到就只用俄文。
   每个页面读一次，留在内存里；读失败不留，下次再读。叶子按树递归取，`categoryId` 取最近一层带 `description_category_id` 的祖先。
-- 排序（旧面板 `resolveCategoryFromText`）：俄文类型名和文本全等 → 文本里含俄文类型名（至少 3 个字）→ 文本里含中文类型名（至少 2 个字）。
-  中文命中时一级类目是服装类的优先，名字长的、在文本里出现得靠后的优先，含「蝴蝶 / 蕾丝 / 花边 / 绣花」的垫底。排第一的就是旧面板给的那个。
-- 候选依次取：旧工作台确认过的类目（`ss-erp:direct-lane:category:<商品号>`，必须还在类目树里）、按商品标题排的、按 1688 类目最后一级排的，
+- 推荐（P2c 补做起，维护者 2026-12-01 决定）：旧工作台的同义词打分 `pages/donor/ozon-category-search.js` 的 `recommendCategories`，
+  在内置官方快照上把商品标题和 1688 类目一起打分（1688 类目权重 0.45），取前 20 个，只留读回的类目树里有的；类型名含
+  「蝴蝶 / 蕾丝 / 花边 / 绣花」的垫底（旧面板的规则，打分会让「蝴蝶结蕾丝连衣裙」的「蝴蝶」和类型名全等、排到连衣裙前面）。
+  没有中文树时候选的中文名和路径取自快照。P2b 时用的是旧面板 `resolveCategoryFromText` 的规则（要求标题里有完整的类型名）。
+- 候选依次取：旧工作台确认过的类目（`ss-erp:direct-lane:category:<商品号>`，必须还在类目树里）、打分的结果，
   去重后最多 3 个。一个都没有时不报错，页面提示按名称搜索。候选形状 `{ categoryId, typeId, ruName, zhName, path, from }`，
-  `from` 是 `legacy`、`title`、`source` 或 `search`。推荐的第一个默认选中，仍要人点「确认类目」。
+  `from` 是 `legacy`、`recommend` 或 `search`。推荐的第一个默认选中，仍要人点「确认类目」。
+- 和旧面板排第一的不一样的地方（测试里逐条写明）：裙子夹具的标题「半身裙女短款A字裙」旧面板认不出，打分按「裙」给出几个同分的裙类，
+  短裙 93283 在前三（第一是衬裙）；俄文标题（「Юбка」等）打分不认，没有候选，旧面板能认——1688 标题是中文，俄文名可以在搜索框里搜。
 - 确认：提交 `{ categoryId, typeId }`，必须是推荐的候选之一，或者在类目树里（搜索结果）。产出就是那个候选。推荐失败（读不到类目树）时
   阶段停下等人（`manual`），页面上的搜索会重新读类目树，读到后照样能选。
 - 字典（旧面板 `dictionaryFor`、`matchDictionaryValue`、`lookupColourValue`）：按「类目 | 类型 | 属性」分开取和存。
@@ -151,7 +156,9 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
   完整的字典（不超过 2000 条）存进 `chrome.storage.local` 的 `ss-erp:jingpu:dict:v1:<类目>:<类型>:<属性>`，7 天内直接用；
   实时读失败时用存过的那份，没有就报错。翻了 5 页还没完的返回 `complete: false`，不存。旧面板的 3、6、12、18 秒固定等待不搬；
   旧面板只存前 400 条，这里不截断。
-- 文本对字典值的规则和旧面板相同：归一化全等 → 互相包含 → 首字相同 → 数值最近 → 前两字相同；按名精确查是不分大小写全等。
+- 文本对字典值：归一化全等 → 互相包含 → 数值最近（一样近取字典里排在前面的）→ 前两字相同 → 首字相同；按名精确查是不分大小写全等。
+  旧面板的顺序是「全等 → 包含 → 首字 → 数值最近 → 前两字」，P2c 补做时改了两处：数值尺码只要首位数字相同就先命中排在最前的那一行
+  （130 对 [116, 122, 128, 134] 得到 116，现在是 128）；前两字相同的行首字一定相同，前两字那一级永远轮不到（现在排在首字前面）。
 - 夹具：中文类目树由仓库里的 Ozon 官方快照 `pages/donor/ozon-categories-data.js` 现拼；俄文类型名和字典值只收提交记录里写下的
   （`scripts/fixtures/jingpu/ozon-recorded.json`，逐项注明来源）。对照测试从冻结的旧面板原样取出函数源码在 vm 里跑。
 
@@ -159,9 +166,7 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 - 旧面板的类目树缓存在第二次读取时丢掉中文树（`loadOzonTypes` 命中缓存时只返回俄文表），之后中文标题一律匹配不到；
   测试里记下了这一点。新模块每页读一次，两份树一直都在。对照测试比的是旧面板第一次调用的结果。
 - 旧面板先用视觉报告里的俄文「类型」猜类目；通道里视觉分析（第 4 阶段）排在类目后面，所以只用标题和 1688 类目。
-
-已知问题（规则照搬，没有改）：`matchDictionaryValue` 的「首字相同」排在「数值最近」前面，数值尺码只要首位数字相同就会先命中那一行，
-例如 130 对 [116, 122, 128, 134] 得到 116。旧面板的注释写的是「取最近的」。要不要改由维护者决定，改了以后结果就和旧面板不一致。
+- 类目推荐和字典匹配的顺序见上面两条。
 
 ## 文案和属性（P2c）
 
@@ -251,10 +256,11 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 - `node --test scripts/jingpu-lane-message-source.test.mjs`（P2b）：按后台的加载顺序载入两份规则，通道页面能发全部 16 个 `ss-erp:direct-*`
   消息、旧工作台不受影响；顶层打开、没有 frameId 或 documentId、不在标签页、别的扩展或来源、地址带查询串或锚点、通道目录里别的文件都被拒；
   通道页面发不了 direct-* 以外旧工作台专用的消息。
-- `node --test scripts/jingpu-lane-category.test.mjs`（P2b）：14 段文本上排第一的候选与旧面板 `resolveCategoryFromText` 一致；
-  旧工作台确认过的类目、标题、1688 类目的先后与去重；按名称搜索；俄文树必须有、中文树可缺、读失败下次重读；确认只认候选或类目树里有的；
-  页面的阶段实现下流程停在类目、确认后往下走。
-- `node --test scripts/jingpu-lane-dictionary.test.mjs`（P2b）：文本对字典值与旧面板 `matchDictionaryValue` 一致；裙子的 4 个颜色和袜子的均码
+- `node --test scripts/jingpu-lane-category.test.mjs`（P2b，P2c 补做改推荐）：14 段文本上排第一的候选与旧面板 `resolveCategoryFromText`
+  一致，不一致的 4 段写明新预期和原因；修饰词垫底；读回的类目树里没有的不推荐；旧工作台确认过的类目在前、打分结果在后与去重；
+  按名称搜索；俄文树必须有、中文树可缺、读失败下次重读；确认只认候选或类目树里有的；页面的阶段实现下流程停在类目、确认后往下走。
+- `node --test scripts/jingpu-lane-dictionary.test.mjs`（P2b，P2c 补做改顺序）：文本对字典值与旧面板 `matchDictionaryValue` 一致，
+  旧面板排错的数值尺码（120、125、130、130cm、133）和前两字两处写明新预期；裙子的 4 个颜色和袜子的均码
   对到提交记录里的字典 ID；翻页参数；类目不同字典分开；7 天缓存与读失败时的旧缓存；读失败报错不等待；超过 5 页不存、空字典不存。
 - `node --test scripts/jingpu-lane-copy.test.mjs`（P2c）：裙子 16 个 SKU、裙子 1 个 SKU、袜子 3 个款式三种情况下，属性行、标题、描述逐行与
   旧面板 `buildPlan` 一致（旧面板的函数源码原样在 vm 里跑）；裙子的 4 个颜色 ID 和标题、袜子的均码 ID 和标题与提交记录一致；规格名重复的
