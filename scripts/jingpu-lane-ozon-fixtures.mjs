@@ -48,7 +48,9 @@ function panelFunction(name) {
   const start = panelSource.search(new RegExp(`(?:async )?function ${name}\\(`, 'u'));
   if (start < 0) throw new Error(`旧面板里找不到 ${name}`);
   let depth = 0;
-  for (let index = panelSource.indexOf('{', start); index < panelSource.length; index += 1) {
+  // 函数体从参数表后面的「) {」开始：参数默认值里也可能有花括号（buildPlan(opts = {})）
+  const body = /\)\s*\{/u.exec(panelSource.slice(start));
+  for (let index = start + body.index + body[0].length - 1; index < panelSource.length; index += 1) {
     if (panelSource[index] === '{') depth += 1;
     if (panelSource[index] === '}' && (depth -= 1) === 0) return panelSource.slice(start, index + 1);
   }
@@ -73,6 +75,90 @@ export function legacyMatchDictionaryValue() {
   const context = vm.createContext({});
   vm.runInContext(`${panelFunction('matchDictionaryValue')} globalThis.match = matchDictionaryValue;`, context);
   return (list, text) => structuredClone(context.match(list, text));
+}
+
+// ---- 第 5 阶段：类目属性和字典（scripts/fixtures/jingpu/ozon-attribute-cases.json） ----
+
+export const ATTRIBUTE_CASES = JSON.parse(fs.readFileSync('scripts/fixtures/jingpu/ozon-attribute-cases.json', 'utf8')).cases;
+
+/** 夹具里的属性 → direct-ozon-attributes 读回的形状（shared/ozon/direct-ozon-client.js 的 readCategoryAttributes）。 */
+export function schemaFields(list) {
+  return list.map(({ attributeId, name, required, dictionary }) => ({
+    attributeId, name, required, dictionaryId: dictionary ? attributeId : 0,
+    valuePolicy: dictionary ? 'STRICT_DICTIONARY' : 'FREE_TEXT', editorMode: dictionary ? 'DROPDOWN' : 'TEXT',
+    valueType: 'String', cardinality: 'SINGLE', maxValues: 1, ownership: 'SKU', description: '',
+  }));
+}
+
+/**
+ * 类目属性和字典的假后台，形状照直连客户端：单个属性按 limit、lastValueId 翻页，回 { values, hasNext }；
+ * attributeIds 批量时回 { values: { 属性: 第一页 } }。字典只有俄文（DEFAULT），别的语言回空。
+ * fail[属性] 为真时读这个属性的字典报错。calls 记下每条消息。
+ */
+export function fakeAttributeBackend({ fields, dictionaries, fail = {} }) {
+  const calls = [];
+  const page = (attributeId, { language = 'ZH_HANS', limit, lastValueId }) => {
+    if (fail[attributeId]) throw new Error(fail[attributeId]);
+    const list = language === 'DEFAULT' ? dictionaries[attributeId] || [] : [];
+    const start = lastValueId ? list.findIndex((one) => one.id === lastValueId) + 1 : 0;
+    const rows = list.slice(start, start + Math.min(Math.max(Number(limit) || 50, 1), 1000));
+    return { values: structuredClone(rows), hasNext: start + rows.length < list.length };
+  };
+  const send = async (type, payload) => {
+    calls.push({ type, payload });
+    if (type === 'ss-erp:direct-ozon-attributes') return { fields: structuredClone(fields) };
+    if (type === 'ss-erp:direct-ozon-attribute-values') {
+      if (!Array.isArray(payload.attributeIds)) return page(payload.attributeId, payload);
+      return { values: Object.fromEntries(payload.attributeIds.map((id) => [id, page(id, payload).values])) };
+    }
+    if (type === 'ss-erp:direct-ozon-post' && payload?.path === '/v3/product/info/list') return { items: [] };
+    throw new Error(`没想到的消息 ${type}`);
+  };
+  return { send, calls };
+}
+
+/**
+ * 旧面板 buildPlan 对一个新商品（Ozon 上还没有这些货号）算出的属性、标题和描述。从冻结的旧面板原样取出 buildPlan、
+ * attributesFromRules 和它们用到的函数，在 vm 里跑；面板的输入框、视觉报告、AI 配置、生图结果都是空的，
+ * 类目由输入框给定，类目俄文名由 russianTypeName 给（旧面板从俄文类目树取）。
+ * skus 是旧工作台交给旧面板的形状 [{ key, label }]。modules 是旧面板 import 的 shared/ozon 函数。
+ */
+export async function legacyBuildPlan({ send, modules, category, ruName, sourceTitle, offerId, skus }) {
+  const waits = [];
+  const context = vm.createContext({
+    ...modules, send, console, waits,
+    setTimeout: (resolve, ms) => { waits.push(ms); resolve(); },
+    chrome: { storage: { local: { get: async () => ({}), set: async () => {} } } },
+    host: { category, ruName, context: { binding: null, category: null, offerBase: offerId, sourceProductId: offerId, sourceTitle, skus, images: [] } },
+  });
+  vm.runInContext(`
+    let sourceOfferBase = '', titleTouched = false, lastVisionReport = null, lastVisionText = '';
+    let lastWorkspaceForPlan = null, workspaceCache = null;
+    const field = (value = '') => ({ value }), boxed = (value) => ({ input: field(value) });
+    const offerBaseInput = field(), skuLimitInput = field('0'), variantGroupInput = field('0'), titleInput = field(), descInput = field();
+    const catIdInput = field(String(host.category.categoryId)), typeIdInput = field(String(host.category.typeId));
+    const costInput = boxed('0'), weightInput = boxed('300'), widthInput = boxed('200'), heightInput = boxed('50'), depthInput = boxed('300');
+    const state = { textContent: '' };
+    const colourHeroMap = new Map(), styleHeroMap = new Map(), colourValueCache = new Map(), dictMemo = new Map();
+    const sourceIdOf = (context) => String((context && (context.sourceProductId || sourceOfferBase || context.offerBase)) || '');
+    const styleOf = (sku) => String((sku && sku.label) || '').split('/')[0].trim();
+    const getContext = () => host.context;
+    const fetchOzonProducts = async () => null;
+    const readCachedCategory = async () => null;
+    const resolveCategoryFromText = async () => null;
+    const russianTypeName = async () => host.ruName;
+    const readTitleAiConfig = async () => null;
+    const priceFor = () => null;
+    const imagesForPlan = () => [];
+    const planDirectItems = () => ({ items: [], category: {} });
+    ${['attributesFromRules', 'mergeWorkspaceValues', 'matchDictionaryValue', 'dictionaryFor', 'lookupColourValue',
+    'replaceUnresolved', 'hasColorResolved', 'trimToSentence', 'stripLinks', 'buildPlan'].map(panelFunction).join('\n')}
+    globalThis.run = async () => {
+      const { workspace } = await buildPlan();
+      return { values: workspace.values, title: titleInput.value };
+    };`, context);
+  const { values, title } = await context.run();
+  return { values: structuredClone(values), title, waits: [...context.waits] };
 }
 
 /** 旧面板 loadOzonTypes 第二次调用的返回值里没有中文树（对照里绕开的那个缺陷）。 */

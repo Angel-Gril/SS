@@ -1,0 +1,256 @@
+// 第 5 阶段「文案和属性」的属性部分（方案第 3 节）：Ozon 类目属性 + 本地规则 + 官方字典 → 每个 SKU 的属性值。
+// 规则从旧面板 pages/donor/direct-lane-panel.js 的 attributesFromRules 和 buildPlan 里属于属性的部分搬来，按旧面板的顺序拆成几步：
+//   1. ruleValues：shared/ozon/attribute-prefill.js 给出要填的属性和查询词，按字典选值；变体行（颜色、尺码）先占位，
+//      产品级的行按 SKU 展开（直连客户端读回的属性一律标成 SKU 归属，所以实际上每一行都按 SKU 展开）；
+//   2. fillMissing：规则没填上的颜色、尺码、性别，按旧面板的四段兜底依次补；
+//   3. pruneForVariants：类目能不能把多个 SKU 合成一张卡；只有一个取值的非必填集合属性剔除；
+//   4. normaliseColours、fillDictionaryText：颜色换成俄文字典值，只有字典 ID 的行补上字典文本。
+// 字典由调用方给：dictionary(attributeId) → 这个类目下该属性的完整字典 [{ id, value }]（dictionary-match.js，俄文）。
+// 一行属性是 { attributeId, skuKey, value, dictionaryValueIds, unresolved }；skuKey 为 null 是产品级，unresolved 为真表示
+// 规则想填但字典里对不上（照旧面板保留在结果里，由上传前的预检报出来）。
+//
+// 和旧面板不同的地方：
+//   - 字典读失败时报错、这一阶段失败后续跑；旧面板把读失败当成空字典往下走，也就不会再补。
+//   - 尺码兜底用 SKU 自己的尺码；旧面板取规格名「/」后的最后一段，没有尺码的 SKU 会拿颜色名去对尺码字典。
+//   - 类目不能把多个 SKU 合成一张卡时不报错，记进 blockers 交给后面的阶段（拆卡在 P3）；旧面板直接报错停下。
+//   - 视觉报告还没接上（第 4 阶段），旧面板里用视觉报告补属性、找颜色的地方这里都没有；视觉报告为空时两边结果相同。
+import { pickDictionaryValue, planPrefill, planVariantPrefill } from '../../shared/ozon/attribute-prefill.js';
+import { colorsFromText } from '../../shared/ozon/color-lexicon.js';
+import { variantBlockers } from '../../shared/ozon/variant-key.js';
+import { exactDictionaryValue, matchDictionaryValue } from './dictionary-match.js';
+
+const COLOUR_ID = 10096;
+const SIZE_ID = 4295;
+const TYPE_ID = 8229;
+const DEFAULT_COLOUR = 'бежевый';
+const ONE_SIZE = /均码|统一码|均一码|free\s*size|one\s*size/iu;
+const ONE_SIZE_RU = 'универсальный';
+const POOL_LIMIT = 200;
+
+export const fieldId = (field) => Number(field?.attributeId || field?.id);
+const skuOwned = (field) => String(field?.ownership || '').toUpperCase() === 'SKU';
+const collection = (field) => String(field?.ownership || (field?.isCollection ? 'SKU' : '')).toUpperCase() === 'SKU';
+const text = (value) => String(value ?? '').trim();
+const hasValue = (row) => row.dictionaryValueIds.length > 0 || text(row.value) !== '';
+const dictionaryRow = (attributeId, skuKey, chosen) => ({
+  attributeId, skuKey, value: String(chosen.value || ''), dictionaryValueIds: [chosen.id], unresolved: false,
+});
+// 自由文本 → 字典值：先按 dictionary-match 的逐级放宽，再按 attribute-prefill 的俄文词干和包含
+const matchOrPick = (list, value) => matchDictionaryValue(list, value) || pickDictionaryValue(list, 'fuzzy', value, {});
+
+/** 规则用的 SKU 规格名「颜色 / 尺码」（attribute-prefill.js 从里面认颜色词和尺码，旧面板按「/」切分）。 */
+export function skuLabelOf(sku) {
+  return [text(sku?.colour), text(sku?.size)].filter(Boolean).join(' / ');
+}
+
+/** 规格名相同的 SKU 只留第一个（Ozon 会把它们当成同一个变体拒掉）。返回 { kept, duplicates }。 */
+export function uniqueByLabel(skus) {
+  const seen = new Set();
+  const kept = [];
+  const duplicates = [];
+  for (const sku of skus) {
+    const label = skuLabelOf(sku).toLowerCase();
+    if (label && seen.has(label)) duplicates.push(sku);
+    else kept.push(sku);
+    if (label) seen.add(label);
+  }
+  return { kept, duplicates };
+}
+
+async function resolveItem(item, { dictionary, category }) {
+  if (item.kind === 'text') {
+    return { attributeId: item.attributeId, value: String(item.value || ''), dictionaryValueIds: [], unresolved: false };
+  }
+  const list = await dictionary(item.attributeId);
+  const queries = Array.isArray(item.queries) && item.queries.length ? item.queries : [item.query || ''];
+  let chosen = null;
+  for (const query of queries) {
+    // 先按查询词预筛，筛不出来再在整份字典上选
+    const needle = text(query).toLowerCase();
+    const pool = needle ? list.filter((one) => String(one?.value || '').toLowerCase().includes(needle)).slice(0, POOL_LIMIT) : list;
+    chosen = pickDictionaryValue(pool.length ? pool : list, item.pick, query, {
+      id: item.fallbackValueId, typeId: item.attributeId === TYPE_ID ? category.typeId : undefined,
+    });
+    if (chosen) break;
+  }
+  const settled = (chosen && (Number(chosen.id) > 0 || text(chosen.value))) || item.fallbackValueId;
+  return {
+    attributeId: item.attributeId,
+    value: chosen ? String(chosen.value || '') : String(item.fallbackValue || item.query || ''),
+    dictionaryValueIds: chosen ? [chosen.id] : (item.fallbackValueId ? [item.fallbackValueId] : []),
+    unresolved: !settled && queries.some(Boolean),
+  };
+}
+
+/** 第 1 步：规则给出的属性行。同一属性同一 SKU 只留先来的那一行（变体行先于产品级行）。 */
+export async function ruleValues({ fields, skus, sourceTitle, offerId, category, dictionary }) {
+  const product = {
+    title: sourceTitle, offerId, sourceProductId: offerId, typeId: category.typeId,
+    skus: skus.map((sku) => ({ key: sku.key, label: skuLabelOf(sku) })), attributes: [],
+  };
+  const items = planPrefill(product, fields).concat(planVariantPrefill(product, fields));
+  const owned = new Set(fields.filter(skuOwned).map(fieldId));
+  const rows = new Map();
+  const put = (row, skuKey) => {
+    const key = `${row.attributeId}|${skuKey ?? ''}`;
+    if (!rows.has(key)) rows.set(key, { ...row, skuKey, dictionaryValueIds: [...row.dictionaryValueIds] });
+  };
+  for (const item of items.filter((one) => one.skuKey != null)) put(await resolveItem(item, { dictionary, category }), String(item.skuKey));
+  for (const item of items.filter((one) => one.skuKey == null)) {
+    const row = await resolveItem(item, { dictionary, category });
+    if (owned.has(Number(item.attributeId))) for (const sku of skus) put(row, String(sku.key));
+    else put(row, null);
+  }
+  return [...rows.values()];
+}
+const nameIs = (pattern) => (field) => pattern.test(String(field?.name || ''));
+const findField = (fields, ...tests) => {
+  for (const test of tests) {
+    const hit = fields.find(test);
+    if (hit) return hit;
+  }
+  return null;
+};
+const byId = (id) => (field) => fieldId(field) === id;
+const SIZE_NAME = /размер|尺码|尺寸/iu;
+
+// 2a. 规格名里一个颜色词都没有时（款式名、套装名），按标题里的颜色、没有就用米色，补给还没有颜色的 SKU
+async function colourFromTitle(rows, { fields, skus, sourceTitle, dictionary }) {
+  const field = findField(fields, byId(COLOUR_ID), nameIs(/颜色/iu));
+  if (!field) return rows;
+  const id = fieldId(field);
+  const chosen = matchOrPick(await dictionary(id), colorsFromText(sourceTitle)[0] || DEFAULT_COLOUR);
+  if (!chosen || skus.some((sku) => colorsFromText(skuLabelOf(sku)).length)) return rows;
+  const done = new Set(rows.filter((row) => row.attributeId === id && !row.unresolved && row.skuKey).map((row) => row.skuKey));
+  const kept = rows.filter((row) => !(row.attributeId === id && row.unresolved));
+  return [...kept, ...skus.filter((sku) => !done.has(String(sku.key))).map((sku) => dictionaryRow(id, String(sku.key), chosen))];
+}
+
+// 2b. 尺码：4295「俄罗斯尺码」优先（服装类目里还有 9533「制造商尺码」，均码不在它的字典里），均码对「универсальный」
+async function sizeFromSku(rows, { fields, skus, dictionary }) {
+  const field = findField(fields, byId(SIZE_ID),
+    (one) => one.required && SIZE_NAME.test(String(one.name || '')) && skuOwned(one),
+    (one) => SIZE_NAME.test(String(one.name || '')) && skuOwned(one));
+  if (!field) return rows;
+  const id = fieldId(field);
+  if (rows.some((row) => row.attributeId === id && row.skuKey && !row.unresolved && hasValue(row))) return rows;
+  const list = await dictionary(id);
+  if (!list.length) return rows;
+  const filled = [];
+  for (const sku of skus) {
+    const size = text(sku.size);
+    if (!size) continue;
+    const chosen = matchDictionaryValue(list, ONE_SIZE.test(size) ? ONE_SIZE_RU : size);
+    if (chosen) filled.push(dictionaryRow(id, String(sku.key), chosen));
+  }
+  return [...rows, ...filled];
+}
+
+// 2c. 性别：标题里有「男」是男款，否则女款（服装标题常常一个性别字都没有）
+async function genderFromTitle(rows, { fields, skus, sourceTitle, dictionary }) {
+  const field = findField(fields, nameIs(/性别|пол/iu));
+  if (!field) return rows;
+  const id = fieldId(field);
+  if (rows.some((row) => row.attributeId === id && !row.unresolved && hasValue(row))) return rows;
+  const chosen = matchOrPick(await dictionary(id), /男/u.test(sourceTitle) ? 'мужской' : 'женский');
+  if (!chosen) return rows;
+  return [...rows.filter((row) => !(row.attributeId === id && row.unresolved)), ...skus.map((sku) => dictionaryRow(id, String(sku.key), chosen))];
+}
+
+// 2d. 一个 SKU 都还没有颜色时：标题和规格名里出现的颜色；每个 SKU 优先用自己规格名里的颜色，
+//     全填同一个颜色会让同尺码的两个 SKU 变成同一个变体
+async function colourFromText(rows, { fields, skus, sourceTitle, dictionary }) {
+  const field = findField(fields, (one) => /颜色|色彩/u.test(String(one.name || '')) && skuOwned(one), byId(COLOUR_ID), nameIs(/颜色|色彩/u));
+  if (!field) return rows;
+  const id = fieldId(field);
+  if (rows.some((row) => row.attributeId === id && row.skuKey && !row.unresolved && hasValue(row))) return rows;
+  const candidates = colorsFromText([sourceTitle, ...skus.map(skuLabelOf)].join(' '));
+  if (!candidates.length) return rows;
+  const list = await dictionary(id);
+  const chosen = candidates.map((one) => matchOrPick(list, one)).find(Boolean);
+  if (!chosen) return rows;
+  const own = (sku) => {
+    const colour = colorsFromText(skuLabelOf(sku))[0];
+    return (colour && matchOrPick(list, colour)) || chosen;
+  };
+  return [...rows.filter((row) => !(row.attributeId === id && row.unresolved)), ...skus.map((sku) => dictionaryRow(id, String(sku.key), own(sku)))];
+}
+
+/** 第 2 步：旧面板的四段兜底，顺序不能换（前一段补上了，后一段就不再动）。 */
+export async function fillMissing(rows, input) {
+  let filled = rows;
+  for (const step of [colourFromTitle, sizeFromSku, genderFromTitle, colourFromText]) filled = await step(filled, input);
+  return filled;
+}
+
+/**
+ * 第 3 步：多个 SKU 时类目必须有尺码和颜色两个集合属性才能合成一张卡，不能时返回 blockers、属性不动。
+ * 单个 SKU 且类目不支持成组时剔除全部集合属性（单值的集合属性会让 Ozon 一直等变体）；
+ * 只有一个取值的非必填集合属性也剔除。返回 { rows, variant: { supported, reason }, blockers, singleCard }。
+ */
+export function pruneForVariants({ fields, rows, skuCount }) {
+  const { info, blockers } = variantBlockers({ fields, skuCount });
+  const variant = { supported: info.supported, reason: info.reason };
+  if (blockers.length) return { rows, variant, blockers, singleCard: false };
+  const collectionIds = new Set(fields.filter(collection).map(fieldId));
+  const singleCard = skuCount === 1 && !info.supported;
+  let kept = singleCard ? rows.filter((row) => !collectionIds.has(row.attributeId)) : rows;
+  const seen = new Map();
+  for (const row of kept) {
+    if (!collectionIds.has(row.attributeId)) continue;
+    const key = text(row.dictionaryValueIds[0] || row.value);
+    if (!seen.has(row.attributeId)) seen.set(row.attributeId, new Set());
+    if (key) seen.get(row.attributeId).add(key);
+  }
+  const required = new Set(fields.filter((field) => field?.required).map(fieldId));
+  const single = new Set([...seen].filter(([id, values]) => values.size === 1 && !required.has(id)).map(([id]) => id));
+  kept = kept.filter((row) => !single.has(row.attributeId));
+  return { rows: kept, variant, blockers, singleCard };
+}
+/** 第 4 步之一：颜色行还是中文或没有字典 ID 时，按「中文颜色 → 俄文颜色词 → 字典里同名的值」改写。 */
+export async function normaliseColours(rows, { fields, dictionary }) {
+  if (!fields.some(byId(COLOUR_ID))) return rows;
+  const out = [];
+  for (const row of rows) {
+    const current = text(row.value);
+    if (row.attributeId !== COLOUR_ID || !row.skuKey || (row.dictionaryValueIds.length && /[а-яё]/iu.test(current))) {
+      out.push(row);
+      continue;
+    }
+    const ru = colorsFromText(current)[0] || colorsFromText(row.skuKey)[0];
+    const hit = ru ? exactDictionaryValue(await dictionary(COLOUR_ID), ru) : null;
+    out.push(hit ? { ...row, value: String(hit.value || ru), dictionaryValueIds: [Number(hit.id)] } : row);
+  }
+  return out;
+}
+
+/** 第 4 步之二：只有字典 ID、没有文本的行补上字典里的文本（Ozon 把空文本当成值不在字典里）。 */
+export async function fillDictionaryText(rows, { dictionary }) {
+  const out = [];
+  for (const row of rows) {
+    if (!row.dictionaryValueIds.length || text(row.value)) {
+      out.push(row);
+      continue;
+    }
+    const wanted = Number(row.dictionaryValueIds[0]);
+    const hit = (await dictionary(row.attributeId)).find((one) => Number(one.id) === wanted);
+    out.push(hit && text(hit.value) ? { ...row, value: String(hit.value) } : row);
+  }
+  return out;
+}
+
+/**
+ * 第 1～3 步。fields：direct-ozon-attributes 读回的类目属性；skus：第 2 阶段确认的 SKU（规格名相同的先用 uniqueByLabel 去掉）；
+ * category：第 3 阶段选定的 { categoryId, typeId }；offerId：1688 商品号，作型号（同款合并成一张卡）。
+ * 返回 { rows, variant, blockers, singleCard }。旧面板在这之后、第 4 步之前生成标题、加上描述行（4191），见 copy.js。
+ */
+export async function planAttributes({ fields, skus, sourceTitle, offerId, category, dictionary }) {
+  const input = { fields, skus, sourceTitle: text(sourceTitle), offerId, category, dictionary };
+  const filled = await fillMissing(await ruleValues(input), input);
+  return pruneForVariants({ fields, rows: filled, skuCount: skus.length });
+}
+
+/** 第 4 步：normaliseColours 再 fillDictionaryText。 */
+export async function finishAttributes(rows, { fields, dictionary }) {
+  return fillDictionaryText(await normaliseColours(rows, { fields, dictionary }), { dictionary });
+}

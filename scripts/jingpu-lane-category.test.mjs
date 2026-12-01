@@ -144,7 +144,8 @@ test('with the page handlers a run stops at the category stage with candidates, 
   assert.equal(prepared.candidates[0].typeId, SOCKS.typeId);
   const value = { categoryId: SOCKS.categoryId, typeId: SOCKS.typeId };
   const result = await workflow.start({ ...product, confirm: { stageId: 'category', value } });
-  // 视觉分析还没接上，失败时跳过；停在同样还没接上的文案和属性
+  // 视觉分析还没接上，失败时跳过；文案和属性要读类目属性，这里的假后台只认类目树，所以停在文案和属性
+  // （接着往下走的情况见 jingpu-lane-copy.test.mjs）
   assert.deepEqual([result.state, result.stageId], ['failed', 'copy']);
   const record = await store.read(product.platform, product.productId);
   assert.equal(record.stages.vision.status, 'skipped');

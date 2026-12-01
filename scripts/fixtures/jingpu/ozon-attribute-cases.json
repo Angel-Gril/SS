@@ -1,0 +1,84 @@
+{
+  "schemaVersion": "ss-erp-jingpu-attribute-fixture-v1",
+  "note": "精铺上架第 5 阶段（文案和属性）的夹具：两个真实商品所在类目的 Ozon 属性（direct-ozon-attributes 读回的形状由测试补全，所有字段 ownership 都是 SKU，和直连客户端一样）和俄文（DEFAULT）字典。提交记录写下的值照抄并注明来源；没有记录的属性名、必填标记、字典值是占位，在 placeholders 里逐项说明。商品的标题、颜色、尺码来自 1688-real-cases.json。",
+  "cases": {
+    "skirt": {
+      "offerId": "984846846501",
+      "categoryId": 200000933,
+      "typeId": 93283,
+      "ruName": "Юбка",
+      "recorded": {
+        "title": "Юбка женская короткая А-силуэт",
+        "colours": { "米色": 61573, "灰色": 61600, "黑色": 61574, "棕色": 61575 },
+        "source": "d0b4d414（标题）；6495bd2a（颜色行 values [бежевый, темно-серый, черный, коричневый]，dicts [61573, 61600, 61574, 61575]）"
+      },
+      "fields": [
+        { "attributeId": 31, "name": "品牌", "required": true, "dictionary": true },
+        { "attributeId": 4191, "name": "简介", "required": false, "dictionary": false },
+        { "attributeId": 4295, "name": "俄罗斯尺码", "required": true, "dictionary": true },
+        { "attributeId": 8229, "name": "类型", "required": true, "dictionary": true },
+        { "attributeId": 8292, "name": "合并至一张卡片", "required": true, "dictionary": false },
+        { "attributeId": 9163, "name": "性别", "required": true, "dictionary": true },
+        { "attributeId": 10096, "name": "商品颜色", "required": true, "dictionary": true }
+      ],
+      "dictionaries": {
+        "31": [{ "id": 126745801, "value": "Нет бренда" }],
+        "4295": [
+          { "id": 9100042, "value": "42" }, { "id": 9100044, "value": "44" }, { "id": 9100046, "value": "46" },
+          { "id": 9100048, "value": "48" }, { "id": 9100050, "value": "50" }, { "id": 9100052, "value": "52" }
+        ],
+        "8229": [{ "id": 93283, "value": "Юбка" }],
+        "9163": [{ "id": 9200001, "value": "Женский" }, { "id": 9200002, "value": "Мужской" }],
+        "10096": [
+          { "id": 61573, "value": "бежевый" }, { "id": 61600, "value": "темно-серый" },
+          { "id": 61574, "value": "черный" }, { "id": 61575, "value": "коричневый" }
+        ]
+      },
+      "placeholders": {
+        "fields": "be39e8f6 写下了同类长裙上架时的属性 31、4191、4295、4508、8229、8292、9163、10096；4508 没有名字，不放。中文名取自 attribute-prefill.js 和旧面板注释（品牌、合并至一张卡片、俄罗斯尺码、性别、商品颜色、类型、简介）。必填：9163（17bc60e6）、4295 和 10096（旧面板注释）、31 和 8292（attribute-prefill.js 注释）；8229 没有记录，按 be39e8f6 里它留在了上架数据中（非必填的单值属性会被剔除）定为必填",
+        "31": "126745801 是 attribute-prefill.js 里实测确认过的「Нет бренда」",
+        "4295": "提交记录没有写下 4295 的取值；数字码是 attribute-prefill.js 的字母码换算（S=44…XL=50）所对应的值，ID 是占位",
+        "8229": "「类型」的字典 ID 就是 type_id（attribute-prefill.js 注释），文本取类目俄文名",
+        "9163": "2fea2621 写下服装默认 Женский；ID 是占位，Мужской 取自旧面板的查询词",
+        "10096": "6495bd2a，与 93283 的真实字典一致；真实字典远不止这 4 个值"
+      }
+    },
+    "socks": {
+      "offerId": "1087518215857",
+      "categoryId": 200001517,
+      "typeId": 93157,
+      "ruName": "Носки",
+      "styles": 3,
+      "recorded": {
+        "title": "Носки женские хлопковые",
+        "size": { "id": 35646, "value": "универсальный" },
+        "source": "e26912ab（拆卡前 55 张卡共用的标题，修好复数后是 Носки женские хлопковые）；66fa770a（均码 = универсальный 35646，4295 必填，9533 制造商尺码要排在 4295 后面）"
+      },
+      "fields": [
+        { "attributeId": 4295, "name": "俄罗斯尺码", "required": true, "dictionary": true },
+        { "attributeId": 8229, "name": "类型", "required": true, "dictionary": true },
+        { "attributeId": 9163, "name": "性别", "required": true, "dictionary": true },
+        { "attributeId": 9533, "name": "制造商尺码", "required": false, "dictionary": true },
+        { "attributeId": 10096, "name": "商品颜色", "required": true, "dictionary": true }
+      ],
+      "dictionaries": {
+        "4295": [{ "id": 35646, "value": "универсальный" }],
+        "8229": [{ "id": 93157, "value": "Носки" }],
+        "9163": [{ "id": 9200001, "value": "Женский" }, { "id": 9200002, "value": "Мужской" }],
+        "9533": [{ "id": 9300001, "value": "S" }, { "id": 9300002, "value": "M" }],
+        "10096": [
+          { "id": 61573, "value": "бежевый" }, { "id": 61600, "value": "темно-серый" },
+          { "id": 61574, "value": "черный" }, { "id": 61575, "value": "коричневый" }
+        ]
+      },
+      "placeholders": {
+        "category": "提交记录没有写这批袜子的类目，categoryId/typeId 取快照里的「袜子」（同 ozon-recorded.json）；ruName 取自 e26912ab 的标题和旧面板 runStyleTitles 的 fallbackTypeName",
+        "styles": "55 个款式在第 5 阶段的规则完全相同，测试只取前 3 个（款式名是 1688-real-cases.json 的占位）",
+        "fields": "只有 4295、9533 有记录（66fa770a）；8229、9163、10096 按服装类目的写法补上，必填标记是占位",
+        "9163": "同裙子，ID 是占位",
+        "9533": "没有记录，只知道均码不在它的字典里；值和 ID 是占位",
+        "10096": "袜子类目的颜色字典没有记录，借用裙子类目记录的 4 个值做占位"
+      }
+    }
+  }
+}
