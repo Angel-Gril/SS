@@ -338,9 +338,6 @@ if (target === 'cloud') {
     .map((script) => {
       const next = { ...script };
       const js = script.js || [];
-      if (js.includes('content/calculator-sync-bridge.js')) {
-        return null;
-      }
       if (js.includes('content/erp-collect-bridge.js')) {
         next.matches = CLOUD_ERP_MATCHES;
       } else {

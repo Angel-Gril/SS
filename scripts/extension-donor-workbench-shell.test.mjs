@@ -7,12 +7,9 @@ const manifest = JSON.parse(fs.readFileSync(`${root}/manifest.json`, 'utf8'));
 const contractPath = `${root}/shared/donor-workbench/workspace-contract.js`;
 const bridgePath = `${root}/content/donor-workbench-bridge.js`;
 const bridgeCssPath = `${root}/content/donor-workbench-bridge.css`;
-const pagePath = `${root}/pages/source-workbench-shell.html`;
-const pageCssPath = `${root}/pages/source-workbench-shell.css`;
-const pageScriptPath = `${root}/pages/source-workbench-shell.js`;
 const bridge = fs.readFileSync(bridgePath, 'utf8');
 
-for (const path of [contractPath, bridgePath, bridgeCssPath, pagePath, pageCssPath, pageScriptPath]) {
+for (const path of [contractPath, bridgePath, bridgeCssPath]) {
   assert.equal(fs.existsSync(path), true, `${path} must exist`);
 }
 
@@ -505,41 +502,13 @@ assert.match(bridge, /precision-workbench\.html/);
 assert.match(bridge, /setLegacySurfaceHidden/);
 assert.match(bridge, /ss-erp-source-media-fab/);
 
-const page = fs.readFileSync(pagePath, 'utf8');
-const pageScript = fs.readFileSync(pageScriptPath, 'utf8');
-assert.match(page, /source-workbench-shell\.css/);
-assert.match(page, /shared\/donor-workbench\/workspace-contract\.js/);
-assert.match(page, /source-workbench-shell\.js/);
-assert.match(page, /data-action="open-ai-workbench"/);
-assert.match(page, /data-action="open-publish-review"/);
-assert.match(pageScript, /send\('OPEN_MEDIA_WORKBENCH'/);
-assert.match(page, /class="precision-toolbar"/);
-assert.match(page, /data-action="select-shop"/);
-assert.match(page, /data-action="show-basic"/);
-assert.match(page, /data-action="select-category"/);
-assert.match(page, /data-action="start-workflow"/);
-assert.match(page, /data-action="show-process"/);
-assert.match(page, /data-action="show-ai-process"/);
-assert.match(page, /data-action="upload-ozon"/);
-assert.match(page, /class="image-workflow-bar"/);
-assert.match(page, /data-hosted-action="CREATE_AND_REVIEW_PLAN"/);
-assert.match(page, /data-hosted-action="START"/);
-assert.match(page, /data-hosted-action="ASSIGN_APPROVED"/);
-assert.match(page, /class="precision-footer"/);
-assert.match(fs.readFileSync(pageCssPath, 'utf8'), /\.topbar-actions\[hidden\]\s*\{\s*display:\s*none\s*!important;/u);
 const bridgeCss = fs.readFileSync(bridgeCssPath, 'utf8');
 assert.match(bridgeCss, /inset:\s*0/u);
 assert.match(bridgeCss, /background:\s*transparent/u);
 assert.doesNotMatch(bridgeCss, /9999px/u);
 assert.match(bridgeCss, /pointer-events:\s*none/u);
-assert.doesNotMatch(page, /class="stage-rail"/);
-assert.match(page, /data-role="prompt-text"/);
-assert.match(page, /data-role="negative-prompt-text"/);
-assert.doesNotMatch(page, /<script(?![^>]*\bsrc=)/i);
-assert.doesNotMatch(pageScript, /chrome\.runtime/);
-assert.doesNotMatch(pageScript, /OZON_PUBLISH|ozon-publish|api\.ozon\.ru/iu);
 
-const migratedText = [contractPath, bridgePath, pagePath, pageCssPath, pageScriptPath]
+const migratedText = [contractPath, bridgePath]
   .map((path) => fs.readFileSync(path, 'utf8'))
   .join('\n');
 for (const forbidden of [

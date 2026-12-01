@@ -19,10 +19,8 @@ const PUBLIC_HOSTNAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?
 export const EXTENSION_RELEASE_LOCAL_ORIGIN = 'http://127.0.0.1:3001';
 // Retain archived source for comparison, while installable packages expose only
 // the precision workbench. Shared execution contracts and calculator stay intact.
+// The old source-workbench-shell page was deleted from the source (JINGPU-PLAN section 10 item 6).
 export const EXTENSION_RETIRED_WORKBENCH_UI_FILES = Object.freeze([
-  'pages/source-workbench-shell.html',
-  'pages/source-workbench-shell.css',
-  'pages/source-workbench-shell.js',
   'content/source-listing-workbench.js',
   'content/source-listing-workbench.css',
 ]);

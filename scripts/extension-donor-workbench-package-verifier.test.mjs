@@ -11,9 +11,6 @@ const tempRoot = mkdtempSync(tempPrefix);
 const sourceDir = path.join(tempRoot, 'source');
 const outRoot = path.join(tempRoot, 'packages');
 const retiredFiles = [
-  'pages/source-workbench-shell.html',
-  'pages/source-workbench-shell.css',
-  'pages/source-workbench-shell.js',
   'content/source-listing-workbench.js',
   'content/source-listing-workbench.css',
 ];
@@ -75,7 +72,6 @@ try {
   ));
   assert.ok(donorResources);
   donorResources.matches.push('<all_urls>');
-  donorResources.resources.push('pages/source-workbench-shell.html');
   manifest.content_scripts.push({
     matches: ['https://detail.1688.com/*'],
     js: ['content/source-listing-workbench.js'],
