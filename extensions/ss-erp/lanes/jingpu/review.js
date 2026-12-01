@@ -1,0 +1,224 @@
+// 第 7 阶段「审核」（方案第 2 节「先审核再上传」）。run 把前面各阶段的产出拼成上架草稿给人看（页面上是编辑表，
+// review-view.js），人改价格、包装、标题，勾掉不上传的货号后确认；accept 校验后产出交给第 8 阶段上传的条目。
+//   - 每个货号一条，由 shared/publish/direct-lane.js 的 planDirectItems 拼（属性分产品级和 SKU 级、字典值带文本、
+//     尺寸平铺、颜色尺码相同的 SKU 只留一个）；拆卡时一张卡一组，单货号的卡货号就是卡号（style-split.js）；
+//   - 价格照旧面板的默认：进价 × 3.0，折扣前价格 = 售价 × 1.5（真实上架记录里裙子 32 → 96、袜子 19 → 57 就是这个倍率）；
+//     包装默认 250 克、200 × 40 × 300 毫米，库存默认 10，都可以在表里改；
+//   - 已经在 Ozon 上的货号（按货号查商品信息）和台账里记着上架成功的货号默认不上传，通道不更新已有商品；
+//     旧面板用别的前缀上架过这个货源时整个审核拦下（ledger.js）；
+//   - 上传前硬校验（方案第 10 节第 3 条第 1 项）：图片只能是生成图或翻译图、多个颜色的首图各不相同（variant-images.js）；
+//     价格按货号逐条设、必须大于 0；必填属性、标题、重量和尺寸不能缺。
+// 和旧面板不同：字典里对不上的属性行不发（旧面板会把对不上字典的原文一起发出去），对不上的属性写进 notes 给人看；
+// 货号后缀按规格名取（旧面板查重用的 offerIdFor 规则），因为 planDirectItems 从 SKU 标识取后缀，通道的 SKU 标识是 adapter 的编码串。
+import { pickUsableWarehouse } from '../../shared/ozon/publish-flow.js';
+import { offerIdFor, planDirectItems } from '../../shared/publish/direct-lane.js';
+import { skuLabelOf } from './attribute-plan.js';
+import { createLedger, legacyConflict } from './ledger.js';
+import { useCardBaseAsOffer } from './style-split.js';
+import { colourOf, imageEntries, imageProblems } from './variant-images.js';
+
+export const REVIEW_DEFAULTS = Object.freeze({
+  multiplier: 3, oldPriceRatio: 1.5, weightG: 250, widthMm: 200, heightMm: 40, depthMm: 300, stock: 10,
+});
+const MAX_PRICE = 10000000;
+const MAX_SIZE = 1000000;
+const MAX_STOCK = 100000;
+const MAX_TITLE = 200;
+const LISTED = 8;
+
+const text = (value) => String(value ?? '').trim();
+const listOf = (lines) => lines.slice(0, LISTED).join('；') + (lines.length > LISTED ? ` 等 ${lines.length} 项` : '');
+const money = (value) => Math.round(value * 100) / 100;
+
+/** 旧面板 priceFor 的默认倍率：售价 = 进价 × 3.0，折扣前价格 = 售价 × 1.5。 */
+export function priceFor(cost) {
+  const base = Number(cost);
+  if (!Number.isFinite(base) || base <= 0) return null;
+  const price = base * REVIEW_DEFAULTS.multiplier;
+  return { price: money(price), oldPrice: money(price * REVIEW_DEFAULTS.oldPriceRatio) };
+}
+
+// 规格名 → 货号：基础货号 + 尺码后缀，撞号时依次加 -2、-3（旧面板 buildPlan 里查重用的规则）
+function offerIdsFor(base, skus) {
+  const used = new Map();
+  return new Map(skus.map((sku, index) => {
+    const id = offerIdFor(base, skuLabelOf(sku), index);
+    const count = (used.get(id) || 0) + 1;
+    used.set(id, count);
+    return [String(sku.key), count === 1 ? id : `${id}-${count}`];
+  }));
+}
+
+function cardsOf(copy) {
+  if (copy.split?.enabled) return copy.split.cards;
+  const { title, description, rows, skuKeys, unresolved } = copy;
+  return [{ segment: '', cardBase: null, skuKeys, title, description, rows, unresolved }];
+}
+
+/**
+ * 拼审核草稿（不发请求）。outputs 是各阶段的产出；offerBase 是货号前缀；existing 是已经在 Ozon 上的货号；
+ * ledger 是 ledger.js 读出的台账；warehouses 是 Ozon 仓库列表。
+ */
+export function prepareReview({ outputs, offerBase, existing = new Set(), ledger = { offers: {}, legacy: null }, warehouses = [] }) {
+  const { copy, category, images } = outputs;
+  if (!copy?.skuKeys?.length) throw new Error('还没有文案和属性');
+  if (!images?.slots?.length) throw new Error('还没有生成图');
+  const skuByKey = new Map((outputs.sku?.skus || []).map((sku) => [String(sku.key), sku]));
+  const split = Boolean(copy.split?.enabled);
+  const notes = [];
+  const cards = cardsOf(copy).map((card) => {
+    const cardBase = card.cardBase || offerBase;
+    const skus = card.skuKeys.map((key) => skuByKey.get(key)).filter(Boolean);
+    const plan = planDirectItems({
+      editor: {
+        category: { categoryId: category.categoryId, typeId: category.typeId },
+        selectedSkuKeys: card.skuKeys,
+        copy: { titleRu: card.title, descriptionRu: card.description },
+        pricing: { items: skus.map((sku) => ({ skuKey: String(sku.key), ...priceFor(sku.priceCny), currencyCode: 'CNY', vat: '0' })) },
+        packaging: skus.map((sku) => ({
+          skuKey: String(sku.key), weightG: REVIEW_DEFAULTS.weightG, widthMm: REVIEW_DEFAULTS.widthMm,
+          heightMm: REVIEW_DEFAULTS.heightMm, depthMm: REVIEW_DEFAULTS.depthMm,
+        })),
+      },
+      workspace: { fields: copy.fields, values: card.rows.filter((row) => !row.unresolved) },
+      offerBase: cardBase,
+      images: imageEntries({ skuKeys: card.skuKeys, images }),
+      defaults: { currency: 'CNY', vat: '0' },
+    });
+    const ids = offerIdsFor(cardBase, skus);
+    for (const item of plan.items) item.offerId = ids.get(String(item.skuKey));
+    if (split) useCardBaseAsOffer(plan.items, cardBase);
+    for (const note of plan.notes) {
+      if (typeof note === 'object') notes.push(`${skuLabelOf(skuByKey.get(String(note.scope))) || note.scope}：${note.detail}`);
+    }
+    for (const one of card.unresolved || []) notes.push(`${cardBase}：属性「${one.name || one.attributeId}」字典里对不上，没有发`);
+    const items = plan.items.map((item) => {
+      const sku = skuByKey.get(String(item.skuKey));
+      const state = ledger.offers[item.offerId] ? 'done' : (existing.has(item.offerId) ? 'exists' : 'new');
+      return {
+        offerId: item.offerId, skuKey: String(item.skuKey), label: skuLabelOf(sku), colour: colourOf(sku, card.rows),
+        costCny: sku.priceCny, price: item.price, oldPrice: item.oldPrice, weight: item.weight,
+        width: item.dimensions.width, height: item.dimensions.height, depth: item.dimensions.depth,
+        name: item.name, description: item.description, categoryId: item.categoryId, typeId: item.typeId,
+        currency: item.currency, vat: item.vat, images: item.images, attributes: item.attributes,
+        missingRequired: item.missingRequired, state, upload: state === 'new',
+      };
+    });
+    return { cardBase, segment: card.segment, items };
+  });
+  const usable = pickUsableWarehouse(warehouses);
+  return {
+    offerBase, split: { enabled: split, reason: text(copy.split?.reason) }, category,
+    fields: (copy.fields || []).map(({ attributeId, name, required }) => ({ attributeId, name, required })),
+    conflict: legacyConflict({ legacy: ledger.legacy, offerBase, split }),
+    cards, notes,
+    warehouses: usable.usable.map((one) => ({ id: Number(one.warehouse_id), name: text(one.name) })),
+    warehouseId: Number(usable.warehouse?.warehouse_id) || null,
+    stock: REVIEW_DEFAULTS.stock,
+  };
+}
+
+// 人填的数：大于 0、不超过上限，否则返回 null
+function positive(value, max, digits) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0 || number > max) return null;
+  return digits ? Number(number.toFixed(digits)) : Math.round(number);
+}
+
+function checkedItem(item, edit) {
+  const problems = [];
+  const price = positive(edit.price, MAX_PRICE, 2);
+  const oldPriceText = text(edit.oldPrice);
+  const oldPrice = oldPriceText ? positive(oldPriceText, MAX_PRICE, 2) : null;
+  const weight = positive(edit.weight, MAX_SIZE, 0);
+  const dimensions = { height: positive(edit.height, MAX_SIZE, 0), depth: positive(edit.depth, MAX_SIZE, 0), width: positive(edit.width, MAX_SIZE, 0) };
+  const name = text(edit.name);
+  if (price === null) problems.push('售价要大于 0');
+  if (oldPriceText && (oldPrice === null || oldPrice < price)) problems.push('折扣前价格不能低于售价');
+  if (weight === null) problems.push('毛重要大于 0');
+  if (Object.values(dimensions).includes(null)) problems.push('包装长宽高都要大于 0');
+  if (name.length < 3 || name.length > MAX_TITLE) problems.push(`标题要 3～${MAX_TITLE} 个字`);
+  if (item.missingRequired.length) problems.push(`缺必填属性 ${item.missingRequired.map((one) => one.name || one.id).join('、')}`);
+  const upload = {
+    offerId: item.offerId, name, description: item.description, categoryId: item.categoryId, typeId: item.typeId,
+    price: price?.toFixed(2) ?? null, oldPrice: oldPrice ? oldPrice.toFixed(2) : null, currency: item.currency, vat: item.vat,
+    weight, dimensions, images: item.images, attributes: item.attributes,
+  };
+  return { upload, problems: problems.map((one) => `${item.offerId}：${one}`) };
+}
+
+/**
+ * 校验人提交的 { items: [{ offerId, upload, price, oldPrice, weight, width, height, depth, name }], stock, warehouseId }。
+ * allowedImages 是生成图和翻译图的地址。返回 { offerBase, cards: [{ cardBase, segment, items }], stock: { count, warehouseId } }，
+ * items 是交给 Ozon 导入的条目（旧面板 toImportItem 的形状）。
+ */
+export function acceptReview(value, prepared, allowedImages) {
+  if (!prepared?.cards?.length) throw new Error('还没有可审核的草稿');
+  if (prepared.conflict) throw new Error(prepared.conflict);
+  if (!Array.isArray(value?.items)) throw new Error('确认的内容格式不对');
+  const edits = new Map();
+  for (const edit of value.items) {
+    if (edits.has(edit?.offerId)) throw new Error(`货号重复提交：${text(edit?.offerId).slice(0, 80)}`);
+    edits.set(edit?.offerId, edit);
+  }
+  const known = new Set(prepared.cards.flatMap((card) => card.items.map((item) => item.offerId)));
+  const unknown = [...edits.keys()].filter((offerId) => !known.has(offerId));
+  if (unknown.length) throw new Error(`确认的货号对不上草稿：${text(unknown[0]).slice(0, 80)}`);
+  const problems = [];
+  const chosen = [];
+  const cards = prepared.cards.map((card) => {
+    const items = [];
+    for (const item of card.items) {
+      const edit = edits.get(item.offerId);
+      if (edit?.upload !== true) continue;
+      if (item.state !== 'new') {
+        problems.push(`${item.offerId}：${item.state === 'done' ? '已经上架过' : '已经在 Ozon 上'}，通道不更新已有商品`);
+        continue;
+      }
+      const checked = checkedItem(item, edit);
+      problems.push(...checked.problems);
+      items.push(checked.upload);
+      chosen.push({ ...checked.upload, colour: item.colour });
+    }
+    return { cardBase: card.cardBase, segment: card.segment, items };
+  }).filter((card) => card.items.length);
+  if (!chosen.length) throw new Error('至少选一个要上传的货号');
+  problems.push(...imageProblems(chosen, allowedImages));
+  const count = Number(value.stock);
+  if (!Number.isSafeInteger(count) || count < 0 || count > MAX_STOCK) problems.push(`库存要是 0～${MAX_STOCK} 的整数`);
+  const warehouseId = Number(value.warehouseId) || null;
+  if (count > 0 && !prepared.warehouses.some((one) => one.id === warehouseId)) problems.push('要设库存就得选一个仓库');
+  if (problems.length) throw new Error(`还不能上传：${listOf(problems)}`);
+  return { offerBase: prepared.offerBase, cards, stock: { count, warehouseId: count > 0 ? warehouseId : null } };
+}
+
+/** 第 6a、6b 阶段的产出里能上传的图：生成图和翻译图。 */
+export function allowedImagesOf(outputs) {
+  const urls = [
+    ...(outputs.images?.slots || []).map((slot) => slot.url),
+    ...(outputs.translate?.images || []).map((image) => image.url),
+  ];
+  return new Set(urls.map(text).filter((url) => /^https:\/\//u.test(url)));
+}
+
+const warehouseList = (result) => (Array.isArray(result?.warehouses) ? result.warehouses : Array.isArray(result?.result) ? result.result : []);
+
+/** send 见 messages.js，storage 见 run-store.js。货号前缀用来源商品号。 */
+export function createReviewStage({ send, storage }) {
+  if (typeof send !== 'function' || !storage) throw new TypeError('createReviewStage 需要 send 和 storage');
+  const ledger = createLedger({ storage });
+  return Object.freeze({
+    run: async (ctx) => {
+      const offerBase = ctx.productId;
+      const draft = prepareReview({ outputs: ctx.outputs, offerBase });
+      const offers = draft.cards.flatMap((card) => card.items.map((item) => item.offerId));
+      const products = await send('ss-erp:direct-publish-step', { action: 'products', offers });
+      const warehouses = warehouseList(await send('ss-erp:direct-ozon-post', { path: '/v2/warehouse/list', body: {} }));
+      return prepareReview({
+        outputs: ctx.outputs, offerBase, existing: new Set(products?.ready || []),
+        ledger: await ledger.read(ctx.platform, ctx.productId), warehouses,
+      });
+    },
+    accept: async (value, ctx) => acceptReview(value, ctx.prepared, allowedImagesOf(ctx.outputs)),
+  });
+}

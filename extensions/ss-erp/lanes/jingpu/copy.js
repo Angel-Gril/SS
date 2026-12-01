@@ -3,11 +3,13 @@
 //   - 标题用规则版（title-rules.js 的 buildRuTitle）：类目俄文名在最前，性别取已填的性别属性；
 //   - 描述：AI 描述要用「设置 → 直连密钥」里的阿里云 Key，这一处还没有，所以先用旧面板没有 AI 时的兜底：
 //     「标题. 类目俄文名」，在句子边界收尾、去掉链接，写进属性 4191（Ozon 只认这个属性里的描述）；
-//   - 读不到类目属性或字典时这一阶段失败，下次从这一阶段重跑；字典在页面里和 chrome.storage.local 里都有缓存，重跑不会全部重读。
+//   - 读不到类目属性或字典时这一阶段失败，下次从这一阶段重跑；字典在页面里和 chrome.storage.local 里都有缓存，重跑不会全部重读；
+//   - 要不要按款式拆卡在这里定（style-split.js），拆时每张卡各规划一遍，后面的生图、审核、上传都按卡走。
 // 和旧面板不同：旧面板读不到属性时固定等 3 秒再读一次，这里不等。
 import { buildRuTitle } from '../../shared/ozon/title-rules.js';
 import { fieldId, finishAttributes, planAttributes, uniqueByLabel } from './attribute-plan.js';
 import { createDictionaries } from './dictionary-match.js';
+import { splitCards, splitDecision } from './style-split.js';
 
 export const DESCRIPTION_ID = 4191;
 const MAX_TITLE = 200;
@@ -92,6 +94,32 @@ export async function planCopy({ fields, skus, sourceTitle, offerId, category, d
   };
 }
 
+// 后面的阶段（审核、上传）要用的属性信息：只留 direct-lane.js 的 planDirectItems 和审核表用到的几项
+const FIELD_KEYS = ['attributeId', 'name', 'required', 'ownership', 'editorMode', 'dictionaryId', 'valuePolicy', 'cardinality'];
+export const compactFields = (fields) => fields.map((field) => Object.fromEntries(FIELD_KEYS.map((key) => [key, field[key] ?? null])));
+
+/**
+ * planCopy 之后按 style-split.js 判断要不要按款式拆卡；要拆时每张卡按卡号（offerId + 款式序号）再规划一遍属性、标题、描述，
+ * 合并卡片的属性就按卡号填（旧面板 buildSplitPlans 逐卡调 buildPlan 也是这样）。
+ * 产出在 planCopy 的基础上多两项：fields（compactFields）和 split = { enabled, reason, cards }，
+ * cards 每张是 { segment, cardBase, skuKeys, title, description, rows, blockers, unresolved }，不拆时为空。
+ */
+export async function planCopyWithSplit(input) {
+  const whole = await planCopy(input);
+  const kept = input.skus.filter((sku) => whole.skuKeys.includes(String(sku.key)));
+  const decision = splitDecision({ skus: kept, rows: whole.rows, blockers: whole.blockers });
+  const cards = [];
+  if (decision.enabled) {
+    for (const card of splitCards({ skus: kept, offerBase: input.offerId })) {
+      const skus = kept.filter((sku) => card.skuKeys.includes(String(sku.key)));
+      const planned = await planCopy({ ...input, skus, offerId: card.cardBase });
+      const { title, description, rows, blockers, unresolved, skuKeys } = planned;
+      cards.push({ segment: card.segment, cardBase: card.cardBase, skuKeys, title, description, rows, blockers, unresolved });
+    }
+  }
+  return { ...whole, fields: compactFields(input.fields), split: { ...decision, cards } };
+}
+
 /** send 见 messages.js，storage 见 run-store.js。用第 1 阶段的标题、第 2 阶段的 SKU、第 3 阶段的类目。 */
 export function createCopyStage({ send, storage }) {
   if (typeof send !== 'function' || !storage) throw new TypeError('createCopyStage 需要 send 和 storage');
@@ -106,7 +134,7 @@ export function createCopyStage({ send, storage }) {
       const schema = await send('ss-erp:direct-ozon-attributes', { categoryId, typeId });
       const fields = Array.isArray(schema?.fields) ? schema.fields : [];
       if (!fields.length) throw new Error(`读不到类目 ${categoryId}/${typeId} 的属性（多半是 Ozon 限流），稍后从这一步重试`);
-      return planCopy({
+      return planCopyWithSplit({
         fields,
         skus,
         sourceTitle: ctx.outputs.collect?.product?.global_data?.product_name,

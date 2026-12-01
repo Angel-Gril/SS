@@ -1,7 +1,7 @@
 // 精铺上架页面（lanes/jingpu/workbench.html），嵌在 1688 商品页的 iframe 里。
 // 界面只显示状态、接收人工操作，不驱动流程（见 workflow.js）：开始、继续、确认都是调用 workflow.start()。
 // 状态记录在 chrome.storage.local，互斥用 navigator.locks；记录变了（包括别的标签页里的运行）就重画。
-// 发给后台的 ss-erp:direct-* 消息经 messages.js；第 3 阶段的选择区在 category-view.js。
+// 发给后台的 ss-erp:direct-* 消息经 messages.js；第 3 阶段的选择区在 category-view.js，第 7 阶段的编辑表在 review-view.js。
 // 「关闭」只通知嵌入本页的 1688 商品页；不是嵌在那里时（例如单独打开本页）什么都不做，只提示。
 import { isDraftUploadEnabled, setDraftUploadEnabled } from '../../pages/donor/ui/modules/sku-upload-selection.js';
 import { createCategoryView } from './category-view.js';
@@ -9,6 +9,7 @@ import { CAPTURE_MESSAGE, PAGE_INFO_MESSAGE, offerIdOf } from './collect.js';
 import { element } from './dom.js';
 import { createHandlers } from './handlers.js';
 import { createMessenger } from './messages.js';
+import { createReviewView } from './review-view.js';
 import { createRunStore, runKey } from './run-store.js';
 import { priceOf } from './sku.js';
 import { STAGES, STAGE_STATUS } from './stages.js';
@@ -30,6 +31,12 @@ const ui = {
     section: $('jingpu-category'), empty: $('jingpu-category-empty'), candidates: $('jingpu-category-candidates'),
     form: $('jingpu-category-search'), query: $('jingpu-category-query'), found: $('jingpu-category-found'),
     confirm: $('jingpu-category-confirm'),
+  },
+  review: {
+    section: $('jingpu-review'), summary: $('jingpu-review-summary'), issues: $('jingpu-review-issues'), editor: $('jingpu-review-editor'),
+    stock: $('jingpu-review-stock'), warehouse: $('jingpu-review-warehouse'), dialog: $('jingpu-review-text'),
+    dialogTitle: $('jingpu-review-text-title'), dialogValue: $('jingpu-review-text-value'), dialogSave: $('jingpu-review-text-save'),
+    confirm: $('jingpu-review-confirm'),
   },
 };
 
@@ -188,10 +195,16 @@ async function main() {
     confirm: (value) => act(() => workflow.start({ ...product, confirm: { stageId: 'category', value } })),
     report: setNotice,
   });
+  const reviewView = createReviewView({
+    ui: ui.review,
+    confirm: (value) => act(() => workflow.start({ ...product, confirm: { stageId: 'review', value } })),
+    report: setNotice,
+  });
   const refresh = async () => {
     const record = await store.read(PLATFORM, productId);
     render(record);
     categoryView.render(record);
+    reviewView.render(record);
   };
   // 界面上的操作：等它结束后显示结果。运行中的状态由记录里的运行锁显示，不在这里另记
   const act = async (task) => {

@@ -144,7 +144,7 @@ test('the description ends on a sentence boundary and carries no links', () => {
   assert.equal(trimToSentence('  Коротко  без точки '), 'Коротко без точки');
 });
 
-test('with the page handlers a run passes the copy stage and stops at the images stage, which is not connected yet', async () => {
+test('with the page handlers a run passes the copy stage and goes on to the images stage', async () => {
   const item = caseOf('skirt');
   const product = { platform: '1688', productId: item.offerId };
   const store = createRunStore({ storage: memoryStorage(), exclusive: memoryLocks() });
@@ -162,5 +162,7 @@ test('with the page handlers a run passes the copy stage and stops at the images
   assert.equal(record.stages.vision.status, 'skipped');
   assert.equal(record.stages.copy.status, 'done');
   assert.equal(record.stages.copy.output.title, ATTRIBUTE_CASES.skirt.recorded.title);
-  assert.match(record.stages.images.error.message, /还没接上/);
+  // 这里的假后台不出图：第 6a 阶段已经接上，向生图服务要图（scripts/jingpu-lane-images.test.mjs 测它）
+  assert.match(record.stages.images.error.message, /没想到的消息 ss-erp:direct-image-generate/);
+  assert.equal(record.stages.copy.output.split.enabled, false);
 });

@@ -1,4 +1,5 @@
 @import url("../../shared/ui/tokens.css");
+@import url("review.css");
 
 /* 精铺上架页面：透明 iframe 外壳里一张磨砂卡片。颜色、圆角、阴影、字体、模糊只取 tokens.css。 */
 html,

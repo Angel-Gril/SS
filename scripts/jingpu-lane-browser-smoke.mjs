@@ -7,11 +7,15 @@
 //     停在「确认 SKU」；没读到进价的 SKU 不填进价不能确认，填上后确认，停在「类目」；
 //   - 类目阶段向后台读 Ozon 类目树的消息通过了后台的消息来源校验（没有凭据，后台在联网前报错），页面显示类目搜索；
 //   - 页面里的「关闭」收起 iframe，标签回来；
-//   - 原来的「工作台」入口照常存在（两个入口互不影响）。
+//   - 原来的「工作台」入口照常存在（两个入口互不影响）；
+//   - 审核的编辑表（裙子夹具的审核草稿）：16 行、默认价格，真实点击和输入改价格、在对话框里改标题、勾掉一行后确认，
+//     交出去的内容带着这些修改。
 //
 // 用法：node scripts/jingpu-lane-browser-smoke.mjs [--screenshot <png 路径>]
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { centerOf, until, withLoadedExtensionBrowser } from './extension-browser-fixture.mjs';
+import { reviewed } from './jingpu-lane-publish-fixtures.mjs';
 
 const PAGE_URL = 'https://detail.1688.com/offer/990499606077.html';
 const LANE_PAGE = 'lanes/jingpu/workbench.html';
@@ -122,6 +126,69 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
 
   // 7. 原来的「工作台」入口照常存在
   await until(() => evaluate('!!document.getElementById("ss-erp-donor-workbench-trigger")'), '原「工作台」入口仍在');
+
+  // 8. 审核的编辑表（第 7 阶段）：浏览器里没有 Ozon 凭据，流程走不到审核，所以单独打开通道页面，
+  //    用裙子夹具的审核草稿（scripts/jingpu-lane-publish-fixtures.mjs）画出编辑表，真实点击、输入后确认
+  //    通道页面在新的标签页里单独打开（不嵌在商品页里时页面只提示、不连商品页），经它自己的调试会话求值和点击
+  const { prepared } = await reviewed('skirt');
+  const { targetId: reviewTarget } = await cdp.send('Target.createTarget', { url: lanePageUrl });
+  const { sessionId: reviewSession } = await cdp.send('Target.attachToTarget', { targetId: reviewTarget, flatten: true });
+  const inReview = async (expression) => (await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, reviewSession)).result.value;
+  await until(() => inReview('document.readyState === "complete" && /请在 1688 商品页上/.test(document.getElementById("jingpu-notice").textContent)'), 'lane page alone');
+  await inReview(`(async () => {
+    const { createReviewView } = await import('./review-view.js');
+    const $ = (id) => document.getElementById('jingpu-review' + id);
+    window.reviewConfirmed = [];
+    createReviewView({
+      ui: { section: $(''), summary: $('-summary'), issues: $('-issues'), editor: $('-editor'), stock: $('-stock'), warehouse: $('-warehouse'),
+        dialog: $('-text'), dialogTitle: $('-text-title'), dialogValue: $('-text-value'), dialogSave: $('-text-save'), confirm: $('-confirm') },
+      confirm: (value) => window.reviewConfirmed.push(value),
+      report: (text) => { document.getElementById('jingpu-notice').textContent = text; },
+    }).render({ lock: null, stages: { review: { status: 'waiting', attempts: 1, prepared: ${JSON.stringify(prepared)} } } });
+  })()`);
+  const rows = '#jingpu-review-editor .editor-table-body tbody tr';
+  await until(() => inReview(`document.querySelectorAll(${JSON.stringify(rows)}).length === 16`), 'editor rows');
+  assert.match(await inReview('document.getElementById("jingpu-review-summary").textContent'), /一张卡，16 个货号，默认上传 16 个/);
+  const cell = (row, field) => `${rows}:nth-child(${row}) [data-field-key=${JSON.stringify(field)}]`;
+  const reviewInput = (method, params) => cdp.send(method, params, reviewSession);
+  // 编辑表很宽：先把元素滚进视口，再用真实鼠标点。左边 6 列是冻结列（共约 460px），横向居中会让后面的格子
+  // 正好压在冻结的图片列底下，所以滚到右边缘；点之前确认鼠标落点上就是这个元素，不是盖在上面的别的格子
+  const press = async (selector, label) => {
+    await inReview(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center', inline: 'end' })`);
+    const point = await until(() => inReview(centerOf(selector)), `clickable ${label}`);
+    const hit = await inReview(`(() => { const node = document.elementFromPoint(${point.x}, ${point.y});
+      return document.querySelector(${JSON.stringify(selector)}).contains(node) || String(node && node.className); })()`);
+    assert.equal(hit, true, `${label} 被盖住了，落点上是 ${hit}`);
+    await reviewInput('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await reviewInput('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+  };
+  await reviewInput('Page.bringToFront', {});
+  assert.equal(await inReview(`document.querySelector(${JSON.stringify(cell(1, '价格，CNY'))}).value`), '96.00');
+  // 改第 1 行的价格：点进输入框、全选后输入
+  await press(cell(1, '价格，CNY'), 'price cell');
+  await inReview(`document.querySelector(${JSON.stringify(cell(1, '价格，CNY'))}).select()`);
+  await reviewInput('Input.insertText', { text: '99.5' });
+  // 第 2 行的标题在对话框里改
+  await press(`${rows}:nth-child(2) [data-editor-field-key="标题"] .editor-cell-preview`, 'title preview');
+  await until(() => inReview('document.getElementById("jingpu-review-text").open'), 'title dialog');
+  await inReview('document.getElementById("jingpu-review-text-value").select()');
+  await reviewInput('Input.insertText', { text: 'Юбка женская мини' });
+  await press('#jingpu-review-text-save', 'save title');
+  // 勾掉最后一行
+  // 对话框关上之前页面其余部分不可点：等它关上、新标题画进表格再点下一处
+  //    （新标题短，重画后这一格是输入框，不再是预览按钮）
+  await until(() => inReview(`!document.getElementById("jingpu-review-text").open
+    && document.querySelector(${JSON.stringify(cell(2, '标题'))})?.value === "Юбка женская мини"`), 'title saved');
+  await press(`${rows}:nth-child(16) .editor-row-upload-checkbox`, 'upload checkbox');
+  await until(() => inReview(`document.querySelector(${JSON.stringify(`${rows}:nth-child(16)`)}).classList.contains('is-upload-disabled')`), 'row 16 unticked');
+  if (SCREENSHOT) {
+    const { data } = await reviewInput('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(SCREENSHOT.replace(/\.png$/u, '-review.png'), Buffer.from(data, 'base64'));
+  }
+  await press('#jingpu-review-confirm', 'confirm review');
+  const value = await until(() => inReview('window.reviewConfirmed[0]'), 'review confirmed');
+  assert.deepEqual([value.items[0].price, value.items[1].name, value.items[15].upload, value.items[14].upload, value.stock, value.warehouseId],
+    ['99.5', 'Юбка женская мини', false, true, 10, 77]);
   assert.deepEqual(page.pageErrors.filter((error) => error.includes('lanes/jingpu/')), [], '通道脚本不应报错');
   console.log(JSON.stringify({ ok: true, scope: 'LOADED_EXTENSION_LOCAL_FIXTURE', extensionId, lanePage: LANE_PAGE,
     otherPageErrors: page.pageErrors.length }));

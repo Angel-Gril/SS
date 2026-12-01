@@ -1,0 +1,195 @@
+/* 第 7 阶段「审核」：编辑表（pages/donor/ui/modules/product-editor.js 生成的节点）的样式只写在这里，颜色取 tokens.css。
+   编辑表的表头和表体是两张表，滚动由 product-editor-table-behavior.js 同步；横向滚动条是表格底下那条 .editor-scroll-sync。 */
+.jingpu-review {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.jingpu-review[hidden] {
+  display: none;
+}
+
+.jingpu-review h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.jingpu-issues {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ss-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.jingpu-issues:empty {
+  display: none;
+}
+
+.jingpu-issues .is-blocking {
+  color: var(--ss-err);
+  font-weight: 600;
+}
+
+.jingpu-editor {
+  justify-self: stretch;
+  min-width: 0;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-md);
+  background: var(--ss-glass-card);
+  font-size: 12px;
+}
+
+.jingpu-editor .editor-table-header-viewport,
+.jingpu-editor .editor-table-header-scroller {
+  overflow: hidden;
+}
+
+.jingpu-editor .editor-table-body-viewport {
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.jingpu-editor .editor-table-body-scroller {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.jingpu-editor .editor-scroll-sync {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.jingpu-editor .editor-scroll-sync-inner {
+  height: 1px;
+}
+
+.jingpu-editor .editor-scroll-sync[hidden] {
+  display: none;
+}
+
+.jingpu-editor .editor-table {
+  border-collapse: collapse;
+}
+
+.jingpu-editor .editor-table th,
+.jingpu-editor .editor-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--ss-line);
+  background: var(--ss-glass-card);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.jingpu-editor .editor-table th {
+  background: var(--ss-neutral-soft);
+  color: var(--ss-text-2);
+  font-weight: 600;
+}
+
+.jingpu-editor .th-fixed-label,
+.jingpu-editor .th-label,
+.jingpu-editor .editor-table-spec strong,
+.jingpu-editor .editor-table-spec span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jingpu-editor .editor-table-spec span,
+.jingpu-editor .th-field-badge {
+  color: var(--ss-muted);
+  font-size: 11px;
+}
+
+.jingpu-editor .editor-sticky-col {
+  position: sticky;
+  z-index: 1;
+}
+
+.jingpu-editor .editor-thumb {
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.jingpu-editor .editor-control,
+.jingpu-editor .editor-sku-prefix-input,
+.jingpu-editor .editor-cell-preview {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--ss-line);
+  border-radius: 6px;
+  background: var(--ss-glass-card);
+  color: var(--ss-text);
+  font: inherit;
+  text-align: left;
+}
+
+.jingpu-editor .editor-control:disabled {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ss-text-2);
+}
+
+.jingpu-editor .editor-control.is-required-missing {
+  border-color: var(--ss-err);
+}
+
+.jingpu-editor tr.is-upload-disabled td:not(.editor-table-upload-check) {
+  opacity: 0.45;
+}
+
+.jingpu-editor .editor-row-copy-btn,
+.jingpu-editor .th-sync-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.jingpu-review-stock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 13px;
+}
+
+.jingpu-review-stock input,
+.jingpu-review-stock select,
+.jingpu-dialog textarea {
+  padding: 5px 8px;
+  border: 1px solid var(--ss-line);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.jingpu-review-stock input {
+  width: 90px;
+}
+
+.jingpu-dialog {
+  width: min(560px, calc(100vw - 48px));
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-lg);
+  box-shadow: var(--ss-shadow-lg);
+}
+
+.jingpu-dialog form {
+  display: grid;
+  gap: 10px;
+}
+
+.jingpu-dialog h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.jingpu-dialog textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+}

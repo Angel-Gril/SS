@@ -44,7 +44,8 @@ export function fakeTreeBackend({ ru = ruTree(), zh = zhTree(), fail = {} } = {}
 
 const panelSource = fs.readFileSync(PANEL, 'utf8');
 
-function panelFunction(name) {
+/** 冻结的旧面板里一个函数的源码（到函数体的右括号为止）。 */
+export function panelFunction(name) {
   const start = panelSource.search(new RegExp(`(?:async )?function ${name}\\(`, 'u'));
   if (start < 0) throw new Error(`旧面板里找不到 ${name}`);
   let depth = 0;

@@ -209,11 +209,36 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 - 旧面板只取颜色字典的前 400 个值，裙子的「灰色」在真实上架时落到「темно-серый」；通道取完整字典，同样的输入可能得到「серый」。
   夹具里的颜色字典只有记录下的 4 个值，测不出这一点。
 
+## 生图、审核、上传（P3）
+
+第 6a、7、8 阶段接进页面。规则从旧面板 `buildSplitPlans`、`runColourHeroes`、`runStyleHeroes`、`computeImagePlan`、`runPublish`、
+`runSplitPublish`、`rememberPublished` 里属于规则的部分搬来，不搬固定等待、全局变量和输入框。各文件开头的注释写着细则和与旧面板的差别。
+
+| 文件 | 内容 |
+| --- | --- |
+| `lanes/jingpu/style-split.js` | 要不要按款式拆卡（按规则判断，理由写进产出）；卡号 = 货号前缀 + 款式序号，单货号的卡货号就是卡号；8292 按卡号填 |
+| `lanes/jingpu/variant-images.js` | 要生成哪些图：每组一张封面（拆卡按款式、多色按颜色），主图 + 7 张共享详情图（拆卡时只要 2 张）；每个 SKU 最多 15 张；上传前的图片硬校验 |
+| `lanes/jingpu/images.js` | 第 6a 阶段：逐张发 `direct-image-generate`，每张生成完就存；重试只补没生成的；结果不确定时停下不接着发 |
+| `lanes/jingpu/review.js` | 第 7 阶段：用 `shared/publish/direct-lane.js` 的 `planDirectItems` 拼每个货号的草稿，默认价格进价 × 3、折扣前 × 1.5；确认时校验 |
+| `lanes/jingpu/review-view.js`、`review.css` | 审核页：旧工作台的编辑表 `pages/donor/ui/modules/product-editor.js`，可改价格、包装、标题，勾掉不上传的货号 |
+| `lanes/jingpu/upload.js` | 第 8 阶段：图片 → 逐卡导入 → 查结果 → 查商品 → 价格 → 库存，经 `direct-publish-step`；每个货号单独记进度 |
+| `lanes/jingpu/ledger.js` | 上架台账：一个货号做完才记；旧面板的台账 `ss-erp:published-sources:v1` 只读，用来拦下换前缀重发 |
+
+- 第 5 阶段（`copy.js` 的 `planCopyWithSplit`）在这里决定拆不拆卡，拆时每张卡按卡号再规划一遍属性、标题、描述。
+- 上传不等待：旧面板提交图片后固定等 40 秒、轮询每轮 4～6 秒、限流时 20～60 秒；这里每次「继续」只查一轮，没好的留给下一次。
+- 中断后只重传没完成的货号：导入失败的重新导入；导入请求结果不确定的先按货号查 Ozon，已建出来的不再导入；图片只提交一次；
+  价格只给新建出来的货号设；库存被拒（还在审核）时价格保留，下次只设库存。
+- 第 6b 图片翻译、第 9 阶段同步还没接上，执行到就跳过。生成图是生图服务给的临时地址，转存图床在 P4。
+
+方案第 10 节第 3 条（P3 新增）里没做的两项：「三份颜色表合并成一份」和「`direct-ozon-client` 的 ownership 改读 Ozon 真实返回的值」。
+两项都要改通道目录以外的共享代码（`shared/ozon/`，旧面板也在用），这次没动。第 1 项（上传前硬校验、价格按货号设）在 `review.js` 和
+`variant-images.js`；第 3 项（提示词按类目区分）沿用 `direct-prompt-plan.js` 已有的类目名写法，没有另做按类目的提示词。
+
 ## 接入前要处理的问题
 
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。
 
-## 验证状态（2026-12-01，P2c 更新）
+## 验证状态（2026-12-01，P3 更新）
 
 - `node --test scripts/jingpu-lane-boundary.test.mjs`：边界守卫，含守卫自身能识别每一类违规的用例。
 - `node --test scripts/jingpu-lane-workflow.test.mjs`：流程骨架，全部用假实现。覆盖：跑完全部阶段并在三处停下等确认；失败后重开页面
@@ -234,12 +259,20 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 - `node --test scripts/jingpu-lane-copy.test.mjs`（P2c）：裙子 16 个 SKU、裙子 1 个 SKU、袜子 3 个款式三种情况下，属性行、标题、描述逐行与
   旧面板 `buildPlan` 一致（旧面板的函数源码原样在 vm 里跑）；裙子的 4 个颜色 ID 和标题、袜子的均码 ID 和标题与提交记录一致；规格名重复的
   SKU 只规划一次；没有尺码的 SKU 不补尺码；不能成组的类目记进 blockers（旧面板报错）；读不到类目属性或字典时立刻失败（旧面板等待）；
-  页面的阶段实现下流程越过视觉分析、做完文案和属性、停在还没接上的 AI 套图。
+  页面的阶段实现下流程越过视觉分析、做完文案和属性，进入 AI 套图。
+- `node --test scripts/jingpu-lane-images.test.mjs`（P3）：拆卡与旧面板 `buildSplitPlans` 逐张卡一致；封面、共用图和每个 SKU 的图；生成完一张存一张，
+  重试只补失败的；结果不确定时停下。
+- `node --test scripts/jingpu-lane-review.test.mjs`（P3）：审核草稿、默认价格和包装；已在 Ozon 上和台账里的货号默认不上传；旧面板用别的前缀上架过时拦下；
+  图片、价格、必填项的硬校验；确认后按货号逐条给价格；编辑表里价格、包装、标题可改，属性只读。
+- `node --test scripts/jingpu-lane-upload.test.mjs`（P3）：上传的消息和载荷与旧面板 `runPublish`、`runSplitPublish`（vm 里原样跑）逐条一致；部分导入失败、
+  导入回复丢失、Ozon 仍在处理、限流、库存被拒五种中断后只重传没完成的货号；台账只记做完的货号。夹具在 `scripts/jingpu-lane-publish-fixtures.mjs`，
+  生图服务和 Ozon 是假实现。
 - `node scripts/jingpu-lane-browser-smoke.mjs`：Chromium 按 manifest 加载扩展，1688 商品页是拦截的夹具页面。
   覆盖：标签出现、皮肤变量来自 tokens.css、模拟点击打不开、真实点击后全屏 iframe 打开通道页面；通道页面经入口认出商品，
   「开始」后经 page-bridge 采集，推荐位里别的商品的 SKU 没有混进来；没读到进价的 SKU 不填不能确认，填上后确认，停在类目；
   类目阶段读类目树的消息通过了后台的消息来源校验，到了直连客户端（浏览器里没有凭据，客户端在联网前报「尚未配置 Ozon 直连凭据」），
-  页面显示类目搜索；「关闭」收起、原「工作台」入口仍在。
+  页面显示类目搜索；「关闭」收起、原「工作台」入口仍在；审核编辑表（单独打开通道页面，用裙子夹具的草稿）16 行、默认价格，
+  真实点击和输入改价格、在对话框里改标题、勾掉一行后确认，交出的内容带着这些修改。
 - `node scripts/verify-extension-package.mjs` 通过；cloud（严格模式）与 local 两个构建产物通过包校验。
 
 未验证：真实的 1688 页面（宿主页样式对标签的影响、与页面上其它悬浮按钮是否重叠；page-bridge 在真实页面上能否取到 SKU 模型）；

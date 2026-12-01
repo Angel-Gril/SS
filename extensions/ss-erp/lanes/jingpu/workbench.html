@@ -53,6 +53,28 @@
         <ul id="jingpu-category-found" class="jingpu-options" aria-label="搜索到的类目"></ul>
         <button id="jingpu-category-confirm" class="jingpu-primary" type="button">确认类目</button>
       </section>
+      <section id="jingpu-review" class="jingpu-review" aria-labelledby="jingpu-review-title" hidden>
+        <h2 id="jingpu-review-title">审核</h2>
+        <p class="jingpu-hint">核对每个货号的价格、包装和标题，属性只能看；勾掉的货号不上传。图片只有生成图。</p>
+        <p id="jingpu-review-summary" class="jingpu-hint"></p>
+        <ul id="jingpu-review-issues" class="jingpu-issues" aria-label="要注意的地方"></ul>
+        <div id="jingpu-review-editor" class="jingpu-editor"></div>
+        <div class="jingpu-review-stock">
+          <label>库存 <input id="jingpu-review-stock" type="number" min="0" max="100000" step="1" inputmode="numeric"></label>
+          <label>仓库 <select id="jingpu-review-warehouse"></select></label>
+        </div>
+        <button id="jingpu-review-confirm" class="jingpu-primary" type="button">确认上传</button>
+        <dialog id="jingpu-review-text" class="jingpu-dialog" aria-labelledby="jingpu-review-text-title">
+          <form method="dialog">
+            <h3 id="jingpu-review-text-title"></h3>
+            <textarea id="jingpu-review-text-value" rows="6" maxlength="6000" aria-labelledby="jingpu-review-text-title"></textarea>
+            <div class="jingpu-actions">
+              <button type="submit" value="cancel">关闭</button>
+              <button id="jingpu-review-text-save" class="jingpu-primary" type="submit" value="save">保存</button>
+            </div>
+          </form>
+        </dialog>
+      </section>
     </section>
   </main>
 </body>

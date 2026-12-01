@@ -34,7 +34,8 @@ const FORBIDDEN_MARKERS = ['SS_ERP_BYOK_', 'SS_ERP_HOSTED_', 'globalThis.__SSERP
 const TIMER_FILE = `${LANE}/retry.js`;
 // 相对当前文件解析的引用
 const RELATIVE_REFERENCES = [
-  /\bimport\b\s*(?:[^'";()]*?\bfrom\s*)?['"]([^'"]+)['"]/gu,
+  // 紧跟在引号后面的 import 是字符串（例如上架步骤名 'import'），不是 import 语句
+  /(?<!['"`])\bimport\b\s*(?:[^'";()]*?\bfrom\s*)?['"]([^'"]+)['"]/gu,
   /\bexport\b[^'";()]*?\bfrom\s*['"]([^'"]+)['"]/gu,
   /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/gu,
   /\b(?:src|href)\s*=\s*['"]([^'"]+)['"]/gu,
@@ -130,6 +131,9 @@ test('the guard reports each kind of violation', () => {
     "script.src = chrome.runtime.getURL('content/page-bridge.js');",
     "import { filterUploadEnabledDrafts } from '../../pages/donor/ui/modules/sku-upload-selection.js';",
     "const workflow = await import('./workflow.js');",
+    // 字符串里的 import（例如上架步骤名）不是引用
+    "const imported = await step('import', { items: pending });",
+    "if (!imported?.taskId) throw new Error('no task');",
   ].join('\n')), []);
   assert.deepEqual(rulesOf('ok.css', '@import url("../../shared/ui/tokens.css");'), []);
   assert.deepEqual(rulesOf('retry.js', 'setTimeout(resolve, delay);'), []);
