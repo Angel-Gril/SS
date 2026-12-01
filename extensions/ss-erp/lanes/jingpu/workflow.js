@@ -48,17 +48,21 @@ function checkHandlers(handlers) {
 export function createWorkflow({ store, handlers, newRunId = () => crypto.randomUUID(), now = Date.now }) {
   checkHandlers(handlers);
 
-  // 只在本次运行仍持有锁时写回；锁已经被放弃或换了人时抛出 RUN_LOST。mutate 返回 false 表示不写
-  async function write(run, mutate) {
-    let lost = false;
-    const record = await store.update(run.platform, run.productId, (current) => {
-      if (current.lock?.runId !== run.runId) {
-        lost = true;
-        return false;
-      }
+  // 只在 runId 仍持有锁时改记录（mutate 返回 false 表示不写），返回记录；锁已经不在它手里时返回 null
+  async function updateIfHolder({ platform, productId, runId }, mutate) {
+    let held = false;
+    const record = await store.update(platform, productId, (current) => {
+      if (!current.lock || current.lock.runId !== runId) return false;
+      held = true;
       return mutate(current);
     });
-    if (lost) throw Object.assign(new Error('本次运行已被放弃，结果不再写入'), { code: RUN_LOST });
+    return held ? record : null;
+  }
+
+  // 本次运行的写入：锁已经被放弃或换了人时抛出 RUN_LOST
+  async function write(run, mutate) {
+    const record = await updateIfHolder(run, mutate);
+    if (!record) throw Object.assign(new Error('本次运行已被放弃，结果不再写入'), { code: RUN_LOST });
     return record;
   }
 
@@ -136,13 +140,6 @@ export function createWorkflow({ store, handlers, newRunId = () => crypto.random
     await patchStage(run, stage.id, { status: DONE, output, error: null });
   }
 
-  async function release(run) {
-    await store.update(run.platform, run.productId, (current) => {
-      if (current.lock?.runId !== run.runId) return false;
-      current.lock = null;
-    });
-  }
-
   /**
    * 开始或继续这个商品的流程；confirm = { stageId, value } 时先提交等人确认那一阶段的内容。
    * 返回 { state, runId, stageId?, error? }，state 是 done、waiting、paused、failed、abandoned；
@@ -167,35 +164,25 @@ export function createWorkflow({ store, handlers, newRunId = () => crypto.random
       if (isRunLost(error)) return { state: 'abandoned', runId: run.runId };
       throw error;
     } finally {
-      await release(run);
+      await updateIfHolder(run, (current) => { current.lock = null; });
     }
   }
 
-  // 只改持有锁的那次运行；runId 对不上返回 false
-  async function updateLockHolder({ platform, productId, runId }, mutate) {
-    let changed = false;
-    await store.update(platform, productId, (current) => {
-      if (!current.lock || current.lock.runId !== runId) return false;
-      mutate(current);
-      changed = true;
-    });
-    return changed;
-  }
-
+  // pause、abandon 只改 target.runId 那次运行，它已经不持有锁时返回 false
   return Object.freeze({
     start,
     /** 「暂停」：这次运行做完当前阶段后停下并释放锁，下次 start() 从下一阶段继续。 */
-    pause: (target) => updateLockHolder(target, (current) => { current.lock.pauseRequested = true; }),
+    pause: async (target) => (await updateIfHolder(target, (current) => { current.lock.pauseRequested = true; })) !== null,
     /**
      * 「放弃本次运行」：人看到运行卡住时解锁。进行中的阶段记为失败，下次 start() 重试它；
      * 有副作用的阶段重试前照样先查询状态。
      */
-    abandon: (target) => updateLockHolder(target, (current) => {
+    abandon: async (target) => (await updateIfHolder(target, (current) => {
       for (const { id } of STAGES) {
         const entry = current.stages[id];
         if (entry.status === RUNNING) Object.assign(entry, { status: FAILED, error: { message: '本次运行已放弃' } });
       }
       current.lock = null;
-    }),
+    })) !== null,
   });
 }
