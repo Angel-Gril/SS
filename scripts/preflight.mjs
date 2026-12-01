@@ -790,6 +790,11 @@ const LOCAL_STEPS = [
     args: ['scripts/extension-runtime-message-authorization.test.mjs'],
   },
   {
+    name: 'extension local ERP pages only in development builds',
+    command: 'node',
+    args: ['--test', 'scripts/extension-local-origin-gate.test.mjs'],
+  },
+  {
     name: 'AI image settings UI contract',
     command: 'node',
     args: ['scripts/ai-image-settings-ui.test.mjs'],

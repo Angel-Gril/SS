@@ -967,10 +967,16 @@ if (/\bfetch\s*\(|XMLHttpRequest|\bWebSocket\s*\(|api-seller\.ozon|chrome\.debug
   pass('precision workbench network requests go through the service worker');
 }
 
-if (/__SSERP_E2E__|sserp-e2e/u.test(precisionText + readFileSync(relToAbs('shared/ui/trust-gate.js'), 'utf8'))) {
-  fail('trusted-event gate contains an automation bypass');
+// The automation switch (?sserp-e2e=1 / __SSERP_E2E__) was removed from the trusted-event gate.
+// Scan every packaged page and script so it cannot come back in another file or as stale guidance.
+const e2eSwitchFiles = allFiles
+  .filter((file) => /\.(?:cjs|html|js|mjs)$/iu.test(file))
+  .filter((file) => /__SSERP_E2E__|sserp-e2e/iu.test(readFileSync(file, 'utf8')))
+  .map((file) => path.relative(extensionDir, file).replaceAll(path.sep, '/'));
+if (e2eSwitchFiles.length) {
+  fail(`package contains the automation trust switch: ${e2eSwitchFiles.join(', ')}`);
 } else {
-  pass('trusted-event gate has no automation bypass');
+  pass('package has no automation trust switch');
 }
 
 const hostedPreviewWired = [

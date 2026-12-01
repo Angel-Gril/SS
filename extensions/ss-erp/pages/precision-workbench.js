@@ -185,7 +185,7 @@ function log(message, error = false) {
 function report(error) { status(error.message || String(error), 'err'); log(error.message || String(error), true); }
 // 2026-11：isTrusted 判断已统一收敛到 shared/ui/trust-gate.js。
 // 这里只是薄封装，保持既有 trustOk(event, target) 调用点不变。
-// 行为契约（生产严格、E2E 可放行、拦下留痕）全部由 gate 承担。
+// 行为契约（只认可信事件、拦下留痕）全部由 gate 承担。
 // 之前批量替换误改了这个函数体，导致它调用gate时又传了 gate 自己的 target，
 // 逻辑上重复且让 disabled 检查失效。
 function trustOk(event, target) {

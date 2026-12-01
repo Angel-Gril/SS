@@ -408,6 +408,14 @@
     return false;
   }
 
+  // 本机 ERP 页面只在开发版放行：源码直接加载（source，没有打包写入的默认值时也是它）和本地安装包（local）。
+  // 规则同 shared/erp-adapter/device-connection-state.js 的 isAllowedDeploymentSender。
+  function localErpPagesAllowed() {
+    var defaults = root.SS_ERP_DEPLOYMENT_DEFAULTS;
+    var target = text(defaults && defaults.target) || 'source';
+    return target === 'source' || target === 'local';
+  }
+
   function senderKind(sender, runtimeId) {
     var extensionId = text(runtimeId);
     if (!extensionId || !sender || text(sender.id) !== extensionId) return null;
@@ -424,10 +432,9 @@
     }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
     var hostname = url.hostname.toLowerCase();
-    if (
-      (hostname === 'localhost' || hostname === '127.0.0.1')
-      && (url.protocol === 'http:' || url.protocol === 'https:')
-    ) return 'erp';
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      return localErpPagesAllowed() ? 'erp' : null;
+    }
     if (url.protocol === 'https:' && (
       isHostOrSubdomain(hostname, 'ss-erp.com')
       || isHostOrSubdomain(hostname, 'ss-erp.cn')
