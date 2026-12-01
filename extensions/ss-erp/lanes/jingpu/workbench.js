@@ -1,10 +1,14 @@
 // 精铺上架页面（lanes/jingpu/workbench.html），嵌在 1688 商品页的 iframe 里。
 // 界面只显示状态、接收人工操作，不驱动流程（见 workflow.js）：开始、继续、确认都是调用 workflow.start()。
 // 状态记录在 chrome.storage.local，互斥用 navigator.locks；记录变了（包括别的标签页里的运行）就重画。
+// 发给后台的 ss-erp:direct-* 消息经 messages.js；第 3 阶段的选择区在 category-view.js。
 // 「关闭」只通知嵌入本页的 1688 商品页；不是嵌在那里时（例如单独打开本页）什么都不做，只提示。
 import { isDraftUploadEnabled, setDraftUploadEnabled } from '../../pages/donor/ui/modules/sku-upload-selection.js';
+import { createCategoryView } from './category-view.js';
 import { CAPTURE_MESSAGE, PAGE_INFO_MESSAGE, offerIdOf } from './collect.js';
+import { element } from './dom.js';
 import { createHandlers } from './handlers.js';
+import { createMessenger } from './messages.js';
 import { createRunStore, runKey } from './run-store.js';
 import { priceOf } from './sku.js';
 import { STAGES, STAGE_STATUS } from './stages.js';
@@ -22,13 +26,12 @@ const ui = {
   close: $('jingpu-close'), product: $('jingpu-product'), notice: $('jingpu-notice'), stages: $('jingpu-stages'),
   start: $('jingpu-start'), abandon: $('jingpu-abandon'), sku: $('jingpu-sku'), skuAll: $('jingpu-sku-all'),
   skuRows: $('jingpu-sku-rows'), skuConfirm: $('jingpu-sku-confirm'),
+  category: {
+    section: $('jingpu-category'), empty: $('jingpu-category-empty'), candidates: $('jingpu-category-candidates'),
+    form: $('jingpu-category-search'), query: $('jingpu-category-query'), found: $('jingpu-category-found'),
+    confirm: $('jingpu-category-confirm'),
+  },
 };
-
-function element(tag, props = {}, children = []) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
 
 const setNotice = (text) => { ui.notice.textContent = text; };
 const errorText = (error) => String(error?.message || error || '未知错误').slice(0, 300);
@@ -42,14 +45,14 @@ async function askPage(type) {
   return response;
 }
 
+// 状态记录、旧工作台的类目缓存和字典缓存都在 chrome.storage.local
+const localArea = Object.freeze({
+  get: async (key) => (await chrome.storage.local.get(key))[key],
+  set: (key, value) => chrome.storage.local.set({ [key]: value }),
+});
+
 function createStore() {
-  return createRunStore({
-    storage: {
-      get: async (key) => (await chrome.storage.local.get(key))[key],
-      set: (key, value) => chrome.storage.local.set({ [key]: value }),
-    },
-    exclusive: (name, task) => navigator.locks.request(name, task),
-  });
+  return createRunStore({ storage: localArea, exclusive: (name, task) => navigator.locks.request(name, task) });
 }
 
 function describeResult(result) {
@@ -174,10 +177,22 @@ async function main() {
   const product = { platform: PLATFORM, productId };
   ui.product.textContent = `1688 商品 ${productId}`;
   const store = createStore();
-  const workflow = createWorkflow({
-    store, handlers: createHandlers({ requestCapture: async () => (await askPage(CAPTURE_MESSAGE)).capture }),
+  const { send } = createMessenger({ sendMessage: (message) => chrome.runtime.sendMessage(message) });
+  const handlers = createHandlers({
+    requestCapture: async () => (await askPage(CAPTURE_MESSAGE)).capture, send, storage: localArea,
   });
-  const refresh = async () => { render(await store.read(PLATFORM, productId)); };
+  const workflow = createWorkflow({ store, handlers });
+  const categoryView = createCategoryView({
+    ui: ui.category,
+    search: handlers.category.search,
+    confirm: (value) => act(() => workflow.start({ ...product, confirm: { stageId: 'category', value } })),
+    report: setNotice,
+  });
+  const refresh = async () => {
+    const record = await store.read(PLATFORM, productId);
+    render(record);
+    categoryView.render(record);
+  };
   // 界面上的操作：等它结束后显示结果。运行中的状态由记录里的运行锁显示，不在这里另记
   const act = async (task) => {
     try {

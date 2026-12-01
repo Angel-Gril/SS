@@ -12,6 +12,7 @@ import { createRunStore } from '../extensions/ss-erp/lanes/jingpu/run-store.js';
 import { acceptSkuDrafts, prepareSkuDrafts } from '../extensions/ss-erp/lanes/jingpu/sku.js';
 import { createWorkflow } from '../extensions/ss-erp/lanes/jingpu/workflow.js';
 import { memoryLocks, memoryStorage } from './jingpu-lane-fakes.mjs';
+import { fakeTreeBackend } from './jingpu-lane-ozon-fixtures.mjs';
 
 const ADAPTER = fs.readFileSync('extensions/ss-erp/content/donor/adapter-1688.js', 'utf8');
 const FIXTURE = JSON.parse(fs.readFileSync('scripts/fixtures/jingpu/1688-real-cases.json', 'utf8'));
@@ -256,7 +257,9 @@ test('with the page handlers a run collects, waits for the SKU confirmation, the
   const capture = await captureOf(SKIRT.offerId, skirtRows(), { title: SKIRT.title });
   const requests = [];
   const store = createRunStore({ storage: memoryStorage(), exclusive: memoryLocks() });
-  const handlers = createHandlers({ requestCapture: async () => { requests.push('capture'); return capture; } });
+  const handlers = createHandlers({
+    requestCapture: async () => { requests.push('capture'); return capture; }, send: fakeTreeBackend().send, storage: memoryStorage(),
+  });
   const workflow = createWorkflow({ store, handlers });
   const product = { platform: '1688', productId: SKIRT.offerId };
   assert.equal((await workflow.start(product)).stageId, 'sku');
@@ -268,12 +271,16 @@ test('with the page handlers a run collects, waits for the SKU confirmation, the
   const result = await workflow.start({ ...product, confirm: { stageId: 'sku', value: picked } });
   assert.equal(result.state, 'waiting');
   assert.equal(result.stageId, 'category');
-  assert.match(result.error.message, /「类目」还没接上/);
+  assert.equal(result.error, undefined);
   const record = await store.read('1688', SKIRT.offerId);
+  // 夹具里裙子的标题认不出类目，1688 类目也没采到：没有候选，由人搜索（见 jingpu-lane-category.test.mjs）
+  assert.deepEqual(record.stages.category.prepared.candidates, []);
   assert.deepEqual(record.stages.sku.output.skus.map((sku) => sku.size), SKIRT.sizes);
   assert.equal(record.lock, null);
   assert.deepEqual(requests, ['capture'], '确认 SKU 不会重新采集');
   // 采集到的不是这个商品时整个流程停在第 1 阶段
-  const elsewhere = createWorkflow({ store, handlers: createHandlers({ requestCapture: async () => capture }) });
+  const elsewhere = createWorkflow({
+    store, handlers: createHandlers({ requestCapture: async () => capture, send: fakeTreeBackend().send, storage: memoryStorage() }),
+  });
   assert.equal((await elsewhere.start({ platform: '1688', productId: SOCKS.offerId })).state, 'failed');
 });

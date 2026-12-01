@@ -23,8 +23,14 @@
   （P2a 加入，排在 `entry.js` 前面），只在 `https://detail.1688.com/*` 上运行。旧「工作台」的内容脚本组也加载同一个 adapter，
   两份在同一个隔离环境里，后载入的那份覆盖 `SS_ERP_DONOR_STRATEGIES.adapter1688`，代码相同。
 
-一个扩展只有一个后台脚本，所以后台仍照常加载旧模块；隔离只在页面这一侧。通道的网络请求将复用后台已有的
-`ss-erp:direct-*` 消息；目前还不发任何消息，接入前要先解决「接入前要处理的问题」里的第一条。
+一个扩展只有一个后台脚本，所以后台仍照常加载旧模块；隔离只在页面这一侧。通道的网络请求复用后台已有的
+`ss-erp:direct-*` 消息（P2b 起）。
+
+后台的消息来源校验（P2b 开头放行）：`shared/message-security/runtime-message-policy.js` 的 direct-api 分支除了旧工作台
+`pages/precision-workbench.html`，只多放行 `lanes/jingpu/workbench.html` 这一个路径，约束相同：本扩展、同源、嵌在标签页里的
+iframe（`frameId > 0`）、有 `documentId`，地址不带查询串和锚点。通道页面不在 `runtime-message-authorization.js` 的任何 surface 里，
+校验走那里的 legacy 分支落到这条规则，所以 authorization 文件没改。通道页面只多了 `ss-erp:direct-*` 这一组，precision-frame 注册、
+product-analysis、preparation-checkpoint 仍只认旧工作台。测试：`scripts/jingpu-lane-message-source.test.mjs`。
 
 ## 入口
 
@@ -90,7 +96,7 @@
 ## 采集和确认 SKU（P2a）
 
 页面接上了流程：`workbench.js` 用 `chrome.storage.local` 存状态记录、`navigator.locks.request` 做互斥，`handlers.js` 交出各阶段实现。
-已接上第 1、2 阶段；其余阶段执行到就报「还没接上」停下（类目阶段照样停下等人，确认也报同样的错）。
+P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余阶段执行到就报「还没接上」停下。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -119,14 +125,49 @@
   的颜色、规格数量、价格分组取自提交记录 d0b4d414、6495bd2a、66fa770a、74ba9c4e、e26912ab；尺码名、款式名、裙子进价、skuId
   没有记录，是占位值，文件里逐项写明。不登录打开公开商品页被跳到登录页，没有取到真实的页面数据。
 
-## 接入前要处理的问题（P2 起）
+## 类目和字典（P2b）
 
-- 通道页面现在发不出 `ss-erp:direct-*` 消息：后台的消息来源校验（`shared/message-security/runtime-message-authorization.js` 和
-  `runtime-message-policy.js`）只放行嵌在商品页里的 `pages/precision-workbench.html`。要复用这些消息，就得在这两个文件里放行
-  `lanes/jingpu/workbench.html`；它们由后台加载，和方案「第 1～3 阶段不改后台脚本」冲突，需要先定下来。
+第 3 阶段接进页面；字典模块写好、有测试，第 5 阶段（P2c）接入时用。规则从旧面板 `pages/donor/direct-lane-panel.js` 搬来，
+只搬规则，不搬面板里的固定等待和全局变量。
+
+| 文件 | 内容 |
+| --- | --- |
+| `lanes/jingpu/category-detect.js` | 第 3 阶段：读 Ozon 类目树，推荐最多 3 个候选；按名称搜索；校验人选的类目 |
+| `lanes/jingpu/category-view.js` | 页面上的类目选择区：候选、搜索、确认 |
+| `lanes/jingpu/dictionary-match.js` | 取属性字典（翻页、缓存）；文本对字典值 |
+| `lanes/jingpu/dom.js` | 页面共用的建节点小工具 |
+
+- 类目树：`direct-ozon-post` 读 `/v1/description-category/tree` 两次，俄文（`DEFAULT`）必须有，中文（`ZH_HANS`）读不到就只用俄文。
+  每个页面读一次，留在内存里；读失败不留，下次再读。叶子按树递归取，`categoryId` 取最近一层带 `description_category_id` 的祖先。
+- 排序（旧面板 `resolveCategoryFromText`）：俄文类型名和文本全等 → 文本里含俄文类型名（至少 3 个字）→ 文本里含中文类型名（至少 2 个字）。
+  中文命中时一级类目是服装类的优先，名字长的、在文本里出现得靠后的优先，含「蝴蝶 / 蕾丝 / 花边 / 绣花」的垫底。排第一的就是旧面板给的那个。
+- 候选依次取：旧工作台确认过的类目（`ss-erp:direct-lane:category:<商品号>`，必须还在类目树里）、按商品标题排的、按 1688 类目最后一级排的，
+  去重后最多 3 个。一个都没有时不报错，页面提示按名称搜索。候选形状 `{ categoryId, typeId, ruName, zhName, path, from }`，
+  `from` 是 `legacy`、`title`、`source` 或 `search`。推荐的第一个默认选中，仍要人点「确认类目」。
+- 确认：提交 `{ categoryId, typeId }`，必须是推荐的候选之一，或者在类目树里（搜索结果）。产出就是那个候选。推荐失败（读不到类目树）时
+  阶段停下等人（`manual`），页面上的搜索会重新读类目树，读到后照样能选。
+- 字典（旧面板 `dictionaryFor`、`matchDictionaryValue`、`lookupColourValue`）：按「类目 | 类型 | 属性」分开取和存。
+  `direct-ozon-attribute-values` 单个属性地翻页（每页 1000 条，最多 5 页，用 `lastValueId`），因为 Ozon 不按查询词过滤。
+  完整的字典（不超过 2000 条）存进 `chrome.storage.local` 的 `ss-erp:jingpu:dict:v1:<类目>:<类型>:<属性>`，7 天内直接用；
+  实时读失败时用存过的那份，没有就报错。翻了 5 页还没完的返回 `complete: false`，不存。旧面板的 3、6、12、18 秒固定等待不搬；
+  旧面板只存前 400 条，这里不截断。
+- 文本对字典值的规则和旧面板相同：归一化全等 → 互相包含 → 首字相同 → 数值最近 → 前两字相同；按名精确查是不分大小写全等。
+- 夹具：中文类目树由仓库里的 Ozon 官方快照 `pages/donor/ozon-categories-data.js` 现拼；俄文类型名和字典值只收提交记录里写下的
+  （`scripts/fixtures/jingpu/ozon-recorded.json`，逐项注明来源）。对照测试从冻结的旧面板原样取出函数源码在 vm 里跑。
+
+和旧面板不同的地方：
+- 旧面板的类目树缓存在第二次读取时丢掉中文树（`loadOzonTypes` 命中缓存时只返回俄文表），之后中文标题一律匹配不到；
+  测试里记下了这一点。新模块每页读一次，两份树一直都在。对照测试比的是旧面板第一次调用的结果。
+- 旧面板先用视觉报告里的俄文「类型」猜类目；通道里视觉分析（第 4 阶段）排在类目后面，所以只用标题和 1688 类目。
+
+已知问题（规则照搬，没有改）：`matchDictionaryValue` 的「首字相同」排在「数值最近」前面，数值尺码只要首位数字相同就会先命中那一行，
+例如 130 对 [116, 122, 128, 134] 得到 116。旧面板的注释写的是「取最近的」。要不要改由维护者决定，改了以后结果就和旧面板不一致。
+
+## 接入前要处理的问题
+
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。
 
-## 验证状态（2026-12-01，P2a 更新）
+## 验证状态（2026-12-01，P2b 更新）
 
 - `node --test scripts/jingpu-lane-boundary.test.mjs`：边界守卫，含守卫自身能识别每一类违规的用例。
 - `node --test scripts/jingpu-lane-workflow.test.mjs`：流程骨架，全部用假实现。覆盖：跑完全部阶段并在三处停下等确认；失败后重开页面
@@ -136,10 +177,21 @@
 - `node --test scripts/jingpu-lane-collect.test.mjs`（P2a）：adapter 收到 page-bridge 数据时只用本商品的 SKU、类目和视频，页面上
   别的商品的数据不会混进来，不再等页面桥接；读不到价格给 null；SKU 标识重复采集不变；第 1 阶段三处商品号核对；确认 SKU 的勾选、
   补填进价、无货默认不勾、重复或未知标识被拒；真实阶段实现下流程停在确认 SKU，确认后停在类目。
+- `node --test scripts/jingpu-lane-message-source.test.mjs`（P2b）：按后台的加载顺序载入两份规则，通道页面能发全部 16 个 `ss-erp:direct-*`
+  消息、旧工作台不受影响；顶层打开、没有 frameId 或 documentId、不在标签页、别的扩展或来源、地址带查询串或锚点、通道目录里别的文件都被拒；
+  通道页面发不了 direct-* 以外旧工作台专用的消息。
+- `node --test scripts/jingpu-lane-category.test.mjs`（P2b）：14 段文本上排第一的候选与旧面板 `resolveCategoryFromText` 一致；
+  旧工作台确认过的类目、标题、1688 类目的先后与去重；按名称搜索；俄文树必须有、中文树可缺、读失败下次重读；确认只认候选或类目树里有的；
+  页面的阶段实现下流程停在类目、确认后往下走。
+- `node --test scripts/jingpu-lane-dictionary.test.mjs`（P2b）：文本对字典值与旧面板 `matchDictionaryValue` 一致；裙子的 4 个颜色和袜子的均码
+  对到提交记录里的字典 ID；翻页参数；类目不同字典分开；7 天缓存与读失败时的旧缓存；读失败报错不等待；超过 5 页不存、空字典不存。
 - `node scripts/jingpu-lane-browser-smoke.mjs`：Chromium 按 manifest 加载扩展，1688 商品页是拦截的夹具页面。
   覆盖：标签出现、皮肤变量来自 tokens.css、模拟点击打不开、真实点击后全屏 iframe 打开通道页面；通道页面经入口认出商品，
   「开始」后经 page-bridge 采集，推荐位里别的商品的 SKU 没有混进来；没读到进价的 SKU 不填不能确认，填上后确认，停在类目；
-  「关闭」收起、原「工作台」入口仍在。
+  类目阶段读类目树的消息通过了后台的消息来源校验，到了直连客户端（浏览器里没有凭据，客户端在联网前报「尚未配置 Ozon 直连凭据」），
+  页面显示类目搜索；「关闭」收起、原「工作台」入口仍在。
 - `node scripts/verify-extension-package.mjs` 通过；cloud（严格模式）与 local 两个构建产物通过包校验。
 
-未验证：真实的 1688 页面（宿主页样式对标签的影响、与页面上其它悬浮按钮是否重叠；page-bridge 在真实页面上能否取到 SKU 模型）。
+未验证：真实的 1688 页面（宿主页样式对标签的影响、与页面上其它悬浮按钮是否重叠；page-bridge 在真实页面上能否取到 SKU 模型）；
+真实的 Ozon 类目树和字典（没有用店铺凭据读过，俄文树的形状和层数按旧面板与服务端测试的写法推断；类目树每页读两次、每次几百 KB，
+经 `chrome.runtime.sendMessage` 回到页面是否顺畅也没测过）。

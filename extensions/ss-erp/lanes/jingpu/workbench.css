@@ -166,17 +166,76 @@ body {
 }
 
 .jingpu-body button[hidden],
-.jingpu-sku[hidden] {
+.jingpu-sku[hidden],
+.jingpu-category[hidden],
+.jingpu-hint[hidden] {
   display: none;
 }
 
-.jingpu-sku {
+.jingpu-sku,
+.jingpu-category {
   display: grid;
   gap: 10px;
   justify-items: start;
 }
 
-.jingpu-sku h2 {
+.jingpu-options {
+  display: grid;
+  gap: 6px;
+  justify-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jingpu-options:empty {
+  display: none;
+}
+
+.jingpu-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-md);
+  background: var(--ss-glass-card);
+  cursor: pointer;
+}
+
+.jingpu-option:has(input:checked) {
+  border-color: var(--ss-brand);
+}
+
+.jingpu-option input {
+  grid-row: span 2;
+  margin: 2px 0 0;
+}
+
+.jingpu-option-name {
+  font-weight: 600;
+}
+
+.jingpu-option-where {
+  color: var(--ss-muted);
+  font-size: 12px;
+}
+
+.jingpu-search {
+  display: flex;
+  gap: 8px;
+}
+
+.jingpu-search input {
+  min-width: 220px;
+  padding: 6px 8px;
+  border: 1px solid var(--ss-line);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.jingpu-sku h2,
+.jingpu-category h2 {
   margin: 0;
   font-size: 15px;
 }

@@ -41,6 +41,18 @@
         </div>
         <button id="jingpu-sku-confirm" class="jingpu-primary" type="button">确认</button>
       </section>
+      <section id="jingpu-category" class="jingpu-category" aria-labelledby="jingpu-category-title" hidden>
+        <h2 id="jingpu-category-title">选类目</h2>
+        <p class="jingpu-hint">从推荐里选一个；都不对就按名称搜索（中文或俄文）。</p>
+        <p id="jingpu-category-empty" class="jingpu-hint" hidden>没有推荐出类目，请按名称搜索。</p>
+        <ul id="jingpu-category-candidates" class="jingpu-options" aria-label="推荐的类目"></ul>
+        <form id="jingpu-category-search" class="jingpu-search" role="search">
+          <input id="jingpu-category-query" type="search" maxlength="40" placeholder="例如 短裙 / Юбка" aria-label="按名称搜索类目">
+          <button type="submit">搜索</button>
+        </form>
+        <ul id="jingpu-category-found" class="jingpu-options" aria-label="搜索到的类目"></ul>
+        <button id="jingpu-category-confirm" class="jingpu-primary" type="button">确认类目</button>
+      </section>
     </section>
   </main>
 </body>

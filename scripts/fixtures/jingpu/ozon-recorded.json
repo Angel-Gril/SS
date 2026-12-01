@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "ss-erp-jingpu-ozon-fixture-v1",
+  "note": "精铺上架第 3 阶段（类目）和字典的夹具。中文类目树用仓库里的 Ozon 官方快照 extensions/ss-erp/pages/donor/ozon-categories-data.js（7341 个叶子，测试里现拼成 /v1/description-category/tree 的形状）。俄文类型名和字典值只收提交记录和旧面板里写下的真实值，其余没有记录的不编：俄文树里只有下面这几个类型，字典里只有下面这几行。",
+  "ruTypeNames": {
+    "93283": { "name": "Юбка", "source": "d0b4d414：984846846501 上架到 category 93283 Юбка；旧面板 TYPE_NAME_BY_ID" },
+    "93072": { "name": "Водолазка", "source": "c5b17062：93072 -> Водолазка" },
+    "93182": { "name": "Платье", "source": "2fea2621、旧面板 TYPE_NAME_BY_ID" },
+    "93211": { "name": "Платье", "source": "旧面板 TYPE_NAME_BY_ID" },
+    "608042980": { "name": "Фартук", "source": "旧面板 TYPE_NAME_BY_ID" }
+  },
+  "categories": {
+    "skirt": { "offerId": "984846846501", "categoryId": 200000933, "typeId": 93283, "source": "d0b4d414、6495bd2a（category 93283）；旧面板第 379 行注释（200000933/93283）" },
+    "socks": { "offerId": "1087518215857", "categoryId": 200001517, "typeId": 93157, "source": "提交记录没有写类目；这是快照里的「袜子」，测试只用它核对推荐结果与旧面板一致，不当作真实上架结果" }
+  },
+  "dictionaries": {
+    "skirtColour": {
+      "categoryId": 200000933, "typeId": 93283, "attributeId": 10096,
+      "source": "6495bd2a：values [бежевый, темно-серый, черный, коричневый]，dicts [61573, 61600, 61574, 61575]，与 93283 的真实字典一致",
+      "values": [
+        { "id": 61573, "value": "бежевый" },
+        { "id": 61600, "value": "темно-серый" },
+        { "id": 61574, "value": "черный" },
+        { "id": 61575, "value": "коричневый" }
+      ]
+    },
+    "oneSize": {
+      "categoryId": 200001517, "typeId": 93157, "attributeId": 4295,
+      "source": "66fa770a：1087518215857 的 均码 在 4295（俄罗斯尺码）字典里是 универсальный (35646)。提交记录没写这批袜子的类目，这里的 categoryId/typeId 取快照里的「袜子」，只用来给字典分键",
+      "values": [{ "id": 35646, "value": "универсальный" }]
+    }
+  }
+}

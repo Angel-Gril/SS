@@ -4,7 +4,8 @@
 //   - 1688 商品页上出现「精铺上架」标签，皮肤变量来自 shared/ui/tokens.css；
 //   - 宿主页脚本模拟的点击打不开；真实点击后，同页全屏 iframe 打开 lanes/jingpu/workbench.html；
 //   - 通道页面经入口认出商品；「开始」后第 1 阶段经 page-bridge 采集，页面上别的商品的 SKU 不会混进来，
-//     停在「确认 SKU」；没读到进价的 SKU 不填进价不能确认，填上后确认，停在还没接上的「类目」；
+//     停在「确认 SKU」；没读到进价的 SKU 不填进价不能确认，填上后确认，停在「类目」；
+//   - 类目阶段向后台读 Ozon 类目树的消息通过了后台的消息来源校验（没有凭据，后台在联网前报错），页面显示类目搜索；
 //   - 页面里的「关闭」收起 iframe，标签回来；
 //   - 原来的「工作台」入口照常存在（两个入口互不影响）。
 //
@@ -100,16 +101,20 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   assert.match(await stageStatus('sku'), /is-waiting/);
   if (SCREENSHOT) await page.screenshot(SCREENSHOT);
 
-  // 5. 没填进价不能确认；填上后确认，流程停在还没接上的「类目」
+  // 5. 没填进价不能确认；填上后确认，流程停在「类目」
   await pressInFrame('#jingpu-sku-confirm', 'confirm button');
   await until(async () => /没有读到进价/.test(await notice()), 'missing cost is refused');
   await pressInFrame('#jingpu-sku-rows input.jingpu-price', 'price input');
   await page.send('Input.insertText', { text: '13.20' });
   await pressInFrame('#jingpu-sku-confirm', 'confirm button');
   await until(async () => /is-waiting/.test(await stageStatus('category')), 'stops at the category stage');
-  assert.match(await notice(), /「类目」还没接上/);
+  // 类目树的请求经后台的消息来源校验到了直连客户端（被拦时报「不允许的扩展消息来源」）；
+  // 浏览器里没有 Ozon 凭据，客户端在发请求前就报错，不联网
+  assert.match(await notice(), /尚未配置 Ozon 直连凭据/);
   assert.match(await stageStatus('sku'), /is-done/);
   assert.equal(await inFrame('document.getElementById("jingpu-sku").hidden'), true);
+  assert.deepEqual(await inFrame(`[document.getElementById("jingpu-category").hidden,
+    document.getElementById("jingpu-category-empty").hidden]`), [false, false], '没有候选时显示类目搜索');
 
   // 6. 页面里的「关闭」
   await pressInFrame('#jingpu-close', 'close button');
