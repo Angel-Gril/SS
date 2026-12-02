@@ -5,6 +5,8 @@
 //   - 宿主页脚本模拟的点击打不开；真实点击后，同页全屏 iframe 打开 lanes/jingpu/workbench.html；
 //   - 通道页面经入口认出商品；「开始」后第 1 阶段经 page-bridge 采集，页面上别的商品的 SKU 不会混进来，
 //     停在「确认 SKU」；没读到进价的 SKU 不填进价不能确认，填上后确认，停在「类目」；
+//   - 确认 SKU 时列出页面上的 1688 详情图，默认都不勾（P3e）：真实点击勾选，勾满 6 张后别的不能再勾，勾掉一张又能勾；
+//     确认被拒（没填进价）后勾选还在；确认后勾的图按页面上的顺序进了第 2 阶段的产出，交给第 6b 阶段翻译（这里不调用阿里云）；
 //   - 类目阶段向后台读 Ozon 类目树的消息通过了后台的消息来源校验（没有凭据，后台在联网前报错），页面显示类目搜索；
 //   - 「设置 → 直连密钥」默认收起，标题上写着哪几处没填；真实点击展开、输入后保存阿里云 Key（存进本机存储）、Ozon 店铺和
 //     生图服务（经后台写入，不联网），存过的 Key 不回显；
@@ -34,11 +36,15 @@ const ownData = { offerId: 990499606077, skuModel: skuModel([
   ['红色', 'M', '12.80', 'fixture-red-m'], ['红色', 'L', '12.80', 'fixture-red-l'],
   ['蓝色', 'M', '13.50', 'fixture-blue-m'], ['蓝色', 'L', '', 'fixture-blue-l']]) };
 const foreignData = { offerId: 700000000001, skuModel: skuModel([['别家红色', '别家XL', '1.00', 'foreign-sku']]) };
+// 商品详情里的 7 张图（adapter 从 #detail 里取，宽高按真实详情图写）。浏览器把所有域名都解析失败，图片加载不出来，不联网
+const DETAIL_IMAGES = [1, 2, 3, 4, 5, 6, 7].map((n) => `https://cbu01.alicdn.com/img/ibank/O1CN01smokeDetail${n}_!!2200000000000-0-cib.jpg`);
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>夹具收纳盒 - 1688</title>
   <script>window.__INIT_DATA__=${JSON.stringify(ownData)};</script>
   <script>window.__RECOMMEND__=${JSON.stringify(foreignData)};</script></head>
   <body style="margin:0;min-height:100vh;background:linear-gradient(120deg,#ffd9a8,#9fd3ff 55%,#ffc0d9)">
-  <main><h1 class="title-text">夹具收纳盒</h1><div class="price">12.80</div></main></body></html>`;
+  <main><h1 class="title-text">夹具收纳盒</h1><div class="price">12.80</div>
+  <div id="detail">${DETAIL_IMAGES.map((url) => `<img src="${url}" width="750" height="1000" alt="" style="width:60px;height:80px">`).join('')}</div>
+  </main></body></html>`;
 
 async function route(url) {
   return url.href === PAGE_URL ? { body: html, type: 'text/html' } : null;
@@ -50,6 +56,12 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   const lanePageUrl = `chrome-extension://${extensionId}/${LANE_PAGE}`;
   const tab = 'document.getElementById("ss-erp-jingpu-tab")';
   const frame = 'document.getElementById("ss-erp-jingpu-frame")';
+  // 夹具用 --headless=new 起浏览器：--window-size 是整个窗口的大小，里面还有浏览器自己的界面（这台 Windows 上实测宽 18、
+  // 高 152），网页区域只有 1422×848，而夹具把视口模拟成 1440×1000。通道页面是跨进程的 iframe，落在 848 以下的鼠标事件
+  // 送不到它（P3e 加了详情图后「确认」按钮的中心在 y≈876）。先把窗口的网页区域调成和模拟的视口一样大。
+  const { windowId } = await page.send('Browser.getWindowForTarget');
+  const [viewWidth, viewHeight] = await evaluate('[innerWidth, innerHeight]');
+  await cdp.send('Browser.setContentsSize', { windowId, width: viewWidth, height: viewHeight });
   await page.navigate(PAGE_URL);
 
   // 1. 标签出现，皮肤变量由 manifest 注入
@@ -107,13 +119,38 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   assert.match(await stageStatus('sku'), /is-waiting/);
   if (SCREENSHOT) await page.screenshot(SCREENSHOT);
 
-  // 5. 没填进价不能确认；填上后确认，流程停在「类目」
+  // 5. 勾要翻译的详情图：默认都不勾，最多 6 张，点缩略图勾选。勾的状态写成「勾」，勾满后不能再勾的写成「禁」
+  const pickBoxes = '#jingpu-sku-translate-images input[type="checkbox"]';
+  const pickStates = () => inFrame(`[...document.querySelectorAll(${JSON.stringify(pickBoxes)})]
+    .map((box) => (box.checked ? '勾' : box.disabled ? '禁' : ''))`);
+  const pickCount = () => inFrame('document.getElementById("jingpu-sku-translate-count").textContent');
+  const pickImage = async (n) => {
+    const before = await pickCount();
+    await pressInFrame(`#jingpu-sku-translate-images li:nth-child(${n}) .jingpu-pick`, `detail image ${n}`);
+    await until(async () => (await pickCount()) !== before, `detail image ${n} toggled`);
+  };
+  assert.equal(await inFrame('document.getElementById("jingpu-sku-translate").hidden'), false);
+  assert.deepEqual(await inFrame(`[...document.querySelectorAll('#jingpu-sku-translate-images img')].map((image) => image.getAttribute('src'))`),
+    DETAIL_IMAGES, '列出页面上的 7 张详情图');
+  assert.deepEqual([await pickStates(), await pickCount()], [Array(7).fill(''), '已勾 0 张，最多 6 张'], '默认都不勾');
+  for (const n of [7, 1, 2, 3, 4, 5]) await pickImage(n);
+  assert.deepEqual([await pickStates(), await pickCount()], [['勾', '勾', '勾', '勾', '勾', '禁', '勾'], '已勾 6 张，最多 6 张'],
+    '勾满 6 张后别的不能再勾');
+  await pickImage(7);
+  assert.deepEqual([await pickStates(), await pickCount()], [['勾', '勾', '勾', '勾', '勾', '', ''], '已勾 5 张，最多 6 张'], '勾掉一张又能勾');
+
+  // 6. 没填进价不能确认，勾的详情图还在；填上后确认，流程停在「类目」，勾的图按页面上的顺序进了第 2 阶段的产出
   await pressInFrame('#jingpu-sku-confirm', 'confirm button');
   await until(async () => /没有读到进价/.test(await notice()), 'missing cost is refused');
+  assert.deepEqual(await pickStates(), ['勾', '勾', '勾', '勾', '勾', '', ''], '确认被拒后勾选还在');
   await pressInFrame('#jingpu-sku-rows input.jingpu-price', 'price input');
   await page.send('Input.insertText', { text: '13.20' });
   await pressInFrame('#jingpu-sku-confirm', 'confirm button');
   await until(async () => /is-waiting/.test(await stageStatus('category')), 'stops at the category stage');
+  assert.deepEqual(await inFrame(`import('./run-store.js').then(async ({ runKey }) => {
+    const key = runKey('1688', '990499606077');
+    return (await chrome.storage.local.get(key))[key].stages.sku.output.translate;
+  })`), DETAIL_IMAGES.slice(0, 5), '勾的详情图交给第 6b 阶段');
   // 类目树的请求经后台的消息来源校验到了直连客户端（被拦时报「不允许的扩展消息来源」）；
   // 浏览器里没有 Ozon 凭据，客户端在发请求前就报错，不联网
   assert.match(await notice(), /尚未配置 Ozon 直连凭据/);
@@ -122,7 +159,7 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   assert.deepEqual(await inFrame(`[document.getElementById("jingpu-category").hidden,
     document.getElementById("jingpu-category-empty").hidden]`), [false, false], '没有候选时显示类目搜索');
 
-  // 6. 设置 → 直连密钥：默认收起，标题上写着哪几处没填；真实点击展开、输入后保存。Ozon 店铺和生图服务经后台写进本机存储，
+  // 7. 设置 → 直连密钥：默认收起，标题上写着哪几处没填；真实点击展开、输入后保存。Ozon 店铺和生图服务经后台写进本机存储，
   //    写入不联网；之后不再跑流程，所以这里的假凭据不会被拿去请求 Ozon 或生图服务
   const statusOf = (form) => inFrame(`document.querySelector('#jingpu-settings-${form} [data-status]').textContent`);
   const settingsTitle = () => inFrame('document.querySelector("#jingpu-settings > summary").textContent');
@@ -156,14 +193,14 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
     ['', ''], '存过的 Key 不回显');
   assert.equal(await settingsTitle(), '设置 → 直连密钥', '三处都填了');
 
-  // 7. 页面里的「关闭」
+  // 8. 页面里的「关闭」
   await pressInFrame('#jingpu-close', 'close button');
   await until(() => evaluate(`${frame}.hidden && ${tab}.getClientRects().length > 0`), 'lane frame closed and tab back');
 
-  // 8. 原来的「工作台」入口照常存在
+  // 9. 原来的「工作台」入口照常存在
   await until(() => evaluate('!!document.getElementById("ss-erp-donor-workbench-trigger")'), '原「工作台」入口仍在');
 
-  // 9. 审核的编辑表（第 7 阶段）：浏览器里没有真实的 Ozon 凭据，流程走不到审核，所以单独打开通道页面，
+  // 10. 审核的编辑表（第 7 阶段）：浏览器里没有真实的 Ozon 凭据，流程走不到审核，所以单独打开通道页面，
   //    用裙子夹具的审核草稿（scripts/jingpu-lane-publish-fixtures.mjs）画出编辑表，真实点击、输入后确认
   //    通道页面在新的标签页里单独打开（不嵌在商品页里时页面只提示、不连商品页），经它自己的调试会话求值和点击
   const { prepared } = await reviewed('skirt');

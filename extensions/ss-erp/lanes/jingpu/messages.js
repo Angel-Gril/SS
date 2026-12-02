@@ -1,7 +1,7 @@
 // 通道页面发给后台的 ss-erp:direct-* 消息（方案第 10 节第 1 条）分两类：
-//   只读：读 Ozon（类目树、属性、字典、仓库、商品信息、导入结果）、读配置、探测连通性，以及只在后台
+//   只读：读 Ozon（类目树、属性、字典、仓库、商品信息、导入结果）、读配置、探测连通性、查图片翻译任务，以及只在后台
 //         组装数据的 direct-publish-build。传输断开（port closed、后台还没在听）时自动重发。
-//   有副作用：图片导入、商品导入、设价格、设库存、生图、AI 文本、写配置。传输断开时不重发，报
+//   有副作用：图片导入、商品导入、设价格、设库存、生图、提交图片翻译、AI 文本、写配置。传输断开时不重发，报
 //         UNKNOWN_OUTCOME：请求可能已经执行了，由所在阶段在重试前先查询状态（workflow.js 的 check）。
 // 不在下面只读清单里的消息一律按有副作用处理。清单对照 background/service-worker.js 的 ss-erp:direct-* 分支。
 import { retry } from './retry.js';
@@ -17,6 +17,7 @@ const READ_ONLY_TYPES = new Set([
   'ss-erp:direct-image-provider-read',
   'ss-erp:direct-publish-verify',
   'ss-erp:direct-publish-build',
+  'ss-erp:direct-image-translate-task',
 ]);
 // direct-ozon-post 后台只放行 5 个路径，另一个 /v2/products/stocks 是设库存
 const READ_ONLY_OZON_PATHS = new Set([

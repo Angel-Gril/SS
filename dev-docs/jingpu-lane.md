@@ -25,20 +25,23 @@
   两份在同一个隔离环境里，后载入的那份覆盖 `SS_ERP_DONOR_STRATEGIES.adapter1688`，代码相同。
 
 一个扩展只有一个后台脚本，所以后台仍照常加载旧模块；隔离只在页面这一侧。通道的网络请求复用后台已有的
-`ss-erp:direct-*` 消息（P2b 起）。
+`ss-erp:direct-*` 消息（P2b 起）。P3e 起后台多加载一个 `shared/ozon/image-translate-client.js`，多了图片翻译的两条消息
+（见「图片翻译（P3e）」）。
 
 后台的消息来源校验（P2b 开头放行）：`shared/message-security/runtime-message-policy.js` 的 direct-api 分支除了旧工作台
 `pages/precision-workbench.html`，只多放行 `lanes/jingpu/workbench.html` 这一个路径，约束相同：本扩展、同源、嵌在标签页里的
 iframe（`frameId > 0`）、有 `documentId`，地址不带查询串和锚点。通道页面不在 `runtime-message-authorization.js` 的任何 surface 里，
 校验走那里的 legacy 分支落到这条规则，所以 authorization 文件没改。通道页面只多了 `ss-erp:direct-*` 这一组，precision-frame 注册、
 product-analysis、preparation-checkpoint 仍只认旧工作台。测试：`scripts/jingpu-lane-message-source.test.mjs`。
+P3e 加的 `ss-erp:direct-image-translate`、`ss-erp:direct-image-translate-task` 也只放行通道页面，约束相同；旧工作台发不出
+（authorization 的 `PRIVATE_PREPARATION_TYPES` 里没有这两条）。
 
 ## 入口
 
 | 事项 | 文件 |
 | --- | --- |
 | 1688 商品页上的悬浮标签「精铺上架」与同页全屏 iframe | `extensions/ss-erp/lanes/jingpu/entry.js`、`entry.css` |
-| 通道页面（P2a 起：阶段状态、开始/继续、放弃本次运行、确认 SKU；P3d 起：设置 → 直连密钥，`settings-view.js`） | `extensions/ss-erp/lanes/jingpu/workbench.html`、`workbench.js`、`workbench.css` |
+| 通道页面（P2a 起：阶段状态、开始/继续、放弃本次运行、确认 SKU；P3d 起：设置 → 直连密钥，`settings-view.js`；P3e 起：确认 SKU 时勾要翻译的详情图） | `extensions/ss-erp/lanes/jingpu/workbench.html`、`workbench.js`、`workbench.css` |
 | 设计变量 | `extensions/ss-erp/shared/ui/tokens.css`（取自 `feat/extension-direct-unified`） |
 
 - 只在 1688 商品详情页（`/offer/<id>.html`）显示标签。iframe 在第一次点开时才创建，页面加载时不载入通道页面。
@@ -70,7 +73,7 @@ product-analysis、preparation-checkpoint 仍只认旧工作台。测试：`scri
 | 4 | `vision` | 视觉分析 | | | 记下错误，标为跳过，接着往下走 |
 | 5 | `copy` | 文案和属性 | | | 记为失败并停下 |
 | 6a | `images` | AI 套图 | | 是 | 记为失败并停下 |
-| 6b | `translate` | 图片翻译 | | 是 | 记下错误，标为跳过，接着往下走（单张失败由阶段实现自己丢掉那张） |
+| 6b | `translate` | 图片翻译 | | 是 | 记为失败并停下（P3e 起，原来是跳过：翻译结果要隔一会儿再查，没出来时也停下等「继续」；单张失败由阶段实现自己丢掉那张） |
 | 7 | `review` | 审核 | 是 | | 记为失败并停下 |
 | 8 | `upload` | 上传 | | 是 | 记为失败并停下 |
 | 9 | `sync` | 同步 | | 是 | 记下错误，标为跳过，不影响已经完成的上架 |
@@ -89,9 +92,10 @@ product-analysis、preparation-checkpoint 仍只认旧工作台。测试：`scri
 - `pause`：做完当前阶段后停下并释放锁，下次 `start` 从下一阶段继续。
 - 消息分类（方案第 10 节第 1 条）：只读的是 `direct-ozon-probe`、`direct-ozon-credentials-read`、`direct-ozon-attributes`、
   `direct-ozon-attribute-values`、`direct-image-probe`、`direct-image-provider-read`、`direct-publish-verify`、`direct-publish-build`，
-  `direct-ozon-post` 的四个读接口（不含设库存的 `/v2/products/stocks`），`direct-publish-step` 的 `poll`、`products`、`verify`。
+  `direct-ozon-post` 的四个读接口（不含设库存的 `/v2/products/stocks`），`direct-publish-step` 的 `poll`、`products`、`verify`，
+  以及查图片翻译任务的 `direct-image-translate-task`（P3e）。
   只读消息遇到传输断开（port closed、后台还没在听）时按 250、500、1000、2000 毫秒退避重发。其余消息（图片导入、商品导入、
-  设价格、设库存、生图、AI 文本、写配置，以及以后新加的消息）只发一次，传输断开时报 `UNKNOWN_OUTCOME`，交给所在阶段重试前的
+  设价格、设库存、生图、提交图片翻译、AI 文本、写配置，以及以后新加的消息）只发一次，传输断开时报 `UNKNOWN_OUTCOME`，交给所在阶段重试前的
   `check`。后台回 `ok: false` 时原样报错，不重发。
 
 ## 采集和确认 SKU（P2a）
@@ -122,6 +126,7 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 - 确认 SKU：草稿的标识是 adapter 的 `sku_unique_id`（有原生 skuId 用原生的，否则是由颜色和尺码派生的固定值）；两个 SKU 标识相同就报错，
   不合并。库存为 0 的默认不勾，显示「无货」。勾选的 SKU 都要有进价：页面上读到的进价不能改，读不到的必须填大于 0 的数。
   第 2 阶段的产出是 `{ skus: [{ key, colour, size, priceCny, priceSource, stock, image }] }`，`priceSource` 是 `source` 或 `manual`。
+  P3e 起产出多了 `translate`：勾上要翻译的详情图地址（见「图片翻译（P3e）」）。
 - 夹具 `scripts/fixtures/jingpu/1688-real-cases.json`：984846846501（裙子，4 色 × 4 码）与 1087518215857（袜子，55 个款式 × 均码）
   的颜色、规格数量、价格分组取自提交记录 d0b4d414、6495bd2a、66fa770a、74ba9c4e、e26912ab；尺码名、款式名、裙子进价、skuId
   没有记录，是占位值，文件里逐项写明。不登录打开公开商品页被跳到登录页，没有取到真实的页面数据。
@@ -233,7 +238,7 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 - 上传不等待：旧面板提交图片后固定等 40 秒、轮询每轮 4～6 秒、限流时 20～60 秒；这里每次「继续」只查一轮，没好的留给下一次。
 - 中断后只重传没完成的货号：导入失败的重新导入；导入请求结果不确定的先按货号查 Ozon，已建出来的不再导入；图片只提交一次；
   价格只给新建出来的货号设；库存被拒（还在审核）时价格保留，下次只设库存。
-- 第 6b 图片翻译、第 9 阶段同步还没接上，执行到就跳过。生成图是生图服务给的临时地址，转存图床在 P4。
+- 第 9 阶段同步还没接上，执行到就跳过（第 6b 图片翻译在 P3e 接上）。生成图是生图服务给的临时地址，转存图床在 P4。
 
 方案第 10 节第 3 条（P3 新增）里没做的两项：「三份颜色表合并成一份」和「`direct-ozon-client` 的 ownership 改读 Ozon 真实返回的值」。
 两项都要改通道目录以外的共享代码（`shared/ozon/`，旧面板也在用），这次没动。第 1 项（上传前硬校验、价格按货号设）在 `review.js` 和
@@ -283,11 +288,44 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 - 「款式01」里的 01 在视觉提示词的 SKU 表里也被当成尺码。
 - 第 4 阶段一旦跳过（例如当时没填 Key），之后填上 Key 也不会对这个商品重跑；流程里没有「重新开始」。
 
+## 图片翻译（P3e）
+
+第 6b 阶段接进页面：确认 SKU 时勾的 1688 详情图（尺码表、参数图这类）用阿里云 `qwen-mt-image` 把图上的中文换成俄文，只翻译文字、
+不重画整张图。这一段改了后台：OpenAI 兼容协议里没有图片翻译，只能走阿里云的原生异步接口（提交任务，再按任务号查结果）；页面里直接
+请求阿里云会被 CORS 挡住，所以和 AI 文本一样放在后台。
+
+| 文件 | 内容 |
+| --- | --- |
+| `shared/ozon/image-translate-client.js` | 后台的翻译客户端，`service-worker.js` 用 `importScripts` 加载：一条消息只做一件事，提交一张图的任务，或查一次任务；不轮询、不等待 |
+| `lanes/jingpu/translate.js` | 第 6b 阶段：逐张提交、任务号马上存进记录；每次「开始」「继续」对没完成的任务各查一次 |
+| `lanes/jingpu/sku.js`、`workbench.html`、`workbench.js`、`workbench.css` | 确认 SKU 时列出详情图缩略图，点缩略图勾选 |
+
+- 勾选（2026-12-02 定：确认 SKU 时一起勾）：「确认 SKU」的表下面列出采集到的详情图（https、去重，最多 40 张），默认都不勾，最多勾 6 张：
+  每个货号最多 15 张图，生成图要占 9 张（封面、主图、7 张共享详情图）。勾满后没勾的不能再勾。确认时只认列出来的图，按页面上的顺序
+  交给第 6b 阶段。没勾的详情图不上传。
+- 后台的两条新消息：`ss-erp:direct-image-translate` 提交一张图的任务（有副作用），`ss-erp:direct-image-translate-task` 查一次任务（只读）。
+  提交时超时、断网或回复读不出任务号报 `UNKNOWN_OUTCOME`；阿里云回了错误（HTTP 4xx、5xx）时任务没建，按普通错误报，带 HTTP 状态和
+  阿里云的错误码。请求超时用 `AbortSignal.timeout`（提交 20 秒、查询 15 秒），不用计时器。
+- 地址：翻译接口的地址由设置里的阿里云地址推出，把 `…/compatible-mode/v1` 换成同一主机的 `…/api/v1`（`models.js` 的 `aliyunApiBase`）；
+  留空用官方北京地址（`qwen-mt-image` 只在北京地域提供）。推不出来、没填 Key、没勾图时这一阶段直接完成，不调用阿里云，原因写进说明。
+- 不等待：第一次运行提交全部勾的图后就停下；之后每点一次「继续」，没完成的任务各查一次，还有没出来的就再停下，提示隔一会儿再点，
+  做法和上传一样。所以 6b 失败时改成停下：标成跳过的阶段不会再跑，已提交的任务就查不回来了。
+- 单张失败（阿里云回了错误、任务失败或过期、结果地址不能用）就不用这张，原因写进产出给审核页看，不影响套图和别的图。查询断网时
+  任务留到下次再查。查询被限流（HTTP 429）时这一轮不再发，剩下的下次再查、再提交（阿里云文档：查询接口默认每秒 1 次）。
+- 提交结果不确定时停下，不接着发；重试前 `check` 把这一张改回待提交、重新提交。阿里云那边如果其实已经建了任务，这张会多扣一次费
+  （每张 0.003 元，失败的不计费）。
+- 结果图：阿里云 OSS（`*.aliyuncs.com`）给的 http 地址改用同一地址的 https（上传硬校验只认 https），别处不是 https 的地址不用。
+  地址 24 小时有效，和生成图一样，转存图床在 P4。
+- 审核：翻译图排在生成的共用图后面，拆卡时每张卡都带，上传硬校验认它们。翻译的说明（翻译了几张、哪几张没翻译成和原因、阿里云说
+  图上没有文字的几张）接在文案说明后面。
+
+和精铺不同：不轮询（精铺每 1.5 秒查一次、最多查 28 秒）；不带精铺那份汽车配件术语表；领域提示照抄精铺给俄文用的那段（接口只收英文）。
+
 ## 接入前要处理的问题
 
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。
 
-## 验证状态（2026-12-02，P3d 更新）
+## 验证状态（2026-12-03，P3e 更新）
 
 - `node --test scripts/jingpu-lane-boundary.test.mjs`：边界守卫，含守卫自身能识别每一类违规的用例。
 - `node --test scripts/jingpu-lane-workflow.test.mjs`：流程骨架，全部用假实现。覆盖：跑完全部阶段并在三处停下等确认；失败后重开页面
@@ -299,7 +337,7 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
   补填进价、无货默认不勾、重复或未知标识被拒；真实阶段实现下流程停在确认 SKU，确认后停在类目。
 - `node --test scripts/jingpu-lane-message-source.test.mjs`（P2b）：按后台的加载顺序载入两份规则，通道页面能发全部 16 个 `ss-erp:direct-*`
   消息、旧工作台不受影响；顶层打开、没有 frameId 或 documentId、不在标签页、别的扩展或来源、地址带查询串或锚点、通道目录里别的文件都被拒；
-  通道页面发不了 direct-* 以外旧工作台专用的消息。
+  通道页面发不了 direct-* 以外旧工作台专用的消息。P3e：图片翻译的两条消息通道页面能发、旧工作台不能，别的约束相同。
 - `node --test scripts/jingpu-lane-category.test.mjs`（P2b，P2c 补做改推荐）：14 段文本上排第一的候选与旧面板 `resolveCategoryFromText`
   一致，不一致的 4 段写明新预期和原因；修饰词垫底；读回的类目树里没有的不推荐；旧工作台确认过的类目在前、打分结果在后与去重；
   按名称搜索；俄文树必须有、中文树可缺、读失败下次重读；确认只认候选或类目树里有的；页面的阶段实现下流程停在类目、确认后往下走。
@@ -320,21 +358,35 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 - `node --test scripts/jingpu-lane-images.test.mjs`（P3）：拆卡与旧面板 `buildSplitPlans` 逐张卡一致；封面、共用图和每个 SKU 的图；生成完一张存一张，
   重试只补失败的；结果不确定时停下。
 - `node --test scripts/jingpu-lane-review.test.mjs`（P3）：审核草稿、默认价格和包装；已在 Ozon 上和台账里的货号默认不上传；旧面板用别的前缀上架过时拦下；
-  图片、价格、必填项的硬校验；确认后按货号逐条给价格；编辑表里价格、包装、标题可改，属性只读；文案用的是 AI 还是规则排在提示最前面（P3d）。
+  图片、价格、必填项的硬校验；确认后按货号逐条给价格；编辑表里价格、包装、标题可改，属性只读；文案用的是 AI 还是规则排在提示最前面（P3d）；
+  翻译图排在生成的共用图后面（裙子每个货号正好 15 张）、拆卡时每张卡都带、上传硬校验认它们、说明接在文案说明后面（P3e）。
+- `node --test scripts/jingpu-lane-translate.test.mjs`（P3e）：后台翻译客户端（vm 里跑，fetch 是假的）照阿里云文档提交任务、查一次任务，
+  发请求前校验输入，阿里云的错误带 HTTP 状态和错误码，提交没有回应时结果不确定；翻译地址由设置里的阿里云地址推出；结果地址改用 https；
+  确认 SKU 时列出详情图、最多勾 6 张；第一次运行提交全部勾的图后停下，之后每次对没完成的任务各查一次；任务失败或过期、提交或查询被拒、
+  结果地址不能用时只丢那一张；查询断网时任务留到下次；限流时这一轮不再发；提交结果不确定时停下，重试前改回重新提交；没勾图、没有 Key、
+  地址推不出时不调用阿里云；流程里这一阶段停到结果都出来，再往下走到审核。
 - `node --test scripts/jingpu-lane-upload.test.mjs`（P3）：上传的消息和载荷与旧面板 `runPublish`、`runSplitPublish`（vm 里原样跑）逐条一致；部分导入失败、
   导入回复丢失、Ozon 仍在处理、限流、库存被拒五种中断后只重传没完成的货号；台账只记做完的货号。夹具在 `scripts/jingpu-lane-publish-fixtures.mjs`，
   生图服务和 Ozon 是假实现。
 - `node scripts/jingpu-lane-browser-smoke.mjs`：Chromium 按 manifest 加载扩展，1688 商品页是拦截的夹具页面。
   覆盖：标签出现、皮肤变量来自 tokens.css、模拟点击打不开、真实点击后全屏 iframe 打开通道页面；通道页面经入口认出商品，
-  「开始」后经 page-bridge 采集，推荐位里别的商品的 SKU 没有混进来；没读到进价的 SKU 不填不能确认，填上后确认，停在类目；
+  「开始」后经 page-bridge 采集，推荐位里别的商品的 SKU 没有混进来；确认 SKU 时列出页面上的 7 张详情图、默认都不勾，真实点击缩略图
+  勾选，勾满 6 张后别的不能再勾、勾掉一张又能勾（P3e）；没读到进价的 SKU 不填不能确认（勾选还在），填上后确认，停在类目，勾的图按页面上的
+  顺序进了第 2 阶段的产出（P3e）；
   类目阶段读类目树的消息通过了后台的消息来源校验，到了直连客户端（浏览器里没有凭据，客户端在联网前报「尚未配置 Ozon 直连凭据」），
   页面显示类目搜索；「设置 → 直连密钥」默认收起、标题写着三处没填，真实点击和输入保存阿里云 Key（进本机存储，高级里留空）、
   Ozon 店铺和生图服务（经后台写入、不联网，生图模型留空用默认值），存过的 Key 不回显（P3d）；「关闭」收起、原「工作台」入口仍在；
   审核编辑表（单独打开通道页面，用裙子夹具的草稿）16 行、默认价格，
   真实点击和输入改价格、在对话框里改标题、勾掉一行后确认，交出的内容带着这些修改。
+  冒烟一开始先把窗口的网页区域调成和模拟的视口（1440×1000）一样大（P3e）：`--headless=new` 的 `--window-size` 含浏览器自己的界面，
+  这台 Windows 上网页区域只有 1422×848，跨进程的通道页面在 848 以下收不到鼠标事件；加了详情图后「确认」按钮正好落在那里。
 - `node scripts/verify-extension-package.mjs` 通过；cloud（严格模式）与 local 两个构建产物通过包校验。
 
 未验证：真实的 1688 页面（宿主页样式对标签的影响、与页面上其它悬浮按钮是否重叠；page-bridge 在真实页面上能否取到 SKU 模型）；
 真实的 Ozon 类目树和字典（没有用店铺凭据读过，俄文树的形状和层数按旧面板与服务端测试的写法推断；类目树每页读两次、每次几百 KB，
 经 `chrome.runtime.sendMessage` 回到页面是否顺畅也没测过）；真实的阿里云调用（P3d：视觉模型对 1688 图片地址能否取图、`qwen3-max`
-写的标题过检查的比例、按中文回答的属性观察能补上多少，都没测过）。
+写的标题过检查的比例、按中文回答的属性观察能补上多少，都没测过；P3e：`qwen-mt-image` 能否取到 1688 详情图、俄文是否可读、字有没有
+被截断也没测过，方案定在 P4 验证）。
+
+已知的冒烟偶发失败（没有改，原因没查出来）：第 4 步点「开始」后偶尔一直等不到 SKU 表（P3e 时 124 次里 2 次，之前的会话里也出现过 1 次）。
+失败时页面上各阶段都还是待开始、提示为空、「开始」可点，看起来是那次点击没被页面收到。在点击前给页面加事件监听后连跑 40 次没再出现。

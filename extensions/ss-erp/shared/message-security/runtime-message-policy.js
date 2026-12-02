@@ -322,6 +322,10 @@
     'ss-erp:direct-erp-editor',
     'ss-erp:direct-ai-text',
     'ss-erp:direct-publish-step',
+    // 2026-12：精铺上架通道的图片翻译（阿里云 qwen-mt-image）：提交任务、查一次任务。
+    // 旧工作台不用：runtime-message-authorization.js 的 PRIVATE_PREPARATION_TYPES 里没有这两条，旧工作台发不出。
+    'ss-erp:direct-image-translate',
+    'ss-erp:direct-image-translate-task',
   ]);
 
   var KNOWN_TYPES = union(

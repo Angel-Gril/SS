@@ -8,7 +8,8 @@
 //     旧面板用别的前缀上架过这个货源时整个审核拦下（ledger.js）；
 //   - 上传前硬校验（方案第 10 节第 3 条第 1 项）：图片只能是生成图或翻译图、多个颜色的首图各不相同（variant-images.js）；
 //     价格按货号逐条设、必须大于 0；必填属性、标题、重量和尺寸不能缺；
-//   - 标题、描述用的是 AI 还是规则（第 5 阶段的 textNotes，copy-ai.js）排在 notes 最前面给人看。
+//   - 第 6b 阶段翻译好的详情图排在生成的共用图后面，每张卡都带（translate.js）；
+//   - 标题、描述用的是 AI 还是规则（第 5 阶段的 textNotes，copy-ai.js）排在 notes 最前面给人看，接着是图片翻译的说明。
 // 和旧面板不同：字典里对不上的属性行不发（旧面板会把对不上字典的原文一起发出去），对不上的属性写进 notes 给人看；
 // 货号后缀按规格名取（旧面板查重用的 offerIdFor 规则），因为 planDirectItems 从 SKU 标识取后缀，通道的 SKU 标识是 adapter 的编码串。
 import { pickUsableWarehouse } from '../../shared/ozon/publish-flow.js';
@@ -30,6 +31,10 @@ const LISTED = 8;
 const text = (value) => String(value ?? '').trim();
 const listOf = (lines) => lines.slice(0, LISTED).join('；') + (lines.length > LISTED ? ` 等 ${lines.length} 项` : '');
 const money = (value) => Math.round(value * 100) / 100;
+const httpsUrls = (list) => list.map(text).filter((url) => /^https:\/\//u.test(url));
+const textsOf = (list) => (Array.isArray(list) ? list : []).map(text).filter(Boolean);
+// 第 6b 阶段的产出里翻译好的图（没翻译、跳过时为空）
+const translatedOf = (translate) => httpsUrls((Array.isArray(translate?.images) ? translate.images : []).map((image) => image?.url));
 
 /** 旧面板 priceFor 的默认倍率：售价 = 进价 × 3.0，折扣前价格 = 售价 × 1.5。 */
 export function priceFor(cost) {
@@ -61,12 +66,13 @@ function cardsOf(copy) {
  * ledger 是 ledger.js 读出的台账；warehouses 是 Ozon 仓库列表。
  */
 export function prepareReview({ outputs, offerBase, existing = new Set(), ledger = { offers: {}, legacy: null }, warehouses = [] }) {
-  const { copy, category, images } = outputs;
+  const { copy, category, images, translate } = outputs;
   if (!copy?.skuKeys?.length) throw new Error('还没有文案和属性');
   if (!images?.slots?.length) throw new Error('还没有生成图');
   const skuByKey = new Map((outputs.sku?.skus || []).map((sku) => [String(sku.key), sku]));
   const split = Boolean(copy.split?.enabled);
-  const notes = (Array.isArray(copy.textNotes) ? copy.textNotes : []).map(text).filter(Boolean);
+  const translated = translatedOf(translate);
+  const notes = [...textsOf(copy.textNotes), ...textsOf(translate?.notes)];
   const cards = cardsOf(copy).map((card) => {
     const cardBase = card.cardBase || offerBase;
     const skus = card.skuKeys.map((key) => skuByKey.get(key)).filter(Boolean);
@@ -83,7 +89,7 @@ export function prepareReview({ outputs, offerBase, existing = new Set(), ledger
       },
       workspace: { fields: copy.fields, values: card.rows.filter((row) => !row.unresolved) },
       offerBase: cardBase,
-      images: imageEntries({ skuKeys: card.skuKeys, images }),
+      images: imageEntries({ skuKeys: card.skuKeys, images, translated }),
       defaults: { currency: 'CNY', vat: '0' },
     });
     const ids = offerIdsFor(cardBase, skus);
@@ -195,11 +201,7 @@ export function acceptReview(value, prepared, allowedImages) {
 
 /** 第 6a、6b 阶段的产出里能上传的图：生成图和翻译图。 */
 export function allowedImagesOf(outputs) {
-  const urls = [
-    ...(outputs.images?.slots || []).map((slot) => slot.url),
-    ...(outputs.translate?.images || []).map((image) => image.url),
-  ];
-  return new Set(urls.map(text).filter((url) => /^https:\/\//u.test(url)));
+  return new Set([...httpsUrls((outputs.images?.slots || []).map((slot) => slot.url)), ...translatedOf(outputs.translate)]);
 }
 
 const warehouseList = (result) => (Array.isArray(result?.warehouses) ? result.warehouses : Array.isArray(result?.result) ? result.result : []);

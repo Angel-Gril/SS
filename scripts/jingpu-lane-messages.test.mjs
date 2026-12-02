@@ -39,6 +39,7 @@ test('a message is read-only only when its background handler only reads', () =>
     ...['/v2/warehouse/list', '/v3/product/info/list', '/v4/product/info/attributes', '/v1/description-category/tree']
       .map((path) => ['ss-erp:direct-ozon-post', { path }]),
     ...['poll', 'products', 'verify'].map((action) => ['ss-erp:direct-publish-step', { action }]),
+    ['ss-erp:direct-image-translate-task', { taskId: '0385dc79-5ff8-4d82-bcb6-000000000000' }],
   ];
   const sideEffects = [
     ['ss-erp:direct-ozon-post', { path: '/v2/products/stocks' }],

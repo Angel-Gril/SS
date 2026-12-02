@@ -4743,6 +4743,12 @@ importScripts('../shared/ozon/publish-steps.js');
 } catch (error) {
   console.warn('[SS ERP] direct publish client load failed', error);
 }
+// 2026-12：精铺上架通道的图片翻译（阿里云 qwen-mt-image）：只提交任务和查一次任务，不在 SW 里轮询。
+try {
+  importScripts('../shared/ozon/image-translate-client.js');
+} catch (error) {
+  console.warn('[SS ERP] image translate client load failed', error);
+}
 
 chrome.runtime.onInstalled.addListener(() => {
   console.log('[ozon-calc] installed');
@@ -6727,6 +6733,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const aiText = globalThis.SSERP_DIRECT_AI_TEXT;
         if (!aiText) return reply(Promise.reject(new Error('AI 文本客户端未加载')));
         return reply(aiText.chatCompletion(payload));
+      }
+      // 2026-12：精铺上架通道的图片翻译。一条消息只做一件事：提交一张图的任务，或查一次任务。
+      case 'ss-erp:direct-image-translate':
+      case 'ss-erp:direct-image-translate-task': {
+        const translate = globalThis.SSERP_DIRECT_IMAGE_TRANSLATE;
+        if (!translate) return reply(Promise.reject(new Error('图片翻译客户端未加载')));
+        return reply(message.type === 'ss-erp:direct-image-translate' ? translate.submit(payload) : translate.task(payload));
       }
       case 'ss-erp:direct-publish':
         if (!publishClient) return reply(Promise.reject(new Error('上架客户端未加载')));

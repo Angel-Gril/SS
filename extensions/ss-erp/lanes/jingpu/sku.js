@@ -2,10 +2,13 @@
 // 给读不到进价的 SKU 填进价，accept 校验后产出本次要上架的 SKU。勾选状态用旧工作台的 sku-upload-selection.js。
 //   - 读不到进价时 adapter 给 null（不再给 "0"），这里要求勾选的 SKU 都有进价，缺的必须由人填；
 //   - 库存为 0 的 SKU 默认不勾，界面上标「无货」；库存未知（null）照常勾选；
-//   - 两个 SKU 标识相同时无法分开确认，直接报错，不合并。
+//   - 两个 SKU 标识相同时无法分开确认，直接报错，不合并；
+//   - P3e 起同一处还列出 1688 详情图，勾上的由第 6b 阶段翻译成俄文（2026-12-02 用户定：确认 SKU 时一起勾，默认都不勾，
+//     最多 6 张，见 translate.js）。
 import {
   filterUploadEnabledDrafts, hasUploadEnabledDraft, setDraftUploadEnabled,
 } from '../../pages/donor/ui/modules/sku-upload-selection.js';
+import { acceptPicks, detailImagesOf } from './translate.js';
 
 const MAX_PRICE_CNY = 100000;
 const MAX_TEXT = 200;
@@ -35,7 +38,10 @@ function imageOf(value) {
 
 export const skuLabel = (draft) => [draft.colour, draft.size].filter(Boolean).join(' / ') || draft.key;
 
-/** 第 1 阶段的产出 → { drafts }，每个草稿是 { key, colour, size, sourcePriceCny, priceCny, stock, image, uploadEnabled }。 */
+/**
+ * 第 1 阶段的产出 → { drafts, detailImages }。每个草稿是 { key, colour, size, sourcePriceCny, priceCny, stock, image, uploadEnabled }；
+ * detailImages 是可以勾来翻译的 1688 详情图地址。
+ */
 export function prepareSkuDrafts(collected) {
   const rows = collected?.product?.sku_matrix;
   if (!Array.isArray(rows) || !rows.length) throw new Error('采集结果里没有 SKU');
@@ -53,7 +59,7 @@ export function prepareSkuDrafts(collected) {
     };
     return setDraftUploadEnabled(draft, stock !== 0);
   });
-  return { drafts };
+  return { drafts, detailImages: detailImagesOf(collected) };
 }
 
 function listOf(drafts) {
@@ -62,8 +68,9 @@ function listOf(drafts) {
 }
 
 /**
- * 校验人提交的 { drafts: [{ key, uploadEnabled, priceCny }] }（只认 prepared 里有的 key；没提交的算不勾）。
- * 返回 { skus: [{ key, colour, size, priceCny, priceSource, stock, image }] }，priceSource 是 source 或 manual。
+ * 校验人提交的 { drafts: [{ key, uploadEnabled, priceCny }], translate: [详情图地址] }（只认 prepared 里有的 key 和详情图；
+ * 没提交的 SKU 算不勾，没提交 translate 算一张都不翻译）。
+ * 返回 { skus: [{ key, colour, size, priceCny, priceSource, stock, image }], translate }，priceSource 是 source 或 manual。
  */
 export function acceptSkuDrafts(value, prepared) {
   const known = new Map((prepared?.drafts || []).map((draft) => [draft.key, draft]));
@@ -85,6 +92,7 @@ export function acceptSkuDrafts(value, prepared) {
     skus: selected.map(({ key, colour, size, priceCny, sourcePriceCny, stock, image }) => ({
       key, colour, size, priceCny, priceSource: sourcePriceCny === null ? 'manual' : 'source', stock, image,
     })),
+    translate: acceptPicks(value.translate, prepared.detailImages),
   };
 }
 

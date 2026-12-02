@@ -1,7 +1,8 @@
 // 精铺上架页面（lanes/jingpu/workbench.html），嵌在 1688 商品页的 iframe 里。
 // 界面只显示状态、接收人工操作，不驱动流程（见 workflow.js）：开始、继续、确认都是调用 workflow.start()。
 // 状态记录在 chrome.storage.local，互斥用 navigator.locks；记录变了（包括别的标签页里的运行）就重画。
-// 发给后台的 ss-erp:direct-* 消息经 messages.js；第 3 阶段的选择区在 category-view.js，第 7 阶段的编辑表在 review-view.js，
+// 发给后台的 ss-erp:direct-* 消息经 messages.js；第 2 阶段的 SKU 表和要翻译的详情图在本文件，
+// 第 3 阶段的选择区在 category-view.js，第 7 阶段的编辑表在 review-view.js，
 // 「设置 → 直连密钥」在 settings-view.js（后台只收嵌在商品页里的本页发的消息，所以单独打开本页时设置不显示）。
 // 「关闭」只通知嵌入本页的 1688 商品页；不是嵌在那里时（例如单独打开本页）什么都不做，只提示。
 import { isDraftUploadEnabled, setDraftUploadEnabled } from '../../pages/donor/ui/modules/sku-upload-selection.js';
@@ -15,6 +16,7 @@ import { createRunStore, runKey } from './run-store.js';
 import { createSettingsView } from './settings-view.js';
 import { priceOf } from './sku.js';
 import { STAGES, STAGE_STATUS } from './stages.js';
+import { MAX_TRANSLATE } from './translate.js';
 import { createWorkflow } from './workflow.js';
 
 const PARENT_ORIGIN = 'https://detail.1688.com';
@@ -29,6 +31,7 @@ const ui = {
   close: $('jingpu-close'), product: $('jingpu-product'), notice: $('jingpu-notice'), stages: $('jingpu-stages'),
   start: $('jingpu-start'), abandon: $('jingpu-abandon'), sku: $('jingpu-sku'), skuAll: $('jingpu-sku-all'),
   skuRows: $('jingpu-sku-rows'), skuConfirm: $('jingpu-sku-confirm'),
+  picks: $('jingpu-sku-translate'), pickImages: $('jingpu-sku-translate-images'), pickCount: $('jingpu-sku-translate-count'),
   category: {
     section: $('jingpu-category'), empty: $('jingpu-category-empty'), candidates: $('jingpu-category-candidates'),
     form: $('jingpu-category-search'), query: $('jingpu-category-query'), found: $('jingpu-category-found'),
@@ -94,8 +97,9 @@ function renderStages(record) {
   }));
 }
 
-// SKU 草稿：每次等确认时从记录里的 prepared 复制一份，人改的是这份；记录重画时不覆盖人已经改过的内容
-const sku = { source: '', drafts: [] };
+// SKU 草稿：每次等确认时从记录里的 prepared 复制一份，人改的是这份；记录重画时不覆盖人已经改过的内容。
+// images 是可以勾来翻译的详情图，picked 是勾上的（默认都不勾）
+const sku = { source: '', drafts: [], images: [], picked: new Set() };
 
 function syncSkuDrafts(record) {
   const entry = record?.stages.sku;
@@ -104,6 +108,8 @@ function syncSkuDrafts(record) {
   if (source === sku.source) return false;
   sku.source = source;
   sku.drafts = (prepared?.drafts || []).map((draft) => ({ ...draft }));
+  sku.images = Array.isArray(prepared?.detailImages) ? [...prepared.detailImages] : [];
+  sku.picked = new Set();
   return true;
 }
 
@@ -139,11 +145,30 @@ function renderSkuCount() {
   ui.skuAll.indeterminate = selected > 0 && selected < sku.drafts.length;
 }
 
+function pickItem(url, index) {
+  const box = element('input', { type: 'checkbox', checked: sku.picked.has(url) });
+  box.dataset.index = String(index);
+  const image = element('img', { src: url, alt: `详情图 ${index + 1}`, loading: 'lazy', referrerPolicy: 'no-referrer' });
+  return element('li', {}, [element('label', { className: 'jingpu-pick', title: `详情图 ${index + 1}` }, [box, image])]);
+}
+
+// 勾满 6 张后，没勾的不能再勾
+function renderPickCount() {
+  const full = sku.picked.size >= MAX_TRANSLATE;
+  ui.pickCount.textContent = `已勾 ${sku.picked.size} 张，最多 ${MAX_TRANSLATE} 张`;
+  for (const box of ui.pickImages.querySelectorAll('input[type="checkbox"]')) box.disabled = full && !box.checked;
+}
+
 function renderSku(record, rebuilt) {
   ui.sku.hidden = !sku.drafts.length;
-  if (rebuilt) ui.skuRows.replaceChildren(...sku.drafts.map(skuRow));
+  ui.picks.hidden = !sku.images.length;
+  if (rebuilt) {
+    ui.skuRows.replaceChildren(...sku.drafts.map(skuRow));
+    ui.pickImages.replaceChildren(...sku.images.map(pickItem));
+  }
   ui.skuConfirm.disabled = Boolean(record?.lock);
   renderSkuCount();
+  renderPickCount();
 }
 
 function bindSkuTable() {
@@ -162,6 +187,13 @@ function bindSkuTable() {
     for (const draft of sku.drafts) setDraftUploadEnabled(draft, ui.skuAll.checked);
     for (const box of ui.skuRows.querySelectorAll('input[type="checkbox"]')) box.checked = ui.skuAll.checked;
     renderSkuCount();
+  });
+  ui.pickImages.addEventListener('change', (event) => {
+    const url = sku.images[Number(event.target.dataset.index)];
+    if (!url || event.target.type !== 'checkbox') return;
+    if (event.target.checked) sku.picked.add(url);
+    else sku.picked.delete(url);
+    renderPickCount();
   });
 }
 
@@ -240,7 +272,8 @@ async function main() {
   }));
   ui.skuConfirm.addEventListener('click', () => {
     const drafts = sku.drafts.map(({ key, uploadEnabled, priceCny }) => ({ key, uploadEnabled: uploadEnabled !== false, priceCny }));
-    act(() => workflow.start({ ...product, confirm: { stageId: 'sku', value: { drafts } } }));
+    const translate = sku.images.filter((url) => sku.picked.has(url));
+    act(() => workflow.start({ ...product, confirm: { stageId: 'sku', value: { drafts, translate } } }));
   });
 
   await refresh();

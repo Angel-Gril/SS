@@ -10,7 +10,7 @@ export const MODEL_DEFAULTS = Object.freeze({
   vision: 'qwen3.6-flash',
   // 文案（标题、描述）：和精铺一样
   text: 'qwen3-max',
-  // 图片翻译（第 6b 阶段，还没接上）：和精铺一样
+  // 图片翻译（第 6b 阶段）：和精铺一样；阿里云只在华北 2（北京）提供，接口地址见 aliyunApiBase
   translate: 'qwen-mt-image',
   // 生图服务（AI 套图）没填模型时
   image: 'gpt-image-2',
@@ -70,6 +70,16 @@ export function aliyunConfig(stored) {
     visionModel: text(stored.visionModel) || MODEL_DEFAULTS.vision,
     textModel: text(stored.textModel) || MODEL_DEFAULTS.text,
   };
+}
+
+/**
+ * 图片翻译走阿里云的原生异步接口（OpenAI 兼容协议里没有图片翻译）：把设置里的地址「…/compatible-mode/v1」换成同一个主机的
+ * 「…/api/v1」。官方地址和百炼业务空间的地址（{WorkspaceId}.cn-beijing.maas.aliyuncs.com）都是这个写法。
+ * 留空用默认的官方地址；填的不是这种地址、推不出来时返回空串。
+ */
+export function aliyunApiBase(baseUrl) {
+  const match = /^(https:\/\/[^/?#\s]+)\/compatible-mode\/v1$/u.exec(text(baseUrl) || MODEL_DEFAULTS.aliyunBaseUrl);
+  return match ? `${match[1]}/api/v1` : '';
 }
 
 /** storage 见 run-store.js。 */

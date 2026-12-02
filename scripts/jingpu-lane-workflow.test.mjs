@@ -60,9 +60,10 @@ test('the stage table follows the plan: nine stages with 6a and 6b, three of the
   ]);
   assert.deepEqual(STAGES.filter((stage) => stage.waitsForUser).map(({ id }) => id), ['sku', 'category', 'review']);
   assert.deepEqual(STAGES.filter((stage) => stage.sideEffects).map(({ id }) => id), ['images', 'translate', 'upload', 'sync']);
+  // 6b 图片翻译 P3e 起是 stop：结果没出来时停下等「继续」再查（跳过的阶段不会再跑）
   assert.deepEqual(Object.fromEntries(STAGES.map(({ id, onError }) => [id, onError])), {
     collect: 'stop', sku: 'stop', category: 'manual', vision: 'continue', copy: 'stop',
-    images: 'stop', translate: 'continue', review: 'stop', upload: 'stop', sync: 'continue',
+    images: 'stop', translate: 'stop', review: 'stop', upload: 'stop', sync: 'continue',
   });
 });
 
@@ -316,10 +317,10 @@ test('a pause takes effect between stages, releases the lock, and the next start
 test('optional and follow-up stages keep their error and the run goes on; a failed recommendation still waits for a choice', async () => {
   const { calls, open, read } = lane();
   const fail = (id, message) => ({ run: async () => { calls.push(`${id}.run`); throw new Error(message); } });
+  // 6b 图片翻译 P3e 起失败时停下（见阶段表那一项），这里只用视觉分析和同步演示跳过
   const { workflow } = open({
     category: fail('category', '类目推荐失败'),
     vision: fail('vision', '视觉分析超时'),
-    translate: fail('translate', '没有配置阿里云 Key'),
     sync: fail('sync', 'ERP 暂时不可用'),
   });
   await workflow.start(PRODUCT);
@@ -330,10 +331,9 @@ test('optional and follow-up stages keep their error and the run goes on; a fail
   const record = await read();
   assert.deepEqual(statuses(record), {
     collect: 'done', sku: 'done', category: 'done', vision: 'skipped', copy: 'done',
-    images: 'done', translate: 'skipped', review: 'done', upload: 'done', sync: 'skipped',
+    images: 'done', translate: 'done', review: 'done', upload: 'done', sync: 'skipped',
   });
   assert.deepEqual(record.stages.vision.error, { message: '视觉分析超时' });
-  assert.deepEqual(record.stages.translate.error, { message: '没有配置阿里云 Key' });
   assert.deepEqual(record.stages.sync.error, { message: 'ERP 暂时不可用' });
   assert.deepEqual(record.stages.category.output, CONFIRMATIONS.category);
 });

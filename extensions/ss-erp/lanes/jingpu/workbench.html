@@ -72,6 +72,12 @@
             <tbody id="jingpu-sku-rows"></tbody>
           </table>
         </div>
+        <div id="jingpu-sku-translate" class="jingpu-picks" hidden>
+          <h3 class="jingpu-picks-title">要翻译成俄文的详情图</h3>
+          <p class="jingpu-hint">尺码表、参数图这类带中文的图可以勾上，第 6b 步用阿里云翻译成俄文后跟着上传；没勾的详情图不上传。可以不勾。</p>
+          <p id="jingpu-sku-translate-count" class="jingpu-hint" role="status"></p>
+          <ul id="jingpu-sku-translate-images" class="jingpu-picks-grid" aria-label="1688 详情图"></ul>
+        </div>
         <button id="jingpu-sku-confirm" class="jingpu-primary" type="button">确认</button>
       </section>
       <section id="jingpu-category" class="jingpu-category" aria-labelledby="jingpu-category-title" hidden>
@@ -88,7 +94,7 @@
       </section>
       <section id="jingpu-review" class="jingpu-review" aria-labelledby="jingpu-review-title" hidden>
         <h2 id="jingpu-review-title">审核</h2>
-        <p class="jingpu-hint">核对每个货号的价格、包装和标题，属性只能看；勾掉的货号不上传。图片只有生成图。</p>
+        <p class="jingpu-hint">核对每个货号的价格、包装和标题，属性只能看；勾掉的货号不上传。图片只有生成图和翻译过的详情图。</p>
         <p id="jingpu-review-summary" class="jingpu-hint"></p>
         <ul id="jingpu-review-issues" class="jingpu-issues" aria-label="要注意的地方"></ul>
         <div id="jingpu-review-editor" class="jingpu-editor"></div>

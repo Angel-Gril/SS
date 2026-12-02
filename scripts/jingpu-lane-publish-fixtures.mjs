@@ -52,11 +52,14 @@ export async function outputsOf(name, { styles, fields: pickFields = (list) => l
   return { offerId, outputs };
 }
 
-/** 走到审核：第 6a 阶段用假生图服务跑，再用假 Ozon 准备审核草稿（第 6b 阶段图片翻译还没接上，产出为空）。 */
-export async function reviewed(name, { ozon = fakeOzon(), storage = memoryStorage(), styles } = {}) {
+/**
+ * 走到审核：第 6a 阶段用假生图服务跑，再用假 Ozon 准备审核草稿。translate 是第 6b 阶段图片翻译的产出
+ * （形状见 lanes/jingpu/translate.js），默认为空，等于没勾详情图。
+ */
+export async function reviewed(name, { ozon = fakeOzon(), storage = memoryStorage(), styles, translate = null } = {}) {
   const { offerId, outputs } = await outputsOf(name, { styles });
   outputs.images = await createImagesStage({ send: fakeImageService().send }).run({ outputs, progress: null, save: async () => {} });
-  outputs.translate = null;
+  outputs.translate = translate;
   const prepared = await createReviewStage({ send: ozon.send, storage }).run({ platform: '1688', productId: offerId, outputs });
   return { offerId, outputs, prepared, ozon, storage };
 }

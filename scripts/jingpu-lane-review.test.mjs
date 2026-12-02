@@ -110,6 +110,35 @@ test('the hard checks: generated or translated images only, one first image per 
   assert.throws(() => acceptReview(confirmed(missing), missing, allowed), /缺必填属性 俄罗斯尺码/);
 });
 
+test('translated detail images follow the shared generated images on every offer, pass the hard check and are explained in the notes', async () => {
+  const translatedUrl = (n) => `https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/translated-${n}.jpg?Expires=1`;
+  const detail = (n) => `https://cbu01.alicdn.com/fixture/984846846501/detail-${n}.jpg`;
+  const urls = [1, 2, 3, 4, 5, 6].map(translatedUrl);
+  const translate = {
+    model: 'qwen-mt-image',
+    images: [
+      ...urls.map((url, index) => ({ source: detail(index + 1), url, taskId: `task-${index + 1}` })),
+      // 第 6b 阶段不会给出不是 https 的地址；给了也不用，上传硬校验也不认
+      { source: detail(7), url: 'http://img.example.test/translated-7.jpg', taskId: 'task-7' },
+    ],
+    failed: [],
+    notes: ['翻译图 6 张（qwen-mt-image），排在生成图后面：请核对俄文有没有错字、有没有被截断'],
+  };
+  const { prepared, outputs } = await reviewed('skirt', { translate });
+  for (const item of allItems(prepared)) {
+    assert.equal(item.images.length, 15, `${item.offerId}：封面 + 主图 + 7 张详情图 + 6 张翻译图，正好 15 张`);
+    assert.deepEqual(item.images.slice(9), urls, `${item.offerId}：翻译图排在生成图后面`);
+  }
+  const textNotes = outputs.copy.textNotes;
+  assert.deepEqual(prepared.notes.slice(0, textNotes.length + 1), [...textNotes, translate.notes[0]], '图片翻译的说明接在文案说明后面');
+  const allowed = allowedImagesOf(outputs);
+  assert.deepEqual([urls.every((url) => allowed.has(url)), allowed.has('http://img.example.test/translated-7.jpg')], [true, false]);
+  assert.deepEqual(acceptReview(confirmed(prepared), prepared, allowed).cards[0].items[0].images.slice(9), urls, '上传硬校验认翻译图');
+  // 拆卡的袜子：每张卡都带翻译图，排在自己的封面和两张共用的生成图后面
+  const socks = await reviewed('socks', { translate: { ...translate, images: translate.images.slice(0, 1) } });
+  assert.deepEqual(allItems(socks.prepared).map((item) => [item.images.length, item.images.at(-1)]), Array(3).fill([4, urls[0]]));
+});
+
 test('the editor table shows price, packaging and title as editable columns and the attributes read-only', async () => {
   const { prepared } = await reviewed('skirt');
   const meta = templateMetaOf(prepared);
