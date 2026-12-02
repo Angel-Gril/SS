@@ -7,6 +7,7 @@
 //   - 已经在 Ozon 上的货号（按货号查商品信息）和台账里记着上架成功的货号默认不上传，通道不更新已有商品；
 //     旧面板用别的前缀上架过这个货源时整个审核拦下（ledger.js）；
 //   - 上传前硬校验（方案第 10 节第 3 条第 1 项）：图片只能是生成图或翻译图、多个颜色的首图各不相同（variant-images.js）；
+//     P4a 起第 6a、6b 阶段的产出里只有转存到 ERP 图床后的地址，所以这里认的也只是转存过的图；
 //     价格按货号逐条设、必须大于 0；必填属性、标题、重量和尺寸不能缺；
 //   - 第 6b 阶段翻译好的详情图排在生成的共用图后面，每张卡都带（translate.js）；
 //   - 标题、描述用的是 AI 还是规则（第 5 阶段的 textNotes，copy-ai.js）排在 notes 最前面给人看，接着是图片翻译的说明。
@@ -199,7 +200,7 @@ export function acceptReview(value, prepared, allowedImages) {
   return { offerBase: prepared.offerBase, cards, stock: { count, warehouseId: count > 0 ? warehouseId : null } };
 }
 
-/** 第 6a、6b 阶段的产出里能上传的图：生成图和翻译图。 */
+/** 第 6a、6b 阶段的产出里能上传的图：生成图和翻译图（都是转存到 ERP 图床后的地址）。 */
 export function allowedImagesOf(outputs) {
   return new Set([...httpsUrls((outputs.images?.slots || []).map((slot) => slot.url)), ...translatedOf(outputs.translate)]);
 }

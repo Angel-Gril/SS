@@ -51,6 +51,8 @@ test('a message is read-only only when its background handler only reads', () =>
     ['ss-erp:direct-ozon-credentials-write', {}],
     ['ss-erp:direct-image-provider-write', {}],
     ['ss-erp:direct-image-translate', {}],
+    ['ss-erp:direct-image-host', { url: 'https://img.example.test/1.png' }],
+    ['ss-erp:direct-erp-sync', { items: [] }],
   ];
   for (const [type, payload] of readOnly) assert.equal(isReadOnlyMessage(type, payload), true, `${type} ${JSON.stringify(payload)}`);
   for (const [type, payload] of sideEffects) assert.equal(isReadOnlyMessage(type, payload), false, `${type} ${JSON.stringify(payload)}`);

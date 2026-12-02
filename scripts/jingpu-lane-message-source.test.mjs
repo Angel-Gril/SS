@@ -4,6 +4,7 @@
 // 按后台的加载顺序载入两份规则（runtime-message-policy.js，再 runtime-message-authorization.js），
 // 测的是后台实际调用的 SS_ERP_RUNTIME_MESSAGE_POLICY。
 // P3e 加了图片翻译的两条消息（提交任务、查一次任务），也只放行通道页面，约束相同；旧工作台没有这一步，不放行。
+// P4a 加了对 ERP 的两条消息（转存一张图到 ERP 图床、上架结果同步到 ERP），同样只放行通道页面。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -22,6 +23,8 @@ const DIRECT_TYPES = [
   'ss-erp:direct-publish-build', 'ss-erp:direct-erp-editor', 'ss-erp:direct-ai-text', 'ss-erp:direct-publish-step',
 ];
 const TRANSLATE_TYPES = ['ss-erp:direct-image-translate', 'ss-erp:direct-image-translate-task'];
+const ERP_TYPES = ['ss-erp:direct-image-host', 'ss-erp:direct-erp-sync'];
+const LANE_ONLY_TYPES = [...TRANSLATE_TYPES, ...ERP_TYPES];
 
 function loadPolicy() {
   const context = vm.createContext({ URL, Set, Map });
@@ -59,6 +62,14 @@ test('the lane page may submit and query image translation tasks; the old workbe
   }
 });
 
+test('the lane page may host an image on ERP and sync the listing result to ERP; the old workbench may not', () => {
+  for (const type of ERP_TYPES) {
+    assert.equal(allowed(type, frame(LANE_URL)), true, type);
+    assert.equal(allowed(type, frame(OLD_URL)), false, type);
+    assert.equal(policy.isKnownRuntimeMessageType(type), true, type);
+  }
+});
+
 test('the lane page is held to the same sender constraints as the old workbench', () => {
   const rejected = {
     'opened as a top-level page': frame(LANE_URL, { frameId: 0 }),
@@ -74,7 +85,7 @@ test('the lane page is held to the same sender constraints as the old workbench'
     'another lane directory': frame(`${ORIGIN}/lanes/other/workbench.html`),
   };
   for (const [name, sender] of Object.entries(rejected)) {
-    for (const type of [...DIRECT_TYPES, ...TRANSLATE_TYPES]) assert.equal(allowed(type, sender), false, `${name}: ${type}`);
+    for (const type of [...DIRECT_TYPES, ...LANE_ONLY_TYPES]) assert.equal(allowed(type, sender), false, `${name}: ${type}`);
   }
 });
 

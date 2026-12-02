@@ -9,11 +9,13 @@
 //   - 提交结果不确定（超时、后台断开，UNKNOWN_OUTCOME）时停下，不接着发。没有任务号可查，下次 check 把这一张改回待提交、
 //     重新提交：阿里云那边如果其实已经建了任务，这张会多扣一次费（qwen-mt-image 每张 0.003 元，失败的不计费）；
 //   - 阿里云限流（HTTP 429）时这一轮不再发，剩下的下次「继续」再查、再提交（查询接口默认每秒 1 次）；
-//   - 结果图是阿里云 OSS 上的临时地址（24 小时有效）。阿里云给的是 http，同一个地址改用 https（上传硬校验只认 https）；
-//     转存图床在 P4 接上。
-// 产出 { model, images: [{ source, url, taskId }], failed: [{ source, error }], notes }：images 是翻译好的图，review.js 把它们
-// 排在生成的共用图后面，上传硬校验认它们；notes 是给审核页看的说明。
+//   - 结果图是阿里云 OSS 上的临时地址（24 小时有效）。阿里云给的是 http，同一个地址改用 https；
+//   - 翻译好的图在同一次运行里马上转存到 ERP 图床（image-host.js，P4a），转存后的地址存进 hosted。转存失败时停下，
+//     下次「继续」只补转存，不重新翻译；阿里云的地址已经过期（转存时下载报 4xx）的那张改回待提交，下次重新翻译（再扣一次费）。
+// 产出 { model, images: [{ source, url, taskId }], failed: [{ source, error }], notes }：images 是翻译好并转存了的图，url 是转存后的
+// 地址，review.js 把它们排在生成的共用图后面，上传硬校验认它们；notes 是给审核页看的说明。
 // 和精铺不同：不轮询（精铺每 1.5 秒查一次、最多查 28 秒）；不带精铺那份汽车配件的术语表；领域提示照抄精铺。
+import { hostImage } from './image-host.js';
 import { UNKNOWN_OUTCOME } from './messages.js';
 import { MODEL_DEFAULTS, aliyunApiBase, readAliyunConfig } from './models.js';
 import { isRunLost } from './workflow.js';
@@ -84,18 +86,25 @@ export function resultUrl(value) {
   return httpsOf(url.href);
 }
 
+// 翻译好了、还没转存到 ERP 图床的
+const unhosted = (item) => item.state === 'done' && !item.hosted;
+
 function summary(items, limited) {
   const count = (state) => items.filter((item) => item.state === state).length;
   const troubled = items.filter((item) => item.state === 'pending' && item.error);
+  const waiting = items.filter(unhosted);
+  const expired = items.filter((item) => item.state === 'new' && item.hostError);
   return [
-    `翻译还没完成：完成 ${count('done')}/${items.length}`,
+    `翻译还没完成：完成 ${count('done') - waiting.length}/${items.length}`,
     count('pending') ? `等阿里云处理 ${count('pending')} 张` : '',
     troubled.length ? `其中 ${troubled.length} 张这次没查到（${troubled[0].error.slice(0, 80)}）` : '',
+    waiting.length ? `翻译好了、还没转存到 ERP 图床 ${waiting.length} 张（${(waiting.find((item) => item.hostError)?.hostError || '这一轮没轮到').slice(0, 80)}）` : '',
     count('sending') ? `提交结果不确定 ${count('sending')} 张，下次重新提交` : '',
     count('new') ? `还没提交 ${count('new')} 张` : '',
+    expired.length ? `其中 ${expired.length} 张的翻译结果在转存前过期了（${expired[0].hostError.slice(0, 80)}），要重新翻译（再扣一次费）` : '',
     count('failed') ? `没翻译成 ${count('failed')} 张，不上传` : '',
     limited ? `阿里云限流（${limited.slice(0, 80)}），这一轮没有发完` : '',
-    '隔一会儿点「继续」，只查询和提交没完成的',
+    '隔一会儿点「继续」，只查询、提交和转存没完成的',
   ].filter(Boolean).join('；');
 }
 
@@ -106,7 +115,7 @@ function finished(items, model, notes = []) {
   const listed = failed.slice(0, LISTED).map((item) => item.error).join('；') + (failed.length > LISTED ? ' 等' : '');
   return {
     model,
-    images: done.map(({ source, url, taskId }) => ({ source, url, taskId })),
+    images: done.map(({ source, hosted, taskId }) => ({ source, url: hosted, taskId })),
     failed: failed.map(({ source, error }) => ({ source, error })),
     notes: [
       ...notes,
@@ -169,7 +178,7 @@ export function createTranslateStage({ send, storage }) {
       await save();
       for (const item of items.filter((one) => one.state === 'new')) {
         if (limited) break;
-        Object.assign(item, { state: 'sending', taskId: '', error: '' });
+        Object.assign(item, { state: 'sending', taskId: '', error: '', hostError: '' });
         await save();
         try {
           const submitted = await send('ss-erp:direct-image-translate', {
@@ -196,7 +205,17 @@ export function createTranslateStage({ send, storage }) {
         }
         await save();
       }
-      if (items.some((item) => OPEN.has(item.state))) throw new Error(summary(items, limited));
+      // 翻译好的马上转存。ERP 那边出错时这一轮不再转，下次「继续」再转；阿里云的地址过期的那张改回待提交
+      for (const [index, item] of items.entries()) {
+        if (!unhosted(item)) continue;
+        const outcome = await hostImage(send, { url: item.url }, `${text(ctx.productId)}-translate-${index + 1}`);
+        if (outcome.url) Object.assign(item, { hosted: outcome.url, hostError: '' });
+        else if (outcome.sourceLost) Object.assign(item, { state: 'new', taskId: '', url: '', note: '', hostError: outcome.reason });
+        else item.hostError = outcome.reason;
+        await save();
+        if (!outcome.url && !outcome.sourceLost) break;
+      }
+      if (items.some((item) => OPEN.has(item.state) || unhosted(item))) throw new Error(summary(items, limited));
       return finished(items, MODEL_DEFAULTS.translate);
     },
     // 重试前：提交结果不确定的那一张没有任务号可查，改回待提交；有任务号的在 run 里查

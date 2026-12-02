@@ -1,5 +1,5 @@
 // 精铺上架第 7 阶段「审核」（lanes/jingpu/review.js、review-view.js 里不碰页面的部分、ledger.js）。
-// 夹具见 scripts/jingpu-lane-publish-fixtures.mjs；生图服务和 Ozon 是假实现。
+// 夹具见 scripts/jingpu-lane-publish-fixtures.mjs；生图服务、ERP 图床和 Ozon 是假实现。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createLedger, ledgerKey, legacyConflict } from '../extensions/ss-erp/lanes/jingpu/ledger.js';
@@ -24,7 +24,7 @@ test('the skirt draft: 16 offers on one card, priced at cost x 3, each colour le
   for (const item of items) {
     assert.equal(item.images[0], heroes[`colour:${item.colour}`], `${item.offerId} 的首图是自己颜色的封面`);
     assert.equal(item.images.length, 9, '封面 + 主图 + 7 张详情图');
-    assert.ok(item.images.every((url) => url.startsWith('https://img.example.test/generated/')), '只有生成图');
+    assert.ok(item.images.every((url) => url.startsWith('https://erp.example.test/hosted/')), '只有转存到 ERP 图床的生成图');
   }
   assert.deepEqual([items[0].weight, items[0].width, items[0].height, items[0].depth], [250, 200, 40, 300]);
   assert.deepEqual(items.map((item) => [item.state, item.upload]), Array(16).fill(['new', true]));

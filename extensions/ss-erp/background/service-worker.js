@@ -960,16 +960,22 @@ async function readExtensionDeviceCollectStatus() {
   };
 }
 
-async function submitExtensionDeviceCollectBatch(payload) {
+// 设备令牌鉴权的 ERP POST（要 capture:write）。设备采集和精铺上架通道的图片托管、上架结果同步共用（2026-12，
+// 取自 feat/extension-direct-unified 的 postExtensionDeviceJson）。phase 写进「设备授权在…期间已变化」，label、errorPrefix
+// 写进其余错误；设备采集传的值让它的错误码和文字和以前一样。
+async function postExtensionDeviceJson(path, payload, options) {
+  const phase = options && options.phase || '请求';
+  const label = options && options.label || '设备请求';
+  const errorPrefix = options && options.errorPrefix || 'device_request';
   const result = await readExtensionDeviceCollectOperation();
   if (!result.ok) return result;
   const operation = result.operation;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 60_000);
+  const timeoutId = setTimeout(() => controller.abort(), options && options.timeoutMs || 60_000);
   let response;
   let body;
   try {
-    response = await fetch(operation.baseUrl + '/api/extension-device/collect/batch', {
+    response = await fetch(operation.baseUrl + path, {
       method: 'POST',
       headers: {
         Accept: 'application/json',
@@ -985,7 +991,7 @@ async function submitExtensionDeviceCollectBatch(payload) {
     if (response.status === 401 || response.status === 410) {
       await getLogisticsDeviceCredentials().clearIfCurrent(operation, {
         status: response.status,
-        reason: 'device_collect_authorization_revoked',
+        reason: errorPrefix + '_authorization_revoked',
       });
       await clearLegacyCompatibilityCredential();
       await markExtensionDeviceAuthority('revoked', operation);
@@ -1003,8 +1009,8 @@ async function submitExtensionDeviceCollectBatch(payload) {
     return {
       ok: false,
       state: 'paired',
-      errorCode: 'device_collect_outcome_unknown',
-      error: error && error.message ? error.message : '设备采集请求失败',
+      errorCode: errorPrefix + '_outcome_unknown',
+      error: error && error.message ? error.message : label + '请求失败',
       outcome: 'UNKNOWN_OUTCOME',
       automaticRetryAllowed: false,
       guardSessionId: operation.sessionId,
@@ -1017,8 +1023,8 @@ async function submitExtensionDeviceCollectBatch(payload) {
     return {
       ok: false,
       state: 'paired',
-      errorCode: body && body.errorCode || 'device_collect_failed',
-      error: body && (body.msg || body.error) || ('设备采集失败: HTTP ' + response.status),
+      errorCode: body && body.errorCode || errorPrefix + '_failed',
+      error: body && (body.msg || body.error) || (label + '失败: HTTP ' + response.status),
       status: response.status,
       legacyFallbackAllowed: false,
     };
@@ -1028,11 +1034,46 @@ async function submitExtensionDeviceCollectBatch(payload) {
       ok: false,
       state: 'paired',
       errorCode: 'device_authority_changed',
-      error: '设备授权在采集期间已变化，请刷新状态后重试',
+      error: '设备授权在' + phase + '期间已变化，请刷新状态后重试',
       legacyFallbackAllowed: false,
     };
   }
   return { ok: true, state: 'paired', authMode: 'device', body, legacyFallbackAllowed: false };
+}
+
+function submitExtensionDeviceCollectBatch(payload) {
+  return postExtensionDeviceJson('/api/extension-device/collect/batch', payload, {
+    phase: '采集', label: '设备采集', errorPrefix: 'device_collect',
+  });
+}
+
+// 精铺上架通道对 ERP 的两个出口（2026-12，取自 feat/extension-direct-unified）：生成图和翻译图的托管
+// （POST /api/extension-device/images），上架完成后的结果同步（POST /api/extension-device/direct-listings）。
+async function postDirectDeviceData(path, payload, options) {
+  const result = await postExtensionDeviceJson(path, payload, options);
+  if (!result.ok) return { ok: false, errorCode: result.errorCode, error: result.error };
+  if (!result.body || result.body.code !== 1) {
+    return {
+      ok: false,
+      errorCode: result.body && result.body.errorCode || 'device_request_failed',
+      error: result.body && (result.body.msg || result.body.error) || 'ERP 未接受该请求',
+    };
+  }
+  return { ok: true, data: result.body.data || {} };
+}
+
+let directImageHost = null;
+function getDirectImageHost() {
+  if (directImageHost) return directImageHost;
+  const api = globalThis.SSERP_DIRECT_IMAGE_HOST;
+  if (!api || typeof api.createImageHost !== 'function') throw new Error('图片托管模块未加载');
+  directImageHost = api.createImageHost({
+    fetchImpl: globalThis.fetch.bind(globalThis),
+    postDevice: (path, body) => postDirectDeviceData(path, body, {
+      phase: '图片托管', label: '图片托管', errorPrefix: 'device_image', timeoutMs: 120_000,
+    }),
+  });
+  return directImageHost;
 }
 
 globalThis.SS_ERP_EXTENSION_DEVICE_COLLECT = Object.freeze({
@@ -4749,6 +4790,12 @@ try {
 } catch (error) {
   console.warn('[SS ERP] image translate client load failed', error);
 }
+// 2026-12：精铺上架通道把生成图、翻译图转存到 ERP 图床（getDirectImageHost）。
+try {
+  importScripts('../shared/ozon/direct-image-host.js');
+} catch (error) {
+  console.warn('[SS ERP] direct image host load failed', error);
+}
 
 chrome.runtime.onInstalled.addListener(() => {
   console.log('[ozon-calc] installed');
@@ -6741,6 +6788,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (!translate) return reply(Promise.reject(new Error('图片翻译客户端未加载')));
         return reply(message.type === 'ss-erp:direct-image-translate' ? translate.submit(payload) : translate.task(payload));
       }
+      // 2026-12：精铺上架通道对 ERP 的两条出口，都走设备令牌（postDirectDeviceData）。
+      // 转存一张生成图（https 链接或 base64）或翻译图：转存不成时回 hosted:false 和原因，不当作错误，由通道决定停下。
+      case 'ss-erp:direct-image-host':
+        return reply(Promise.resolve().then(() => getDirectImageHost().host({
+          url: typeof payload.url === 'string' ? payload.url : '',
+          b64: typeof payload.b64 === 'string' ? payload.b64 : '',
+          jobId: typeof payload.jobId === 'string' ? payload.jobId : '',
+        })));
+      // 上架做完后的结果同步：只把结果记到 ERP 的货源商品记录，不触发任何 Ozon 写入。
+      case 'ss-erp:direct-erp-sync':
+        return reply(postDirectDeviceData('/api/extension-device/direct-listings', payload, {
+          phase: '同步', label: '上架结果同步', errorPrefix: 'device_direct_listing',
+        }).then((result) => {
+          if (!result.ok) throw new Error(result.error || 'ERP 同步失败');
+          return result.data;
+        }));
       case 'ss-erp:direct-publish':
         if (!publishClient) return reply(Promise.reject(new Error('上架客户端未加载')));
         // 2026-11：批量上架。多变体必须一次 import 提交全部 item，逐条发会被

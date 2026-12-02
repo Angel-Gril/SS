@@ -2,7 +2,8 @@
 //   - outputsOf(name)：裙子（984846846501，4 色 × 4 码）、袜子（1087518215857，款式在颜色这一维）走真实的第 5 阶段实现
 //     得到的各阶段产出；采集数据、SKU、类目属性和字典取自 1688-real-cases.json、ozon-attribute-cases.json。
 //     SKU 图和商品主图是占位地址（夹具里没有真实图片地址），生成图由假生图服务给；
-//   - fakeImageService：ss-erp:direct-image-generate 的假实现，按调用顺序给 https 地址；
+//   - fakeImageService：ss-erp:direct-image-generate 和 ss-erp:direct-image-host（转存到 ERP 图床）的假实现，
+//     按调用顺序给生成图的 https 地址和转存后的地址；
 //   - fakeOzon：ss-erp:direct-publish-step 和 direct-ozon-post（仓库、库存）的假后台，形状照 shared/ozon/publish-steps.js；
 //   - 旧面板对照：从冻结的 pages/donor/direct-lane-panel.js 原样取出 buildSplitPlans、runPublish、runSplitPublish
 //     和它们用到的函数，在 vm 里跑，面板的输入框、表格、生图结果换成桩。
@@ -64,17 +65,31 @@ export async function reviewed(name, { ozon = fakeOzon(), storage = memoryStorag
   return { offerId, outputs, prepared, ozon, storage };
 }
 
-/** ss-erp:direct-image-generate 的假实现。fail(call, index) 返回要抛的错误（或 undefined）。 */
-export function fakeImageService({ fail = () => undefined } = {}) {
+/** 转存后的地址：第 n 次转存。 */
+export const hostedUrl = (n) => `https://erp.example.test/hosted/${n}.png`;
+
+/**
+ * ss-erp:direct-image-generate 和 ss-erp:direct-image-host 的假实现。calls 是生图请求，hosts 是转存请求。
+ * fail(payload, n) 返回生图要抛的错误（或 undefined）；generated(payload, n) 可以返回替代的生图回复；
+ * host(payload, n) 可以返回替代的转存回复或抛错，默认转存成功、给 hostedUrl(n)。
+ */
+export function fakeImageService({ fail = () => undefined, generated = () => undefined, host = () => undefined } = {}) {
   const calls = [];
+  const hosts = [];
   const send = async (type, payload) => {
+    if (type === 'ss-erp:direct-image-host') {
+      hosts.push(structuredClone(payload));
+      const replaced = await host(payload, hosts.length);
+      return replaced === undefined ? { url: hostedUrl(hosts.length), hosted: true } : replaced;
+    }
     if (type !== 'ss-erp:direct-image-generate') throw new Error(`没想到的消息 ${type}`);
     calls.push(structuredClone(payload));
     const error = fail(payload, calls.length);
     if (error) throw error;
-    return { url: `https://img.example.test/generated/${calls.length}.png`, b64: '', model: 'gpt-image-2' };
+    const replaced = generated(payload, calls.length);
+    return replaced === undefined ? { url: `https://img.example.test/generated/${calls.length}.png`, b64: '', model: 'gpt-image-2' } : replaced;
   };
-  return { send, calls };
+  return { send, calls, hosts };
 }
 
 /**

@@ -1,8 +1,9 @@
 // 通道页面发给后台的 ss-erp:direct-* 消息（方案第 10 节第 1 条）分两类：
 //   只读：读 Ozon（类目树、属性、字典、仓库、商品信息、导入结果）、读配置、探测连通性、查图片翻译任务，以及只在后台
 //         组装数据的 direct-publish-build。传输断开（port closed、后台还没在听）时自动重发。
-//   有副作用：图片导入、商品导入、设价格、设库存、生图、提交图片翻译、AI 文本、写配置。传输断开时不重发，报
-//         UNKNOWN_OUTCOME：请求可能已经执行了，由所在阶段在重试前先查询状态（workflow.js 的 check）。
+//   有副作用：图片导入、商品导入、设价格、设库存、生图、提交图片翻译、AI 文本、写配置，以及写 ERP 的转存图片
+//         （direct-image-host）和同步上架结果（direct-erp-sync）。传输断开时不重发，报 UNKNOWN_OUTCOME：请求可能已经执行了，
+//         由所在阶段在重试前先查询状态（workflow.js 的 check）。转存和同步重做也不会多出东西，所在阶段直接重发。
 // 不在下面只读清单里的消息一律按有副作用处理。清单对照 background/service-worker.js 的 ss-erp:direct-* 分支。
 import { retry } from './retry.js';
 

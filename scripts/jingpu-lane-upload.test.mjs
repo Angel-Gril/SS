@@ -21,7 +21,10 @@ async function approved(name) {
   return { offerId, outputs };
 }
 
-/** 状态记录里第 1～7 阶段已经完成，只剩上传和同步；用页面的阶段实现跑流程。 */
+/**
+ * 状态记录里第 1～7 阶段已经完成，只剩上传和同步；用页面的阶段实现跑流程。第 9 阶段的 ss-erp:direct-erp-sync
+ * 交给假 ERP（记在 synced 里，回复新建了一条货源商品记录），其余消息交给假 Ozon。
+ */
 async function laneRun(name, ozon) {
   const { offerId, outputs } = await approved(name);
   const storage = memoryStorage();
@@ -30,11 +33,17 @@ async function laneRun(name, ozon) {
     for (const id of ['collect', 'sku', 'category', 'copy', 'images', 'review']) Object.assign(record.stages[id], { status: 'done', output: outputs[id] });
     for (const id of ['vision', 'translate']) record.stages[id].status = 'skipped';
   });
-  const handlers = createHandlers({ requestCapture: async () => { throw new Error('不应重新采集'); }, send: ozon.send, storage });
+  const synced = [];
+  const send = async (type, payload) => {
+    if (type !== 'ss-erp:direct-erp-sync') return ozon.send(type, payload);
+    synced.push(structuredClone(payload));
+    return { supplyGoodsId: 'sg-1', created: true, itemCount: payload.items.length };
+  };
+  const handlers = createHandlers({ requestCapture: async () => { throw new Error('不应重新采集'); }, send, storage });
   const workflow = createWorkflow({ store, handlers });
   const ledger = createLedger({ storage });
   return {
-    offerId, outputs,
+    offerId, outputs, synced,
     start: () => workflow.start({ platform: '1688', productId: offerId }),
     record: () => store.read('1688', offerId),
     ledgered: async () => Object.keys((await ledger.read('1688', offerId)).offers).sort(),
@@ -86,14 +95,16 @@ test('the split socks upload matches the old panel runSplitPublish: pictures onc
   assert.ok(waits.length > 0, '旧面板在拆卡上架里也按固定时长等待');
 });
 
-test('a full run with the page handlers uploads, records every offer in the ledger and finishes', async () => {
+test('a full run with the page handlers uploads, records every offer in the ledger, syncs the result to ERP and finishes', async () => {
   const run = await laneRun('skirt', fakeOzon());
   assert.equal((await run.start()).state, 'done');
   const record = await run.record();
   assert.equal(record.stages.upload.status, 'done');
-  assert.equal(record.stages.sync.status, 'skipped', '同步在 P4 接上，现在跳过');
   assert.deepEqual(record.stages.upload.output.offers.map((one) => one.offerId), offersOf(run.outputs));
   assert.deepEqual(await run.ledgered(), [...offersOf(run.outputs)].sort());
+  assert.equal(record.stages.sync.status, 'done', '第 9 阶段在 P4a 接上');
+  assert.deepEqual(record.stages.sync.output, { supplyGoodsId: 'sg-1', created: true, itemCount: 16, notes: [] });
+  assert.deepEqual(run.synced.map((payload) => payload.items.map((item) => item.offerId)), [offersOf(run.outputs)], '上传做完后同步一次');
 });
 
 test('offers whose import failed are the only ones imported again; the ledger only gets offers that went through', async () => {

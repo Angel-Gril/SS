@@ -1,6 +1,7 @@
 // 精铺上架第 6b 阶段「图片翻译」：后台的翻译客户端 shared/ozon/image-translate-client.js（在 vm 里跑，fetch 是假的）、
 // 通道的阶段实现 lanes/jingpu/translate.js（后台是假实现），以及确认 SKU 时勾的详情图（sku.js）。不调用真实的阿里云。
 // 请求和回复的形状照阿里云文档 https://help.aliyun.com/zh/model-studio/qwen-mt-image-api（异步调用：创建任务、按任务号查结果）。
+// P4a：翻译好的图在同一次运行里转存到 ERP 图床（假实现），产出里是转存后的地址。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -178,8 +179,13 @@ test('the SKU confirmation lists the 1688 detail images and takes at most six of
 });
 
 const PICKS = [1, 2, 3].map(DETAIL);
+const PRODUCT_ID = '990499606077';
 const outputsWith = (translate = PICKS) => ({ sku: { skus: [], translate } });
 const translatedUrl = (taskId) => `https://${OSS}/${taskId}.jpg?Expires=1`;
+const hostedOf = (taskId) => `https://erp.example.test/hosted/${taskId}.jpg`;
+// 翻译结果地址里的任务号（假后台按任务号起文件名）
+const taskOf = (url) => new URL(url).pathname.split('/').pop().replace(/\.jpg$/u, '');
+const REMAINING = '隔一会儿点「继续」，只查询、提交和转存没完成的';
 
 async function keyed(stored = { apiKey: KEY, baseUrl: '', visionModel: '', textModel: '' }) {
   const storage = memoryStorage();
@@ -189,16 +195,23 @@ async function keyed(stored = { apiKey: KEY, baseUrl: '', visionModel: '', textM
 
 /**
  * 后台的假实现：提交时 submit(payload, n) 可以抛错或返回替代的回复（n 是第几次提交），否则建一个任务；
- * 查询时 decide(taskId, n) 给状态字符串、整个回复或抛错（n 是这个任务第几次被查），默认一查就成功（结果地址是 http）。
- * picks 是勾的图，steps() 把每条消息写成「交 第几张图」「查 任务号」。
+ * 查询时 decide(taskId, n) 给状态字符串、整个回复或抛错（n 是这个任务第几次被查），默认一查就成功（结果地址是 http）；
+ * 转存时 host(payload, n) 可以返回替代的回复或抛错，默认转存成功、地址是 hostedOf(任务号)。
+ * picks 是勾的图，steps() 把每条消息写成「交 第几张图」「查 任务号」「存 任务号」。
  */
-function fakeAliyun({ submit = () => undefined, decide = () => 'SUCCEEDED', picks = PICKS } = {}) {
+function fakeAliyun({ submit = () => undefined, decide = () => 'SUCCEEDED', host = () => undefined, picks = PICKS } = {}) {
   const calls = [];
   const polls = new Map();
   let submits = 0;
   let created = 0;
+  let hosts = 0;
   const send = async (type, payload) => {
     calls.push({ type, payload: structuredClone(payload) });
+    if (type === 'ss-erp:direct-image-host') {
+      hosts += 1;
+      const replaced = await host(payload, hosts);
+      return replaced === undefined ? { url: hostedOf(taskOf(payload.url)), hosted: true } : replaced;
+    }
     if (type === 'ss-erp:direct-image-translate') {
       submits += 1;
       const replaced = await submit(payload, submits);
@@ -216,7 +229,10 @@ function fakeAliyun({ submit = () => undefined, decide = () => 'SUCCEEDED', pick
     }
     throw new Error(`没想到的消息 ${type}`);
   };
-  const steps = () => calls.map(({ type, payload }) => (type.endsWith('-task') ? `查 ${payload.taskId}` : `交 ${picks.indexOf(payload.imageUrl) + 1}`));
+  const steps = () => calls.map(({ type, payload }) => {
+    if (type === 'ss-erp:direct-image-host') return `存 ${taskOf(payload.url)}`;
+    return type.endsWith('-task') ? `查 ${payload.taskId}` : `交 ${picks.indexOf(payload.imageUrl) + 1}`;
+  });
   return { send, calls, steps };
 }
 
@@ -224,7 +240,7 @@ function fakeAliyun({ submit = () => undefined, decide = () => 'SUCCEEDED', pick
 function attempts(stage, outputs) {
   let progress = null;
   let attempt = 0;
-  const ctx = () => ({ outputs, progress, attempt, save: async (value) => { progress = structuredClone(value); } });
+  const ctx = () => ({ productId: PRODUCT_ID, outputs, progress, attempt, save: async (value) => { progress = structuredClone(value); } });
   return {
     async next() {
       attempt += 1;
@@ -242,19 +258,21 @@ function attempts(stage, outputs) {
 test('the first run submits every picked image and stops; each later run queries every unfinished task once', async () => {
   const aliyun = fakeAliyun({ decide: (taskId, n) => (taskId === 'task-2' && n === 1 ? 'RUNNING' : 'SUCCEEDED') });
   const run = attempts(createTranslateStage({ send: aliyun.send, storage: await keyed() }), outputsWith());
-  await assert.rejects(run.next(), { message: '翻译还没完成：完成 0/3；等阿里云处理 3 张；隔一会儿点「继续」，只查询和提交没完成的' });
+  await assert.rejects(run.next(), { message: `翻译还没完成：完成 0/3；等阿里云处理 3 张；${REMAINING}` });
   assert.deepEqual(aliyun.steps(), ['交 1', '交 2', '交 3'], '刚提交的这一轮不查');
   assert.deepEqual(aliyun.calls[0].payload, {
     baseUrl: API, apiKey: KEY, model: 'qwen-mt-image', imageUrl: DETAIL(1), sourceLang: 'zh', targetLang: 'ru', domainHint: DOMAIN_HINT,
   });
   assert.deepEqual(run.progress().items.map((item) => [item.state, item.taskId]), [1, 2, 3].map((n) => ['pending', `task-${n}`]), '任务号存下了');
   await assert.rejects(run.next(), /^Error: 翻译还没完成：完成 2\/3；等阿里云处理 1 张；/u);
-  assert.deepEqual(aliyun.steps().slice(3), ['查 task-1', '查 task-2', '查 task-3'], '每个任务查一次，不重新提交');
+  assert.deepEqual(aliyun.steps().slice(3), ['查 task-1', '查 task-2', '查 task-3', '存 task-1', '存 task-3'], '每个任务查一次，不重新提交；翻译好的马上转存');
+  assert.deepEqual(aliyun.calls.find((one) => one.type === 'ss-erp:direct-image-host').payload,
+    { url: translatedUrl('task-1'), jobId: `${PRODUCT_ID}-translate-1` }, '转存的是改成 https 的阿里云结果地址');
   const output = await run.next();
-  assert.deepEqual(aliyun.steps().slice(6), ['查 task-2'], '只查没完成的');
+  assert.deepEqual(aliyun.steps().slice(8), ['查 task-2', '存 task-2'], '只查没完成的');
   assert.deepEqual(output, {
     model: 'qwen-mt-image',
-    images: [1, 2, 3].map((n) => ({ source: DETAIL(n), url: translatedUrl(`task-${n}`), taskId: `task-${n}` })),
+    images: [1, 2, 3].map((n) => ({ source: DETAIL(n), url: hostedOf(`task-${n}`), taskId: `task-${n}` })),
     failed: [],
     notes: ['翻译图 3 张（qwen-mt-image），排在生成图后面：请核对俄文有没有错字、有没有被截断'],
   });
@@ -278,9 +296,9 @@ test('a failed or expired task, a refused submit or query and an unusable addres
     },
   });
   const run = attempts(createTranslateStage({ send: aliyun.send, storage: await keyed() }), outputsWith(picks));
-  await assert.rejects(run.next(), { message: '翻译还没完成：完成 0/6；等阿里云处理 5 张；没翻译成 1 张，不上传；隔一会儿点「继续」，只查询和提交没完成的' });
+  await assert.rejects(run.next(), { message: `翻译还没完成：完成 0/6；等阿里云处理 5 张；没翻译成 1 张，不上传；${REMAINING}` });
   const output = await run.next();
-  assert.deepEqual(output.images, [{ source: DETAIL(6), url: translatedUrl('task-5'), taskId: 'task-5' }]);
+  assert.deepEqual(output.images, [{ source: DETAIL(6), url: hostedOf('task-5'), taskId: 'task-5' }]);
   assert.deepEqual(output.failed.map((one) => [picks.indexOf(one.source) + 1, one.error]), [
     [1, '翻译任务 FAILED：InternalError'],
     [2, '翻译任务 UNKNOWN'],
@@ -306,7 +324,7 @@ test('a query lost on the network keeps the task for the next run', async () => 
   await assert.rejects(run.next(), /等阿里云处理 1 张/);
   await assert.rejects(run.next(), /完成 0\/1；等阿里云处理 1 张；其中 1 张这次没查到（图片翻译查询没有回应：Failed to fetch）；/);
   assert.deepEqual((await run.next()).images.map((one) => one.taskId), ['task-1']);
-  assert.deepEqual(aliyun.steps(), ['交 1', '查 task-1', '查 task-1']);
+  assert.deepEqual(aliyun.steps(), ['交 1', '查 task-1', '查 task-1', '存 task-1']);
 });
 
 test('when Aliyun throttles, the run stops sending and the rest wait for the next run', async () => {
@@ -329,11 +347,11 @@ test('when Aliyun throttles, the run stops sending and the rest wait for the nex
   // 下一轮先查第 1 张，查询也限流：这一轮什么都不再发
   await assert.rejects(run.next(), /还没提交 2 张；阿里云限流（图片翻译查询失败：HTTP 429/);
   assert.deepEqual(aliyun.steps().slice(2), ['查 task-1']);
-  // 再下一轮查完第 1 张，补交第 2、3 张
+  // 再下一轮查完第 1 张，补交第 2、3 张，再转存第 1 张（转存走 ERP，不受阿里云限流影响）
   await assert.rejects(run.next(), /完成 1\/3；等阿里云处理 2 张；/);
-  assert.deepEqual(aliyun.steps().slice(3), ['查 task-1', '交 2', '交 3']);
+  assert.deepEqual(aliyun.steps().slice(3), ['查 task-1', '交 2', '交 3', '存 task-1']);
   assert.equal((await run.next()).images.length, 3);
-  assert.deepEqual(aliyun.steps().slice(6), ['查 task-2', '查 task-3']);
+  assert.deepEqual(aliyun.steps().slice(7), ['查 task-2', '查 task-3', '存 task-2', '存 task-3']);
 });
 
 test('a submit with an unknown outcome stops the run; before the retry that image goes back to be submitted again', async () => {
@@ -343,12 +361,12 @@ test('a submit with an unknown outcome stops the run; before the retry that imag
     },
   });
   const run = attempts(createTranslateStage({ send: aliyun.send, storage: await keyed() }), outputsWith());
-  await assert.rejects(run.next(), { message: '翻译还没完成：完成 0/3；等阿里云处理 1 张；提交结果不确定 1 张，下次重新提交；还没提交 1 张；隔一会儿点「继续」，只查询和提交没完成的' });
+  await assert.rejects(run.next(), { message: `翻译还没完成：完成 0/3；等阿里云处理 1 张；提交结果不确定 1 张，下次重新提交；还没提交 1 张；${REMAINING}` });
   assert.deepEqual(aliyun.steps(), ['交 1', '交 2'], '结果不确定时不接着发');
   assert.deepEqual(run.states(), ['pending', 'sending', 'new']);
   // 重试前 check 把结果不确定的那张改回待提交（没有任务号可查）；有任务号的照常查，不重新提交
   await assert.rejects(run.next(), /完成 1\/3；等阿里云处理 2 张；/);
-  assert.deepEqual(aliyun.steps().slice(2), ['查 task-1', '交 2', '交 3']);
+  assert.deepEqual(aliyun.steps().slice(2), ['查 task-1', '交 2', '交 3', '存 task-1']);
   assert.deepEqual((await run.next()).images.map((one) => [PICKS.indexOf(one.source) + 1, one.taskId]), [[1, 'task-1'], [2, 'task-2'], [3, 'task-3']]);
 });
 
@@ -401,6 +419,31 @@ test('in the workflow the stage keeps the run stopped until the results are in, 
   assert.deepEqual([resumed.state, resumed.stageId], ['waiting', 'review']);
   const done = await store.read(product.platform, product.productId);
   assert.equal(done.stages.translate.status, 'done');
-  assert.deepEqual(done.stages.review.prepared.translated, [translatedUrl('task-1'), translatedUrl('task-2')]);
-  assert.deepEqual(aliyun.steps(), ['交 1', '交 2', '查 task-1', '查 task-2', '查 task-1', '查 task-2'], '每次「继续」只查一轮，不重新提交');
+  assert.deepEqual(done.stages.review.prepared.translated, [hostedOf('task-1'), hostedOf('task-2')], '审核拿到的是转存后的地址');
+  assert.deepEqual(aliyun.steps(), ['交 1', '交 2', '查 task-1', '查 task-2', '查 task-1', '查 task-2', '存 task-1', '存 task-2'],
+    '每次「继续」只查一轮，不重新提交');
+});
+
+test('a translated image is hosted in the same run; when hosting fails the next run only hosts, without translating again', async () => {
+  const aliyun = fakeAliyun({ host: (_payload, n) => (n === 1 ? { url: '', hosted: false, reason: '设备缺少商品采集权限' } : undefined) });
+  const run = attempts(createTranslateStage({ send: aliyun.send, storage: await keyed() }), outputsWith([DETAIL(1), DETAIL(2)]));
+  await assert.rejects(run.next(), /等阿里云处理 2 张/);
+  await assert.rejects(run.next(), { message: `翻译还没完成：完成 0/2；翻译好了、还没转存到 ERP 图床 2 张（设备缺少商品采集权限）；${REMAINING}` });
+  assert.deepEqual(aliyun.steps().slice(2), ['查 task-1', '查 task-2', '存 task-1'], 'ERP 出错后这一轮不再转');
+  const output = await run.next();
+  assert.deepEqual(aliyun.steps().slice(5), ['存 task-1', '存 task-2'], '只补转存，不重新提交、不重新查');
+  assert.deepEqual(output.images.map((one) => one.url), [hostedOf('task-1'), hostedOf('task-2')]);
+});
+
+test('a translation result that expired before it was hosted goes back to be translated again', async () => {
+  const aliyun = fakeAliyun({ host: (_payload, n) => (n === 1 ? { url: '', hosted: false, reason: '下载图片失败：HTTP 403', sourceStatus: 403 } : undefined) });
+  const run = attempts(createTranslateStage({ send: aliyun.send, storage: await keyed() }), outputsWith([DETAIL(1)]));
+  await assert.rejects(run.next(), /等阿里云处理 1 张/);
+  await assert.rejects(run.next(), {
+    message: `翻译还没完成：完成 0/1；还没提交 1 张；其中 1 张的翻译结果在转存前过期了（下载图片失败：HTTP 403），要重新翻译（再扣一次费）；${REMAINING}`,
+  });
+  await assert.rejects(run.next(), /等阿里云处理 1 张/);
+  const output = await run.next();
+  assert.deepEqual(aliyun.steps(), ['交 1', '查 task-1', '存 task-1', '交 1', '查 task-2', '存 task-2']);
+  assert.deepEqual(output.images, [{ source: DETAIL(1), url: hostedOf('task-2'), taskId: 'task-2' }]);
 });

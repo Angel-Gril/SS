@@ -8,6 +8,7 @@
 //   - 确认 SKU 时列出页面上的 1688 详情图，默认都不勾（P3e）：真实点击勾选，勾满 6 张后别的不能再勾，勾掉一张又能勾；
 //     确认被拒（没填进价）后勾选还在；确认后勾的图按页面上的顺序进了第 2 阶段的产出，交给第 6b 阶段翻译（这里不调用阿里云）；
 //   - 类目阶段向后台读 Ozon 类目树的消息通过了后台的消息来源校验（没有凭据，后台在联网前报错），页面显示类目搜索；
+//   - 转存图片、同步上架结果的两条消息（P4a）通过了消息来源校验，到了后台的设备授权检查（没有配对 ERP 设备，联网前报错）；
 //   - 「设置 → 直连密钥」默认收起，标题上写着哪几处没填；真实点击展开、输入后保存阿里云 Key（存进本机存储）、Ozon 店铺和
 //     生图服务（经后台写入，不联网），存过的 Key 不回显；
 //   - 页面里的「关闭」收起 iframe，标签回来；
@@ -38,6 +39,8 @@ const ownData = { offerId: 990499606077, skuModel: skuModel([
 const foreignData = { offerId: 700000000001, skuModel: skuModel([['别家红色', '别家XL', '1.00', 'foreign-sku']]) };
 // 商品详情里的 7 张图（adapter 从 #detail 里取，宽高按真实详情图写）。浏览器把所有域名都解析失败，图片加载不出来，不联网
 const DETAIL_IMAGES = [1, 2, 3, 4, 5, 6, 7].map((n) => `https://cbu01.alicdn.com/img/ibank/O1CN01smokeDetail${n}_!!2200000000000-0-cib.jpg`);
+// 1×1 的 PNG，交给后台转存时不用下载
+const TINY_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>夹具收纳盒 - 1688</title>
   <script>window.__INIT_DATA__=${JSON.stringify(ownData)};</script>
   <script>window.__RECOMMEND__=${JSON.stringify(foreignData)};</script></head>
@@ -158,6 +161,14 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   assert.equal(await inFrame('document.getElementById("jingpu-sku").hidden'), true);
   assert.deepEqual(await inFrame(`[document.getElementById("jingpu-category").hidden,
     document.getElementById("jingpu-category-empty").hidden]`), [false, false], '没有候选时显示类目搜索');
+  // P4a：转存图片和同步上架结果的消息经消息来源校验到了后台（转存模块已加载），停在设备授权检查：浏览器里没有配对 ERP 设备，
+  //   报「设备未配对」，不联网。转存给的是 1×1 的 PNG 数据，不用下载
+  const sendFromLane = (type, payload) => inFrame(`chrome.runtime.sendMessage(${JSON.stringify({ type, payload })})`);
+  assert.deepEqual(await sendFromLane('ss-erp:direct-image-host', { b64: TINY_PNG_B64, jobId: 'smoke' }),
+    { ok: true, result: { url: '', hosted: false, reason: '设备未配对' } }, '转存的消息到了后台的转存模块');
+  assert.deepEqual(await sendFromLane('ss-erp:direct-erp-sync', {
+    sourcePlatform: '1688', sourceProductId: '990499606077', title: 'smoke', items: [{ offerId: 'smoke-1', images: [] }],
+  }), { ok: false, error: '设备未配对' }, '同步的消息到了后台的设备授权检查');
 
   // 7. 设置 → 直连密钥：默认收起，标题上写着哪几处没填；真实点击展开、输入后保存。Ozon 店铺和生图服务经后台写进本机存储，
   //    写入不联网；之后不再跑流程，所以这里的假凭据不会被拿去请求 Ozon 或生图服务

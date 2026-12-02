@@ -26,7 +26,8 @@
 
 一个扩展只有一个后台脚本，所以后台仍照常加载旧模块；隔离只在页面这一侧。通道的网络请求复用后台已有的
 `ss-erp:direct-*` 消息（P2b 起）。P3e 起后台多加载一个 `shared/ozon/image-translate-client.js`，多了图片翻译的两条消息
-（见「图片翻译（P3e）」）。
+（见「图片翻译（P3e）」）。P4a 起后台再多加载一个 `shared/ozon/direct-image-host.js`，多了对 ERP 的两条消息
+（见「图片转存和结果同步（P4a）」）。
 
 后台的消息来源校验（P2b 开头放行）：`shared/message-security/runtime-message-policy.js` 的 direct-api 分支除了旧工作台
 `pages/precision-workbench.html`，只多放行 `lanes/jingpu/workbench.html` 这一个路径，约束相同：本扩展、同源、嵌在标签页里的
@@ -34,7 +35,7 @@ iframe（`frameId > 0`）、有 `documentId`，地址不带查询串和锚点。
 校验走那里的 legacy 分支落到这条规则，所以 authorization 文件没改。通道页面只多了 `ss-erp:direct-*` 这一组，precision-frame 注册、
 product-analysis、preparation-checkpoint 仍只认旧工作台。测试：`scripts/jingpu-lane-message-source.test.mjs`。
 P3e 加的 `ss-erp:direct-image-translate`、`ss-erp:direct-image-translate-task` 也只放行通道页面，约束相同；旧工作台发不出
-（authorization 的 `PRIVATE_PREPARATION_TYPES` 里没有这两条）。
+（authorization 的 `PRIVATE_PREPARATION_TYPES` 里没有这两条）。P4a 加的 `ss-erp:direct-image-host`、`ss-erp:direct-erp-sync` 同样处理。
 
 ## 入口
 
@@ -95,8 +96,8 @@ P3e 加的 `ss-erp:direct-image-translate`、`ss-erp:direct-image-translate-task
   `direct-ozon-post` 的四个读接口（不含设库存的 `/v2/products/stocks`），`direct-publish-step` 的 `poll`、`products`、`verify`，
   以及查图片翻译任务的 `direct-image-translate-task`（P3e）。
   只读消息遇到传输断开（port closed、后台还没在听）时按 250、500、1000、2000 毫秒退避重发。其余消息（图片导入、商品导入、
-  设价格、设库存、生图、提交图片翻译、AI 文本、写配置，以及以后新加的消息）只发一次，传输断开时报 `UNKNOWN_OUTCOME`，交给所在阶段重试前的
-  `check`。后台回 `ok: false` 时原样报错，不重发。
+  设价格、设库存、生图、提交图片翻译、AI 文本、写配置，P4a 的转存图片和同步上架结果，以及以后新加的消息）只发一次，传输断开时报
+  `UNKNOWN_OUTCOME`，交给所在阶段重试前的 `check`。后台回 `ok: false` 时原样报错，不重发。
 
 ## 采集和确认 SKU（P2a）
 
@@ -238,7 +239,7 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 - 上传不等待：旧面板提交图片后固定等 40 秒、轮询每轮 4～6 秒、限流时 20～60 秒；这里每次「继续」只查一轮，没好的留给下一次。
 - 中断后只重传没完成的货号：导入失败的重新导入；导入请求结果不确定的先按货号查 Ozon，已建出来的不再导入；图片只提交一次；
   价格只给新建出来的货号设；库存被拒（还在审核）时价格保留，下次只设库存。
-- 第 9 阶段同步还没接上，执行到就跳过（第 6b 图片翻译在 P3e 接上）。生成图是生图服务给的临时地址，转存图床在 P4。
+- P3 时第 9 阶段同步还没接上，生成图是生图服务给的临时地址；两者都在 P4a 接上（第 6b 图片翻译在 P3e 接上）。
 
 方案第 10 节第 3 条（P3 新增）里没做的两项：「三份颜色表合并成一份」和「`direct-ozon-client` 的 ownership 改读 Ozon 真实返回的值」。
 两项都要改通道目录以外的共享代码（`shared/ozon/`，旧面板也在用），这次没动。第 1 项（上传前硬校验、价格按货号设）在 `review.js` 和
@@ -315,17 +316,50 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 - 提交结果不确定时停下，不接着发；重试前 `check` 把这一张改回待提交、重新提交。阿里云那边如果其实已经建了任务，这张会多扣一次费
   （每张 0.003 元，失败的不计费）。
 - 结果图：阿里云 OSS（`*.aliyuncs.com`）给的 http 地址改用同一地址的 https（上传硬校验只认 https），别处不是 https 的地址不用。
-  地址 24 小时有效，和生成图一样，转存图床在 P4。
+  地址 24 小时有效；P4a 起翻译好后在同一次运行里转存到 ERP 图床。
 - 审核：翻译图排在生成的共用图后面，拆卡时每张卡都带，上传硬校验认它们。翻译的说明（翻译了几张、哪几张没翻译成和原因、阿里云说
   图上没有文字的几张）接在文案说明后面。
 
 和精铺不同：不轮询（精铺每 1.5 秒查一次、最多查 28 秒）；不带精铺那份汽车配件术语表；领域提示照抄精铺给俄文用的那段（接口只收英文）。
 
+## 图片转存和结果同步（P4a）
+
+方案的 P4 拆成两段（2026-12-03 定）：P4a 只写代码，全部用假实现测试，不调用真实服务；P4b 等服务端部署好、你授权以后在测试店铺做
+真实验证。P4a 接上 ERP 的两个设备接口（服务端从 `feat/extension-direct-unified` 拣选：`c8595aa` → `fe63fa56`，`6070fb1` → `6b41043e`）：
+
+| 文件 | 内容 |
+| --- | --- |
+| `apps/server/src/routes/extension-device.ts`、`services/image-upload-ingest.ts` | `POST /api/extension-device/images`：设备令牌 + `capture:write`，收 dataUrl，落到存储 owner（对象存储优先，按配置回退 Ozon 登录态）。账号路由 `upload-base64` 原有的严格校验（规范 base64、内容和声明的格式一致、只用本人的店铺、404 照传）合进共用的 `storeDataUrlImage` |
+| `apps/server/src/services/direct-listing-sync.ts` | `POST /api/extension-device/direct-listings`：按来源商品覆盖写货源商品记录的 `metadata.directListing`，没有就新建一条 `collected` 记录；不写 Ozon |
+| `shared/ozon/direct-image-host.js` | 后台的转存模块（取自 direct-unified，改了两处，见文件开头）：下载 https 地址或收下 base64，交给 ERP 图片接口；转存不成时回 `hosted: false` 和原因，下载原图的 HTTP 错误带 `sourceStatus` |
+| `background/service-worker.js` | 设备令牌的 POST 抽成 `postExtensionDeviceJson`（设备采集照用，错误码和文字不变）；两条新消息 `ss-erp:direct-image-host`、`ss-erp:direct-erp-sync` |
+| `lanes/jingpu/image-host.js` | 通道里转存一张图：只认 `hosted` 为真、https 的结果 |
+| `lanes/jingpu/images.js`、`translate.js` | 第 6a、6b 阶段出图后马上转存，产出里只放转存后的地址 |
+| `lanes/jingpu/sync.js` | 第 9 阶段：把上架结果同步到 ERP |
+
+- 转存时机（2026-12-03 定：出图后马上转存）：第 6a 阶段每生成一张，先存下生图服务给的地址，再转存，转存后的地址也马上存
+  （进度 `{ results, hosted }`）；第 6b 阶段翻译结果出来后在同一次运行里转存（条目多了 `hosted`）。两个阶段的产出里只有转存后的地址，
+  审核和上传的图片硬校验因此只认转存过的图；没连 ERP 设备授权（或缺商品采集权限）时这两个阶段过不去。
+- 转存失败：这一阶段停下，原来的地址留在进度里，下次「继续」只补转存，不重新生成、不重新翻译。第 6a 阶段转存失败时后面的图先不生成
+  （多半是 ERP 没连上，接着生成只会多扣费、多攒几张会过期的临时地址）。
+- 原来的地址过期（转存时下载报 HTTP 4xx，408、429 除外）：这张再也转存不了。第 6a 阶段把它从进度里去掉，下次重新生成；第 6b 阶段
+  改回待提交，下次重新翻译。提示里写明会再扣一次费。
+- 生图服务只回 base64（没给地址）：当场把 base64 交给后台转存。转存不成时这张存不下来（状态记录在 `chrome.storage.local`，一共 10 MB），
+  下次重新生成，提示里写明。P3 起只认 https 地址、遇到 base64 直接报错，现在至少转存成功时不丢。
+- 转存请求结果不确定（后台断开）也按转存失败处理：重转时 ERP 最多多存一份同样的图，不会多扣生图费。
+- P4a 之前的状态记录：第 6a 阶段做到一半的（进度里只有 `results`）下次「继续」先补转存；第 6a、6b 阶段已经做完的不会再跑，
+  产出里还是生图服务、阿里云 OSS 给的临时地址，审核的硬校验照样认它们。没做迁移，通道里也没有「重新开始」。
+- 第 9 阶段同步：经 `ss-erp:direct-erp-sync` 发一次，载荷照 direct-unified 的 `buildDirectListingSyncPayload`：来源平台和商品号、商品页
+  地址（去掉查询串和锚点）、第一个货号的标题、类目和类型号，每个做完的货号带 Ozon 商品号、售价、折扣前价格、币种和转存后的图（最多
+  15 张）。一次最多 100 个货号（ERP 的上限），多出来的写进产出的 `notes`。不带 `shopId`：通道用的是「设置 → 直连密钥」里的 Ozon 店铺，
+  不知道它在 ERP 里是哪个店铺。失败时记下错误、标为跳过，流程照样做完（方案第 2 节：不影响已经完成的上架）；跳过的阶段不会再跑，
+  同步没成的要另外补。`check` 不查：ERP 按来源商品覆盖写，重发不会多出记录，ERP 也没有查询接口。
+
 ## 接入前要处理的问题
 
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。
 
-## 验证状态（2026-12-03，P3e 更新）
+## 验证状态（2026-12-03，P4a 更新）
 
 - `node --test scripts/jingpu-lane-boundary.test.mjs`：边界守卫，含守卫自身能识别每一类违规的用例。
 - `node --test scripts/jingpu-lane-workflow.test.mjs`：流程骨架，全部用假实现。覆盖：跑完全部阶段并在三处停下等确认；失败后重开页面
@@ -338,6 +372,7 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 - `node --test scripts/jingpu-lane-message-source.test.mjs`（P2b）：按后台的加载顺序载入两份规则，通道页面能发全部 16 个 `ss-erp:direct-*`
   消息、旧工作台不受影响；顶层打开、没有 frameId 或 documentId、不在标签页、别的扩展或来源、地址带查询串或锚点、通道目录里别的文件都被拒；
   通道页面发不了 direct-* 以外旧工作台专用的消息。P3e：图片翻译的两条消息通道页面能发、旧工作台不能，别的约束相同。
+  P4a：转存图片、同步上架结果的两条消息同样只有通道页面能发（先写的用例，改规则前失败）。
 - `node --test scripts/jingpu-lane-category.test.mjs`（P2b，P2c 补做改推荐）：14 段文本上排第一的候选与旧面板 `resolveCategoryFromText`
   一致，不一致的 4 段写明新预期和原因；修饰词垫底；读回的类目树里没有的不推荐；旧工作台确认过的类目在前、打分结果在后与去重；
   按名称搜索；俄文树必须有、中文树可缺、读失败下次重读；确认只认候选或类目树里有的；页面的阶段实现下流程停在类目、确认后往下走。
@@ -356,7 +391,11 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
   https 主图、提示词带标题、SKU 表和属性观察、产出报告和摘要；用设置里的地址和模型；回答不是 JSON 时取第一行当摘要；读不到属性照样看图；
   没有 https 主图、调用失败时失败，超时再试一次。
 - `node --test scripts/jingpu-lane-images.test.mjs`（P3）：拆卡与旧面板 `buildSplitPlans` 逐张卡一致；封面、共用图和每个 SKU 的图；生成完一张存一张，
-  重试只补失败的；结果不确定时停下。
+  重试只补失败的；结果不确定时停下。P4a：生成一张转存一张，产出里只有转存后的地址；转存失败时马上停下、后面的不再生成，下次只补转存、
+  不重新生成；临时地址过期的那张从进度里去掉、下次重新生成；只回 base64 时当场转存，base64 不进状态记录，转存不成的下次重新生成。
+- `node --test scripts/jingpu-lane-image-host.test.mjs`（P4a）：后台转存模块 `shared/ozon/direct-image-host.js`（vm 里跑，下载和 ERP 是假的）：
+  base64 原样交给 ERP、https 地址不带 Cookie 限时下载后交给 ERP；ERP 不收、断网、回的不是 https 时说明原因，不回原地址和图片数据；
+  下载原图报错时带 HTTP 状态、不发给 ERP；格式不对、没有 https 地址也没有 base64 时什么都不发。
 - `node --test scripts/jingpu-lane-review.test.mjs`（P3）：审核草稿、默认价格和包装；已在 Ozon 上和台账里的货号默认不上传；旧面板用别的前缀上架过时拦下；
   图片、价格、必填项的硬校验；确认后按货号逐条给价格；编辑表里价格、包装、标题可改，属性只读；文案用的是 AI 还是规则排在提示最前面（P3d）；
   翻译图排在生成的共用图后面（裙子每个货号正好 15 张）、拆卡时每张卡都带、上传硬校验认它们、说明接在文案说明后面（P3e）。
@@ -364,10 +403,18 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
   发请求前校验输入，阿里云的错误带 HTTP 状态和错误码，提交没有回应时结果不确定；翻译地址由设置里的阿里云地址推出；结果地址改用 https；
   确认 SKU 时列出详情图、最多勾 6 张；第一次运行提交全部勾的图后停下，之后每次对没完成的任务各查一次；任务失败或过期、提交或查询被拒、
   结果地址不能用时只丢那一张；查询断网时任务留到下次；限流时这一轮不再发；提交结果不确定时停下，重试前改回重新提交；没勾图、没有 Key、
-  地址推不出时不调用阿里云；流程里这一阶段停到结果都出来，再往下走到审核。
+  地址推不出时不调用阿里云；流程里这一阶段停到结果都出来，再往下走到审核。P4a：翻译好的在同一次运行里转存，产出和审核拿到的是转存后的
+  地址；转存失败时这一轮不再转、下次只补转存，不重新提交也不重新查；结果地址过期的那张改回待提交、重新翻译。
 - `node --test scripts/jingpu-lane-upload.test.mjs`（P3）：上传的消息和载荷与旧面板 `runPublish`、`runSplitPublish`（vm 里原样跑）逐条一致；部分导入失败、
   导入回复丢失、Ozon 仍在处理、限流、库存被拒五种中断后只重传没完成的货号；台账只记做完的货号。夹具在 `scripts/jingpu-lane-publish-fixtures.mjs`，
-  生图服务和 Ozon 是假实现。
+  生图服务、ERP 图床和 Ozon 是假实现。P4a：整个流程做完上传后同步一次到（假的）ERP，第 9 阶段完成。
+- `node --test scripts/jingpu-lane-sync.test.mjs`（P4a）：裙子、袜子做完上传后的同步载荷只带 ERP `directListingSyncSchema` 收的字段，
+  每个做完的货号带 Ozon 商品号、售价、折扣前价格、币种和转存过的图，商品页地址去掉推广参数，标题用第一个货号的；同步只发一次、存下 ERP 的
+  回复；ERP 不收时流程照样做完、上传仍是完成、同步标为跳过并写明原因；超过 100 个货号时只同步前 100 个、其余写进说明；没有做完的货号不同步。
+- 服务端（P4a，2026-12-03 定破例跑）：`apps/server` 里 `image-upload-ingest.test.ts`、`extension-device-routes.test.ts`、
+  `direct-listing-sync.test.ts` 3 个 vitest 文件 38 项通过；服务端 `tsc --noEmit` 通过。设备采集的提交改成共用 `postExtensionDeviceJson` 后，
+  读后台脚本的 `extension-erp-collect-diagnostics`、`extension-source-collect-to-erp` 两个测试 12 项里 11 项通过，失败的那项（商品面板显示
+  ERP 账号）在改后台之前就失败，和这次无关。
 - `node scripts/jingpu-lane-browser-smoke.mjs`：Chromium 按 manifest 加载扩展，1688 商品页是拦截的夹具页面。
   覆盖：标签出现、皮肤变量来自 tokens.css、模拟点击打不开、真实点击后全屏 iframe 打开通道页面；通道页面经入口认出商品，
   「开始」后经 page-bridge 采集，推荐位里别的商品的 SKU 没有混进来；确认 SKU 时列出页面上的 7 张详情图、默认都不勾，真实点击缩略图
@@ -375,7 +422,8 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
   顺序进了第 2 阶段的产出（P3e）；
   类目阶段读类目树的消息通过了后台的消息来源校验，到了直连客户端（浏览器里没有凭据，客户端在联网前报「尚未配置 Ozon 直连凭据」），
   页面显示类目搜索；「设置 → 直连密钥」默认收起、标题写着三处没填，真实点击和输入保存阿里云 Key（进本机存储，高级里留空）、
-  Ozon 店铺和生图服务（经后台写入、不联网，生图模型留空用默认值），存过的 Key 不回显（P3d）；「关闭」收起、原「工作台」入口仍在；
+  Ozon 店铺和生图服务（经后台写入、不联网，生图模型留空用默认值），存过的 Key 不回显（P3d）；转存图片和同步上架结果的消息通过了消息来源
+  校验、到了后台（转存模块已加载），浏览器里没有配对 ERP 设备，两条都在联网前报「设备未配对」（P4a）；「关闭」收起、原「工作台」入口仍在；
   审核编辑表（单独打开通道页面，用裙子夹具的草稿）16 行、默认价格，
   真实点击和输入改价格、在对话框里改标题、勾掉一行后确认，交出的内容带着这些修改。
   冒烟一开始先把窗口的网页区域调成和模拟的视口（1440×1000）一样大（P3e）：`--headless=new` 的 `--window-size` 含浏览器自己的界面，
@@ -386,7 +434,8 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
 真实的 Ozon 类目树和字典（没有用店铺凭据读过，俄文树的形状和层数按旧面板与服务端测试的写法推断；类目树每页读两次、每次几百 KB，
 经 `chrome.runtime.sendMessage` 回到页面是否顺畅也没测过）；真实的阿里云调用（P3d：视觉模型对 1688 图片地址能否取图、`qwen3-max`
 写的标题过检查的比例、按中文回答的属性观察能补上多少，都没测过；P3e：`qwen-mt-image` 能否取到 1688 详情图、俄文是否可读、字有没有
-被截断也没测过，方案定在 P4 验证）。
+被截断也没测过，方案定在 P4 验证）；P4a 的转存和同步没连过真实的 ERP（两个接口还没部署）：后台从生图服务、阿里云 OSS 下载原图，
+ERP 存储 owner 落盘后的地址能否被 Ozon 取到、放 24 小时后能否打开，同步后 ERP 里的记录，都留到 P4b。
 
 已知的冒烟偶发失败（没有改，原因没查出来）：第 4 步点「开始」后偶尔一直等不到 SKU 表（P3e 时 124 次里 2 次，之前的会话里也出现过 1 次）。
 失败时页面上各阶段都还是待开始、提示为空、「开始」可点，看起来是那次点击没被页面收到。在点击前给页面加事件监听后连跑 40 次没再出现。
