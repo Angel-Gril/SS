@@ -139,9 +139,12 @@
     if (!expected.length) return { state: 'ready', matches: [] };
 
     try {
+      var activeOrigin = (typeof location !== 'undefined' && location && (location.origin === 'https://seller.lotmi.cn' || location.origin === 'https://seller.ozon.ru'))
+        ? location.origin
+        : 'https://seller.ozon.ru';
       var bodyCompanyId = requestCompanyId(companyId);
       var warehousePayload = await fetchPayload(
-        'https://seller.ozon.ru/api/site/logistic-service/v2/warehouse/list',
+        activeOrigin + '/api/site/logistic-service/v2/warehouse/list',
         {
           method: 'POST',
           credentials: 'include',
@@ -198,7 +201,7 @@
           };
           if (cursor) requestBody.cursor = cursor;
           var methodPayload = await fetchPayload(
-            'https://seller.ozon.ru/api/posting-service/seller-ui/delivery-method/list',
+            activeOrigin + '/api/posting-service/seller-ui/delivery-method/list',
             {
               method: 'POST',
               credentials: 'include',

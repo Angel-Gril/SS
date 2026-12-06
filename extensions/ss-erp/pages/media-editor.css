@@ -1,8 +1,10 @@
+@import url("../shared/ui/tokens.css");
+
 :root {
   color-scheme: light;
-  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  background: #eef1f4;
-  color: #17202a;
+  font-family: var(--ss-font, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  background: var(--ss-neutral-soft, #f6f5fb);
+  color: var(--ss-text, #1b1a2e);
 }
 
 * {
@@ -26,7 +28,7 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 canvas:focus-visible {
-  outline: 2px solid #0f766e;
+  outline: 2px solid var(--ss-brand, #6654f5);
   outline-offset: 2px;
 }
 
@@ -71,9 +73,9 @@ canvas:focus-visible {
   height: 36px;
   flex: 0 0 auto;
   place-items: center;
-  border-radius: 6px;
-  background: #d85f20;
-  color: #fff;
+  border-radius: var(--ss-radius-sm, 9px);
+  background: var(--ss-brand-gradient, linear-gradient(135deg, #6654f5, #9b8cfa));
+  color: var(--ss-on-brand, #ffffff);
   font-size: 12px;
   font-weight: 800;
 }
@@ -124,9 +126,9 @@ h1 {
 }
 
 .tool-button.is-active {
-  border-color: #0f766e;
-  background: #ccfbf1;
-  color: #115e59;
+  border-color: var(--ss-brand, #6654f5);
+  background: var(--ss-brand-soft, #f1eeff);
+  color: var(--ss-brand-strong, #5443d6);
 }
 
 .brush-control {
@@ -137,7 +139,7 @@ h1 {
 
 .brush-control input {
   width: 120px;
-  accent-color: #0f766e;
+  accent-color: var(--ss-brand, #6654f5);
 }
 
 .brush-control output {

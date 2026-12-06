@@ -1043,7 +1043,8 @@ test('service worker wires an explicit probe without scheduling background probi
     worker.indexOf('function getLogisticsBindingProbeMessageHandler'),
   );
   assert.match(probeFlow, /chrome\.cookies\.get/);
-  assert.match(probeFlow, /url:\s*['"]https:\/\/seller\.ozon\.ru\/['"]/);
+  assert.match(probeFlow, /['"]https:\/\/seller\.ozon\.ru\/['"]/);
+  assert.match(probeFlow, /['"]https:\/\/seller\.lotmi\.cn\/['"]/);
   assert.match(probeFlow, /name:\s*['"]sc_company_id['"]/);
   assert.doesNotMatch(probeFlow, /getCapturedOzonCompanyIdForSync/);
   assert.doesNotMatch(probeFlow, /readOzonSellerCookieValueFromOpenTabForSync/);

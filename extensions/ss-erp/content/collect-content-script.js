@@ -9,18 +9,18 @@
   const OZON_PANEL_ID = "spb-self-hosted-ozon-panel";
   const OZON_QUICK_ACTIONS_ID = "ss-erp-ozon-quick-actions";
   const SS_ERP_PRODUCT_THEME = {
-    primary: "#0f766e",
-    primaryDark: "#115e59",
-    primaryDarker: "#134e4a",
-    primarySoft: "#f0fdfa",
-    border: "#cce5e2",
-    borderStrong: "#99c9c3",
-    blue: "#2563eb",
-    surface: "#f8fafc",
-    surfaceAlt: "#f1f5f9",
-    text: "#172326",
-    muted: "#5f6f73",
-    headerGradient: "#0f766e",
+    primary: "#6654f5",
+    primaryDark: "#5443d6",
+    primaryDarker: "#3b2db0",
+    primarySoft: "#f1eeff",
+    border: "#e3def5",
+    borderStrong: "#d9d2fb",
+    blue: "#6654f5",
+    surface: "#f8f6ff",
+    surfaceAlt: "#f6f5fb",
+    text: "#1b1a2e",
+    muted: "#6b6a85",
+    headerGradient: "#6654f5",
   };
   const SourceProductCore = globalThis.SS_ERP_SOURCE_PRODUCT_CORE || {};
   const detectPlatform = SourceProductCore.detectPlatform;
@@ -1062,12 +1062,20 @@
     if (panel) {
       panel.remove();
     }
+    if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.unregister === "function") {
+      globalThis.SS_ERP_DOCK.unregister("product");
+    }
   }
 
   function removeOzonQuickActions() {
     const panel = document.getElementById(OZON_QUICK_ACTIONS_ID);
     if (panel) {
       panel.remove();
+    }
+    if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.unregister === "function") {
+      globalThis.SS_ERP_DOCK.unregister("collect");
+      globalThis.SS_ERP_DOCK.removeAction("bind-cookie");
+      globalThis.SS_ERP_DOCK.removeAction("selection-settings");
     }
   }
 
@@ -1127,6 +1135,35 @@
       openExtensionSettingsPage("selection");
       setOzonQuickStatus(panel, "设置已打开");
     });
+
+    if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.register === "function") {
+      const docked = globalThis.SS_ERP_DOCK.register("collect", {
+        label: "采集 / 跟卖",
+        title: "完整采集当前商品至 ERP，准备跟卖草稿，不自动上架",
+        open: () => collectOzonFromQuickAction(productId, sourceUrl),
+        isBusy: () => {
+          const pending = ozonQuickCollections.get(productId);
+          return Boolean(pending && (pending.pending || pending.unknown));
+        },
+      });
+      if (docked) {
+        panel.setAttribute("data-ss-docked", "true");
+        globalThis.SS_ERP_DOCK.addAction("bind-cookie", {
+          label: "绑定 Cookie",
+          title: "同步当前 Ozon / Seller Cookie 到 ERP 店铺",
+          run: () => syncOzonCookieFromQuickAction(panel),
+        });
+        globalThis.SS_ERP_DOCK.addAction("selection-settings", {
+          label: "扩展设置",
+          title: "打开 SS ERP 完整设置",
+          run: () => {
+            openExtensionSettingsPage("selection");
+            globalThis.SS_ERP_DOCK.setStatus("设置已打开");
+          },
+        });
+        globalThis.SS_ERP_DOCK.setStatus(`SKU ${productId}`);
+      }
+    }
   }
 
   function updateOzonQuickCollection(productId, state) {
@@ -1137,6 +1174,12 @@
     button.textContent = state.pending ? "采集中..." : state.unknown ? "结果待核对" : "采集/跟卖";
     button.setAttribute("aria-busy", state.pending ? "true" : "false");
     setOzonQuickStatus(panel, state.message);
+    if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.update === "function") {
+      globalThis.SS_ERP_DOCK.update("collect", {
+        label: state.pending ? "采集中..." : state.unknown ? "结果待核对" : "采集 / 跟卖",
+      });
+      if (state.message) globalThis.SS_ERP_DOCK.setStatus(state.message);
+    }
   }
 
   async function collectOzonFromQuickAction(productId, sourceUrl) {
@@ -1375,20 +1418,45 @@
     let expanded = false;
     const tab = panel.querySelector("[data-role='tab']");
     const expandedArea = panel.querySelector("[data-role='expanded']");
+    let dockedProduct = false;
+
+    function notifyProductDock() {
+      if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.notifyStateChange === "function") {
+        globalThis.SS_ERP_DOCK.notifyStateChange();
+      }
+    }
 
     function expand() {
       expanded = true;
+      panel.style.display = "";
       panel.style.width = "340px";
-      panel.style.borderRadius = "0 4px 4px 0";
+      panel.style.borderRadius = "0 12px 12px 0";
       tab.style.display = "none";
       expandedArea.style.display = "block";
+      notifyProductDock();
     }
 
     function collapse() {
       expanded = false;
       panel.style.width = "44px";
-      tab.style.display = "flex";
+      tab.style.display = dockedProduct ? "none" : "flex";
       expandedArea.style.display = "none";
+      if (dockedProduct) panel.style.display = "none";
+      notifyProductDock();
+    }
+
+    if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.register === "function") {
+      dockedProduct = globalThis.SS_ERP_DOCK.register("product", {
+        label: "商品信息",
+        title: "查看 Ozon 商品核心数据与跟卖列表",
+        open: expand,
+        close: collapse,
+        isOpen: () => expanded,
+      });
+      if (dockedProduct) {
+        tab.setAttribute("data-ss-docked", "true");
+        if (options.expand !== true) panel.style.display = "none";
+      }
     }
 
     tab.addEventListener("click", expand);

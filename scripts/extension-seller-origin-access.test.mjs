@@ -55,8 +55,12 @@ function createChromeMock({
   };
   if (includeContains) {
     permissions.contains = (spec, callback) => {
-      assert.equal(JSON.stringify(spec), JSON.stringify({ origins: ['https://seller.ozon.ru/*'] }));
-      const next = outcome(remainingContains.shift());
+      assert.ok(
+        Array.isArray(spec.origins) && spec.origins.length === 1
+          && ['https://seller.ozon.ru/*', 'https://seller.lotmi.cn/*'].includes(spec.origins[0]),
+        `contains spec must check one known Seller origin, got: ${JSON.stringify(spec)}`,
+      );
+      const next = outcome(remainingContains.length ? remainingContains.shift() : false);
       if (next.throw) throw next.throw;
       queueMicrotask(() => {
         runtime.lastError = next.lastError ? { message: next.lastError } : null;
@@ -67,7 +71,10 @@ function createChromeMock({
   }
   if (includeRequest) {
     permissions.request = (spec, callback) => {
-      assert.equal(JSON.stringify(spec), JSON.stringify({ origins: ['https://seller.ozon.ru/*'] }));
+      assert.equal(
+        JSON.stringify(spec),
+        JSON.stringify({ origins: ['https://seller.ozon.ru/*', 'https://seller.lotmi.cn/*'] }),
+      );
       requestCalls += 1;
       requestCalledSynchronously = insideRequestCall;
       const next = outcome(remainingRequests.shift());
@@ -142,7 +149,7 @@ assert.equal(api.SELLER_ORIGIN, 'https://seller.ozon.ru/*');
 
 {
   const harness = createChromeMock({
-    containsResults: [true, false],
+    containsResults: [true, false, false],
     requestResults: [true],
   });
   const access = api.create(harness.chrome);
@@ -155,7 +162,7 @@ assert.equal(api.SELLER_ORIGIN, 'https://seller.ozon.ru/*');
 
 {
   const harness = createChromeMock({
-    containsResults: [false, true],
+    containsResults: [false, false, true],
     requestResults: [true],
   });
   const access = api.create(harness.chrome);
@@ -175,7 +182,7 @@ assert.equal(api.SELLER_ORIGIN, 'https://seller.ozon.ru/*');
 
 {
   const harness = createChromeMock({
-    containsResults: [false, true],
+    containsResults: [false, false, true],
     requestResults: [{ granted: false, lastError: 'The user gesture expired' }],
   });
   const access = api.create(harness.chrome);
@@ -194,7 +201,7 @@ assert.equal(api.SELLER_ORIGIN, 'https://seller.ozon.ru/*');
 
 for (const requestResult of [false, true]) {
   const harness = createChromeMock({
-    containsResults: [false, false],
+    containsResults: [false, false, false, false],
     requestResults: [requestResult],
   });
   const access = api.create(harness.chrome);
@@ -255,7 +262,7 @@ for (const failure of [
 }
 
 {
-  const harness = createChromeMock({ containsResults: [false] });
+  const harness = createChromeMock({ containsResults: [false, false] });
   const access = api.create(harness.chrome);
   const events = [];
   access.subscribe((event) => events.push(plain(event)));
@@ -269,7 +276,7 @@ for (const failure of [
   const access = api.create(harness.chrome);
   const events = [];
   access.subscribe((event) => events.push(plain(event)));
-  harness.triggerAdded(['https://*.ozon.ru/*']);
+  harness.triggerAdded(['https://*.lotmi.cn/*']);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(events, [{ ok: true, granted: true }]);
 }
@@ -290,8 +297,8 @@ for (const failure of [
   onRemoved.emit({ origins: ['https://*.ozon.ru/*'] });
   callbacks.shift()(true);
   assert.equal(callbacks.length, 2, 'a stale contains callback must trigger a fresh exact check');
-  callbacks.shift()(false);
-  callbacks.shift()(false);
+  // 两次新鲜检查（分别来自 onRemoved 和 stale 重试），每次查两站均为 false
+  while (callbacks.length) callbacks.shift()(false);
   assert.deepEqual(plain(await pending), { ok: true, granted: false });
 }
 
@@ -430,9 +437,9 @@ for (const [granted, expectedCode] of [
     `executeScript host error with effective grant=${granted} must be classified precisely`,
   );
   if (granted) {
-    assert.doesNotMatch(error.message, /未获得 seller\.ozon\.ru 站点访问权限/);
+    assert.doesNotMatch(error.message, /未获得 .*站点访问权限/);
   } else {
-    assert.match(error.message, /未获得 seller\.ozon\.ru 站点访问权限/);
+    assert.match(error.message, /未获得 .*seller\.ozon\.ru 站点访问权限/);
   }
 }
 

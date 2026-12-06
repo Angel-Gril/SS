@@ -2,12 +2,18 @@
   'use strict';
 
   var SELLER_ORIGIN = 'https://seller.ozon.ru/*';
-  var DENIED_MESSAGE = '当前 Chrome 配置文件未授权访问 seller.ozon.ru；'
+  var LOTMI_SELLER_ORIGIN = 'https://seller.lotmi.cn/*';
+  var SELLER_ORIGINS = Object.freeze([SELLER_ORIGIN, LOTMI_SELLER_ORIGIN]);
+  var DENIED_MESSAGE = '当前 Chrome 配置文件未授权访问 seller.lotmi.cn / seller.ozon.ru；'
     + '其他 Chrome 配置文件或扩展 ID 的授权不会共享。请再次点击当前操作并在当前窗口允许站点访问。';
   var API_UNAVAILABLE_MESSAGE = '当前扩展上下文无法检测 Seller 站点权限，请重新加载扩展后重试。';
 
   function permissionSpec() {
-    return { origins: [SELLER_ORIGIN] };
+    return { origins: [SELLER_ORIGIN, LOTMI_SELLER_ORIGIN] };
+  }
+
+  function singleOriginSpec(origin) {
+    return { origins: [origin] };
   }
 
   function create(chromeApi) {
@@ -57,27 +63,39 @@
         return;
       }
       var startedAtRevision = revision;
-      try {
-        permissions.contains(permissionSpec(), function (granted) {
-          if (startedAtRevision !== revision) {
-            inspect(settle);
-            return;
-          }
-          var error = runtimeErrorMessage();
-          if (error) {
+      function checkAt(index) {
+        try {
+          permissions.contains(singleOriginSpec(SELLER_ORIGINS[index]), function (granted) {
+            if (startedAtRevision !== revision) {
+              inspect(settle);
+              return;
+            }
+            var error = runtimeErrorMessage();
+            if (error) {
+              cachedGranted = null;
+              settle(publish(checkFailure(error)));
+              return;
+            }
+            if (granted) {
+              cachedGranted = true;
+              settle(publish({ ok: true, granted: true }));
+              return;
+            }
+            if (index + 1 < SELLER_ORIGINS.length) {
+              checkAt(index + 1);
+              return;
+            }
+            cachedGranted = false;
+            settle(publish({ ok: true, granted: false }));
+          });
+        } catch (error) {
+          if (startedAtRevision === revision) {
             cachedGranted = null;
-            settle(publish(checkFailure(error)));
-            return;
           }
-          cachedGranted = Boolean(granted);
-          settle(publish({ ok: true, granted: cachedGranted }));
-        });
-      } catch (error) {
-        if (startedAtRevision === revision) {
-          cachedGranted = null;
+          settle(publish(checkFailure(error)));
         }
-        settle(publish(checkFailure(error)));
       }
+      checkAt(0);
     }
 
     function request(callback) {
@@ -108,26 +126,9 @@
         return;
       }
 
-      // 2026-11：静态 host_permissions 已含 https://*/*（manifest 把该项从
-      // optional_host_permissions 移进 host_permissions 之后），contains 恒为 true。
-      // 先 contains 再决定是否 request，就不会再弹「允许访问」的授权框 ——
-      // 精铺/知了 从来不会弹，因为它们同样把通配写在静态 host_permissions 里。
-      var requestPermission = function (callback) {
-        if (typeof permissions.contains === 'function') {
-          try {
-            permissions.contains(permissionSpec(), function (alreadyGranted) {
-              if (alreadyGranted === true) { callback(true); return; }
-              permissions.request(permissionSpec(), callback);
-            });
-            return;
-          } catch (_error) { /* contains 不可用，落到下面的直接 request */ }
-        }
-        permissions.request(permissionSpec(), callback);
-      };
-
-      // Keep the request synchronous with the trusted click handler.
+      // Keep permissions.request synchronous inside the trusted click call stack when not yet granted.
       try {
-        requestPermission(function (requested) {
+        permissions.request(permissionSpec(), function (requested) {
           var requestError = runtimeErrorMessage();
           inspect(function (verification) {
             if (!verification.ok) {
@@ -190,7 +191,9 @@
           || value === 'https://*/*'
           || value === '*://*/*'
           || value === SELLER_ORIGIN
-          || value === 'https://*.ozon.ru/*';
+          || value === LOTMI_SELLER_ORIGIN
+          || value === 'https://*.ozon.ru/*'
+          || value === 'https://*.lotmi.cn/*';
       });
     }
 
@@ -224,6 +227,7 @@
 
   root.SS_ERP_SELLER_ORIGIN_ACCESS = Object.freeze({
     SELLER_ORIGIN: SELLER_ORIGIN,
+    SELLER_ORIGINS: SELLER_ORIGINS,
     create: create,
     inspect: defaultAccess.inspect,
     prime: defaultAccess.prime,

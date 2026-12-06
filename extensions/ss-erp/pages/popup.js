@@ -13,6 +13,7 @@
 
   var erpStatusRow = document.getElementById('erpStatus');
   var ozonStatusRow = document.getElementById('ozonStatus');
+  var jingpuStatusRow = document.getElementById('jingpuStatus');
   var analyticsSyncTime = document.getElementById('analyticsSyncTime');
   var graphsSyncTime = document.getElementById('graphsSyncTime');
   var syncAnalyticsBtn = document.getElementById('syncAnalyticsBtn');
@@ -312,15 +313,15 @@
         return;
       }
 
-      if (sourcePlatform) {
+      if (sourcePlatform === '1688') {
         setPrimaryAction({
           type: 'openPrecisionWorkbench',
           tab: tab,
           sourcePlatform: sourcePlatform,
-          label: sourcePlatformLabel(sourcePlatform) + ' 货源页',
-          title: '精铺工作台',
-          hint: host + ' · 在当前商品页选择 SKU、编辑价格和处理图片',
-          buttonText: '打开精铺工作台',
+          label: '1688 货源页',
+          title: '精铺上架通道',
+          hint: host + ' · 采集 SKU、选类目、AI 套图/翻译并直连上架 Ozon',
+          buttonText: '打开精铺上架面板',
           secondaryAction: {
             type: 'quoteSourcePage',
             tab: tab,
@@ -331,13 +332,27 @@
         return;
       }
 
-      if (host === 'seller.ozon.ru') {
+      if (sourcePlatform) {
+        setPrimaryAction({
+          type: 'quoteSourcePage',
+          tab: tab,
+          sourcePlatform: sourcePlatform,
+          label: sourcePlatformLabel(sourcePlatform) + ' 货源页',
+          title: '货源核价',
+          hint: host + ' · 读取采购价并回填 Ozon 利润核价（精铺上架仅支持 1688）',
+          buttonText: '读取采购价并核价'
+        });
+        return;
+      }
+
+      if (host === 'seller.ozon.ru' || host === 'seller.lotmi.cn') {
+        var sellerLabel = host === 'seller.lotmi.cn' ? 'Lotmi 国际卖家站' : 'Ozon Seller';
         setPrimaryAction({
           type: 'syncCookie',
           tab: tab,
-          label: 'Ozon Seller',
+          label: sellerLabel,
           title: '同步 Cookie',
-          hint: '当前店铺认证',
+          hint: host + ' · 同步当前店铺登录态与 company_id',
           buttonText: '同步 Cookie'
         });
         return;
@@ -504,12 +519,14 @@
     });
   }
 
-  function quoteSourcePage() {
-    setSecondaryButtonBusy('核价中...');
+  function quoteSourcePage(fromPrimary) {
+    if (fromPrimary) setPrimaryButtonBusy('核价中...');
+    else setSecondaryButtonBusy('核价中...');
     setActionStatus('', '');
     sendRuntimeMessage({ type: 'spb-self-hosted:collect-current-tab' }, function (response) {
       if (!response || !response.ok) {
-        restoreSecondaryButton();
+        if (fromPrimary) restorePrimaryButton();
+        else restoreSecondaryButton();
         setActionStatus((response && response.error) || '读取货源页失败', 'fail');
         return;
       }
@@ -517,7 +534,8 @@
         type: 'ss-erp:source-quote-save',
         payload: { sourceProduct: response.data || {} }
       }, function (quoteResponse) {
-        restoreSecondaryButton();
+        if (fromPrimary) restorePrimaryButton();
+        else restoreSecondaryButton();
         if (quoteResponse && quoteResponse.ok) {
           setActionStatus('已记录采购价，正在回填 Ozon 核价面板', 'ok');
           return;
@@ -714,8 +732,12 @@
       openPrecisionWorkbench();
       return;
     }
-    if (primaryActionState.type === 'syncCookie' && syncCookieBtn) {
-      syncCookieBtn.click();
+    if (primaryActionState.type === 'quoteSourcePage') {
+      quoteSourcePage(true);
+      return;
+    }
+    if (primaryActionState.type === 'syncCookie') {
+      triggerCookieSync();
       return;
     }
     openSettings();
@@ -852,13 +874,35 @@
     });
   }
 
-  // Check OZON login
+  // Check OZON / Lotmi Seller login
   function checkOzonLogin() {
-    chrome.tabs.query({ url: 'https://seller.ozon.ru/*' }, function (tabs) {
+    chrome.tabs.query({ url: ['https://seller.ozon.ru/*', 'https://seller.lotmi.cn/*'] }, function (tabs) {
       if (tabs && tabs.length > 0) {
-        setStatus(ozonStatusRow, true, '已登录');
+        var hasLotmi = tabs.some(function (tab) { return getHost(tab && tab.url) === 'seller.lotmi.cn'; });
+        var hasOzon = tabs.some(function (tab) { return getHost(tab && tab.url) === 'seller.ozon.ru'; });
+        var label = hasLotmi && hasOzon ? '已打开 · Lotmi/Ozon' : (hasLotmi ? '已打开 · Lotmi' : '已打开 · Ozon');
+        setStatus(ozonStatusRow, true, label);
       } else {
         setStatus(ozonStatusRow, false, '未打开');
+      }
+    });
+  }
+
+  // 读取精铺直连配置就绪度（店铺 + 阿里云 Key）
+  function checkJingpuConfigStatus() {
+    if (!jingpuStatusRow) return;
+    chrome.storage.local.get(['ss-erp:jingpu:ozon-stores:v1', 'ss-erp:jingpu:aliyun:v1'], function (result) {
+      var storeData = result && result['ss-erp:jingpu:ozon-stores:v1'];
+      var stores = storeData && Array.isArray(storeData.stores) ? storeData.stores : [];
+      var activeId = storeData && storeData.activeClientId ? String(storeData.activeClientId) : '';
+      var activeStore = stores.find(function (s) { return s && s.clientId === activeId; }) || stores[0] || null;
+      var aliyun = result && result['ss-erp:jingpu:aliyun:v1'];
+      var hasAliyun = Boolean(aliyun && aliyun.apiKey);
+      if (activeStore) {
+        var name = activeStore.label || ('店铺 ' + activeStore.clientId);
+        setStatus(jingpuStatusRow, true, hasAliyun ? (name + ' · AI就绪') : (name + ' · 待配阿里云'));
+      } else {
+        setStatus(jingpuStatusRow, false, '待配置直连店铺');
       }
     });
   }
@@ -1118,61 +1162,64 @@
     });
   }
 
-  if (syncCookieBtn) {
-    syncCookieBtn.addEventListener('click', function () {
-      var shopId = cookieShopSelect ? cookieShopSelect.value : '';
-      if (!shopId) {
-        alert('请先选择目标店铺');
+  function triggerCookieSync() {
+    if (!syncCookieBtn) return;
+    var shopId = cookieShopSelect ? cookieShopSelect.value : '';
+    if (!shopId) {
+      alert('请先选择目标店铺');
+      return;
+    }
+    syncCookieBtn.disabled = true;
+    syncCookieBtn.textContent = '...';
+    requestSellerOzonAccess(function (permission) {
+      if (!permission.ok) {
+        syncCookieBtn.textContent = '需授权';
+        setStatus(ozonStatusRow, false, permission.error || '未授权');
+        setTimeout(function () { syncCookieBtn.textContent = '同步'; syncCookieBtn.disabled = false; }, 2500);
         return;
       }
-      syncCookieBtn.disabled = true;
-      syncCookieBtn.textContent = '...';
-      requestSellerOzonAccess(function (permission) {
-        if (!permission.ok) {
-          syncCookieBtn.textContent = '需授权';
-          setStatus(ozonStatusRow, false, permission.error || '未授权');
-          setTimeout(function () { syncCookieBtn.textContent = '同步'; syncCookieBtn.disabled = false; }, 2500);
-          return;
-        }
-        // 只有用户手动编辑过输入框才优先使用它；ERP 自动加载的旧值不能覆盖当前 seller 店铺。
-        var manualId = cookieCompanyIdInput && cookieCompanyIdInput.dataset.source === 'manual' ? cookieCompanyIdInput.value.trim() : '';
-        var companyId = manualId || '';
-        if (companyId && cookieCompanyIdInput) cookieCompanyIdInput.value = companyId;
+      // 只有用户手动编辑过输入框才优先使用它；ERP 自动加载的旧值不能覆盖当前 seller 店铺。
+      var manualId = cookieCompanyIdInput && cookieCompanyIdInput.dataset.source === 'manual' ? cookieCompanyIdInput.value.trim() : '';
+      var companyId = manualId || '';
+      if (companyId && cookieCompanyIdInput) cookieCompanyIdInput.value = companyId;
 
-        sendRuntimeMessage({
-          type: 'ozon-calc:sync-ozon-cookie',
-          payload: { shopId: shopId, companyId: companyId || undefined, useStoredCompanyId: Boolean(manualId) }
-        }, function (response) {
-          if (response && response.ok) {
-            syncCookieBtn.textContent = 'OK';
-            if (primaryActionState.type === 'syncCookie') {
-              setActionStatus('Cookie 已同步', 'ok');
-            }
-            if (cookieCompanyIdInput && response.data && response.data.companyId) {
-              cookieCompanyIdInput.value = '';
-              cookieCompanyIdInput.dataset.source = '';
-              cookieCompanyIdInput.dataset.savedCompanyId = response.data.companyId;
-              cookieCompanyIdInput.placeholder = '已同步当前 seller 店铺';
-            }
-            var now = new Date().toISOString();
-            chrome.storage.local.get([SYNC_STORAGE_KEY], function (r) {
-              var times = r[SYNC_STORAGE_KEY] || {};
-              times.cookie = now;
-              chrome.storage.local.set({ [SYNC_STORAGE_KEY]: times });
-              renderSyncTime(cookieSyncTime, now);
-            });
-          } else {
-            syncCookieBtn.textContent = '失败';
-            console.warn('[popup] cookie sync failed:', response && response.error);
-            if (primaryActionState.type === 'syncCookie') {
-              setActionStatus((response && response.error) || '同步失败', 'fail');
-            }
-            if (response && response.error) alert('同步失败: ' + response.error);
+      sendRuntimeMessage({
+        type: 'ozon-calc:sync-ozon-cookie',
+        payload: { shopId: shopId, companyId: companyId || undefined, useStoredCompanyId: Boolean(manualId) }
+      }, function (response) {
+        if (response && response.ok) {
+          syncCookieBtn.textContent = 'OK';
+          if (primaryActionState.type === 'syncCookie') {
+            setActionStatus('Cookie 已同步', 'ok');
           }
-          setTimeout(function () { syncCookieBtn.textContent = '同步'; syncCookieBtn.disabled = false; }, 2000);
-        });
+          if (cookieCompanyIdInput && response.data && response.data.companyId) {
+            cookieCompanyIdInput.value = '';
+            cookieCompanyIdInput.dataset.source = '';
+            cookieCompanyIdInput.dataset.savedCompanyId = response.data.companyId;
+            cookieCompanyIdInput.placeholder = '已同步当前 seller 店铺';
+          }
+          var now = new Date().toISOString();
+          chrome.storage.local.get([SYNC_STORAGE_KEY], function (r) {
+            var times = r[SYNC_STORAGE_KEY] || {};
+            times.cookie = now;
+            chrome.storage.local.set({ [SYNC_STORAGE_KEY]: times });
+            renderSyncTime(cookieSyncTime, now);
+          });
+        } else {
+          syncCookieBtn.textContent = '失败';
+          console.warn('[popup] cookie sync failed:', response && response.error);
+          if (primaryActionState.type === 'syncCookie') {
+            setActionStatus((response && response.error) || '同步失败', 'fail');
+          }
+          if (response && response.error) alert('同步失败: ' + response.error);
+        }
+        setTimeout(function () { syncCookieBtn.textContent = '同步'; syncCookieBtn.disabled = false; }, 2000);
       });
     });
+  }
+
+  if (syncCookieBtn) {
+    syncCookieBtn.addEventListener('click', triggerCookieSync);
   }
 
   // Load cookie sync time
@@ -1211,6 +1258,7 @@
   });
   loadSourceSearchPlatformPrefs();
   configurePrimaryAction();
+  checkJingpuConfigStatus();
   checkErpConnection();
   checkOzonLogin();
   loadSyncTimes();

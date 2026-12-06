@@ -95,3 +95,24 @@ test('neither the lane page nor the retired old workbench frame gets legacy prec
     assert.equal(allowed(type, frame(OLD_URL)), false, type);
   }
 });
+
+test('top-level settings.html may read/write only the 4 direct config messages and no side-effect execution messages', () => {
+  const settingsTop = {
+    id: ID,
+    url: `${ORIGIN}/pages/settings.html`,
+    origin: ORIGIN,
+    frameId: 0,
+    documentId: 'settings-doc',
+    tab: { id: 9, url: `${ORIGIN}/pages/settings.html` },
+  };
+  const allowedConfig = new Set([
+    'ss-erp:direct-ozon-credentials-read',
+    'ss-erp:direct-ozon-credentials-write',
+    'ss-erp:direct-image-provider-read',
+    'ss-erp:direct-image-provider-write',
+  ]);
+  for (const type of [...DIRECT_TYPES, ...LANE_ONLY_TYPES]) {
+    assert.equal(allowed(type, settingsTop), allowedConfig.has(type), `settings.html top-level: ${type}`);
+    assert.equal(allowed(type, { ...settingsTop, frameId: 3 }), false, `settings.html nested frame: ${type}`);
+  }
+});

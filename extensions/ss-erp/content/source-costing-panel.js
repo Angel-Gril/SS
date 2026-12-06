@@ -78,7 +78,7 @@
     var fab = document.createElement('button');
     fab.id = FAB_ID;
     fab.type = 'button';
-    fab.textContent = '算';
+    fab.textContent = '货源核价';
     fab.title = 'Ozon 计算器 · ' + platformLabel() + ' 货源核价';
     fab.setAttribute('aria-controls', PANEL_ID);
     fab.setAttribute('aria-expanded', 'false');

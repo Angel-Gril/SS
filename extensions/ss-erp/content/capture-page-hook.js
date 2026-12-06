@@ -69,9 +69,16 @@
     return false;
   }
 
+  function isSellerHostUrl(lowerUrl) {
+    return lowerUrl.indexOf('seller.ozon.ru') >= 0
+      || lowerUrl.indexOf('.seller.ozon.ru') >= 0
+      || lowerUrl.indexOf('seller.lotmi.cn') >= 0
+      || lowerUrl.indexOf('.seller.lotmi.cn') >= 0;
+  }
+
   function isVideoUploadUrl(lowerUrl) {
     var lower = toText(lowerUrl).toLowerCase();
-    if (lower.indexOf('seller.ozon.ru') < 0 && lower.indexOf('.seller.ozon.ru') < 0 && lower.indexOf('.ozon.ru') < 0) return false;
+    if (!isSellerHostUrl(lower) && lower.indexOf('.ozon.ru') < 0 && lower.indexOf('.lotmi.cn') < 0) return false;
     var matched = 0;
     for (var i = 0; i < VIDEO_UPLOAD_KEYWORDS.length; i += 1) {
       if (lower.indexOf(VIDEO_UPLOAD_KEYWORDS[i]) >= 0) matched += 1;
@@ -117,13 +124,14 @@
 
   function isMediaEditPage(pageUrl) {
     var text = toText(pageUrl).toLowerCase();
-    return text.indexOf('seller.ozon.ru/app/products/') >= 0 && text.indexOf('/edit/media') >= 0;
+    return (text.indexOf('seller.ozon.ru/app/products/') >= 0 || text.indexOf('seller.lotmi.cn/app/products/') >= 0)
+      && text.indexOf('/edit/media') >= 0;
   }
 
   function isMediaEditMutationRequest(pageUrl, url, method) {
     var lower = toText(url).toLowerCase();
     if (!isMediaEditPage(pageUrl) || !isUploadMethod(method) || isSensitiveUrl(lower)) return false;
-    return lower.indexOf('seller.ozon.ru') >= 0 || lower.indexOf('.seller.ozon.ru') >= 0 || lower.indexOf('/api/') === 0;
+    return isSellerHostUrl(lower) || lower.indexOf('/api/') === 0;
   }
 
   function redactUrlForCapture(url) {

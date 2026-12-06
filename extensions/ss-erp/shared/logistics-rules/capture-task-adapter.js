@@ -114,7 +114,7 @@
     try {
       var meta = entry && entry._ozonCalc || {};
       var parsed = new URL(rawUrl, text(meta.pageUrl) || undefined);
-      if (parsed.hostname === 'seller.ozon.ru') {
+      if (parsed.hostname === 'seller.ozon.ru' || parsed.hostname === 'seller.lotmi.cn') {
         if (parsed.pathname === '/api/delivery-method-service/v2/provider/template/by-location/list')
           return 'seller/template/by-location';
         if (parsed.pathname === '/api/delivery-method-service/v2/provider/template/category/list')

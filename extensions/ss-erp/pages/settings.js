@@ -27,6 +27,7 @@
   var refreshBtn = document.getElementById('refreshBtn');
   var refreshDiagnosticBtn = document.getElementById('refreshDiagnosticBtn');
   var openSellerBtn = document.getElementById('openSellerBtn');
+  var openLegacySellerBtn = document.getElementById('openLegacySellerBtn');
   var openOfficialBtn = document.getElementById('openOfficialBtn');
   var syncAllBtn = document.getElementById('syncAllBtn');
   var syncOfficialBtn = document.getElementById('syncOfficialBtn');
@@ -871,6 +872,10 @@
   });
 
   on(openSellerBtn, 'click', function () {
+    chrome.tabs.create({ url: 'https://seller.lotmi.cn/app/postings/fbs' });
+  });
+
+  on(openLegacySellerBtn, 'click', function () {
     chrome.tabs.create({ url: 'https://seller.ozon.ru/app/postings/fbs' });
   });
 
@@ -1646,9 +1651,9 @@
       setAnalyticsStatus('请先选择店铺', 'error');
       return;
     }
-    setAnalyticsStatus('正在确认 seller.ozon.ru 访问权限...', '');
+    setAnalyticsStatus('正在确认 seller.lotmi.cn / seller.ozon.ru 访问权限...', '');
     runSellerOzonAction(function () {
-      setAnalyticsStatus('正在从 seller.ozon.ru 获取分析数据并推送到 ERP...', '');
+      setAnalyticsStatus('正在从 Seller 后台获取分析数据并推送到 ERP...', '');
       return sendSellerAnalyticsMessage('spb-self-hosted:sync-shop-analytics', shopId);
     }).then(function (response) {
       if (!response || !response.ok) {
@@ -1666,9 +1671,9 @@
       setAnalyticsStatus('请先选择店铺', 'error');
       return;
     }
-    setAnalyticsStatus('正在确认 seller.ozon.ru 访问权限...', '');
+    setAnalyticsStatus('正在确认 seller.lotmi.cn / seller.ozon.ru 访问权限...', '');
     runSellerOzonAction(function () {
-      setAnalyticsStatus('正在从 seller.ozon.ru 获取 V3 经营数据（含环比+AI推荐）...', '');
+      setAnalyticsStatus('正在从 Seller 后台获取 V3 经营数据（含环比+AI推荐）...', '');
       return sendSellerAnalyticsMessage('spb-self-hosted:sync-shop-graphs', shopId);
     }).then(function (response) {
       if (!response || !response.ok) {
@@ -1690,7 +1695,7 @@
   var marketApiResults = document.getElementById('marketApiResults');
 
   on(testMarketApisBtn, 'click', function () {
-    setAnalyticsStatus('正在确认 seller.ozon.ru 访问权限...', '');
+    setAnalyticsStatus('正在确认 seller.lotmi.cn / seller.ozon.ru 访问权限...', '');
     if (marketApiResults) { marketApiResults.style.display = 'none'; marketApiResults.innerHTML = ''; }
     runSellerOzonAction(function () {
       setAnalyticsStatus('正在检查市场数据权限（搜索词/趋势/爆品/竞争定位）...', '');
@@ -1910,6 +1915,355 @@
     });
   });
 
+  // ─── 3-Tab 分区导航与精铺直连密钥配置（与 lanes/jingpu 共用同一份存储与后台凭据） ───
+  var JINGPU_STORES_KEY = 'ss-erp:jingpu:ozon-stores:v1';
+  var JINGPU_ALIYUN_KEY = 'ss-erp:jingpu:aliyun:v1';
+  var JINGPU_DEFAULTS = {
+    aliyunBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    vision: 'qwen3.6-flash',
+    text: 'qwen3-max',
+    image: 'gpt-image-2',
+  };
+
+  function initSettingsTabs() {
+    var tabButtons = Array.prototype.slice.call(document.querySelectorAll('[data-settings-tab]'));
+    var tabPanels = Array.prototype.slice.call(document.querySelectorAll('[data-settings-panel]'));
+    if (!tabButtons.length || !tabPanels.length) return;
+
+    function activateTab(tabId) {
+      var valid = tabPanels.some(function (p) { return p.getAttribute('data-settings-panel') === tabId; });
+      var activeId = valid ? tabId : 'jingpu';
+      tabButtons.forEach(function (btn) {
+        var onTab = btn.getAttribute('data-settings-tab') === activeId;
+        btn.classList.toggle('is-active', onTab);
+        btn.setAttribute('aria-selected', onTab ? 'true' : 'false');
+      });
+      tabPanels.forEach(function (panel) {
+        panel.hidden = panel.getAttribute('data-settings-panel') !== activeId;
+      });
+    }
+
+    tabButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var target = btn.getAttribute('data-settings-tab') || 'jingpu';
+        activateTab(target);
+      });
+    });
+
+    var hash = String(window.location.hash || '').replace(/^#/, '').toLowerCase();
+    if (hash === 'logistics' || hash === 'selection' || hash === 'fee') activateTab('logistics');
+    else if (hash === 'erp' || hash === 'analytics' || hash === 'diagnostic') activateTab('erp');
+    else activateTab('jingpu');
+  }
+
+  function initJingpuDirectSettings() {
+    var ozonForm = document.getElementById('settingsJingpuOzonForm');
+    var aliyunForm = document.getElementById('settingsJingpuAliyunForm');
+    var imageForm = document.getElementById('settingsJingpuImageForm');
+    var storeListNode = document.getElementById('settingsJingpuStoreList');
+    var ozonStatus = document.getElementById('settingsJingpuOzonStatus');
+    var aliyunStatus = document.getElementById('settingsJingpuAliyunStatus');
+    var imageStatus = document.getElementById('settingsJingpuImageStatus');
+    if (!ozonForm || !aliyunForm || !imageForm) return;
+
+    var storeState = { activeClientId: '', stores: [] };
+    var aliyunStored = null;
+
+    function trimVal(form, name) {
+      return form && form.elements[name] ? String(form.elements[name].value || '').trim() : '';
+    }
+
+    function originPatternOf(url) {
+      try {
+        var parsed = new URL(String(url || '').trim());
+        return parsed.protocol === 'https:' ? parsed.origin + '/*' : '';
+      } catch (_error) {
+        return '';
+      }
+    }
+
+    function requestOriginsSync(origins) {
+      var list = origins.filter(Boolean).filter(function (v, i, arr) { return arr.indexOf(v) === i; });
+      if (!list.length || !chrome.permissions || typeof chrome.permissions.request !== 'function') {
+        return Promise.resolve(true);
+      }
+      try {
+        return Promise.resolve(chrome.permissions.request({ origins: list }))
+          .then(function (granted) { return Boolean(granted); })
+          .catch(function () { return false; });
+      } catch (_error) {
+        return Promise.resolve(false);
+      }
+    }
+
+    function normalizeStores(raw) {
+      var seen = new Set();
+      var stores = [];
+      (Array.isArray(raw && raw.stores) ? raw.stores : []).forEach(function (item) {
+        var clientId = String(item && item.clientId || '').trim();
+        var apiKey = String(item && item.apiKey || '').trim();
+        if (!/^\d{4,12}$/.test(clientId) || apiKey.length < 20 || seen.has(clientId)) return;
+        seen.add(clientId);
+        var erpShopId = String(item && item.erpShopId || '').trim();
+        stores.push({
+          clientId: clientId,
+          apiKey: apiKey,
+          label: String(item && item.label || '').trim().slice(0, 60) || ('店铺 ' + clientId),
+          erpShopId: /^[A-Za-z0-9_-]{4,64}$/.test(erpShopId) ? erpShopId : '',
+          savedAt: Number(item && item.savedAt) || 0,
+        });
+      });
+      var active = String(raw && raw.activeClientId || '').trim();
+      var activeClientId = stores.some(function (s) { return s.clientId === active; })
+        ? active
+        : (stores[0] ? stores[0].clientId : '');
+      return { activeClientId: activeClientId, stores: stores };
+    }
+
+    function activeStore() {
+      return storeState.stores.find(function (s) { return s.clientId === storeState.activeClientId; }) || null;
+    }
+
+    function renderStores(fallbackCreds) {
+      if (storeListNode) {
+        storeListNode.innerHTML = '';
+        storeState.stores.forEach(function (one) {
+          var active = one.clientId === storeState.activeClientId;
+          var chip = document.createElement('span');
+          chip.className = 'jingpu-store-chip' + (active ? ' is-active' : '');
+          var textNode = document.createElement('span');
+          textNode.textContent = one.label + ' (' + one.clientId + ')' + (one.erpShopId ? ' · 已绑 ERP' : '');
+          var switchBtn = document.createElement('button');
+          switchBtn.type = 'button';
+          switchBtn.textContent = active ? '当前' : '切换';
+          switchBtn.disabled = active;
+          switchBtn.dataset.action = 'select';
+          switchBtn.dataset.clientId = one.clientId;
+          var delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.textContent = '删';
+          delBtn.dataset.action = 'remove';
+          delBtn.dataset.clientId = one.clientId;
+          chip.appendChild(textNode);
+          chip.appendChild(switchBtn);
+          chip.appendChild(delBtn);
+          storeListNode.appendChild(chip);
+        });
+      }
+      var cur = activeStore();
+      var clientId = (cur && cur.clientId) || (fallbackCreds && fallbackCreds.clientId) || '';
+      if (clientId) ozonForm.elements.clientId.value = clientId;
+      ozonForm.elements.label.value = (cur && cur.label) || (fallbackCreds && fallbackCreds.label) || '';
+      ozonForm.elements.erpShopId.value = (cur && cur.erpShopId) || '';
+      setStatus(
+        ozonStatus,
+        clientId
+          ? ('当前店铺：' + ((cur && cur.label) || 'Ozon') + '（Client-Id ' + clientId + (cur && cur.erpShopId ? '，ERP ' + cur.erpShopId : '') + '）')
+          : '还没配置 Ozon 店铺。',
+        clientId ? 'success' : 'warn'
+      );
+    }
+
+    function renderAliyun() {
+      var stored = aliyunStored && typeof aliyunStored === 'object' ? aliyunStored : {};
+      aliyunForm.elements.baseUrl.value = String(stored.baseUrl || '');
+      aliyunForm.elements.visionModel.value = String(stored.visionModel || '');
+      aliyunForm.elements.textModel.value = String(stored.textModel || '');
+      aliyunForm.elements.visionEnabled.checked = Boolean(stored.visionEnabled);
+      var key = String(stored.apiKey || '').trim();
+      if (!key) {
+        setStatus(aliyunStatus, '还没填：标题和描述用规则生成，不翻译详情图。', 'warn');
+        return;
+      }
+      var textModel = String(stored.textModel || '').trim() || JINGPU_DEFAULTS.text;
+      var visionNote = stored.visionEnabled
+        ? ('，视觉 ' + (String(stored.visionModel || '').trim() || JINGPU_DEFAULTS.vision))
+        : '（视觉默认关闭）';
+      if (/^sk-sp-/i.test(key)) {
+        setStatus(aliyunStatus, '已保存，但这是套餐 Key（sk-sp-）：不支持图片翻译，建议换按量计费 Key。', 'warn');
+      } else {
+        setStatus(aliyunStatus, '已保存：文案 ' + textModel + visionNote, 'success');
+      }
+    }
+
+    function renderImageProvider(provider) {
+      if (provider && provider.baseUrl) {
+        imageForm.elements.baseUrl.value = String(provider.baseUrl);
+        imageForm.elements.model.value = String(provider.model || '');
+        setStatus(imageStatus, '已保存：' + provider.baseUrl + '，模型 ' + (provider.model || JINGPU_DEFAULTS.image), 'success');
+      } else {
+        setStatus(imageStatus, '还没配置生图服务。', 'warn');
+      }
+    }
+
+    function loadJingpuAll() {
+      chrome.storage.local.get([JINGPU_STORES_KEY, JINGPU_ALIYUN_KEY], function (rows) {
+        storeState = normalizeStores(rows && rows[JINGPU_STORES_KEY]);
+        aliyunStored = (rows && rows[JINGPU_ALIYUN_KEY]) || null;
+        renderAliyun();
+        Promise.all([
+          sendMessage({ type: 'ss-erp:direct-ozon-credentials-read', payload: {} }).catch(function () { return null; }),
+          sendMessage({ type: 'ss-erp:direct-image-provider-read', payload: {} }).catch(function () { return null; }),
+        ]).then(function (responses) {
+          var ozonRes = responses[0];
+          var imgRes = responses[1];
+          renderStores(ozonRes && ozonRes.ok ? ozonRes.data : null);
+          renderImageProvider(imgRes && imgRes.ok ? imgRes.data : null);
+        });
+      });
+    }
+
+    if (storeListNode) {
+      storeListNode.addEventListener('click', function (event) {
+        var btn = event.target && event.target.closest ? event.target.closest('button[data-action]') : null;
+        if (!btn) return;
+        var action = btn.dataset.action;
+        var clientId = btn.dataset.clientId;
+        if (action === 'select') {
+          var target = storeState.stores.find(function (s) { return s.clientId === clientId; });
+          if (!target) return;
+          setStatus(ozonStatus, '正在切换店铺...', 'warn');
+          sendMessage({
+            type: 'ss-erp:direct-ozon-credentials-write',
+            payload: { clientId: target.clientId, apiKey: target.apiKey, label: target.label },
+          }).then(function (res) {
+            if (!res || !res.ok) {
+              setStatus(ozonStatus, '切换失败：' + ((res && res.error) || '后台拒绝'), 'error');
+              return;
+            }
+            storeState = { activeClientId: target.clientId, stores: storeState.stores };
+            chrome.storage.local.set({ [JINGPU_STORES_KEY]: storeState }, function () {
+              renderStores(res.data);
+            });
+          });
+        } else if (action === 'remove') {
+          var nextStores = storeState.stores.filter(function (s) { return s.clientId !== clientId; });
+          var nextActive = nextStores.some(function (s) { return s.clientId === storeState.activeClientId; })
+            ? storeState.activeClientId
+            : (nextStores[0] ? nextStores[0].clientId : '');
+          storeState = { activeClientId: nextActive, stores: nextStores };
+          chrome.storage.local.set({ [JINGPU_STORES_KEY]: storeState }, function () {
+            var nextCur = activeStore();
+            if (nextCur) {
+              sendMessage({
+                type: 'ss-erp:direct-ozon-credentials-write',
+                payload: { clientId: nextCur.clientId, apiKey: nextCur.apiKey, label: nextCur.label },
+              }).finally(function () { renderStores(nextCur); });
+            } else {
+              renderStores(null);
+            }
+          });
+        }
+      });
+    }
+
+    ozonForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var clientId = trimVal(ozonForm, 'clientId');
+      var existing = storeState.stores.find(function (s) { return s.clientId === clientId; }) || null;
+      var apiKey = trimVal(ozonForm, 'apiKey') || (existing ? existing.apiKey : '');
+      var label = trimVal(ozonForm, 'label') || (existing ? existing.label : '') || ('店铺 ' + clientId);
+      var erpShopId = trimVal(ozonForm, 'erpShopId');
+      if (!/^\d{4,12}$/.test(clientId)) {
+        setStatus(ozonStatus, 'Client-Id 应为 4～12 位数字。', 'error');
+        return;
+      }
+      if (apiKey.length < 20) {
+        setStatus(ozonStatus, 'Api-Key 长度异常（至少 20 个字符）。', 'error');
+        return;
+      }
+      if (erpShopId && !/^[A-Za-z0-9_-]{4,64}$/.test(erpShopId)) {
+        setStatus(ozonStatus, 'ERP 店铺 ID 格式不对（应为字母、数字或连字符）。', 'error');
+        return;
+      }
+      setStatus(ozonStatus, '保存中...', 'warn');
+      sendMessage({
+        type: 'ss-erp:direct-ozon-credentials-write',
+        payload: { clientId: clientId, apiKey: apiKey, label: label },
+      }).then(function (res) {
+        if (!res || !res.ok) {
+          setStatus(ozonStatus, '没保存：' + ((res && res.error) || '后台写入失败'), 'error');
+          return;
+        }
+        var entry = { clientId: clientId, apiKey: apiKey, label: label.slice(0, 60), erpShopId: erpShopId, savedAt: Date.now() };
+        var nextStores = existing
+          ? storeState.stores.map(function (s) { return s.clientId === clientId ? entry : s; })
+          : storeState.stores.slice(0, 29).concat([entry]);
+        storeState = { activeClientId: clientId, stores: nextStores };
+        chrome.storage.local.set({ [JINGPU_STORES_KEY]: storeState }, function () {
+          ozonForm.elements.apiKey.value = '';
+          renderStores(res.data);
+        });
+      });
+    });
+
+    aliyunForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var baseUrl = trimVal(aliyunForm, 'baseUrl');
+      var origin = originPatternOf(baseUrl || JINGPU_DEFAULTS.aliyunBaseUrl);
+      var permPromise = requestOriginsSync([origin]);
+      var prevKey = String(aliyunStored && aliyunStored.apiKey || '').trim();
+      var apiKey = trimVal(aliyunForm, 'apiKey') || prevKey;
+      var visionModel = trimVal(aliyunForm, 'visionModel');
+      var textModel = trimVal(aliyunForm, 'textModel');
+      var visionEnabled = Boolean(aliyunForm.elements.visionEnabled.checked);
+      if (!apiKey || !/^[\x21-\x7e]{8,200}$/.test(apiKey)) {
+        setStatus(aliyunStatus, '请填写有效的阿里云 API Key。', 'error');
+        return;
+      }
+      if (baseUrl) {
+        try {
+          var u = new URL(baseUrl);
+          if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) throw new Error('bad');
+          baseUrl = u.href.replace(/\/+$/, '');
+        } catch (_error) {
+          setStatus(aliyunStatus, '地址要以 https:// 开头，不带账号、查询串和锚点。', 'error');
+          return;
+        }
+      }
+      var next = { apiKey: apiKey, baseUrl: baseUrl, visionModel: visionModel, textModel: textModel, visionEnabled: visionEnabled };
+      chrome.storage.local.set({ [JINGPU_ALIYUN_KEY]: next }, function () {
+        aliyunStored = next;
+        aliyunForm.elements.apiKey.value = '';
+        permPromise.then(function (granted) {
+          renderAliyun();
+          if (!granted) {
+            setStatus(aliyunStatus, '已保存，但未授予站点访问权限；请再点一次保存并点「允许」。', 'warn');
+          }
+        });
+      });
+    });
+
+    imageForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var baseUrl = trimVal(imageForm, 'baseUrl');
+      var apiKey = trimVal(imageForm, 'apiKey');
+      var model = trimVal(imageForm, 'model') || JINGPU_DEFAULTS.image;
+      var permPromise = requestOriginsSync([originPatternOf(baseUrl)]);
+      setStatus(imageStatus, '保存中...', 'warn');
+      sendMessage({
+        type: 'ss-erp:direct-image-provider-write',
+        payload: { baseUrl: baseUrl, apiKey: apiKey, model: model },
+      }).then(function (res) {
+        if (!res || !res.ok) {
+          setStatus(imageStatus, '没保存：' + ((res && res.error) || '后台写入失败'), 'error');
+          return;
+        }
+        imageForm.elements.apiKey.value = '';
+        permPromise.then(function (granted) {
+          renderImageProvider(res.data || { baseUrl: baseUrl, model: model });
+          if (!granted) {
+            setStatus(imageStatus, '已保存，但未授予生图站点访问权限；请再点一次保存并点「允许」。', 'warn');
+          }
+        });
+      });
+    });
+
+    loadJingpuAll();
+  }
+
+  initSettingsTabs();
+  initJingpuDirectSettings();
   renderExtensionVersion();
   renderExtensionRuntimeIdentity();
   subscribeSellerPermissionStatus();

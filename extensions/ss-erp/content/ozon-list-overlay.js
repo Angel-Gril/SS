@@ -105,22 +105,22 @@
     computed: '规则/计算',
   };
   const SS_ERP_LIST_THEME = {
-    primary: '#0f766e',
-    primaryDark: '#115e59',
-    primaryDarker: '#134e4a',
-    primarySoft: '#f0fdfa',
-    primarySoftAlt: '#e6fffb',
-    border: '#cce5e2',
-    borderStrong: '#99c9c3',
-    blue: '#2563eb',
-    surface: '#f8fafc',
-    surfaceAlt: '#f1f5f9',
-    text: '#172326',
-    muted: '#5f6f73',
-    danger: '#b42318',
-    headerGradient: '#0f766e',
-    cardGradient: '#f0fdfa',
-    tableHeader: '#f1f5f9',
+    primary: '#6654f5',
+    primaryDark: '#5443d6',
+    primaryDarker: '#3b2db0',
+    primarySoft: '#f1eeff',
+    primarySoftAlt: '#f8f6ff',
+    border: '#e3def5',
+    borderStrong: '#d9d2fb',
+    blue: '#6654f5',
+    surface: '#f8f6ff',
+    surfaceAlt: '#f6f5fb',
+    text: '#1b1a2e',
+    muted: '#6b6a85',
+    danger: '#c93d4b',
+    headerGradient: '#6654f5',
+    cardGradient: '#f1eeff',
+    tableHeader: '#f6f5fb',
   };
   const LIST_OVERLAY_STYLE_ID = 'ss-erp-list-overlay-style';
 
@@ -1643,7 +1643,7 @@
       `border:1px solid ${SS_ERP_LIST_THEME.borderStrong}`,
       'font-size:12px',
       'color:#1e293b',
-      'box-shadow:0 1px 4px rgba(15,118,110,0.10)',
+      'box-shadow:0 1px 4px rgba(102,84,245,0.12)',
       'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif',
       'box-sizing:border-box',
       'width:100%',
@@ -2270,12 +2270,46 @@
       panel.querySelector('[data-role="quick-auto-scroll"]').addEventListener('click', () => {
         toggleAutoScroll();
       });
+      if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.addAction === 'function') {
+        panel.setAttribute('data-ss-docked', 'true');
+        globalThis.SS_ERP_DOCK.addAction('bind-cookie', {
+          label: '绑定 Cookie',
+          title: '同步当前 Ozon / Seller Cookie 到 ERP 店铺',
+          run: () => syncOzonCookieFromQuickAction(panel),
+        });
+        globalThis.SS_ERP_DOCK.addAction('selection-settings', {
+          label: '选品规则',
+          title: '设置选品规则',
+          run: () => {
+            showProductSelectionRulesModal();
+            globalThis.SS_ERP_DOCK.setStatus('选品规则已打开');
+          },
+        });
+        globalThis.SS_ERP_DOCK.addAction('field-config', {
+          label: '展示字段',
+          title: '选择列表卡片展示字段',
+          run: () => {
+            showListFieldConfigModal();
+            globalThis.SS_ERP_DOCK.setStatus('展示字段已打开');
+          },
+        });
+        globalThis.SS_ERP_DOCK.addAction('auto-scroll', {
+          label: '自动滚动',
+          title: '自动滚动列表触发懒加载，抓全所有 SKU',
+          run: () => toggleAutoScroll(),
+        });
+      }
     }
     const matchSummary = panel.querySelector('[data-role="quick-match-summary"]');
     if (matchSummary) matchSummary.textContent = `${count} SKU · 命中 ${matchedCount}`;
     // 面板可能被周期性重建——同步自动滚动按钮态；滚动进行中时不覆盖其状态文案。
     updateAutoScrollButton();
-    if (!isAutoScrollRunning()) setListQuickStatus(panel, `${count} SKU · 命中 ${matchedCount}`);
+    if (!isAutoScrollRunning()) {
+      setListQuickStatus(panel, `${count} SKU · 命中 ${matchedCount}`);
+      if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.setStatus === 'function') {
+        globalThis.SS_ERP_DOCK.setStatus(`${count} SKU · 命中 ${matchedCount}`);
+      }
+    }
   }
 
   function showListFieldConfigModal() {

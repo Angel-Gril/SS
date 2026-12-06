@@ -29,6 +29,8 @@
     "https://global-help.ozon.com/*",
     "https://open.er-api.com/*",
     "https://seller.ozon.ru/*",
+    "https://seller.lotmi.cn/*",
+    "https://*.lotmi.cn/*",
     "https://*.ozon.ru/*",
     "https://*.ozon.kz/*",
     "https://*.ozon.by/*",
@@ -91,6 +93,7 @@
     {
       "matches": [
         "https://seller.ozon.ru/*",
+        "https://seller.lotmi.cn/*",
         "https://globalcalculator.ozon.ru/*"
       ],
       "js": [
@@ -114,7 +117,11 @@
         "https://*.ozon.kz/*",
         "https://*.ozon.by/*"
       ],
+      "exclude_matches": [
+        "https://seller.ozon.ru/*"
+      ],
       "js": [
+        "content/ss-dock.js",
         "shared/calculator-core/profit-engine.js",
         "shared/calculator-core/rule-engine.js",
         "shared/logistics-rules/version-policy.js",
@@ -135,6 +142,8 @@
         "content/ozon-injector.js"
       ],
       "css": [
+        "shared/ui/tokens.css",
+        "content/ss-dock.css",
         "content/ozon-panel.css"
       ],
       "run_at": "document_idle"
@@ -161,6 +170,7 @@
         "https://2.taobao.com/*"
       ],
       "js": [
+        "content/ss-dock.js",
         "shared/currency/price-currency.js",
         "shared/contracts/source-product-capture-v2.js",
         "shared/collectors/1688-dom-fallback.js",
@@ -173,6 +183,10 @@
         "shared/ozon/variant-spec.js",
         "shared/ozon/sku-workbench.js",
         "content/collect-content-script.js"
+      ],
+      "css": [
+        "shared/ui/tokens.css",
+        "content/ss-dock.css"
       ],
       "run_at": "document_idle"
     },
@@ -210,6 +224,7 @@
         "content/source-costing-panel.js"
       ],
       "css": [
+        "shared/ui/tokens.css",
         "content/source-costing-panel.css"
       ],
       "run_at": "document_idle"
@@ -255,8 +270,13 @@
         "https://*.ozon.by/product/*"
       ],
       "js": [
+        "content/ss-dock.js",
         "shared/currency/price-currency.js",
         "content/ozon-list-overlay.js"
+      ],
+      "css": [
+        "shared/ui/tokens.css",
+        "content/ss-dock.css"
       ],
       "run_at": "document_idle"
     },
@@ -323,6 +343,7 @@
         "https://ss-erp.cn/*",
         "https://*.ss-erp.cn/*",
         "https://seller.ozon.ru/*",
+        "https://seller.lotmi.cn/*",
         "https://globalcalculator.ozon.ru/*",
         "https://*.ozon.ru/*",
         "https://*.ozon.kz/*",

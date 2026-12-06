@@ -1,5 +1,9 @@
 (function () {
   if (window.__OZON_CALC_INJECTED__) return;
+  var currentHost = String(window.location && window.location.hostname || '').toLowerCase();
+  if (currentHost === 'seller.ozon.ru' || currentHost === 'seller.lotmi.cn' || currentHost.indexOf('seller.') === 0) {
+    return;
+  }
   window.__OZON_CALC_INJECTED__ = true;
 
   function mount() {
@@ -62,6 +66,12 @@
       }
     } catch (error) {}
 
+    function notifyDock() {
+      if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.notifyStateChange === 'function') {
+        globalThis.SS_ERP_DOCK.notifyStateChange();
+      }
+    }
+
     function openDrawer(options) {
       drawer.classList.add('open');
       if (!drawerMoved) {
@@ -72,11 +82,28 @@
       }
       fab.style.display = 'none';
       window.OZON_CALC_OZON_PANEL.renderDrawerContent(body);
+      notifyDock();
     }
 
     function closeDrawer() {
       drawer.classList.remove('open');
-      fab.style.display = '';
+      if (fab.getAttribute('data-ss-docked') !== 'true') {
+        fab.style.display = '';
+      }
+      notifyDock();
+    }
+
+    if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.register === 'function') {
+      var docked = globalThis.SS_ERP_DOCK.register('profit', {
+        label: '利润核价',
+        title: '查看 Ozon 售价、物流运费与利润',
+        open: function () { openDrawer({ manual: true }); },
+        close: closeDrawer,
+        isOpen: function () { return drawer.classList.contains('open'); },
+      });
+      if (docked) {
+        fab.setAttribute('data-ss-docked', 'true');
+      }
     }
 
     function onDrawerPointerMove(event) {

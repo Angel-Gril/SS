@@ -328,6 +328,15 @@
     'ss-erp:direct-erp-sync',
   ]);
 
+  // 2026-12：完整设置页（pages/settings.html）仅可读写直连密钥配置（Ozon 店铺 / 生图服务），
+  // 不放行生图、翻译、上传和 ERP 同步等有业务写副作用的消息。
+  var SETTINGS_DIRECT_CONFIG_TYPES = setOf([
+    'ss-erp:direct-ozon-credentials-read',
+    'ss-erp:direct-ozon-credentials-write',
+    'ss-erp:direct-image-provider-read',
+    'ss-erp:direct-image-provider-write',
+  ]);
+
   var KNOWN_TYPES = union(
     DIRECT_API_TYPES,
     PRECISION_FRAME_TYPES,
@@ -445,6 +454,7 @@
       isHostOrSubdomain(hostname, 'ozon.ru')
       || isHostOrSubdomain(hostname, 'ozon.kz')
       || isHostOrSubdomain(hostname, 'ozon.by')
+      || isHostOrSubdomain(hostname, 'seller.lotmi.cn')
     )) return 'ozon';
     if (url.protocol === 'https:' && (
       isHostOrSubdomain(hostname, '1688.com')
@@ -480,12 +490,19 @@
       return __trace('product-analysis', false);
     }
     // 直连通道（Ozon / 生图 / 上架 / 翻译 / 转存 / 同步）只允许精铺通道页面（lanes/jingpu/workbench.html）
-    // 嵌在来源商品页 iframe（frameId > 0）里发起。
+    // 嵌在来源商品页 iframe（frameId > 0）里发起；其中 4 条直连密钥配置读写消息额外放行本扩展顶层设置页（pages/settings.html）。
     if (DIRECT_API_TYPES.has(messageType)) {
-      return __trace('direct-api', sender?.id === runtimeId
+      var isLaneFrame = sender?.id === runtimeId
         && sender?.url === 'chrome-extension://' + runtimeId + '/lanes/jingpu/workbench.html'
         && sender?.origin === 'chrome-extension://' + runtimeId && Number.isSafeInteger(sender?.tab?.id)
-        && Number.isSafeInteger(sender?.frameId) && sender.frameId > 0 && typeof sender?.documentId === 'string' && Boolean(sender.documentId));
+        && Number.isSafeInteger(sender?.frameId) && sender.frameId > 0 && typeof sender?.documentId === 'string' && Boolean(sender.documentId);
+      var isTopSettingsConfig = SETTINGS_DIRECT_CONFIG_TYPES.has(messageType)
+        && sender?.id === runtimeId
+        && sender?.url === 'chrome-extension://' + runtimeId + '/pages/settings.html'
+        && sender?.origin === 'chrome-extension://' + runtimeId
+        && sender?.frameId === 0
+        && typeof sender?.documentId === 'string' && Boolean(sender.documentId);
+      return __trace('direct-api', isLaneFrame || isTopSettingsConfig);
     }
     var kind = senderKind(sender, runtimeId);
     if (messageType.startsWith('ss-erp:source-workbench-preparation-')

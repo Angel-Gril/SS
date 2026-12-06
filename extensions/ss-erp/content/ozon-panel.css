@@ -1,27 +1,27 @@
 :root {
-  --qe-calc-primary: #0f766e;
-  --qe-calc-primary-dark: #115e59;
-  --qe-calc-primary-soft: #f0fdfa;
-  --qe-calc-primary-line: #99c9c3;
-  --qe-calc-accent: #2563eb;
-  --qe-calc-accent-soft: #eff6ff;
-  --qe-calc-text: #172326;
-  --qe-calc-text-soft: #334346;
-  --qe-calc-muted: #5f6f73;
-  --qe-calc-muted-2: #9aa0a8;
-  --qe-calc-line: #d7e0e1;
-  --qe-calc-line-soft: #e8eeee;
-  --qe-calc-surface: #ffffff;
+  --qe-calc-primary: var(--ss-brand, #6654f5);
+  --qe-calc-primary-dark: var(--ss-brand-strong, #5443d6);
+  --qe-calc-primary-soft: var(--ss-brand-soft, #f1eeff);
+  --qe-calc-primary-line: var(--ss-brand-line, #d9d2fb);
+  --qe-calc-accent: var(--ss-brand-2, #9b8cfa);
+  --qe-calc-accent-soft: var(--ss-brand-softer, #f8f6ff);
+  --qe-calc-text: var(--ss-text, #1b1a2e);
+  --qe-calc-text-soft: var(--ss-text-2, #3d3b55);
+  --qe-calc-muted: var(--ss-muted, #6b6a85);
+  --qe-calc-muted-2: #8c8aa6;
+  --qe-calc-line: var(--ss-line, #e3def5);
+  --qe-calc-line-soft: #eeeaf9;
+  --qe-calc-surface: var(--ss-glass-card, rgba(255, 255, 255, 0.94));
   --qe-calc-surface-solid: #ffffff;
-  --qe-calc-surface-soft: #f8fafa;
-  --qe-calc-ok: #15803d;
-  --qe-calc-ok-bg: #dcfce7;
-  --qe-calc-warn: #d97706;
-  --qe-calc-warn-bg: #fef3c7;
-  --qe-calc-danger: #b42318;
-  --qe-calc-danger-bg: #fee2e2;
-  --qe-calc-shadow-soft: 0 10px 28px rgba(23, 35, 38, 0.12);
-  --qe-calc-shadow-tight: 0 4px 14px rgba(23, 35, 38, 0.1);
+  --qe-calc-surface-soft: var(--ss-neutral-soft, #f6f5fb);
+  --qe-calc-ok: var(--ss-ok, #118a57);
+  --qe-calc-ok-bg: var(--ss-ok-soft, #e8f7ef);
+  --qe-calc-warn: var(--ss-warn, #b7791f);
+  --qe-calc-warn-bg: var(--ss-warn-soft, #fdf4e3);
+  --qe-calc-danger: var(--ss-err, #c93d4b);
+  --qe-calc-danger-bg: var(--ss-err-soft, #fdecee);
+  --qe-calc-shadow-soft: var(--ss-shadow-md, 0 12px 30px rgba(46, 32, 120, 0.12));
+  --qe-calc-shadow-tight: var(--ss-shadow-sm, 0 4px 12px rgba(46, 32, 120, 0.08));
 }
 
 #ozon-calc-fab {
@@ -29,17 +29,17 @@
   right: 16px;
   top: 50%;
   transform: translateY(-50%);
-  z-index: 2147483000;
+  z-index: var(--ss-z-top, 2147483000);
   width: 50px;
   height: 50px;
   border: none;
-  border-radius: 999px;
-  background: var(--qe-calc-primary);
-  color: #fff;
+  border-radius: var(--ss-radius-pill, 999px);
+  background: var(--ss-brand-gradient, linear-gradient(135deg, #6654f5, #9b8cfa));
+  color: var(--ss-on-brand, #ffffff);
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0;
-  box-shadow: 0 10px 24px rgba(15, 118, 110, 0.28);
+  box-shadow: var(--ss-shadow-md, 0 12px 30px rgba(46, 32, 120, 0.18));
   cursor: pointer;
   user-select: none;
   touch-action: none;
@@ -51,13 +51,13 @@
   position: absolute;
   inset: -6px;
   border-radius: inherit;
-  background: rgba(15, 118, 110, 0.1);
+  background: var(--ss-brand-ring, rgba(102, 84, 245, 0.16));
   z-index: -1;
 }
 
 #ozon-calc-fab:hover {
   transform: translateY(-50%) scale(1.04);
-  box-shadow: 0 14px 32px rgba(15, 118, 110, 0.32);
+  box-shadow: var(--ss-shadow-lg, 0 26px 90px rgba(46, 32, 120, 0.22));
 }
 
 #ozon-calc-drawer {
@@ -69,15 +69,17 @@
   height: calc(100vh - 80px);
   max-height: calc(100vh - 80px);
   z-index: 2147483001;
-  background: #f4f7f7;
+  background: var(--ss-glass-shell, rgba(255, 255, 255, 0.88));
+  -webkit-backdrop-filter: var(--ss-glass-blur, blur(18px) saturate(1.25));
+  backdrop-filter: var(--ss-glass-blur, blur(18px) saturate(1.25));
   color: var(--qe-calc-text);
-  border: 1px solid rgba(30, 41, 59, 0.1);
-  border-radius: 8px;
-  box-shadow: var(--qe-calc-shadow-soft);
+  border: 1px solid var(--ss-glass-border, rgba(255, 255, 255, 0.65));
+  border-radius: var(--ss-radius-md, 14px);
+  box-shadow: var(--ss-shadow-lg, 0 26px 90px rgba(46, 32, 120, 0.22));
   display: none;
   flex-direction: column;
   overflow: hidden;
-  font-family: "Aptos", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: var(--ss-font, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
   font-size: 12px;
   -webkit-font-smoothing: antialiased;
 }
@@ -97,7 +99,7 @@
   align-items: center;
   gap: 8px;
   padding: 12px 14px;
-  background: #f8fafa;
+  background: var(--ss-glass-bar, rgba(250, 248, 255, 0.78));
   border-bottom: 1px solid var(--qe-calc-line);
   cursor: move;
   user-select: none;
@@ -205,7 +207,7 @@
 
 .ozon-calc-refresh:hover,
 .ozon-calc-close:hover {
-  background: #e0f2f1;
+  background: var(--ss-brand-line, #d9d2fb);
 }
 
 .ozon-calc-body {
@@ -402,7 +404,7 @@
   grid-column: span 4;
   border-color: var(--qe-calc-primary-line);
   background: var(--qe-calc-primary-soft);
-  box-shadow: 0 8px 20px rgba(15, 118, 110, 0.08);
+  box-shadow: 0 8px 20px rgba(102, 84, 245, 0.12);
 }
 
 .ozon-calc-price-badge {
@@ -486,7 +488,7 @@
 .ozon-calc-spec:focus-within {
   border-color: var(--qe-calc-primary-line);
   background: var(--qe-calc-primary-soft);
-  box-shadow: 0 0 0 3px rgb(15 118 110 / 12%);
+  box-shadow: 0 0 0 3px var(--ss-brand-ring, rgba(102, 84, 245, 0.22));
 }
 
 .ozon-calc-spec:focus-within input {
@@ -499,7 +501,7 @@
   margin: 2px 0 8px;
   border: 1px solid var(--qe-calc-primary-line);
   border-radius: 8px;
-  background: rgba(240, 253, 250, 0.58);
+  background: var(--ss-brand-softer, #f8f6ff);
   padding: 7px 8px;
 }
 
@@ -602,7 +604,7 @@
 
 .ozon-calc-actions button:hover {
   transform: translateY(-1px);
-  box-shadow: 0 10px 22px rgba(15, 118, 110, 0.2);
+  box-shadow: 0 10px 22px rgba(102, 84, 245, 0.22);
 }
 
 .ozon-calc-actions button.secondary {
@@ -1071,7 +1073,7 @@
 
 .ozon-calc-publish-btn:hover {
   transform: translateY(-1px);
-  box-shadow: 0 10px 22px rgba(15, 118, 110, 0.2);
+  box-shadow: 0 10px 22px rgba(102, 84, 245, 0.22);
 }
 
 .ozon-calc-publish-btn:disabled {

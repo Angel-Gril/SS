@@ -6,7 +6,9 @@
 
   function isCaptureHost() {
     var hostname = String(window.location && window.location.hostname || '').toLowerCase();
-    return hostname === 'seller.ozon.ru' || hostname === 'globalcalculator.ozon.ru';
+    return hostname === 'seller.ozon.ru'
+      || hostname === 'seller.lotmi.cn'
+      || hostname === 'globalcalculator.ozon.ru';
   }
 
   if (!isCaptureHost()) return;

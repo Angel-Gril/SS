@@ -165,14 +165,19 @@
 
   function isMediaEditPage(pageUrl) {
     var text = toText(pageUrl).toLowerCase();
-    return text.indexOf('seller.ozon.ru/app/products/') >= 0 && text.indexOf('/edit/media') >= 0;
+    return (text.indexOf('seller.ozon.ru/app/products/') >= 0 || text.indexOf('seller.lotmi.cn/app/products/') >= 0)
+      && text.indexOf('/edit/media') >= 0;
   }
 
   function isMediaEditMutationCandidate(url, rawRequest, pageUrl) {
     var lower = toText(url).toLowerCase();
     if (!isMediaEditPage(pageUrl) || isSensitiveUrl(lower)) return false;
     if (!isUploadMethod(rawRequest && rawRequest.method)) return false;
-    return lower.indexOf('seller.ozon.ru') >= 0 || lower.indexOf('.seller.ozon.ru') >= 0 || lower.indexOf('/api/') === 0;
+    return lower.indexOf('seller.ozon.ru') >= 0
+      || lower.indexOf('.seller.ozon.ru') >= 0
+      || lower.indexOf('seller.lotmi.cn') >= 0
+      || lower.indexOf('.seller.lotmi.cn') >= 0
+      || lower.indexOf('/api/') === 0;
   }
 
 

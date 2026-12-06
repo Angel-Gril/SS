@@ -1,8 +1,10 @@
+@import url("../shared/ui/tokens.css");
+
 :root {
   color-scheme: light;
-  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  background: #f4f6f8;
-  color: #17202a;
+  font-family: var(--ss-font, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  background: var(--ss-neutral-soft, #f6f5fb);
+  color: var(--ss-text, #1b1a2e);
 }
 
 * {
@@ -36,9 +38,9 @@ body {
   height: 38px;
   flex: 0 0 auto;
   place-items: center;
-  border-radius: 8px;
-  background: #d85f20;
-  color: #fff;
+  border-radius: var(--ss-radius-sm, 9px);
+  background: var(--ss-brand-gradient, linear-gradient(135deg, #6654f5, #9b8cfa));
+  color: var(--ss-on-brand, #ffffff);
   font-size: 13px;
   font-weight: 800;
 }

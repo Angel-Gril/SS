@@ -3510,17 +3510,65 @@ async function readLogisticsBindingProbeStatus() {
     ? stored.status : { state: 'idle' };
 }
 
+const OZON_SELLER_TAB_PATTERNS = Object.freeze([
+  'https://seller.ozon.ru/*',
+  'https://seller.lotmi.cn/*',
+]);
+
+const OZON_SELLER_SITES = Object.freeze({
+  ozon: Object.freeze({
+    key: 'ozon',
+    host: 'seller.ozon.ru',
+    origin: 'https://seller.ozon.ru',
+    cookieQueries: Object.freeze([
+      { url: 'https://seller.ozon.ru/' },
+      { url: 'https://api.seller.ozon.ru/' },
+      { domain: '.ozon.ru' },
+      { domain: 'seller.ozon.ru' },
+      { domain: 'api.seller.ozon.ru' },
+    ]),
+    authQueries: Object.freeze([
+      { domain: '.ozon.ru' },
+      { domain: 'seller.ozon.ru' },
+    ]),
+  }),
+  lotmi: Object.freeze({
+    key: 'lotmi',
+    host: 'seller.lotmi.cn',
+    origin: 'https://seller.lotmi.cn',
+    cookieQueries: Object.freeze([
+      { url: 'https://seller.lotmi.cn/' },
+      { url: 'https://api.seller.lotmi.cn/' },
+      { domain: '.lotmi.cn' },
+      { domain: 'seller.lotmi.cn' },
+      { domain: 'api.seller.lotmi.cn' },
+    ]),
+    authQueries: Object.freeze([
+      { domain: '.lotmi.cn' },
+      { domain: 'seller.lotmi.cn' },
+    ]),
+  }),
+});
+
+let lastActiveOzonSellerSiteForSync = '';
+
 async function readCurrentOzonCompanyIdForBindingProbe() {
   if (!chrome.cookies || typeof chrome.cookies.get !== 'function') return '';
-  try {
-    const cookie = await chrome.cookies.get({
-      url: 'https://seller.ozon.ru/',
-      name: 'sc_company_id',
-    });
-    return normalizeOzonCompanyIdForSync(cookie && cookie.value);
-  } catch (_error) {
-    return '';
+  const activeSite = await resolveActiveSellerSiteForSync();
+  const orderedUrls = activeSite === 'ozon'
+    ? ['https://seller.ozon.ru/', 'https://seller.lotmi.cn/']
+    : ['https://seller.lotmi.cn/', 'https://seller.ozon.ru/'];
+  for (const url of orderedUrls) {
+    try {
+      const cookie = await chrome.cookies.get({
+        url,
+        name: 'sc_company_id',
+      });
+      const id = normalizeOzonCompanyIdForSync(cookie && cookie.value);
+      if (id) return id;
+    } catch (_error) {}
   }
+  return '';
 }
 
 async function collectLogisticsBindingProbeEvidence(probes) {
@@ -3533,12 +3581,13 @@ async function collectLogisticsBindingProbeEvidence(probes) {
   if (!companyId) return { state: 'current_company_missing', matches: [] };
   let tabs = [];
   try {
-    tabs = await chrome.tabs.query({ url: 'https://seller.ozon.ru/*' });
+    tabs = await chrome.tabs.query({ url: OZON_SELLER_TAB_PATTERNS });
   } catch (_error) {
     return { state: 'seller_tab_unavailable', matches: [] };
   }
   const candidates = [
     ...tabs.filter((tab) => tab && tab.active),
+    ...tabs.filter((tab) => tab && (tab.url || '').includes('seller.lotmi.cn') && (tab.url || '').includes('/app/')),
     ...tabs.filter((tab) => tab && (tab.url || '').includes('/app/')),
     ...tabs,
   ];
@@ -3877,10 +3926,38 @@ function getCapturedOzonCompanyIdForSync() {
   }).catch(() => '');
 }
 
-function findOzonCompanyIdFromCookies(cookies) {
+function resolveSellerSiteFromUrlForSync(value) {
+  try {
+    const url = new URL(toText(value));
+    if (url.protocol !== 'https:') return '';
+    const hostname = url.hostname.toLowerCase();
+    if (hostname === 'seller.lotmi.cn') return 'lotmi';
+    if (hostname === 'seller.ozon.ru') return 'ozon';
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function resolveSellerSiteFromCookieDomainForSync(value) {
+  const domain = toText(value).trim().toLowerCase().replace(/^\./, '');
+  if (domain === 'lotmi.cn' || domain.endsWith('.lotmi.cn')) return 'lotmi';
+  if (domain === 'ozon.ru' || domain.endsWith('.ozon.ru')) return 'ozon';
+  return '';
+}
+
+function findOzonCompanyIdFromCookies(cookies, site) {
   if (!Array.isArray(cookies)) return '';
-  const direct = cookies.find((cookie) => cookie && cookie.name === 'sc_company_id' && cookie.domain && cookie.domain.includes('seller.ozon.ru'));
-  const shared = cookies.find((cookie) => cookie && cookie.name === 'sc_company_id');
+  const targetSite = site === 'lotmi' || site === 'ozon' ? site : '';
+  const scoped = targetSite
+    ? cookies.filter((cookie) => cookie && resolveSellerSiteFromCookieDomainForSync(cookie.domain) === targetSite)
+    : cookies;
+  const preferredHost = targetSite === 'lotmi' ? 'seller.lotmi.cn' : 'seller.ozon.ru';
+  const direct = scoped.find((cookie) => cookie && cookie.name === 'sc_company_id' && cookie.domain && (
+    cookie.domain.includes(preferredHost)
+    || (!targetSite && cookie.domain.includes('seller.lotmi.cn'))
+  ));
+  const shared = scoped.find((cookie) => cookie && cookie.name === 'sc_company_id');
   return normalizeOzonCompanyIdForSync((direct || shared || {}).value);
 }
 
@@ -3918,11 +3995,17 @@ function mergeCookieStringsForSync(primary, fallback) {
   return out.join('; ');
 }
 
-function cookieStringFromOzonCookiesForSync(cookies) {
+function cookieStringFromOzonCookiesForSync(cookies, site) {
   if (!Array.isArray(cookies)) return '';
+  const targetSite = site === 'lotmi' || site === 'ozon' ? site : '';
   const seen = new Set();
   return cookies
-    .filter((cookie) => cookie && cookie.name && (cookie.domain || '').includes('ozon.ru'))
+    .filter((cookie) => {
+      if (!cookie || !cookie.name) return false;
+      const cookieSite = resolveSellerSiteFromCookieDomainForSync(cookie.domain);
+      if (!cookieSite) return false;
+      return targetSite ? cookieSite === targetSite : true;
+    })
     .filter((cookie) => {
       const key = `${cookie.name}\n${cookie.domain || ''}\n${cookie.path || ''}`;
       if (seen.has(key)) return false;
@@ -3933,10 +4016,57 @@ function cookieStringFromOzonCookiesForSync(cookies) {
     .join('; ');
 }
 
-async function readOzonSellerCookieStringFromOpenTabForSync() {
+async function resolveActiveSellerSiteForSync(preferredSite) {
+  if (preferredSite === 'lotmi' || preferredSite === 'ozon') {
+    lastActiveOzonSellerSiteForSync = preferredSite;
+    return preferredSite;
+  }
+  try {
+    if (chrome.tabs && typeof chrome.tabs.query === 'function') {
+      const tabs = await chrome.tabs.query({ url: OZON_SELLER_TAB_PATTERNS });
+      const activeTab = (tabs || []).find((tab) => tab && tab.active && resolveSellerSiteFromUrlForSync(tab.url));
+      if (activeTab) {
+        const site = resolveSellerSiteFromUrlForSync(activeTab.url);
+        lastActiveOzonSellerSiteForSync = site;
+        return site;
+      }
+      const lotmiTab = (tabs || []).find((tab) => tab && resolveSellerSiteFromUrlForSync(tab.url) === 'lotmi');
+      if (lotmiTab) {
+        lastActiveOzonSellerSiteForSync = 'lotmi';
+        return 'lotmi';
+      }
+      const ozonTab = (tabs || []).find((tab) => tab && resolveSellerSiteFromUrlForSync(tab.url) === 'ozon');
+      if (ozonTab) {
+        lastActiveOzonSellerSiteForSync = 'ozon';
+        return 'ozon';
+      }
+    }
+  } catch (_error) {}
+  if (lastActiveOzonSellerSiteForSync === 'lotmi' || lastActiveOzonSellerSiteForSync === 'ozon') {
+    return lastActiveOzonSellerSiteForSync;
+  }
+  if (chrome.cookies && typeof chrome.cookies.getAll === 'function') {
+    for (const candidate of ['lotmi', 'ozon']) {
+      const spec = OZON_SELLER_SITES[candidate];
+      for (const query of spec.authQueries) {
+        try {
+          const cookies = await chrome.cookies.getAll(query);
+          if ((cookies || []).some(isOzonSellerSessionAuthCookieForSync)) {
+            return candidate;
+          }
+        } catch (_error) {}
+      }
+    }
+  }
+  return 'ozon';
+}
+
+async function readOzonSellerCookieStringFromOpenTabForSync(site) {
   try {
     if (!chrome.tabs || !chrome.scripting) return '';
-    const tabs = await chrome.tabs.query({ url: 'https://seller.ozon.ru/*' });
+    const targetSite = site === 'lotmi' || site === 'ozon' ? site : '';
+    const queryUrl = targetSite ? OZON_SELLER_SITES[targetSite].origin + '/*' : OZON_SELLER_TAB_PATTERNS;
+    const tabs = await chrome.tabs.query({ url: queryUrl });
     const candidates = [
       ...tabs.filter((tab) => tab.active),
       ...tabs.filter((tab) => (tab.url || '').includes('/app/')),
@@ -3960,19 +4090,16 @@ async function readOzonSellerCookieStringFromOpenTabForSync() {
   return '';
 }
 
-async function readOzonSellerCookieValueFromOpenTabForSync(name) {
-  const cookieString = await readOzonSellerCookieStringFromOpenTabForSync();
+async function readOzonSellerCookieValueFromOpenTabForSync(name, site) {
+  const cookieString = await readOzonSellerCookieStringFromOpenTabForSync(site);
   return normalizeOzonCompanyIdForSync(parseCookieValueFromStringForSync(cookieString, name));
 }
 
-async function getOzonSellerCookiesForSync() {
-  const queries = [
-    { url: 'https://seller.ozon.ru/' },
-    { url: 'https://api.seller.ozon.ru/' },
-    { domain: '.ozon.ru' },
-    { domain: 'seller.ozon.ru' },
-    { domain: 'api.seller.ozon.ru' },
-  ];
+async function getOzonSellerCookiesForSync(site) {
+  const targetSite = site === 'lotmi' || site === 'ozon'
+    ? site
+    : await resolveActiveSellerSiteForSync();
+  const queries = OZON_SELLER_SITES[targetSite].cookieQueries;
   const merged = [];
   const seen = new Set();
   for (const query of queries) {
@@ -4388,18 +4515,21 @@ async function updateOzonSyncTimes(patch) {
 async function syncOzonCookieToShopForSync(shopId, options) {
   const normalizedShopId = toText(shopId).trim();
   if (!normalizedShopId) throw new Error('缺少 shopId，请先选择目标店铺');
+  const activeSite = typeof resolveActiveSellerSiteForSync === 'function'
+    ? await resolveActiveSellerSiteForSync(options && options.sellerSite)
+    : '';
   const [cookies, tabCookieStr, tabCompanyId, authCookieState] = await Promise.all([
-    getOzonSellerCookiesForSync(),
-    readOzonSellerCookieStringFromOpenTabForSync(),
-    readOzonSellerCookieValueFromOpenTabForSync('sc_company_id'),
+    getOzonSellerCookiesForSync(activeSite),
+    readOzonSellerCookieStringFromOpenTabForSync(activeSite),
+    readOzonSellerCookieValueFromOpenTabForSync('sc_company_id', activeSite),
     options && options.clearIfMissingAuth === true
-      ? hasCurrentOzonSellerAuthCookieForSync()
+      ? hasCurrentOzonSellerAuthCookieForSync(activeSite)
       : Promise.resolve(null),
   ]);
-  const cookieStr = mergeCookieStringsForSync(cookieStringFromOzonCookiesForSync(cookies), tabCookieStr);
+  const cookieStr = mergeCookieStringsForSync(cookieStringFromOzonCookiesForSync(cookies, activeSite), tabCookieStr);
 
   const payloadCompanyId = normalizeOzonCompanyIdForSync(options && options.companyId);
-  const cookieCompanyId = findOzonCompanyIdFromCookies(cookies);
+  const cookieCompanyId = findOzonCompanyIdFromCookies(cookies, activeSite);
   const [capturedCompanyId, storedCompanyId] = await Promise.all([
     getCapturedOzonCompanyIdForSync(),
     fetchStoredOzonCompanyIdForSync(normalizedShopId),
@@ -4436,7 +4566,7 @@ async function syncOzonCookieToShopForSync(shopId, options) {
       : [tabCompanyId, payloadCompanyId, capturedCompanyId, cookieCompanyId, storedCompanyId];
   const companyId = companyIdCandidates.find((value) => normalizeOzonCompanyIdForSync(value)) || '';
   if (!clearCookie && !cookieStr) {
-    throw new Error('未检测到 seller.ozon.ru 登录态，请先登录卖家后台');
+    throw new Error('未检测到 seller.lotmi.cn / seller.ozon.ru 登录态，请先登录卖家后台');
   }
   const body = clearCookie ? { clearCookie: true } : { cookie: cookieStr };
   if (companyId) {
@@ -4475,7 +4605,7 @@ async function syncCurrentOzonCookieForSync(options) {
     requireCompanyMatch: automatic,
   });
   if (!shop || !shop.id) {
-    throw new Error('未找到匹配的 Ozon 店铺，请先在扩展弹窗选择目标店铺，或在 seller.ozon.ru 切换到已绑定 company_id 的店铺');
+    throw new Error('未找到匹配的 Ozon 店铺，请先在扩展弹窗选择目标店铺，或在 seller.lotmi.cn / seller.ozon.ru 切换到已绑定 company_id 的店铺');
   }
 
   const result = await syncOzonCookieToShopForSync(shop.id, {
@@ -4538,17 +4668,13 @@ async function ensureCurrentOzonCookieSyncedForInsights(options) {
 globalThis.ensureCurrentOzonCookieSyncedForInsights = ensureCurrentOzonCookieSyncedForInsights;
 
 function isOzonSellerTabUrlForSync(value) {
-  try {
-    const url = new URL(toText(value));
-    return url.protocol === 'https:' && url.hostname === 'seller.ozon.ru';
-  } catch {
-    return false;
-  }
+  return Boolean(resolveSellerSiteFromUrlForSync(value));
 }
 
 function isOzonSellerCookieDomainForSync(value) {
   const domain = toText(value).trim().toLowerCase().replace(/^\./, '');
-  return domain === 'ozon.ru' || domain.endsWith('.ozon.ru');
+  return domain === 'ozon.ru' || domain.endsWith('.ozon.ru')
+    || domain === 'lotmi.cn' || domain.endsWith('.lotmi.cn');
 }
 
 function isOzonSellerSessionAuthCookieForSync(cookie) {
@@ -4556,9 +4682,12 @@ function isOzonSellerSessionAuthCookieForSync(cookie) {
   return SS_ERP_OZON_AUTH_COOKIE_NAME_PATTERN.test(toText(cookie.name).trim());
 }
 
-async function hasCurrentOzonSellerAuthCookieForSync() {
+async function hasCurrentOzonSellerAuthCookieForSync(site) {
   if (!chrome.cookies || typeof chrome.cookies.getAll !== 'function') return null;
-  const queries = [{ domain: '.ozon.ru' }, { domain: 'seller.ozon.ru' }];
+  const targetSite = site === 'lotmi' || site === 'ozon'
+    ? site
+    : await resolveActiveSellerSiteForSync();
+  const queries = OZON_SELLER_SITES[targetSite].authQueries;
   let completedQueries = 0;
   for (const query of queries) {
     try {
@@ -4618,7 +4747,7 @@ function scheduleOzonSellerCookieLifecycleSync() {
 
 async function scheduleOzonSellerCookieLifecycleSyncWhenTabExists() {
   if (!chrome.tabs || typeof chrome.tabs.query !== 'function') return;
-  const tabs = await chrome.tabs.query({ url: 'https://seller.ozon.ru/*' });
+  const tabs = await chrome.tabs.query({ url: OZON_SELLER_TAB_PATTERNS });
   if ((tabs || []).some((tab) => tab && isOzonSellerTabUrlForSync(tab.url))) {
     scheduleOzonSellerCookieLifecycleSync();
   }
@@ -4872,6 +5001,8 @@ if (chrome.alarms && chrome.alarms.onAlarm) {
 function handleOzonSellerCookieChange(change) {
   const cookie = change && change.cookie;
   if (!isRelevantOzonSellerAuthCookieForSync(cookie)) return;
+  const changedSite = resolveSellerSiteFromCookieDomainForSync(cookie && cookie.domain);
+  if (changedSite) lastActiveOzonSellerSiteForSync = changedSite;
   if (change.removed) {
     ozonSellerCookieRemovalPending = true;
     if (cookie.name === 'sc_company_id') broadcastOzonCompanyContextChanged().catch(() => {});
@@ -5591,6 +5722,8 @@ function isOzonPageRuntimeSender(sender) {
       || hostname.endsWith('.ozon.kz')
       || hostname === 'ozon.by'
       || hostname.endsWith('.ozon.by')
+      || hostname === 'seller.lotmi.cn'
+      || hostname.endsWith('.seller.lotmi.cn')
     );
   } catch (_error) {
     return false;

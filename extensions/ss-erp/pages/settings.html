@@ -4,18 +4,102 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
   <title>SS ERP - 松鼠跨境卖家助手</title>
+  <link rel="stylesheet" href="../shared/ui/tokens.css" />
   <link rel="stylesheet" href="settings.css" />
 </head>
 <body>
   <main class="dashboard-shell">
+    <nav class="settings-top-nav" aria-label="扩展设置分区">
+      <div class="settings-top-brand">
+        <span class="settings-top-mark" aria-hidden="true">SS</span>
+        <div>
+          <h1>SS ERP - 松鼠跨境卖家助手</h1>
+          <p>精铺上架直连密钥 · Ozon 核价与物流 · ERP 连接与数据同步（支持 Lotmi / Ozon Seller）</p>
+        </div>
+      </div>
+      <div class="settings-tabs" role="tablist" aria-label="设置模块切换">
+        <button type="button" class="settings-tab-btn is-active" role="tab" aria-selected="true" data-settings-tab="jingpu">精铺上架（直连密钥）</button>
+        <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="logistics">Ozon 核价与物流</button>
+        <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="erp">ERP 连接与数据</button>
+      </div>
+    </nav>
+
+    <section class="settings-panel" data-settings-panel="jingpu" role="tabpanel" aria-label="精铺上架直连密钥">
+      <div class="jingpu-config-grid">
+        <article class="surface-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Ozon 店铺（支持多店切换）</h2>
+              <p class="subtitle">与 1688 精铺上架通道共用同一份本机店铺列表，存过的 Key 不回显。</p>
+            </div>
+          </div>
+          <div id="settingsJingpuStoreList" class="jingpu-store-list" style="margin-top:12px;" aria-label="已保存的 Ozon 店铺"></div>
+          <form id="settingsJingpuOzonForm" class="jingpu-config-form" style="margin-top:14px;" autocomplete="off">
+            <label><span>店铺备注名</span><input name="label" type="text" maxlength="60" placeholder="例如 bini / 测试店" /></label>
+            <label><span>Client-Id</span><input name="clientId" type="text" inputmode="numeric" maxlength="12" required placeholder="4～12 位数字" /></label>
+            <label><span>Api-Key</span><input name="apiKey" type="password" maxlength="200" placeholder="修改当前店可留空沿用" /></label>
+            <label><span>ERP 店铺 ID（可选）</span><input name="erpShopId" type="text" maxlength="64" placeholder="用于同步上架结果与本地图床兜底" /></label>
+            <div class="actions">
+              <button type="submit" class="btn btn-primary">保存并设为当前店铺</button>
+            </div>
+            <div id="settingsJingpuOzonStatus" class="status compact">读取中...</div>
+          </form>
+        </article>
+
+        <article class="surface-panel">
+          <div class="panel-head">
+            <div>
+              <h2>阿里云 API Key（文案与图片翻译）</h2>
+              <p class="subtitle">请填阿里云百炼按量计费 Key（sk- 开头）；视觉分析默认关闭以提速降费。</p>
+            </div>
+          </div>
+          <form id="settingsJingpuAliyunForm" class="jingpu-config-form" style="margin-top:14px;" autocomplete="off">
+            <label><span>API Key</span><input name="apiKey" type="password" maxlength="200" placeholder="sk- 开头；不换就留空" /></label>
+            <label class="jingpu-check-inline"><input name="visionEnabled" type="checkbox" /> <span>启用第 4 步视觉分析（可选增强，默认关闭）</span></label>
+            <details class="advanced">
+              <summary>高级（地址与模型名，留空用默认值）</summary>
+              <div class="jingpu-config-form" style="margin-top:10px;">
+                <label><span>地址</span><input name="baseUrl" type="url" maxlength="200" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1" /></label>
+                <label><span>视觉模型</span><input name="visionModel" type="text" maxlength="100" placeholder="qwen3.6-flash" /></label>
+                <label><span>文案模型</span><input name="textModel" type="text" maxlength="100" placeholder="qwen3-max" /></label>
+              </div>
+            </details>
+            <div class="actions">
+              <button type="submit" class="btn btn-primary">保存阿里云配置</button>
+            </div>
+            <div id="settingsJingpuAliyunStatus" class="status compact">读取中...</div>
+          </form>
+        </article>
+
+        <article class="surface-panel">
+          <div class="panel-head">
+            <div>
+              <h2>生图服务（AI 套图 / AI 主图）</h2>
+              <p class="subtitle">OpenAI 兼容接口（有参考图时走 /images/edits），默认模型 gpt-image-2。</p>
+            </div>
+          </div>
+          <form id="settingsJingpuImageForm" class="jingpu-config-form" style="margin-top:14px;" autocomplete="off">
+            <label><span>接口地址</span><input name="baseUrl" type="url" maxlength="200" required placeholder="https://your-image-api.example/v1" /></label>
+            <label><span>API Key</span><input name="apiKey" type="password" maxlength="200" required placeholder="输入生图服务 Key" /></label>
+            <label><span>模型名（留空默认 gpt-image-2）</span><input name="model" type="text" maxlength="100" placeholder="gpt-image-2" /></label>
+            <div class="actions">
+              <button type="submit" class="btn btn-primary">保存生图服务</button>
+            </div>
+            <div id="settingsJingpuImageStatus" class="status compact">读取中...</div>
+          </form>
+        </article>
+      </div>
+    </section>
+
+    <section class="settings-panel" data-settings-panel="logistics" role="tabpanel" aria-label="Ozon 核价与物流" hidden>
     <header class="hero-panel motion-in">
       <div class="hero-copy">
         <div class="eyebrow-row">
-          <span class="page-eyebrow">扩展设置</span>
-          <span class="source-pill">网页计算器同款工作流</span>
+          <span class="page-eyebrow">Ozon 核价与物流</span>
+          <span class="source-pill">支持 Lotmi / Ozon Seller</span>
         </div>
-        <h1>SS ERP - 松鼠跨境卖家助手</h1>
-        <p class="subtitle">物流配置、费用默认值、ERP 连接；完成配置后，打开 Ozon 商品页点击右侧“算价”。</p>
+        <h2 style="margin-top:12px;font-size:22px;font-weight:850;">物流配置与费用默认值</h2>
+        <p class="subtitle">同步卖家后台与官方运费模板，确认“我的物流集合”后，在 Ozon 商品页右侧 SS ERP 悬浮胶囊中即可核价。</p>
         <p id="selectedSummary" class="selected-summary">等待读取我的物流集合...</p>
         <div class="workflow-strip" aria-label="配置流程">
           <div class="workflow-step">
@@ -48,7 +132,7 @@
           <div class="actions">
             <button id="syncAllBtn" class="btn btn-primary" type="button">一键同步 seller+official</button>
             <button id="openSelectorBtn" class="btn btn-secondary" type="button">重新选择物流</button>
-            <button id="openSellerBtn" class="btn btn-secondary" type="button">打开 Seller 物流页</button>
+            <button id="openSellerBtn" class="btn btn-secondary" type="button">打开 Lotmi 卖家物流页</button>
             <button id="openOfficialBtn" class="btn btn-secondary" type="button">打开 official 运费页</button>
             <button id="refreshBtn" class="btn btn-muted" type="button">刷新状态</button>
           </div>
@@ -86,6 +170,7 @@
               <div id="fxSyncStatus" class="status compact"></div>
             </div>
             <div class="actions">
+              <button id="openLegacySellerBtn" class="btn btn-muted" type="button">打开旧站 seller.ozon.ru</button>
               <button id="refreshLogisticsBtn" class="btn btn-muted" type="button">仅同步 seller</button>
               <button id="syncOfficialBtn" class="btn btn-muted" type="button">仅同步 official</button>
               <button id="sellerDiagnosticHarBtn" class="btn btn-muted" type="button">导出后台诊断数据</button>
@@ -197,7 +282,38 @@
       </div>
     </section>
 
-    <section class="surface-grid">
+      <article class="surface-panel fee-panel" style="margin-top:22px;">
+        <div class="panel-head">
+          <div>
+            <h2>费用默认值</h2>
+            <p class="subtitle">包装相关费用会自动带入商品页核价抽屉，商品页里仍可临时调整。</p>
+          </div>
+          <button id="saveFeeSettingsBtn" class="btn btn-success" type="button">保存费用默认值</button>
+        </div>
+        <div class="fee-grid">
+          <label>
+            <span>包装费（默认 0）</span>
+            <input id="packingFeeInput" type="number" min="0" step="0.01" value="0" placeholder="默认 0，留空使用物流规则" />
+          </label>
+          <label class="fee-custom">
+            <span>自定义费用（每行一项）</span>
+            <textarea id="customFeesInput" rows="3" placeholder="每行一项，例如：复核费 1.5"></textarea>
+          </label>
+        </div>
+        <div style="margin-top:18px;">
+          <label style="display:flex;flex-direction:column;gap:8px;color:#64748b;font-size:12px;font-weight:800;">
+            <span>其他费用规则（按百分比 / 固定金额）</span>
+            <small style="font-weight:400;color:#94a3b8;">例如：2% 手续费 + 5元包装费。算价面板合并显示为"其他费用"，核价分析分项展示。</small>
+          </label>
+          <div id="extraFeeRulesContainer" style="margin-top:8px;"></div>
+          <button id="addExtraFeeRuleBtn" type="button" class="btn btn-muted" style="margin-top:8px;font-size:12px;">+ 添加费用规则</button>
+        </div>
+        <div id="feeStatus" class="status compact"></div>
+      </article>
+    </section>
+
+    <section class="settings-panel" data-settings-panel="erp" role="tabpanel" aria-label="ERP 连接与数据" hidden>
+    <section class="surface-grid" style="margin-top:0;">
       <article class="surface-panel erp-panel">
         <div class="panel-head">
           <div>
@@ -286,11 +402,11 @@
         </div>
       </article>
 
-      <article class="surface-panel" style="border-left:3px solid #2563eb;">
+      <article class="surface-panel" style="border-left:3px solid var(--brand);">
         <div class="panel-head">
           <div>
             <h2>店铺分析同步</h2>
-            <p class="subtitle">从 seller.ozon.ru 获取商品销售分析数据（30天销量、销售额、加购率等），推送到 ERP。</p>
+            <p class="subtitle">从 seller.lotmi.cn / seller.ozon.ru 获取商品销售分析数据（30天销量、销售额、加购率等），推送到 ERP。</p>
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:12px;margin-top:14px;">
@@ -309,35 +425,6 @@
         </div>
         <div id="analyticsStatus" class="status compact" style="margin-top:12px;"></div>
         <div id="marketApiResults" style="margin-top:12px;display:none;"></div>
-      </article>
-
-      <article class="surface-panel fee-panel">
-        <div class="panel-head">
-          <div>
-            <h2>费用默认值</h2>
-            <p class="subtitle">包装相关费用会自动带入商品页核价抽屉，商品页里仍可临时调整。</p>
-          </div>
-          <button id="saveFeeSettingsBtn" class="btn btn-success" type="button">保存费用默认值</button>
-        </div>
-        <div class="fee-grid">
-          <label>
-            <span>包装费（默认 0）</span>
-            <input id="packingFeeInput" type="number" min="0" step="0.01" value="0" placeholder="默认 0，留空使用物流规则" />
-          </label>
-          <label class="fee-custom">
-            <span>自定义费用（每行一项）</span>
-            <textarea id="customFeesInput" rows="3" placeholder="每行一项，例如：复核费 1.5"></textarea>
-          </label>
-        </div>
-        <div style="margin-top:18px;">
-          <label style="display:flex;flex-direction:column;gap:8px;color:#64748b;font-size:12px;font-weight:800;">
-            <span>其他费用规则（按百分比 / 固定金额）</span>
-            <small style="font-weight:400;color:#94a3b8;">例如：2% 手续费 + 5元包装费。算价面板合并显示为"其他费用"，核价分析分项展示。</small>
-          </label>
-          <div id="extraFeeRulesContainer" style="margin-top:8px;"></div>
-          <button id="addExtraFeeRuleBtn" type="button" class="btn btn-muted" style="margin-top:8px;font-size:12px;">+ 添加费用规则</button>
-        </div>
-        <div id="feeStatus" class="status compact"></div>
       </article>
 
       <article class="surface-panel diagnostic-panel">
@@ -364,6 +451,7 @@
         </details>
         <div id="diagnosticStatus" class="status compact"></div>
       </article>
+    </section>
     </section>
   </main>
 

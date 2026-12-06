@@ -102,7 +102,7 @@ assert.match(
 
 assert.match(
   serviceWorker,
-  /scheduleOzonSellerCookieLifecycleSyncWhenTabExists[\s\S]{0,500}chrome\.tabs\.query\(\{ url: 'https:\/\/seller\.ozon\.ru\/\*' \}\)[\s\S]{0,300}scheduleOzonSellerCookieLifecycleSync\(\)/,
+  /scheduleOzonSellerCookieLifecycleSyncWhenTabExists[\s\S]{0,500}chrome\.tabs\.query\(\{ url: OZON_SELLER_TAB_PATTERNS \}\)[\s\S]{0,300}scheduleOzonSellerCookieLifecycleSync\(\)/,
   'startup sync should only be scheduled when a Seller tab already exists',
 );
 

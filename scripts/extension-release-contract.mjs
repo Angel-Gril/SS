@@ -39,6 +39,7 @@ export const EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES = Object.freeze([
 ]);
 export const EXTENSION_MARKETPLACE_WEB_RESOURCE_MATCHES = Object.freeze([
   'https://seller.ozon.ru/*',
+  'https://seller.lotmi.cn/*',
   'https://globalcalculator.ozon.ru/*',
   'https://*.ozon.ru/*',
   'https://*.ozon.kz/*',

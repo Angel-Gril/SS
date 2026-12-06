@@ -60,9 +60,11 @@ const OZON_ENDPOINTS = {
 };
 
 const SELLER_OZON_ORIGIN = "https://seller.ozon.ru/*";
-const SELLER_OZON_PERMISSION_ERROR = "扩展未获得 seller.ozon.ru 站点访问权限。请点击同步按钮时允许授权，或在 Chrome 扩展详情页把“网站访问权限”设为允许 seller.ozon.ru，然后刷新 seller 页面重试。";
-const SELLER_OZON_PERMISSION_CHECK_ERROR = "无法确认 seller.ozon.ru 站点权限，请重新加载扩展后重试。";
-const SELLER_OZON_PAGE_SCRIPT_ERROR = "seller.ozon.ru 页面当前正在跳转或扩展页面上下文已失效。请等待页面加载完成或刷新 seller 页面后重试。";
+const SELLER_LOTMI_ORIGIN = "https://seller.lotmi.cn/*";
+const SELLER_ORIGINS = [SELLER_OZON_ORIGIN, SELLER_LOTMI_ORIGIN];
+const SELLER_OZON_PERMISSION_ERROR = "扩展未获得 seller.lotmi.cn / seller.ozon.ru 站点访问权限。请点击同步按钮时允许授权，或在 Chrome 扩展详情页把“网站访问权限”设为允许 seller.lotmi.cn 或 seller.ozon.ru，然后刷新 seller 页面重试。";
+const SELLER_OZON_PERMISSION_CHECK_ERROR = "无法确认 seller.lotmi.cn / seller.ozon.ru 站点权限，请重新加载扩展后重试。";
+const SELLER_OZON_PAGE_SCRIPT_ERROR = "seller.lotmi.cn / seller.ozon.ru 页面当前正在跳转或扩展页面上下文已失效。请等待页面加载完成或刷新 seller 页面后重试。";
 const OZON_COLLECT_ENRICHMENT_QUEUE_KEY = "ss_erp_ozon_collect_enrichment_queue";
 const OZON_WORKBENCH_PUBLISH_PAYLOAD_QUEUE_KEY = "ss_erp_ozon_workbench_publish_payload_queue";
 const OZON_WORKBENCH_PUBLISH_INTENT_KEY = "ss_erp_ozon_workbench_publish_intent";
@@ -918,7 +920,7 @@ function formatOzonCompanyPermissionError(companyId, rawError) {
   const suffix = companyId ? "当前 company_id=" + companyId + "。" : "";
   const raw = normalizeErrorMessage(rawError);
   const rawSuffix = raw ? "原始错误: " + raw.slice(0, 120) : "";
-  return "OZON 拒绝访问该店铺 Seller 接口：" + suffix + "请在 seller.ozon.ru 确认已登录有权限的卖家账号，切换到对应店铺后刷新 seller 页面，并在扩展里重新同步 Cookie/company_id。" + rawSuffix;
+  return "OZON 拒绝访问该店铺 Seller 接口：" + suffix + "请在 seller.lotmi.cn 或 seller.ozon.ru 确认已登录有权限的卖家账号，切换到对应店铺后刷新 seller 页面，并在扩展里重新同步 Cookie/company_id。" + rawSuffix;
 }
 
 function sellerOzonAccessError(errorCode, message) {
@@ -951,8 +953,18 @@ function chromePermissionsInspect(permissions) {
   });
 }
 
+async function inspectAnySellerOriginAccess() {
+  const origins = [SELLER_OZON_ORIGIN, "https://seller.lotmi.cn/*"];
+  for (let i = 0; i < origins.length; i += 1) {
+    const access = await chromePermissionsInspect({ origins: [origins[i]] });
+    if (!access.ok) return access;
+    if (access.granted) return access;
+  }
+  return { ok: true, granted: false, error: "" };
+}
+
 async function ensureSellerOzonHostAccess() {
-  const access = await chromePermissionsInspect({ origins: [SELLER_OZON_ORIGIN] });
+  const access = await inspectAnySellerOriginAccess();
   if (!access.ok) {
     const detail = access.error ? ` 原始错误: ${access.error.slice(0, 240)}` : "";
     throw sellerOzonAccessError(
@@ -966,7 +978,7 @@ async function ensureSellerOzonHostAccess() {
 }
 
 function isSellerOzonTabUrl(value) {
-  return /^https:\/\/seller\.ozon\.ru(?:\/|$)/i.test(String(value || ""));
+  return /^https:\/\/seller\.(?:ozon\.ru|lotmi\.cn)(?:\/|$)/i.test(String(value || ""));
 }
 
 async function ensureExpectedScriptOrigin(options, expectedOrigin) {
@@ -1012,7 +1024,7 @@ async function executeScriptWithHostAccess(options, permissionErrorMessage, expe
       const expectsSellerOrigin = expectedOrigin === SELLER_OZON_ORIGIN
         || isSellerOzonTabUrl(targetUrl);
       if (expectsSellerOrigin) {
-        const access = await chromePermissionsInspect({ origins: [SELLER_OZON_ORIGIN] });
+        const access = await inspectAnySellerOriginAccess();
         if (!access.ok) {
           const detail = access.error ? ` 原始错误: ${access.error.slice(0, 240)}` : "";
           throw sellerOzonAccessError(
@@ -1056,9 +1068,10 @@ function parseCookieValueFromString(cookieString, name) {
 
 async function readOzonSellerCookieValueFromOpenTab(name) {
   await ensureSellerOzonHostAccess();
-  const tabs = await chrome.tabs.query({ url: "https://seller.ozon.ru/*" });
+  const tabs = await chrome.tabs.query({ url: SELLER_ORIGINS });
   const candidates = [
     ...tabs.filter((tab) => tab.active),
+    ...tabs.filter((tab) => (tab.url || "").includes("seller.lotmi.cn") && (tab.url || "").includes("/app/")),
     ...tabs.filter((tab) => (tab.url || "").includes("/app/")),
     ...tabs,
   ];
@@ -1070,7 +1083,9 @@ async function readOzonSellerCookieValueFromOpenTab(name) {
       const results = await executeScriptWithHostAccess({
         target: { tabId: tab.id },
         world: "MAIN",
-        func: () => location.origin === "https://seller.ozon.ru" ? document.cookie || "" : "",
+        func: () => (location.origin === "https://seller.ozon.ru" || location.origin === "https://seller.lotmi.cn")
+          ? document.cookie || ""
+          : "",
       }, undefined, SELLER_OZON_ORIGIN);
       const cookieString = results && results[0] ? results[0].result : "";
       const value = parseCookieValueFromString(cookieString, name);
@@ -1670,6 +1685,9 @@ async function getSellerCompanyId(preferredCompanyId) {
   }
 
   const cookieQueries = [
+    { url: "https://seller.lotmi.cn/", name: "sc_company_id" },
+    { domain: ".lotmi.cn", name: "sc_company_id" },
+    { domain: "seller.lotmi.cn", name: "sc_company_id" },
     { url: "https://seller.ozon.ru/", name: "sc_company_id" },
     { domain: ".ozon.ru", name: "sc_company_id" },
     { domain: "seller.ozon.ru", name: "sc_company_id" }
@@ -1687,33 +1705,58 @@ async function getSellerCompanyId(preferredCompanyId) {
     }
   }
 
-  throw new Error("未检测到 Ozon Seller Company ID。请在本机打开 seller.ozon.ru，选择对应店铺并进入商品/数据分析页面，等待扩展自动捕获 x-o3-company-id 后再重试；也可以在扩展的 Cookie 同步区域手动填写 company_id 并同步。");
+  throw new Error("未检测到 Ozon Seller Company ID。请在本机打开 seller.lotmi.cn 或 seller.ozon.ru，选择对应店铺并进入商品/数据分析页面，等待扩展自动捕获 x-o3-company-id 后再重试；也可以在扩展的 Cookie 同步区域手动填写 company_id 并同步。");
+}
+
+function resolveSellerRequestUrl(rawUrl, tabOrigin) {
+  const safeOrigin = tabOrigin === "https://seller.lotmi.cn" || tabOrigin === "https://seller.ozon.ru"
+    ? tabOrigin
+    : "https://seller.ozon.ru";
+  try {
+    const parsed = new URL(String(rawUrl || ""), safeOrigin);
+    if (parsed.hostname === "seller.ozon.ru" || parsed.hostname === "seller.lotmi.cn") {
+      return safeOrigin + parsed.pathname + parsed.search;
+    }
+    return parsed.href;
+  } catch (_error) {
+    return String(rawUrl || "");
+  }
 }
 
 async function getSellerTab() {
   await ensureSellerOzonHostAccess();
 
-  const tabs = await chrome.tabs.query({ url: "https://seller.ozon.ru/*" });
+  const tabs = await chrome.tabs.query({ url: SELLER_ORIGINS });
   if (!tabs.length) {
-    throw new Error("请先打开并登录 seller.ozon.ru");
+    throw new Error("请先打开并登录 seller.lotmi.cn 或 seller.ozon.ru");
   }
 
   const targetTab = tabs.find((tab) => tab.active)
+    || tabs.find((tab) => (tab.url || "").includes("seller.lotmi.cn") && (tab.url || "").includes("/app/"))
     || tabs.find((tab) => (tab.url || "").includes("/app/"))
+    || tabs.find((tab) => (tab.url || "").includes("seller.lotmi.cn"))
     || tabs[0];
   return targetTab;
 }
 
 async function sellerTabFetchJson(url, body, companyId, requestOptions) {
   const targetTab = await getSellerTab();
+  let tabOrigin = "https://seller.ozon.ru";
+  try {
+    const parsedOrigin = new URL(String(targetTab && targetTab.url || "")).origin;
+    if (parsedOrigin === "https://seller.lotmi.cn" || parsedOrigin === "https://seller.ozon.ru") {
+      tabOrigin = parsedOrigin;
+    }
+  } catch (_error) {}
+  const resolvedUrl = resolveSellerRequestUrl(url, tabOrigin);
 
   const results = await executeScriptWithHostAccess({
     target: { tabId: targetTab.id },
     world: "MAIN",
-    args: [url, body, companyId, requestOptions || {}],
-    func: async (targetUrl, requestBody, xCompanyId, options) => {
-      if (location.origin !== "https://seller.ozon.ru") {
-        return { ok: false, error: "seller.ozon.ru 页面已跳转，请刷新后重试" };
+    args: [resolvedUrl, body, companyId, requestOptions || {}, tabOrigin],
+    func: async (targetUrl, requestBody, xCompanyId, options, expectedOrigin) => {
+      if (location.origin !== expectedOrigin) {
+        return { ok: false, error: expectedOrigin.replace(/^https:\/\//, "") + " 页面已跳转，请刷新后重试" };
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 25000);
@@ -1726,7 +1769,7 @@ async function sellerTabFetchJson(url, body, companyId, requestOptions) {
           headers: {
             accept: "application/json, text/plain, */*",
             "content-type": "application/json",
-            origin: "https://seller.ozon.ru",
+            origin: expectedOrigin,
             "x-o3-app-name": "seller-ui",
             "x-o3-company-id": xCompanyId,
             "x-o3-language": "ru",
@@ -1738,7 +1781,7 @@ async function sellerTabFetchJson(url, body, companyId, requestOptions) {
         clearTimeout(timer);
 
         if (response.redirected && /\/(signin|login)/i.test(response.url)) {
-          return { ok: false, error: "seller.ozon.ru 登录态已过期" };
+          return { ok: false, error: expectedOrigin.replace(/^https:\/\//, "") + " 登录态已过期" };
         }
 
         if (!response.ok) {
@@ -1750,7 +1793,7 @@ async function sellerTabFetchJson(url, body, companyId, requestOptions) {
       } catch (error) {
         clearTimeout(timer);
         if (error && error.name === "AbortError") {
-          return { ok: false, error: "seller.ozon.ru 请求超时" };
+          return { ok: false, error: expectedOrigin.replace(/^https:\/\//, "") + " 请求超时" };
         }
         return { ok: false, error: error && error.message ? error.message : String(error) };
       }
@@ -1759,13 +1802,13 @@ async function sellerTabFetchJson(url, body, companyId, requestOptions) {
 
   const result = results && results[0] ? results[0].result : null;
   if (!result) {
-    throw new Error("seller.ozon.ru 请求没有返回结果");
+    throw new Error("Seller 后台请求没有返回结果");
   }
   if (!result.ok) {
     if (isOzonCompanyPermissionError(result.error)) {
       throw new Error(formatOzonCompanyPermissionError(companyId, result.error));
     }
-    throw new Error(result.error || "seller.ozon.ru 请求失败");
+    throw new Error(result.error || "Seller 后台请求失败");
   }
   return result.data;
 }
@@ -2965,7 +3008,7 @@ async function queryPddOrderLogistics(orderSn) {
  */
 async function checkOzonPremiumActive() {
   try {
-    const tabs = await chrome.tabs.query({ url: "https://seller.ozon.ru/*" });
+    const tabs = await chrome.tabs.query({ url: SELLER_ORIGINS });
     if (!tabs.length) {
       return { active: false, reason: "no_tab" };
     }
@@ -3011,17 +3054,23 @@ async function checkPlatformLogins() {
     { key: "taobao", domain: "taobao.com", cookieName: "_m_h5_tk" },
     { key: "tmall", domain: "tmall.com", cookieName: "_m_h5_tk" },
     { key: "pdd", domain: "pinduoduo.com", cookieName: "PDDAccessToken" },
-    { key: "ozonSeller", domain: ".ozon.ru", cookieName: "sc_company_id" }
+    { key: "ozonSeller", domains: [".lotmi.cn", ".ozon.ru"], cookieName: "sc_company_id" }
   ];
 
   const result = {};
-  for (const { key, domain, cookieName } of checks) {
-    try {
-      const cookies = await chrome.cookies.getAll({ domain, name: cookieName });
-      result[key] = !!(cookies && cookies.length > 0);
-    } catch (_) {
-      result[key] = false;
+  for (const item of checks) {
+    const domains = Array.isArray(item.domains) ? item.domains : [item.domain];
+    let loggedIn = false;
+    for (const domain of domains) {
+      try {
+        const cookies = await chrome.cookies.getAll({ domain, name: item.cookieName });
+        if (cookies && cookies.length > 0) {
+          loggedIn = true;
+          break;
+        }
+      } catch (_) {}
     }
+    result[item.key] = loggedIn;
   }
 
   return result;

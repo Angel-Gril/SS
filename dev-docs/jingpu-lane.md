@@ -446,6 +446,13 @@ P5-fix 真实验证闭环后（多变体 `8292` 合并实测 `model_id=696615898
 - **后台大幅瘦身（`background/service-worker.js`）**：同步 `importScripts` 由 P5 的 `123` 压至 **`66`**（P6a+P6b 累计减少 **57** 个同步冷启动脚本，彻底消除 `shared/byok/*`、`shared/hosted/*`、`shared/donor-workbench/*` 后台加载），源码删减 1,162 行；打包后扩展文件数由 `317` 降至 **`203`**、体积由 `~7.8 MB` 降至 **`4.36 MB`**。
 - **入口与安全收口**：`manifest.json` 移除 `donor-workbench-bridge` 与 `precision-workbench.html` 暴露组；`lanes/jingpu` 移除 P5 旧版工作台回退入口并支持 `popup.js` 经 `ss-erp:jingpu-open` 直接打开精铺面板；`settings.html` 移除已删 BYOK 设置链接；`runtime-message-policy.js` / `runtime-message-authorization.js` 拒绝已删 `precision-workbench.html` 与 `ai-provider-settings.html`；`verify-extension-package.mjs` 改为拒绝全部已退役旧文件回流；新增 `scripts/jingpu-lane-p6b.test.mjs`。
 
+## 后 P6 第 1 阶段：三块模块统一收拢 + Lotmi（`seller.lotmi.cn`）适配（2026-12-07）
+
+- **统一设计变量（唯一 owner：`shared/ui/tokens.css`）**：`popup.html`、`settings.html/.css`、`config-import.html`、`media-editor.css`、`media-confirm.css`、`ozon-panel.css`、`source-costing-panel.css`、`collect-content-script.js`、`ozon-list-overlay.js` 全部切到淡紫磨砂变量体系（`--ss-brand: #6654f5`），清零旧青绿 `#0f766e` 与旧橙色 `#d85f20`；同步更新 `scripts/extension-unified-ui-theme.test.mjs`。
+- **统一悬浮入口与去重叠**：新增纯事件驱动（无定时轮询、无 `.click()`）的 `content/ss-dock.js` / `content/ss-dock.css`，把 Ozon 商品页/列表页原来重叠的「算价球 + ERP 快捷条 + 左侧数据一览」收拢进右侧单一淡紫磨砂 `SS ERP` 胶囊（面板打开互斥、展开时自动隐藏胶囊）；`ozon-injector.js` 排除 `seller.ozon.ru` 与 `seller.lotmi.cn`；1688 页严守 `lanes/jingpu` 边界，精铺主胶囊保持一键直达，货源核价胶囊换淡紫磨砂并错位停靠（`bottom: 84px`）。
+- **弹窗与完整设置整合**：`popup.html/js` 新增「精铺直连配置」状态行、修正 PDD/淘宝/天猫非 1688 页主按钮为「货源核价」、识别 `seller.lotmi.cn` 与 `seller.ozon.ru`、移除 `syncCookieBtn.click()`；`settings.html/css/js` 拆分为 3 Tab（精铺上架直连密钥 / Ozon 核价与物流 / ERP 连接与数据），与 `lanes/jingpu` 共用 `ss-erp:jingpu:ozon-stores:v1`、`ss-erp:jingpu:aliyun:v1` 与后台直连凭据，`runtime-message-policy.js` 仅为本扩展顶层 `pages/settings.html` 精准放行 4 条直连配置读写消息。
+- **Lotmi（`seller.lotmi.cn`）全链路适配**：补齐 `manifest.json`、`build-extension-package.mjs`、`extension-release-contract.mjs`、`verify-extension-package.mjs`、`seller-origin-access.js`（双站 `SELLER_ORIGINS`）、`runtime-message-policy.js`（`senderKind` 放行 `seller.lotmi.cn`）、`service-worker.js`（**单站点严格隔离 Cookie 同步**，按活跃 Seller 标签页锁定 `lotmi` 或 `ozon` 站点提取，绝不跨站混拼）、`collect-background.js`（`sellerTabFetchJson` 动态使用命中标签页 `location.origin`）及 5 个捕获/物流探测模块（`capture-network-bridge.js`、`capture-page-hook.js`、`captured-har-store.js`、`capture-task-adapter.js`、`binding-probe-collector.js`）；`settings.js`「打开 Seller 物流页」默认打开 `https://seller.lotmi.cn/app/postings/fbs` 并在高级区保留旧站入口。新增 `scripts/extension-lotmi-and-consolidation.test.mjs`。
+
 ## 接入前要处理的问题
 
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。

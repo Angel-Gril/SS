@@ -243,6 +243,8 @@ const CLOUD_HOST_PERMISSIONS = unique([
   'https://ss-erp.cn/*',
   'https://*.ss-erp.cn/*',
   'https://seller.ozon.ru/*',
+  'https://seller.lotmi.cn/*',
+  'https://*.lotmi.cn/*',
   'https://globalcalculator.ozon.ru/*',
   'https://docs.ozon.ru/*',
   'https://docs.ozon.com/*',
