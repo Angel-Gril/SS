@@ -434,6 +434,18 @@ COM 线上 ERP（`ss-erp.com`，R2 对象存储）已按标准 `scripts/deploy.s
 - **界面与全自动审核优化（`store-picker.js`、`settings-view.js`、`upload.js`、`workbench.html/js`、`modals.css`）**：顶栏以自定义磨砂圆角店铺菜单替代原生 OS `<select>`；Ozon 审核排队改柔和等待态与一句话摘要、货号明细收进折叠区、底栏不再重复刷屏，且默认自动开启 `chrome.alarms` 30 秒后台复查（支持暂停）；新增可选「无异常自动跳过审核表直接上架」开关（`canAutoAcceptReview` 严格兜底，默认关闭）。
 - **生图再提速（`image-mode.js`、`images.js`）**：AI 套图默认共享详情图由 7 张调为 4 张（4/5/7 仍可选），并发池升至 4 路；记录 `ss-erp:jingpu:host-verified:v1`（24 小时内转存成功后开局直发并发免首张单跑等待，转存失败立刻撤销标记恢复首张探路）。
 
+## 删除旧代码第 2 批（P6b，2026-12-07）
+
+P5-fix 真实验证闭环后（多变体 `8292` 合并实测 `model_id=6966158987 / count=4`，COM 线上 `/api/cdn/*` 跨源头已生效且 24h 旧图与新图扩展内全显，COM 线上 3 个旧 BYOK 开关已关闭），彻底摘除旧版精铺工作台与全部退役 BYOK / 托管 / donor-workbench 执行栈：
+- **删除 95 个扩展旧源码文件 + 98 个仅覆盖已删模块的旧测试脚本**：
+  - `pages/precision-workbench.*`（3）、`pages/ai-provider-settings.*`（3）、`content/donor-workbench-bridge.*`（2）；
+  - `pages/donor/` 下 29 个退役文件（含 3286 行旧面板 `direct-lane-panel.js`，仅保留精铺通道复用的 12 个 `ozon-category-search` / `product-editor` / `sku-upload-selection` 模块）；
+  - `shared/hosted/` 目录全部清空删除（3）；`shared/donor-workbench/` 目录全部清空删除（10）；
+  - `shared/byok/` 删除 39 个文件（仅保留 `pages/media-editor.html` 使用的 `profile-schema.js` 与 `image-input-inspector.js`）；
+  - 其余 6 个退役单点文件（`erp-source-precision-launch.js`、`workbench-listing-publish-coordinator.js`、`source-workbench-publish-controller.js`、`ai-image-workbench-v1.js`、`ai-workbench-launch-context.js`、`donor-1688-capture.js`）。
+- **后台大幅瘦身（`background/service-worker.js`）**：同步 `importScripts` 由 P5 的 `123` 压至 **`66`**（P6a+P6b 累计减少 **57** 个同步冷启动脚本，彻底消除 `shared/byok/*`、`shared/hosted/*`、`shared/donor-workbench/*` 后台加载），源码删减 1,162 行；打包后扩展文件数由 `317` 降至 **`203`**、体积由 `~7.8 MB` 降至 **`4.36 MB`**。
+- **入口与安全收口**：`manifest.json` 移除 `donor-workbench-bridge` 与 `precision-workbench.html` 暴露组；`lanes/jingpu` 移除 P5 旧版工作台回退入口并支持 `popup.js` 经 `ss-erp:jingpu-open` 直接打开精铺面板；`settings.html` 移除已删 BYOK 设置链接；`runtime-message-policy.js` / `runtime-message-authorization.js` 拒绝已删 `precision-workbench.html` 与 `ai-provider-settings.html`；`verify-extension-package.mjs` 改为拒绝全部已退役旧文件回流；新增 `scripts/jingpu-lane-p6b.test.mjs`。
+
 ## 接入前要处理的问题
 
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。

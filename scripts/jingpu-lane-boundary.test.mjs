@@ -108,8 +108,9 @@ test('lane files stay inside the boundary and the size limits', () => {
   assert.deepEqual(laneViolations(readLane()), []);
 });
 
-test('the legacy listing panel only shrinks', () => {
-  const lines = lineCount(fs.readFileSync(path.join(EXTENSION_ROOT, LEGACY_PANEL), 'utf8'));
+test('the legacy listing panel only shrinks (and is removed in P6b)', () => {
+  const full = path.join(EXTENSION_ROOT, LEGACY_PANEL);
+  const lines = fs.existsSync(full) ? lineCount(fs.readFileSync(full, 'utf8')) : 0;
   assert.ok(lines <= LEGACY_PANEL_MAX_LINES, `${LEGACY_PANEL} 有 ${lines} 行，超过上限 ${LEGACY_PANEL_MAX_LINES}；旧面板冻结，只许删减`);
 });
 

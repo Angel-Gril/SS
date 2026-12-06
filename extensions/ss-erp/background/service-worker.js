@@ -1,49 +1,7 @@
 try { importScripts('../shared/logistics-rules/distribution-feature.js'); } catch (e) { console.warn('[SS ERP] logistics feature gate load error:', e); }
-try { importScripts('../shared/contracts/ai-image-workbench-v1.js'); } catch (e) { console.warn('[SS ERP] AI image workbench contract load error:', e); }
 try { importScripts('../shared/erp-adapter/erp-source-image-launch.js'); } catch (e) { console.warn('[SS ERP] ERP source image launcher load error:', e); }
-try { importScripts('../shared/erp-adapter/erp-source-precision-launch.js'); } catch (e) { console.warn('[SS ERP] ERP precision launcher load error:', e); }
 try { importScripts('../shared/message-security/runtime-message-policy.js'); } catch (e) { console.warn('[SS ERP] runtime message policy load error:', e); }
 try { importScripts('../shared/message-security/runtime-message-authorization.js'); } catch (e) { console.warn('[SS ERP] runtime message authorization load error:', e); }
-try { importScripts('../shared/byok/profile-schema.js'); } catch (e) { console.warn('[SS ERP] BYOK profile schema load error:', e); }
-try { importScripts('../shared/byok/profile-store.js'); } catch (e) { console.warn('[SS ERP] BYOK profile store load error:', e); }
-try { importScripts('../shared/byok/device-session-lifecycle.js'); } catch (e) { console.warn('[SS ERP] BYOK device lifecycle load error:', e); }
-try { importScripts('../shared/byok/runtime-authority.js'); } catch (e) { console.warn('[SS ERP] BYOK runtime authority load error:', e); }
-try { importScripts('../shared/byok/permission-broker.js'); } catch (e) { console.warn('[SS ERP] BYOK permission broker load error:', e); }
-try { importScripts('../shared/byok/readiness-handle-cache.js'); } catch (e) { console.warn('[SS ERP] BYOK readiness cache load error:', e); }
-try { importScripts('../shared/byok/readiness-client.js'); } catch (e) { console.warn('[SS ERP] BYOK readiness client load error:', e); }
-try { importScripts('../shared/byok/execution-intent-client.js'); } catch (e) { console.warn('[SS ERP] BYOK execution intent client load error:', e); }
-try { importScripts('../shared/byok/execution-intent-claim-broker.js'); } catch (e) { console.warn('[SS ERP] BYOK execution intent broker load error:', e); }
-try { importScripts('../shared/byok/text-to-image-client.js'); } catch (e) { console.warn('[SS ERP] BYOK text-to-image client load error:', e); }
-try { importScripts('../shared/byok/image-input-inspector.js'); } catch (e) { console.warn('[SS ERP] BYOK image input inspector load error:', e); }
-try { importScripts('../shared/byok/image-mask-transform.js'); } catch (e) { console.warn('[SS ERP] BYOK image mask transform load error:', e); }
-try { importScripts('../shared/byok/image-edit-adapters.js'); } catch (e) { console.warn('[SS ERP] BYOK image edit adapters load error:', e); }
-try { importScripts('../shared/byok/image-edit-probe-media.js'); } catch (e) { console.warn('[SS ERP] BYOK image edit probe media load error:', e); }
-try { importScripts('../shared/byok/image-edit-client.js'); } catch (e) { console.warn('[SS ERP] BYOK image edit client load error:', e); }
-try { importScripts('../shared/byok/media-job-engine.js'); } catch (e) { console.warn('[SS ERP] BYOK media job engine load error:', e); }
-try { importScripts('../shared/byok/workbench-provider-semaphore.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench Provider semaphore load error:', e); }
-try { importScripts('../shared/byok/workbench-media-channel.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench media channel load error:', e); }
-try { importScripts('../shared/byok/workbench-edit-media-store.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench edit media store load error:', e); }
-try { importScripts('../shared/byok/workbench-edit-epoch-guard.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench edit epoch guard load error:', e); }
-try { importScripts('../shared/byok/workbench-edit-controller.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench edit controller load error:', e); }
-try { importScripts('../shared/byok/provider-settings-handler.js'); } catch (e) { console.warn('[SS ERP] BYOK Provider settings handler load error:', e); }
-try { importScripts('../shared/byok/generated-result-vault-persistence.js'); } catch (e) { console.warn('[SS ERP] BYOK result escrow load error:', e); }
-try { importScripts('../shared/byok/generated-result-vault.js'); } catch (e) { console.warn('[SS ERP] BYOK result vault load error:', e); }
-try { importScripts('../shared/byok/generated-asset-ingest-client.js'); } catch (e) { console.warn('[SS ERP] BYOK ingest client load error:', e); }
-try { importScripts('../shared/byok/listing-publish-coordinator.js'); } catch (e) { console.warn('[SS ERP] BYOK publish coordinator load error:', e); }
-try { importScripts('../shared/publish/workbench-listing-publish-coordinator.js'); } catch (e) { console.warn('[SS ERP] workbench publish coordinator load error:', e); }
-try { importScripts('../shared/publish/source-workbench-publish-controller.js'); } catch (e) { console.warn('[SS ERP] source publish controller load error:', e); }
-try { importScripts('../shared/byok/precision-source-admission.js'); } catch (e) { console.warn('[SS ERP] precision source admission load error:', e); }
-try { importScripts('../shared/byok/precision-frame-registration.js'); } catch (e) { console.warn('[SS ERP] precision frame registry load error:', e); }
-try { importScripts('../shared/byok/workbench-launch-client.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench launch client load error:', e); }
-try { importScripts('../shared/byok/workbench-launch-session.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench session load error:', e); }
-try { importScripts('../shared/donor-workbench/prompt-handoff.js'); } catch (e) { console.warn('[SS ERP] donor prompt handoff load error:', e); }
-try { importScripts('../shared/byok/workbench-preview-channel.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench preview channel load error:', e); }
-try { importScripts('../shared/donor-workbench/product-preparation-client.js'); } catch { console.warn('[SS ERP] preparation client unavailable'); }
-try { importScripts('../shared/byok/product-analysis-contract.js', '../shared/byok/product-analysis-checkpoint.js',
-  '../shared/byok/product-analysis-client.js', '../shared/donor-workbench/preparation-runtime-handler.js'); } catch { console.warn('[SS ERP] preparation runtime unavailable'); }
-try { importScripts('../shared/donor-workbench/preparation-image-client.js'); } catch { console.warn('[SS ERP] preparation image client unavailable'); }
-try { importScripts('../shared/byok/workbench-source-media-library.js'); } catch (e) { console.warn('[SS ERP] BYOK source media library load error:', e); }
-try { importScripts('../shared/byok/workbench-runtime-handler.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench runtime handler load error:', e); }
 let precisionSourceAdmission = null;
 let precisionFrameRegistry = null;
 try { importScripts('../shared/erp-adapter/deployment-defaults.js'); } catch (e) { console.warn('[SS ERP] deployment defaults load error:', e); }
@@ -51,7 +9,6 @@ try { importScripts('../shared/erp-adapter/device-connection-state.js'); } catch
 try { importScripts('../shared/erp-adapter/device-claim-queue.js'); } catch (e) { console.warn('[SS ERP] device claim queue load error:', e); }
 try { importScripts('../shared/currency/price-currency.js'); } catch (e) { console.warn('[SS ERP] price-currency load error:', e); }
 try { importScripts('../shared/contracts/source-product-capture-v2.js'); } catch (e) { console.warn('[SS ERP] source capture V2 contract load error:', e); }
-try { importScripts('../shared/source-costing/ai-workbench-launch-context.js'); } catch (e) { console.warn('[SS ERP] source AI workbench launch context load error:', e); }
 try { importScripts('../shared/source-capture/source-capture-submit.js'); } catch (e) { console.warn('[SS ERP] source capture V2 submit helper load error:', e); }
 try { importScripts('../shared/ozon/variant-spec.js'); } catch (e) { console.warn('[SS ERP] ozon variant spec load error:', e); }
 try { importScripts('../shared/ozon/collection-policy.js'); } catch (e) { console.warn('[SS ERP] ozon collection policy load error:', e); }
@@ -349,15 +306,6 @@ try { importScripts('../shared/erp-adapter/shop-analytics-device-writer.js'); } 
 try { importScripts('../shared/erp-adapter/listing-workflow-client.js'); } catch (error) {
   console.warn('[SS ERP] listing workflow client module failed to load', error);
 }
-try { importScripts('../shared/hosted/ai-image-suite-workbench-adapter.js'); } catch (error) {
-  console.warn('[SS ERP] hosted AI image suite workbench adapter failed to load', error);
-}
-try { importScripts('../shared/hosted/ai-image-suite-candidate-preview-bridge.js'); } catch (error) {
-  console.warn('[SS ERP] hosted AI image suite preview bridge failed to load', error);
-}
-try { importScripts('../shared/hosted/ai-image-suite-workbench-client.js'); } catch (error) {
-  console.warn('[SS ERP] hosted AI image suite workbench client failed to load', error);
-}
 try { importScripts('../shared/erp-adapter/source-media-mutation-intent.js'); } catch (error) {
   console.warn('[SS ERP] source media mutation intent module failed to load', error);
 }
@@ -412,33 +360,7 @@ let byokProfileStore = null;
 let byokReadinessHandleCache = null;
 let byokReadinessClient = null;
 let byokExecutionIntentClient = null;
-let byokExecutionIntentClaimBroker = null;
 let byokDeviceTransport = null;
-let byokPermissionBroker = null;
-let byokTextToImageClient = null;
-let byokImageEditClient = null;
-let byokCapabilityClient = null;
-let byokProviderSettingsDispatcher = null;
-let byokGeneratedResultEscrow = null;
-let byokGeneratedResultVault = null;
-let byokGeneratedResultAuthorityResetQueue = Promise.resolve();
-let byokDeviceSessionCleanupDepth = 0;
-let byokGeneratedAssetIngestClient = null;
-let byokListingPublishCoordinator = null;
-let workbenchListingPublishCoordinator = null;
-let byokRuntimeAuthorityGuard = null;
-let byokWorkbenchLaunchClient = null;
-let byokWorkbenchSessionManager = null;
-let donorPromptHandoffStore = null;
-let byokWorkbenchPreviewBroker = null;
-let byokWorkbenchSourceMediaLibrary = null;
-let byokWorkbenchRuntimeDispatcher = null;
-let byokWorkbenchMediaBroker = null;
-let byokWorkbenchEditMediaStore = null;
-let byokWorkbenchEditEpochGuard = null;
-let byokWorkbenchEditController = null;
-let byokWorkbenchProviderSemaphore = null;
-let hostedAiImageSuitePreviewBridge = null;
 let sourceTranslationIntentWriteQueue = Promise.resolve();
 let sourceMediaMutationIntentStore = null;
 let sourceMediaConfirmationCoordinator = null;
@@ -447,56 +369,6 @@ const SS_ERP_LOGISTICS_RULE_SYNC_ALARM_NAME = 'ss-erp-logistics-rule-sync-v1';
 const SS_ERP_LOGISTICS_RULE_SYNC_INTERVAL_MINUTES = 30;
 const SS_ERP_LOGISTICS_CAPTURE_ALARM_NAME = 'ss-erp-logistics-capture-v1';
 const SS_ERP_LOGISTICS_CAPTURE_INTERVAL_MINUTES = 1;
-
-async function clearCachedByokGeneratedResults() {
-  if (byokWorkbenchEditController) byokWorkbenchEditController.clear();
-  if (byokWorkbenchEditMediaStore) byokWorkbenchEditMediaStore.clear();
-  if (byokWorkbenchEditEpochGuard) byokWorkbenchEditEpochGuard.rotate();
-  if (byokWorkbenchProviderSemaphore) byokWorkbenchProviderSemaphore.invalidateAll();
-  if (byokGeneratedResultVault) byokGeneratedResultVault.clear();
-  if (byokWorkbenchPreviewBroker) byokWorkbenchPreviewBroker.clear();
-
-  const reset = async () => {
-    const finalize = async () => {
-      let failure = null;
-      try {
-        const escrow = getByokGeneratedResultEscrow();
-        if (byokDeviceSessionCleanupDepth > 0) await escrow.clearAndDeleteKey();
-        else await escrow.clearAndRotateKey();
-      } catch (error) {
-        failure = error;
-      }
-      try {
-        if (byokGeneratedResultVault) byokGeneratedResultVault.clear();
-      } catch (error) {
-        if (!failure) failure = error;
-      }
-      try {
-        if (byokWorkbenchPreviewBroker) byokWorkbenchPreviewBroker.clear();
-      } catch (error) {
-        if (!failure) failure = error;
-      }
-      if (byokWorkbenchSessionManager) {
-        try {
-          await byokWorkbenchSessionManager.clearProviderState();
-        } catch (error) {
-          if (!failure) failure = error;
-        }
-      }
-      if (precisionFrameRegistry) await precisionFrameRegistry.clear();
-      if (precisionSourceAdmission) precisionSourceAdmission.clear();
-      if (failure) throw failure;
-    };
-    return finalize();
-  };
-  const pending = byokGeneratedResultAuthorityResetQueue.then(reset, reset);
-  byokGeneratedResultAuthorityResetQueue = pending.catch(function () {});
-  return pending;
-}
-
-function clearHostedAiImageSuiteRuntime() {
-  if (hostedAiImageSuitePreviewBridge) hostedAiImageSuitePreviewBridge.clear();
-}
 
 function isLogisticsDistributionFeatureEnabled() {
   const feature = globalThis.SS_ERP_LOGISTICS_DISTRIBUTION_FEATURE;
@@ -507,66 +379,6 @@ function disableLogisticsDistributionAlarms() {
   if (!chrome.alarms || typeof chrome.alarms.clear !== 'function') return;
   chrome.alarms.clear(SS_ERP_LOGISTICS_RULE_SYNC_ALARM_NAME);
   chrome.alarms.clear(SS_ERP_LOGISTICS_CAPTURE_ALARM_NAME);
-}
-
-function notifyByokDeviceSessionInvalidated(reason) {
-  const lifecycle = globalThis.SS_ERP_BYOK_DEVICE_SESSION_LIFECYCLE;
-  if (!lifecycle || !lifecycle.INVALIDATED_MESSAGE
-    || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') return;
-  try {
-    chrome.runtime.sendMessage({
-      type: lifecycle.INVALIDATED_MESSAGE,
-      reason: String(reason || 'device_session_changed'),
-    }, () => {
-      // Reading lastError prevents an expected no-listener case from being logged.
-      void chrome.runtime.lastError;
-    });
-  } catch (_error) {
-    // No extension page is required to be open during a device-session change.
-  }
-}
-
-async function clearByokDeviceSessionState(input) {
-  byokDeviceSessionCleanupDepth += 1;
-  try {
-    const reason = String(input && input.reason || 'device_session_changed').slice(0, 100);
-    const cleanups = [
-      Promise.resolve().then(function () { clearHostedAiImageSuiteRuntime(reason); }),
-      Promise.resolve().then(function () {
-        if (byokReadinessHandleCache || globalThis.SS_ERP_BYOK_READINESS_HANDLE_CACHE) {
-          getByokReadinessHandleCache().clear();
-        }
-      }).catch(function () {}),
-      Promise.resolve().then(function () {
-        if (byokWorkbenchEditController) byokWorkbenchEditController.clear();
-      }),
-      Promise.resolve().then(function () {
-        if (byokWorkbenchEditMediaStore) byokWorkbenchEditMediaStore.clear();
-      }),
-      Promise.resolve().then(function () {
-        if (byokWorkbenchEditEpochGuard) byokWorkbenchEditEpochGuard.rotate();
-      }),
-      Promise.resolve().then(function () {
-        if (byokWorkbenchProviderSemaphore) byokWorkbenchProviderSemaphore.invalidateAll();
-      }),
-      Promise.resolve().then(function () { getByokGeneratedResultVault().clear(); }),
-      Promise.resolve().then(function () {
-        if (byokWorkbenchPreviewBroker) byokWorkbenchPreviewBroker.clear();
-      }),
-      Promise.resolve().then(function () { return getByokProfileStore().disconnectDevice(); }),
-      Promise.resolve().then(function () { return getByokPermissionBroker().clearSessionConsent(); }),
-      Promise.resolve().then(function () { return getByokWorkbenchSessionManager().clearProviderState(); }),
-      Promise.resolve().then(function () { return getByokListingPublishCoordinator().clear(); }),
-      Promise.resolve().then(function () { return getWorkbenchListingPublishCoordinator().clear(); }),
-      Promise.resolve().then(function () { return getByokGeneratedResultEscrow().clearAndDeleteKey(); }),
-    ];
-    notifyByokDeviceSessionInvalidated(input && input.reason);
-    const outcomes = await Promise.allSettled(cleanups);
-    const failed = outcomes.find((outcome) => outcome.status === 'rejected');
-    if (failed) throw failed.reason;
-  } finally {
-    byokDeviceSessionCleanupDepth = Math.max(0, byokDeviceSessionCleanupDepth - 1);
-  }
 }
 
 function logisticsDistributionDisabledResult() {
@@ -593,16 +405,7 @@ function getLogisticsDeviceCredentials() {
     requestTimeoutMs: 6000,
     ...(expectedBaseUrl ? { expectedBaseUrl } : {}),
   });
-  const lifecycle = globalThis.SS_ERP_BYOK_DEVICE_SESSION_LIFECYCLE;
-  if (!lifecycle || typeof lifecycle.createLifecycle !== 'function') {
-    throw new Error('BYOK device lifecycle is unavailable');
-  }
-  logisticsDeviceCredentials = lifecycle.createLifecycle({
-    credentials,
-    sessionStorage: chrome.storage.session,
-    lockManager: globalThis.navigator && globalThis.navigator.locks,
-    clearByokState: clearByokDeviceSessionState,
-  });
+  logisticsDeviceCredentials = credentials;
   return logisticsDeviceCredentials;
 }
 
@@ -1563,31 +1366,6 @@ function getSourceListingWorkflowClient() {
   return sourceListingWorkflowClient;
 }
 
-function getByokProfileStore() {
-  if (byokProfileStore) return byokProfileStore;
-  const api = globalThis.SS_ERP_BYOK_PROFILE_STORE;
-  if (!api || typeof api.createStore !== 'function') {
-    throw new Error('BYOK Provider profile store is unavailable');
-  }
-  byokProfileStore = api.createStore({
-    localStorage: chrome.storage.local,
-    sessionStorage: chrome.storage.session,
-    now: () => new Date(),
-    onCredentialAuthorityChanged: clearCachedByokGeneratedResults,
-  });
-  return byokProfileStore;
-}
-
-function getByokReadinessHandleCache() {
-  if (byokReadinessHandleCache) return byokReadinessHandleCache;
-  const api = globalThis.SS_ERP_BYOK_READINESS_HANDLE_CACHE;
-  if (!api || typeof api.createCache !== 'function') {
-    throw new Error('BYOK readiness cache is unavailable');
-  }
-  byokReadinessHandleCache = api.createCache({ now: () => new Date() });
-  return byokReadinessHandleCache;
-}
-
 function getByokDeviceTransport() {
   if (byokDeviceTransport) return byokDeviceTransport;
   const sessionApi = globalThis.SS_ERP_SOURCE_WORKFLOW_DEVICE_SESSION;
@@ -1695,638 +1473,13 @@ function getShopAnalyticsDeviceWriter() {
   return shopAnalyticsDeviceWriter;
 }
 
-function getHostedAiImageSuitePreviewBridge() {
-  if (hostedAiImageSuitePreviewBridge) return hostedAiImageSuitePreviewBridge;
-  const api = globalThis.SS_ERP_HOSTED_AI_IMAGE_SUITE_CANDIDATE_PREVIEW_BRIDGE;
-  if (!api || typeof api.createBridge !== 'function') {
-    throw new Error('Hosted AI image suite preview bridge is unavailable');
-  }
-  const transport = getByokDeviceTransport();
-  const previewPath =
-    '/api/extension-device/source-workbench/ai-image-suite/candidate-preview';
-  hostedAiImageSuitePreviewBridge = api.createBridge({
-    async issuePreview(input) {
-      const result = await transport.post(
-        previewPath,
-        { binding: input.binding },
-        { requiredScope: 'listing:review' },
-      );
-      if (!result || result.state !== 'response'
-        || !result.body || result.body.code !== 1 || !result.body.data) {
-        throw new Error('Hosted AI image suite preview issue failed');
-      }
-      return result.body.data;
-    },
-    async consumePreview(input) {
-      const result = await transport.postRaw(
-        previewPath + '/consume',
-        { binding: input.binding, token: input.token },
-        { requiredScope: 'listing:review', signal: input.signal },
-      );
-      if (!result || result.state !== 'raw_response' || !result.response) {
-        throw new Error('Hosted AI image suite preview consume failed');
-      }
-      return result.response;
-    },
-    BroadcastChannel: globalThis.BroadcastChannel,
-    Blob: globalThis.Blob,
-    AbortController: globalThis.AbortController,
-    crypto: globalThis.crypto,
-    now: () => new Date(),
-  });
-  return hostedAiImageSuitePreviewBridge;
-}
-
-function createHostedAiImageSuiteWorkbenchClient() {
-  const clientApi = globalThis.SS_ERP_HOSTED_AI_IMAGE_SUITE_WORKBENCH_CLIENT;
-  const adapterApi = globalThis.SS_ERP_HOSTED_AI_IMAGE_SUITE_WORKBENCH_ADAPTER;
-  const listingApi = globalThis.SS_ERP_LISTING_WORKFLOW_CLIENT;
-  if (!clientApi || typeof clientApi.createClient !== 'function'
-    || !adapterApi || typeof adapterApi.createAdapter !== 'function'
-    || !listingApi || typeof listingApi.createAiImageSuiteIntentWitness !== 'function') {
-    throw new Error('Hosted AI image suite workbench client is unavailable');
-  }
-  return clientApi.createClient({
-    transport: getByokDeviceTransport(),
-    listingClient: getSourceListingWorkflowClient(),
-    adapter: adapterApi.createAdapter({ intentContract: listingApi }),
-    previewBridge: getHostedAiImageSuitePreviewBridge(),
-  });
-}
-
-function getByokReadinessClient() {
-  if (byokReadinessClient) return byokReadinessClient;
-  const api = globalThis.SS_ERP_BYOK_READINESS_CLIENT;
-  if (!api || typeof api.createClient !== 'function') {
-    throw new Error('BYOK readiness client is unavailable');
-  }
-  byokReadinessClient = api.createClient({
-    transport: getByokDeviceTransport(),
-    profileStore: getByokProfileStore(),
-    handleCache: getByokReadinessHandleCache(),
-  });
-  return byokReadinessClient;
-}
-
-function getByokExecutionIntentClient() {
-  if (byokExecutionIntentClient) return byokExecutionIntentClient;
-  const api = globalThis.SS_ERP_BYOK_EXECUTION_INTENT_CLIENT;
-  if (!api || typeof api.createClient !== 'function') {
-    throw new Error('BYOK execution intent client is unavailable');
-  }
-  byokExecutionIntentClient = api.createClient({ transport: getByokDeviceTransport() });
-  return byokExecutionIntentClient;
-}
-
-function getByokExecutionIntentClaimBroker() {
-  if (byokExecutionIntentClaimBroker) return byokExecutionIntentClaimBroker;
-  const api = globalThis.SS_ERP_BYOK_EXECUTION_INTENT_CLAIM_BROKER;
-  if (!api || typeof api.createBroker !== 'function') {
-    throw new Error('BYOK execution intent claim broker is unavailable');
-  }
-  byokExecutionIntentClaimBroker = api.createBroker({
-    fallback: getByokExecutionIntentClient(),
-  });
-  return byokExecutionIntentClaimBroker;
-}
-
-function getByokPermissionBroker() {
-  if (byokPermissionBroker) return byokPermissionBroker;
-  const api = globalThis.SS_ERP_BYOK_PERMISSION_BROKER;
-  if (!api || typeof api.createBroker !== 'function') {
-    throw new Error('BYOK permission broker is unavailable');
-  }
-  byokPermissionBroker = api.createBroker({
-    permissions: chrome.permissions,
-    sessionStorage: chrome.storage.session,
-    consentAuthority: 'BACKGROUND',
-    onConsentRevoked: clearCachedByokGeneratedResults,
-  });
-  return byokPermissionBroker;
-}
-
-function getByokTextToImageClient() {
-  if (byokTextToImageClient) return byokTextToImageClient;
-  const api = globalThis.SS_ERP_BYOK_TEXT_TO_IMAGE_CLIENT;
-  if (!api || typeof api.createClient !== 'function') {
-    throw new Error('BYOK text-to-image client is unavailable');
-  }
-  byokTextToImageClient = api.createClient({
-    profileStore: getByokProfileStore(),
-    permissionBroker: getByokPermissionBroker(),
-    fetchImpl: globalThis.fetch.bind(globalThis),
-    authorizeResultOrigin: async () => false,
-    crypto: globalThis.crypto,
-    now: () => new Date(),
-    executionIntentClient: getByokExecutionIntentClaimBroker(),
-    stageResult: stageByokGeneratedResult,
-  });
-  return byokTextToImageClient;
-}
-
-function getByokImageEditClient() {
-  if (byokImageEditClient) return byokImageEditClient;
-  const clientApi = globalThis.SS_ERP_BYOK_IMAGE_EDIT_CLIENT;
-  const inspectorApi = globalThis.SS_ERP_BYOK_IMAGE_INPUT_INSPECTOR;
-  const maskApi = globalThis.SS_ERP_BYOK_IMAGE_MASK_TRANSFORM;
-  const adapterApi = globalThis.SS_ERP_BYOK_IMAGE_EDIT_ADAPTERS;
-  const probeApi = globalThis.SS_ERP_BYOK_IMAGE_EDIT_PROBE_MEDIA;
-  if (!clientApi || typeof clientApi.createClient !== 'function'
-    || !inspectorApi || typeof inspectorApi.inspectImageBlob !== 'function'
-    || !maskApi || typeof maskApi.createTransformer !== 'function'
-    || !adapterApi || !adapterApi.OPENAI_MULTIPART_SYNC
-    || !probeApi || typeof probeApi.createFactory !== 'function'
-    || typeof globalThis.createImageBitmap !== 'function'
-    || typeof globalThis.OffscreenCanvas !== 'function') {
-    throw new Error('BYOK image edit client is unavailable');
-  }
-  const maskTransformer = maskApi.createTransformer({
-    createImageBitmap: (blob) => globalThis.createImageBitmap(blob),
-    OffscreenCanvas: globalThis.OffscreenCanvas,
-  });
-  const probeMediaFactory = probeApi.createFactory({
-    OffscreenCanvas: globalThis.OffscreenCanvas,
-  });
-  byokImageEditClient = clientApi.createClient({
-    profileStore: getByokProfileStore(),
-    permissionBroker: getByokPermissionBroker(),
-    imageInputInspector: inspectorApi,
-    maskTransformer,
-    probeMediaFactory,
-    adapter: adapterApi.OPENAI_MULTIPART_SYNC,
-    fetchImpl: globalThis.fetch.bind(globalThis),
-    authorizeResultOrigin: async () => false,
-    decodeImage: (blob) => globalThis.createImageBitmap(blob),
-    crypto: globalThis.crypto,
-    now: () => new Date(),
-    executionIntentClient: getByokExecutionIntentClaimBroker(),
-    stageResult: stageByokGeneratedResult,
-  });
-  return byokImageEditClient;
-}
-
-function getByokCapabilityClient() {
-  if (byokCapabilityClient) return byokCapabilityClient;
-  byokCapabilityClient = Object.freeze({
-    probe(input) {
-      if (input && input.operation === 'TEXT_TO_IMAGE') {
-        const { operation: _operation, ...textToImageInput } = input;
-        return getByokTextToImageClient().probe(textToImageInput);
-      }
-      return getByokImageEditClient().probe(input);
-    },
-  });
-  return byokCapabilityClient;
-}
-
-function getByokProviderSettingsDispatcher() {
-  if (byokProviderSettingsDispatcher) return byokProviderSettingsDispatcher;
-  const api = globalThis.SS_ERP_BYOK_PROVIDER_SETTINGS_HANDLER;
-  const authorization = globalThis.SS_ERP_RUNTIME_MESSAGE_AUTHORIZATION;
-  const profileSchema = globalThis.SS_ERP_BYOK_PROFILE_SCHEMA;
-  if (!api || typeof api.createDispatcher !== 'function'
-    || !authorization || !authorization.MESSAGE_TYPES
-    || !profileSchema) {
-    throw new Error('BYOK Provider settings dispatcher is unavailable');
-  }
-  byokProviderSettingsDispatcher = api.createDispatcher({
-    messageTypes: authorization.MESSAGE_TYPES.PROVIDER_SETTINGS,
-    profileSchema,
-    profileStore: getByokProfileStore(),
-    permissionBroker: getByokPermissionBroker(),
-    readinessClient: getByokReadinessClient(),
-    capabilityClient: getByokCapabilityClient(),
-    preparePermissionReadiness: (verification) => {
-      const bridge = getByokReadinessHandleCache().createPermissionBridge(verification);
-      bridge.consume(
-        verification.handleId,
-        verification.binding,
-        verification.binding.providerOrigin,
-      );
-      return {
-        readinessHandle: verification.handleId,
-        readinessBinding: verification.binding,
-        expiresAt: verification.expiresAt,
-      };
-    },
-    readDeviceStatus: () => readExtensionDeviceStatusAfterClaims(true),
-    listShops: () => readExtensionDeviceOzonShops(),
-  });
-  return byokProviderSettingsDispatcher;
-}
-
-function getByokGeneratedResultVault() {
-  if (byokGeneratedResultVault) return byokGeneratedResultVault;
-  const api = globalThis.SS_ERP_BYOK_GENERATED_RESULT_VAULT;
-  if (!api || typeof api.createVault !== 'function') {
-    throw new Error('BYOK generated result vault is unavailable');
-  }
-  byokGeneratedResultVault = api.createVault({
-    now: () => new Date(),
-    onDiscardedResult: (resultId) => {
-      void getByokGeneratedResultEscrow().delete(resultId).catch(function () {});
-      try { byokGeneratedAssetIngestClient?.discardResult(resultId); } catch (_error) {}
-      try { byokWorkbenchPreviewBroker?.releaseResult(resultId); } catch (_error) {}
-    },
-  });
-  return byokGeneratedResultVault;
-}
-
-function getByokGeneratedResultEscrow() {
-  if (byokGeneratedResultEscrow) return byokGeneratedResultEscrow;
-  const api = globalThis.SS_ERP_BYOK_GENERATED_RESULT_VAULT_PERSISTENCE;
-  if (!api || typeof api.createStore !== 'function'
-    || typeof api.createIndexedDbRepository !== 'function') {
-    throw new Error('BYOK generated result escrow is unavailable');
-  }
-  const repository = api.createIndexedDbRepository({ indexedDB: globalThis.indexedDB });
-  byokGeneratedResultEscrow = api.createStore({
-    repository,
-    sessionStorage: chrome.storage.session,
-    crypto: globalThis.crypto,
-    randomValues: (bytes) => globalThis.crypto.getRandomValues(bytes),
-    now: () => Date.now(),
-  });
-  return byokGeneratedResultEscrow;
-}
-
-async function stageByokGeneratedResult(result, binding) {
-  const authority = await getByokRuntimeAuthorityGuard().capture(binding);
-  return getByokGeneratedResultEscrow().stage(
-    result,
-    binding,
-    authority.lifecycleAuthority,
-  );
-}
-
-function getByokRuntimeAuthorityGuard() {
-  if (byokRuntimeAuthorityGuard) return byokRuntimeAuthorityGuard;
-  const api = globalThis.SS_ERP_BYOK_RUNTIME_AUTHORITY;
-  if (!api || typeof api.createGuard !== 'function') {
-    throw new Error('BYOK runtime authority guard is unavailable');
-  }
-  byokRuntimeAuthorityGuard = api.createGuard({
-    credentials: getLogisticsDeviceCredentials(),
-  });
-  return byokRuntimeAuthorityGuard;
-}
-
-function getByokGeneratedAssetIngestClient() {
-  if (byokGeneratedAssetIngestClient) return byokGeneratedAssetIngestClient;
-  const api = globalThis.SS_ERP_BYOK_GENERATED_ASSET_INGEST_CLIENT;
-  if (!api || typeof api.createClient !== 'function') {
-    throw new Error('BYOK generated asset ingest client is unavailable');
-  }
-  byokGeneratedAssetIngestClient = api.createClient({
-    transport: getByokDeviceTransport(),
-    vault: getByokGeneratedResultVault(),
-    isAuthorityCurrent: (authority) => (
-      getLogisticsDeviceCredentials().isAuthorityCurrent(authority)
-    ),
-  });
-  return byokGeneratedAssetIngestClient;
-}
-
-function getByokListingPublishCoordinator() {
-  if (byokListingPublishCoordinator) return byokListingPublishCoordinator;
-  const api = globalThis.SS_ERP_BYOK_LISTING_PUBLISH_COORDINATOR;
-  if (!api || typeof api.createCoordinator !== 'function') {
-    throw new Error('BYOK listing publish coordinator is unavailable');
-  }
-  byokListingPublishCoordinator = api.createCoordinator({
-    transport: getByokDeviceTransport(),
-    store: chrome.storage.session,
-    crypto: globalThis.crypto,
-    now: () => Date.now(),
-  });
-  return byokListingPublishCoordinator;
-}
-
-function getWorkbenchListingPublishCoordinator() {
-  if (workbenchListingPublishCoordinator) return workbenchListingPublishCoordinator;
-  const api = globalThis.SS_ERP_WORKBENCH_LISTING_PUBLISH_COORDINATOR;
-  if (!api || typeof api.createCoordinator !== 'function') {
-    throw new Error('Workbench listing publish coordinator is unavailable');
-  }
-  workbenchListingPublishCoordinator = api.createCoordinator({
-    transport: getByokDeviceTransport(),
-    store: chrome.storage.session,
-    crypto: globalThis.crypto,
-    now: () => Date.now(),
-  });
-  return workbenchListingPublishCoordinator;
-}
-
-function getByokWorkbenchLaunchClient() {
-  if (byokWorkbenchLaunchClient) return byokWorkbenchLaunchClient;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_LAUNCH_CLIENT;
-  if (!api || typeof api.createClient !== 'function') {
-    throw new Error('BYOK workbench launch client is unavailable');
-  }
-  byokWorkbenchLaunchClient = api.createClient({ transport: getByokDeviceTransport() });
-  return byokWorkbenchLaunchClient;
-}
-
-function getByokWorkbenchSessionManager() {
-  if (byokWorkbenchSessionManager) return byokWorkbenchSessionManager;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_LAUNCH_SESSION;
-  if (!api || typeof api.createManager !== 'function') {
-    throw new Error('BYOK workbench session manager is unavailable');
-  }
-  byokWorkbenchSessionManager = api.createManager({
-    sessionStorage: chrome.storage.session,
-    tabs: chrome.tabs,
-    runtime: chrome.runtime,
-    now: () => Date.now(),
-    verifyErpSourceAuthority: async (authority) => {
-      await assertErpSourceDeviceAuthority(authority);
-      return true;
-    },
-    resolveEmbeddedFrame: (sender) => getPrecisionFrameRegistry().claimFrame(sender, { mediaRequired: false }),
-    onDiscardedResult: (resultId) => {
-      try { byokGeneratedResultVault?.release(resultId); } catch (_error) {}
-      try { byokGeneratedAssetIngestClient?.discardResult(resultId); } catch (_error) {}
-      try { byokWorkbenchPreviewBroker?.releaseResult(resultId); } catch (_error) {}
-    },
-  });
-  return byokWorkbenchSessionManager;
-}
-
-function getDonorPromptHandoffStore() {
-  if (donorPromptHandoffStore) return donorPromptHandoffStore;
-  const api = globalThis.SS_ERP_DONOR_PROMPT_HANDOFF;
-  if (!api || typeof api.createStore !== 'function') {
-    throw new Error('Donor prompt handoff is unavailable');
-  }
-  donorPromptHandoffStore = api.createStore({
-    storage: chrome.storage.session,
-    now: () => Date.now(),
-  });
-  return donorPromptHandoffStore;
-}
-
-function getByokWorkbenchPreviewBroker() {
-  if (byokWorkbenchPreviewBroker) return byokWorkbenchPreviewBroker;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_PREVIEW_CHANNEL;
-  if (!api || typeof api.createBroker !== 'function') {
-    throw new Error('BYOK workbench preview channel is unavailable');
-  }
-  byokWorkbenchPreviewBroker = api.createBroker({
-    BroadcastChannel: globalThis.BroadcastChannel,
-    crypto: globalThis.crypto,
-    now: () => new Date(),
-  });
-  return byokWorkbenchPreviewBroker;
-}
-
-function getByokWorkbenchSourceMediaLibrary() {
-  if (byokWorkbenchSourceMediaLibrary) return byokWorkbenchSourceMediaLibrary;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_SOURCE_MEDIA_LIBRARY;
-  if (!api || typeof api.createLibrary !== 'function') {
-    throw new Error('BYOK source media library is unavailable');
-  }
-  byokWorkbenchSourceMediaLibrary = api.createLibrary({
-    listingClient: getSourceListingWorkflowClient(),
-    transport: getByokDeviceTransport(),
-    previewBroker: getByokWorkbenchPreviewBroker(),
-    crypto: globalThis.crypto,
-    Blob: globalThis.Blob,
-  });
-  return byokWorkbenchSourceMediaLibrary;
-}
-
-let productAnalysisClient = null;
-let preparationCheckpoint = null;
-let preparationRuntimeHandler = null;
-async function assertProductPreparationBinding({ binding, owner, skuKey, readiness, allowPrevious = false }) {
-  const device = await readExtensionDeviceStatus(true);
-  if (device.state !== 'paired' || device.ownerUserId !== owner.ownerUserId || device.sessionId !== owner.deviceSessionId
-    || !['listing:review', 'listing:write'].every(scope => device.scopes.includes(scope))) throw new Error('Preparation device authority changed');
-  const currentSender = { id: chrome.runtime.id, url: chrome.runtime.getURL('pages/precision-workbench.html'),
-    origin: 'chrome-extension://' + chrome.runtime.id, tab: { id: owner.tabId }, frameId: owner.frameId, documentId: owner.documentId };
-  const claim = await getPrecisionFrameRegistry().claimFrame(currentSender, { mediaRequired: false });
-  if (claim.source.ownerUserId !== owner.ownerUserId || claim.source.deviceSessionId !== owner.deviceSessionId
-    || claim.source.sourcePlatform !== owner.sourcePlatform || claim.source.sourceProductId !== owner.sourceProductId) throw new Error('Preparation source authority changed');
-  const handoff = await readPersistedSourceWorkflowHandoff(owner.sourcePlatform, owner.sourceProductId);
-  if (!handoff || handoff.snapshotId !== binding.snapshotId || handoff.supplyGoodsId !== binding.supplyGoodsId) throw new Error('Preparation snapshot changed');
-  const listingClient = getSourceListingWorkflowClient();
-  const status = await listingClient.getStatus({ snapshotId: binding.snapshotId, supplyGoodsId: binding.supplyGoodsId });
-  const listing = currentSourceListingContext(status, binding.listingWorkflowId);
-  if (!listing || listing.shopId !== binding.shopId) throw new Error('Preparation listing changed');
-  const currentBinding = { ...binding, draftRevision: listing.revision, draftVersion: listing.draftVersion };
-  const editor = await listingClient.readDraftEditor(currentBinding);
-  if (editor?.state !== 'ready' || editor.editor.binding.listingWorkflowId !== binding.listingWorkflowId
-    || editor.editor.binding.shopId !== binding.shopId
-    || (!allowPrevious && (editor.editor.binding.draftRevision !== binding.draftRevision || editor.editor.binding.draftVersion !== binding.draftVersion))
-    || allowPrevious && (editor.editor.binding.draftRevision < binding.draftRevision || editor.editor.binding.draftVersion < binding.draftVersion)
-    || skuKey && ![...editor.editor.selectedSkuKeys, ...(editor.editor.offerRows?.rows || []).map(row => row.rowKey)].includes(skuKey)) throw new Error('Preparation draft changed');
-  if (readiness) {
-    const response = await getByokDeviceTransport().post('/api/extension-device/byok/product-analysis-readiness', {
-      binding, providerOrigin: readiness.context.providerOrigin, model: readiness.context.model,
-    }, { requiredScope: 'media:execute' });
-    if (response?.body?.code !== 1 || !response.body.data?.analysis?.ready || response.body.data.policyRevision !== readiness.policyRevision) throw new Error('Preparation policy changed');
-  }
-  return editor.editor;
-}
-function getProductAnalysisClient() {
-  if (productAnalysisClient) return productAnalysisClient;
-  productAnalysisClient = globalThis.SS_ERP_BYOK_PRODUCT_ANALYSIS_CLIENT.createClient({
-    profileStore: getByokProfileStore(), permissionBroker: getByokPermissionBroker(),
-    providerSemaphore: getByokWorkbenchProviderSemaphore(), sessionStorage: chrome.storage.session,
-    crypto: globalThis.crypto, fetchImpl: globalThis.fetch.bind(globalThis),
-    assertCurrent: input => assertProductPreparationBinding({ ...input, allowPrevious: !input.skuKey && !input.readiness }),
-    sourceLibrary: { readForBackground: async ({ binding, skuKey, owner, categoryRevision, providerContext }, key, purpose) => {
-      await assertProductPreparationBinding({ binding, owner, skuKey });
-      return globalThis.SS_ERP_PREPARATION_IMAGE_CLIENT.createClient({ transport: getByokDeviceTransport() })
-        .readForBackground({ binding, skuKey, categoryRevision, providerContext }, key, purpose);
-    } },
-    getPreparationContext: async (input) => (await getSourceListingWorkflowClient().readProductPreparationContext(input)).context,
-    getReadiness: async (input) => {
-      const response = await getByokDeviceTransport().post('/api/extension-device/byok/product-analysis-readiness', {
-        binding: input.binding, providerOrigin: input.providerOrigin, model: input.model,
-      }, { requiredScope: 'media:execute' });
-      if (response?.state !== 'response' || response.body?.code !== 1) throw new Error('Analysis policy unavailable');
-      return response.body.data;
-    },
-    persistCandidate: async input => (await getSourceListingWorkflowClient().ingestProductPreparationCandidate(input)).analysis,
-    readCandidate: async input => (await getSourceListingWorkflowClient().readProductPreparation(input)).analysis,
-  });
-  return productAnalysisClient;
-}
-function getPreparationCheckpoint() {
-  preparationCheckpoint ||= globalThis.SS_ERP_BYOK_PRODUCT_ANALYSIS_CHECKPOINT.createStore({ sessionStorage: chrome.storage.session });
-  return preparationCheckpoint;
-}
-function getPreparationRuntimeHandler() {
-  preparationRuntimeHandler ||= globalThis.SS_ERP_PREPARATION_RUNTIME_HANDLER.createHandler({
-    runtimeId: chrome.runtime.id, claimFrame: sender => getPrecisionFrameRegistry().claimFrame(sender, { mediaRequired: false }),
-    assertBinding: assertProductPreparationBinding, getClient: getProductAnalysisClient, getCheckpoint: getPreparationCheckpoint,
-    getPermissionBroker: getByokPermissionBroker, getProfileStore: getByokProfileStore,
-  });
-  return preparationRuntimeHandler;
-}
-
-function getByokWorkbenchMediaBroker() {
-  if (byokWorkbenchMediaBroker) return byokWorkbenchMediaBroker;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_MEDIA_CHANNEL;
-  const inspector = globalThis.SS_ERP_BYOK_IMAGE_INPUT_INSPECTOR;
-  if (!api || typeof api.createBroker !== 'function'
-    || !inspector || typeof inspector.inspectImageBlob !== 'function'
-    || typeof globalThis.createImageBitmap !== 'function') {
-    throw new Error('BYOK workbench media channel is unavailable');
-  }
-  byokWorkbenchMediaBroker = api.createBroker({
-    BroadcastChannel: globalThis.BroadcastChannel,
-    imageInspector: inspector,
-    decodeImage: (blob) => globalThis.createImageBitmap(blob),
-    crypto: globalThis.crypto,
-    now: () => new Date(),
-  });
-  return byokWorkbenchMediaBroker;
-}
-
-function getByokWorkbenchEditMediaStore() {
-  if (byokWorkbenchEditMediaStore) return byokWorkbenchEditMediaStore;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_EDIT_MEDIA_STORE;
-  if (!api || typeof api.createStore !== 'function') {
-    throw new Error('BYOK workbench edit media store is unavailable');
-  }
-  byokWorkbenchEditMediaStore = api.createStore({
-    broker: getByokWorkbenchMediaBroker(),
-  });
-  return byokWorkbenchEditMediaStore;
-}
-
-function getByokWorkbenchEditController() {
-  if (byokWorkbenchEditController) return byokWorkbenchEditController;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_EDIT_CONTROLLER;
-  const engine = globalThis.SS_ERP_BYOK_MEDIA_JOB_ENGINE;
-  if (!api || typeof api.createController !== 'function'
-    || !engine || typeof engine.createEngine !== 'function') {
-    throw new Error('BYOK workbench edit controller is unavailable');
-  }
-  byokWorkbenchEditController = api.createController({
-    mediaJobEngine: engine,
-    readinessClient: getByokReadinessClient(),
-    imageEditClient: getByokImageEditClient(),
-    generatedResultVault: getByokGeneratedResultVault(),
-    authorityGuard: getByokRuntimeAuthorityGuard(),
-    mediaStore: getByokWorkbenchEditMediaStore(),
-    providerSemaphore: getByokWorkbenchProviderSemaphore(),
-    crypto: globalThis.crypto,
-    now: () => new Date(),
-  });
-  return byokWorkbenchEditController;
-}
-
-function getByokWorkbenchProviderSemaphore() {
-  if (byokWorkbenchProviderSemaphore) return byokWorkbenchProviderSemaphore;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_PROVIDER_SEMAPHORE;
-  if (!api || typeof api.createSemaphore !== 'function') {
-    throw new Error('BYOK workbench Provider semaphore is unavailable');
-  }
-  byokWorkbenchProviderSemaphore = api.createSemaphore({ now: () => new Date() });
-  return byokWorkbenchProviderSemaphore;
-}
-
-function getByokWorkbenchEditEpochGuard() {
-  if (byokWorkbenchEditEpochGuard) return byokWorkbenchEditEpochGuard;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_EDIT_EPOCH_GUARD;
-  if (!api || typeof api.createGuard !== 'function') {
-    throw new Error('BYOK workbench edit epoch guard is unavailable');
-  }
-  byokWorkbenchEditEpochGuard = api.createGuard({
-    sessionStorage: chrome.storage.session,
-    randomValues: (bytes) => globalThis.crypto.getRandomValues(bytes),
-    now: () => Date.now(),
-  });
-  return byokWorkbenchEditEpochGuard;
-}
-
-function getByokWorkbenchRuntimeDispatcher() {
-  if (byokWorkbenchRuntimeDispatcher) return byokWorkbenchRuntimeDispatcher;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_RUNTIME_HANDLER;
-  const authorization = globalThis.SS_ERP_RUNTIME_MESSAGE_AUTHORIZATION;
-  if (!api || typeof api.createDispatcher !== 'function'
-    || !authorization || !authorization.MESSAGE_TYPES?.WORKBENCH) {
-    throw new Error('BYOK workbench runtime dispatcher is unavailable');
-  }
-  byokWorkbenchRuntimeDispatcher = api.createDispatcher({
-    messageTypes: authorization.MESSAGE_TYPES.WORKBENCH,
-    sessionManager: getByokWorkbenchSessionManager(),
-    precisionFrameRegistry: getPrecisionFrameRegistry(),
-    launchClient: getByokWorkbenchLaunchClient(),
-    assertSourceCurrent: assertSourceAiWorkbenchPageCurrent,
-    profileStore: getByokProfileStore(),
-    permissionBroker: getByokPermissionBroker(),
-    readinessClient: getByokReadinessClient(),
-    providerClient: getByokTextToImageClient(),
-    ingestClient: getByokGeneratedAssetIngestClient(),
-    publishCoordinator: getByokListingPublishCoordinator(),
-    workbenchPublishCoordinator: getWorkbenchListingPublishCoordinator(),
-    vault: getByokGeneratedResultVault(),
-    authorityGuard: getByokRuntimeAuthorityGuard(),
-    previewBroker: getByokWorkbenchPreviewBroker(),
-    sourceMediaLibrary: getByokWorkbenchSourceMediaLibrary(),
-    editController: getByokWorkbenchEditController(),
-    editMediaStore: getByokWorkbenchEditMediaStore(),
-    editEpochGuard: getByokWorkbenchEditEpochGuard(),
-    providerSemaphore: getByokWorkbenchProviderSemaphore(),
-    promptHandoff: getDonorPromptHandoffStore(),
-    now: () => new Date(),
-  });
-  return byokWorkbenchRuntimeDispatcher;
-}
-
 function installByokReadinessRuntime() {
   const authorization = globalThis.SS_ERP_RUNTIME_MESSAGE_AUTHORIZATION;
   if (!authorization || !authorization.MESSAGE_TYPES) return;
   const previousHandlers = globalThis.SS_ERP_BYOK_RUNTIME_MESSAGE_HANDLERS || {};
-  const availableDispatcher = (create) => {
-    try {
-      return create();
-    } catch (error) {
-      console.warn('[SS ERP] optional workbench dispatcher unavailable:', error instanceof Error ? error.name : 'Error');
-      return { handlers: {} };
-    }
-  };
-  const providerSettingsDispatcher = availableDispatcher(() => getByokProviderSettingsDispatcher());
-  const workbenchDispatcher = availableDispatcher(() => getByokWorkbenchRuntimeDispatcher());
-  const precisionHandlers = {};
-  const registerType = authorization.MESSAGE_TYPES.PRECISION_FRAME?.PUBLIC_UI_REGISTER;
-  if (registerType && globalThis.SS_ERP_BYOK_PRECISION_FRAME_REGISTRATION) {
-    precisionHandlers[registerType] = async (context) => ({
-      ok: true, data: await getPrecisionFrameRegistry().registerFrame(context.sender),
-    });
-  }
-  globalThis.SS_ERP_BYOK_RUNTIME_MESSAGE_HANDLERS = Object.freeze({
-    ...previousHandlers,
-    ...providerSettingsDispatcher.handlers,
-    ...workbenchDispatcher.handlers,
-    ...precisionHandlers,
-  });
-  globalThis.SS_ERP_BYOK_READINESS_HANDLE_VERIFIER = (input) => {
-    try {
-      return getByokReadinessHandleCache().consume(input);
-    } catch {
-      return null;
-    }
-  };
-  globalThis.SS_ERP_BYOK_RESPONSE_SECRET_VALUES = async ({ payload }) => {
-    const profileId = payload && typeof payload.profileId === 'string'
-      ? payload.profileId
-      : payload && payload.startRequest
-        && typeof payload.startRequest.profileId === 'string'
-        ? payload.startRequest.profileId
-        : '';
-    if (!profileId) return [];
-    try {
-      const apiKey = await getByokProfileStore().readSecretForBackground(profileId);
-      return apiKey ? [apiKey] : [];
-    } catch {
-      return [];
-    }
-  };
+  globalThis.SS_ERP_BYOK_RUNTIME_MESSAGE_HANDLERS = Object.freeze({ ...previousHandlers });
+  globalThis.SS_ERP_BYOK_READINESS_HANDLE_VERIFIER = () => null;
+  globalThis.SS_ERP_BYOK_RESPONSE_SECRET_VALUES = async () => [];
 }
 
 installByokReadinessRuntime();
@@ -3063,8 +2216,8 @@ function getErpSourceImageLauncher() {
       }
       return response.body.data;
     },
-    resolveWorkbench: (request) => getByokWorkbenchLaunchClient().resolve(request),
-    openWorkbench: (request) => getErpSourcePrecisionLauncher().open(request),
+    resolveWorkbench: async () => { throw new Error('旧版工作台已退役，请使用精铺上架通道'); },
+    openWorkbench: async () => { throw new Error('旧版工作台已退役，请使用精铺上架通道'); },
     openEditor: openErpSourceMediaEditor,
   });
   return erpSourceImageLauncher;
@@ -6478,7 +5631,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       handlers: globalThis.SS_ERP_BYOK_RUNTIME_MESSAGE_HANDLERS || {},
       verifyReadinessHandle: globalThis.SS_ERP_BYOK_READINESS_HANDLE_VERIFIER,
       forbiddenResponseValues: globalThis.SS_ERP_BYOK_RESPONSE_SECRET_VALUES,
-      authorizeEmbeddedFrame: (input) => getPrecisionFrameRegistry().authorizeEmbeddedFrame(input),
     })).catch(() => {
       try {
         sendResponse({
@@ -6490,10 +5642,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         // The channel may already have been closed; there is nothing else to do.
       }
     });
-    return true;
-  }
-  if (globalThis.SS_ERP_PREPARATION_RUNTIME_HANDLER?.TYPES.includes(message.type)) {
-    void getPreparationRuntimeHandler().handle(message, sender).then(sendResponse);
     return true;
   }
   // 2026-11：直连通道处理。全部在 SW 内完成，不碰 ERP 状态机。
@@ -6618,11 +5766,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return false;
     }
   }
-  if (message.type === 'ss-erp:precision-erp-launch-claim') {
-    void getErpSourcePrecisionLauncher().claim(message, sender).then(result => sendResponse({ ok: true, result }))
-      .catch(() => sendResponse({ ok: false, error: 'ERP 精铺启动授权已失效，请从原草稿重新打开' }));
-    return true;
-  }
   if (message.type === SS_ERP_OPEN_SOURCE_WORKFLOW_HANDOFF_MESSAGE) {
     Promise.resolve().then(async () => {
       if (!self.SS_ERP_CONFIG || typeof self.SS_ERP_CONFIG.getConfig !== 'function') {
@@ -6655,14 +5798,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const errorCode = /^ERP_(?:SOURCE_LAUNCH|LAUNCH)_[A-Z_]{1,80}$/.test(error?.code || '')
         ? error.code : 'ERP_SOURCE_LAUNCH_UNAVAILABLE';
       sendResponse({ ok: false, errorCode, error: '扩展启动授权不可用，请核对当前配对账号与草稿后重新打开' });
-    });
-    return true;
-  }
-  if (message.type === SS_ERP_SOURCE_AI_WORKBENCH_OPEN_MESSAGE || message.type === 'ss-erp:precision-media-open') {
-    Promise.resolve(openAuthoritativeSourceAiWorkbench(message, sender, message.type === 'ss-erp:precision-media-open')).then((result) => {
-      sendResponse({ ok: true, result });
-    }).catch((error) => {
-      sendResponse({ ok: false, error: error && error.message ? error.message : String(error) });
     });
     return true;
   }
@@ -6865,18 +6000,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }).then((result) => sendResponse({ ok: true, result })).catch((error) => sendResponse({ ok: false, error: error.message || String(error),
       outcome: error.outcome || (mutationAttempted ? 'UNKNOWN_OUTCOME' : 'NOT_SUBMITTED'), code: error.code || null,
       failureCode: error.failureCode || null, failureKind: error.failureKind || null, stage: error.stage || null }));
-    return true;
-  }
-
-  if (message.type === 'ss-erp:source-listing-workbench-publish') {
-    executeSourceWorkbenchPublish(message, sender).then((result) => sendResponse({ ok: true, result }))
-      .catch((error) => sendResponse({ ok: false, error: error.message || String(error), outcome: error.outcome || 'NOT_SUBMITTED' }));
-    return true;
-  }
-
-  if (message.type === 'ss-erp:precision-source-attestation') {
-    getPrecisionSourceAdmission().acceptAttestation(message, sender).then((accepted) => sendResponse({ ok: accepted }))
-      .catch(() => sendResponse({ ok: false }));
     return true;
   }
 
@@ -8623,22 +7746,3 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return false;
 });
 
-if (chrome.tabs?.onRemoved?.addListener) {
-  chrome.tabs.onRemoved.addListener((tabId) => {
-    Promise.allSettled([
-      Promise.resolve().then(() => byokWorkbenchRuntimeDispatcher && byokWorkbenchRuntimeDispatcher.removeTab(tabId)),
-      Promise.resolve().then(() => donorPromptHandoffStore && donorPromptHandoffStore.clearTab(tabId)),
-      Promise.resolve().then(() => precisionFrameRegistry && precisionFrameRegistry.invalidateTab(tabId)),
-      Promise.resolve().then(() => precisionSourceAdmission && precisionSourceAdmission.invalidateTab(tabId)),
-    ]).catch(() => {});
-  });
-}
-if (chrome.tabs?.onUpdated?.addListener) {
-  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-    if (changeInfo.status !== 'loading' && !changeInfo.url) return;
-    Promise.allSettled([
-      Promise.resolve().then(() => precisionFrameRegistry && precisionFrameRegistry.invalidateTab(tabId)),
-      Promise.resolve().then(() => precisionSourceAdmission && precisionSourceAdmission.invalidateTab(tabId)),
-    ]).catch(() => {});
-  });
-}

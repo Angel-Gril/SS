@@ -24,9 +24,7 @@ import { createWorkflow } from './workflow.js';
 
 const PARENT_ORIGIN = 'https://detail.1688.com';
 const PLATFORM = '1688';
-const SHOW_LEGACY_KEY = 'ss-erp:jingpu:show-legacy-workbench:v1';
 const AUTO_PUBLISH_KEY = 'ss-erp:jingpu:auto-publish:v1';
-const OPEN_LEGACY_MESSAGE = 'ss-erp:jingpu-open-legacy';
 const STATUS_TEXT = Object.freeze({
   [STAGE_STATUS.PENDING]: '待开始', [STAGE_STATUS.RUNNING]: '进行中', [STAGE_STATUS.WAITING]: '等你确认',
   [STAGE_STATUS.DONE]: '完成', [STAGE_STATUS.FAILED]: '失败', [STAGE_STATUS.SKIPPED]: '跳过',
@@ -51,7 +49,6 @@ const ui = {
   done: $('jingpu-done'), doneSummary: $('jingpu-done-summary'), doneList: $('jingpu-done-list'),
   processBtn: $('jingpu-process-btn'), processDialog: $('jingpu-process-dialog'), processClose: $('jingpu-process-close'),
   settingsBtn: $('jingpu-settings-btn'), settingsDialog: $('jingpu-settings-dialog'), settingsClose: $('jingpu-settings-close'),
-  showLegacyToggle: $('jingpu-show-legacy-toggle'), openLegacyBtn: $('jingpu-open-legacy-btn'),
   category: {
     section: $('jingpu-category'), empty: $('jingpu-category-empty'), candidates: $('jingpu-category-candidates'),
     form: $('jingpu-category-search'), query: $('jingpu-category-query'), found: $('jingpu-category-found'),
@@ -363,23 +360,6 @@ async function main() {
     return;
   }
   ui.close.addEventListener('click', () => { window.parent.postMessage({ type: 'ss-erp:jingpu-close' }, PARENT_ORIGIN); });
-  if (ui.showLegacyToggle) {
-    ui.showLegacyToggle.checked = Boolean(await localArea.get(SHOW_LEGACY_KEY));
-    ui.showLegacyToggle.addEventListener('change', () => {
-      localArea.set(SHOW_LEGACY_KEY, Boolean(ui.showLegacyToggle.checked)).catch((error) => setNotice(errorText(error)));
-    });
-  }
-  if (ui.openLegacyBtn) {
-    ui.openLegacyBtn.addEventListener('click', async () => {
-      try {
-        ui.settingsDialog.close();
-        window.parent.postMessage({ type: 'ss-erp:jingpu-close' }, PARENT_ORIGIN);
-        await askPage(OPEN_LEGACY_MESSAGE);
-      } catch (error) {
-        setNotice(errorText(error));
-      }
-    });
-  }
 
   const productId = offerIdOf((await askPage(PAGE_INFO_MESSAGE)).pageUrl);
   if (!productId) throw new Error('这个页面不是 1688 商品页');

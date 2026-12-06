@@ -115,12 +115,12 @@ function outputOf(result) {
 {
   const { tempRoot, extensionDir } = createPackageCopy();
   try {
-    unlinkSync(path.join(extensionDir, 'shared/contracts/ai-image-workbench-v1.js'));
+    unlinkSync(path.join(extensionDir, 'shared/message-security/runtime-message-policy.js'));
     const result = verify(extensionDir);
-    assert.notEqual(result.status, 0, 'the verifier must reject a package without the shared contract');
+    assert.notEqual(result.status, 0, 'the verifier must reject a package without runtime-message-policy');
     assert.match(
       outputOf(result),
-      /shared contract shared\/contracts\/ai-image-workbench-v1\.js missing/u,
+      /security module shared\/message-security\/runtime-message-policy\.js missing/u,
     );
   } finally {
     assert.ok(tempRoot.startsWith(tempPrefix));
@@ -224,7 +224,7 @@ function outputOf(result) {
     assert.notEqual(result.status, 0, 'the verifier must reject reintroduced retired standalone AI workbench files');
     assert.match(
       outputOf(result),
-      /retired standalone AI image workbench file is still present: pages\/ai-image-workbench\.html/u,
+      /retired legacy workbench file is still present: pages\/ai-image-workbench\.html/u,
     );
   } finally {
     assert.ok(tempRoot.startsWith(tempPrefix));

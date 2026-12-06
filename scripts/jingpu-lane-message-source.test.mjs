@@ -50,8 +50,8 @@ test('the lane page embedded in a product page may send every direct-* message',
   for (const type of DIRECT_TYPES) assert.equal(allowed(type, frame(LANE_URL)), true, type);
 });
 
-test('the old workbench frame keeps its direct-* access', () => {
-  for (const type of DIRECT_TYPES) assert.equal(allowed(type, frame(OLD_URL)), true, type);
+test('the retired old workbench frame no longer has direct-* access after P6b', () => {
+  for (const type of DIRECT_TYPES) assert.equal(allowed(type, frame(OLD_URL)), false, type);
 });
 
 test('the lane page may submit and query image translation tasks; the old workbench may not', () => {
@@ -89,9 +89,9 @@ test('the lane page is held to the same sender constraints as the old workbench'
   }
 });
 
-test('the lane page gets nothing beyond direct-* from the old workbench rules', () => {
+test('neither the lane page nor the retired old workbench frame gets legacy precision/analysis rules after P6b', () => {
   for (const type of ['ss-erp:precision-frame-ui-register', 'ss-erp:product-analysis-analyze', 'ss-erp:preparation-checkpoint-write']) {
     assert.equal(allowed(type, frame(LANE_URL)), false, type);
-    assert.equal(allowed(type, frame(OLD_URL)), true, type);
+    assert.equal(allowed(type, frame(OLD_URL)), false, type);
   }
 });

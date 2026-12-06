@@ -11,7 +11,7 @@
   var TAB_ID = 'ss-erp-jingpu-tab';
   var FRAME_ID = 'ss-erp-jingpu-frame';
   var CLOSE_MESSAGE = 'ss-erp:jingpu-close';
-  var SHOW_LEGACY_KEY = 'ss-erp:jingpu:show-legacy-workbench:v1';
+  var OPEN_MESSAGE = 'ss-erp:jingpu-open';
   // 和 collect.js 的同名常量一致
   var PAGE_INFO_MESSAGE = 'ss-erp:jingpu-page-info';
   var CAPTURE_MESSAGE = 'ss-erp:jingpu-capture';
@@ -23,17 +23,11 @@
   if (document.getElementById(TAB_ID)) return;
 
   var pageUrl = chrome.runtime.getURL('lanes/jingpu/workbench.html');
+  var popupUrl = new URL('/pages/popup.html', pageUrl).href;
   var pageOrigin = new URL(pageUrl).origin;
   var frame = null;
 
-  var tab = document.createElement('button');
-  tab.id = TAB_ID;
-  tab.type = 'button';
-  tab.textContent = '精铺上架';
-  tab.title = '打开精铺上架';
-  tab.setAttribute('aria-label', '打开精铺上架');
-  tab.addEventListener('click', function (event) {
-    if (!event.isTrusted) return;
+  function openFrame() {
     if (!frame) {
       frame = document.createElement('iframe');
       frame.id = FRAME_ID;
@@ -43,6 +37,17 @@
     }
     frame.hidden = false;
     tab.hidden = true;
+  }
+
+  var tab = document.createElement('button');
+  tab.id = TAB_ID;
+  tab.type = 'button';
+  tab.textContent = '精铺上架';
+  tab.title = '打开精铺上架';
+  tab.setAttribute('aria-label', '打开精铺上架');
+  tab.addEventListener('click', function (event) {
+    if (!event.isTrusted) return;
+    openFrame();
   });
 
   // 通道页面里的「关闭」：只认本页 iframe、扩展自身来源发来的关闭消息
@@ -105,9 +110,18 @@
     });
   }
 
-  // 只回应本扩展的通道页面（workbench.html）发来的消息；别的消息留给其它内容脚本
+  // 只回应本扩展的通道页面（workbench.html）或弹窗（popup.html）发来的消息；别的消息留给其它内容脚本
   chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     var type = message && message.type;
+    if (type === OPEN_MESSAGE) {
+      if (!sender || sender.id !== chrome.runtime.id || sender.url !== popupUrl) {
+        sendResponse({ ok: false, error: '只回应扩展弹窗' });
+        return false;
+      }
+      openFrame();
+      sendResponse({ ok: true, state: 'WORKBENCH_OPENED' });
+      return false;
+    }
     if (type !== PAGE_INFO_MESSAGE && type !== CAPTURE_MESSAGE) return false;
     if (!sender || sender.id !== chrome.runtime.id || sender.url !== pageUrl) {
       sendResponse({ ok: false, error: '只回应精铺上架页面' });
@@ -124,24 +138,6 @@
     });
     return true;
   });
-
-  function applyLegacyButtonVisibility(show) {
-    if (show) document.documentElement.dataset.ssErpLegacyWorkbench = '1';
-    else delete document.documentElement.dataset.ssErpLegacyWorkbench;
-  }
-
-  if (chrome.storage && chrome.storage.local) {
-    chrome.storage.local.get(SHOW_LEGACY_KEY, function (stored) {
-      applyLegacyButtonVisibility(Boolean(stored && stored[SHOW_LEGACY_KEY]));
-    });
-    if (chrome.storage.onChanged) {
-      chrome.storage.onChanged.addListener(function (changes, area) {
-        if (area === 'local' && changes[SHOW_LEGACY_KEY]) {
-          applyLegacyButtonVisibility(Boolean(changes[SHOW_LEGACY_KEY].newValue));
-        }
-      });
-    }
-  }
 
   document.documentElement.appendChild(tab);
 }());

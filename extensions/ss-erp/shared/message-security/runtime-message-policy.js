@@ -472,24 +472,18 @@
     var __trace = function (branch, result) { return result; };
     if (!KNOWN_TYPES.has(messageType)) return __trace('unknown-type', false);
     // 工作台 iframe 注册：与 product-analysis 相同的来源约束，
-    // 必须是嵌在来源商品页里的 precision-workbench.html iframe。
+    // 旧 precision-workbench 与 product-analysis 均已在 P6b 退役，统一拒绝。
     if (PRECISION_FRAME_TYPES.has(messageType)) {
-      return __trace('precision-frame', sender?.id === runtimeId && sender?.url === 'chrome-extension://' + runtimeId + '/pages/precision-workbench.html'
-        && sender?.origin === 'chrome-extension://' + runtimeId && Number.isSafeInteger(sender?.tab?.id)
-        && Number.isSafeInteger(sender?.frameId) && sender.frameId > 0 && typeof sender?.documentId === 'string' && Boolean(sender.documentId));
+      return __trace('precision-frame', false);
     }
     if (messageType.startsWith('ss-erp:product-analysis-') || messageType.startsWith('ss-erp:preparation-checkpoint-')) {
-      return __trace('product-analysis', sender?.id === runtimeId && sender?.url === 'chrome-extension://' + runtimeId + '/pages/precision-workbench.html'
-        && sender?.origin === 'chrome-extension://' + runtimeId && Number.isSafeInteger(sender?.tab?.id)
-        && Number.isSafeInteger(sender?.frameId) && sender.frameId > 0 && typeof sender?.documentId === 'string' && Boolean(sender.documentId));
+      return __trace('product-analysis', false);
     }
-    // 直连通道（Ozon / 生图 / 上架）只允许从工作台 iframe 发起，
-    // 与 product-analysis 同一套来源约束：必须嵌在来源商品页里、frameId > 0。
-    // 精铺上架通道页面（lanes/jingpu/workbench.html）只放行这一组，约束相同。
+    // 直连通道（Ozon / 生图 / 上架 / 翻译 / 转存 / 同步）只允许精铺通道页面（lanes/jingpu/workbench.html）
+    // 嵌在来源商品页 iframe（frameId > 0）里发起。
     if (DIRECT_API_TYPES.has(messageType)) {
       return __trace('direct-api', sender?.id === runtimeId
-        && (sender?.url === 'chrome-extension://' + runtimeId + '/pages/precision-workbench.html'
-          || sender?.url === 'chrome-extension://' + runtimeId + '/lanes/jingpu/workbench.html')
+        && sender?.url === 'chrome-extension://' + runtimeId + '/lanes/jingpu/workbench.html'
         && sender?.origin === 'chrome-extension://' + runtimeId && Number.isSafeInteger(sender?.tab?.id)
         && Number.isSafeInteger(sender?.frameId) && sender.frameId > 0 && typeof sender?.documentId === 'string' && Boolean(sender.documentId));
     }

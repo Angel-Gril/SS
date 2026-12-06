@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 const files = {
   popup: 'extensions/ss-erp/pages/popup.html',
   settings: 'extensions/ss-erp/pages/settings.css',
-  provider: 'extensions/ss-erp/pages/ai-provider-settings.css',
   product: 'extensions/ss-erp/content/collect-content-script.js',
   list: 'extensions/ss-erp/content/ozon-list-overlay.js',
   calculator: 'extensions/ss-erp/content/ozon-panel.css',

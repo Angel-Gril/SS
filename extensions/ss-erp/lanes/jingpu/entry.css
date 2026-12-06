@@ -1,5 +1,4 @@
-/* 精铺上架通道的来源页入口（P5 切换）：1688 商品页默认只显示本悬浮标签，旧「工作台」按钮退进「设置 → 高级」。
-   颜色、圆角、阴影、字体只取 shared/ui/tokens.css。 */
+/* 精铺上架通道的来源页入口：1688 商品页右下角悬浮标签。颜色、圆角、阴影、字体只取 shared/ui/tokens.css。 */
 #ss-erp-jingpu-tab {
   all: initial;
   position: fixed;
@@ -17,11 +16,6 @@
   font: 700 12.5px/44px var(--ss-font);
   text-align: center;
   cursor: pointer;
-}
-
-/* P5：在 1688 商品页默认隐藏旧版「工作台」悬浮按钮，只有在设置 → 高级开启或临时打开旧版时才显示 */
-html:not([data-ss-erp-legacy-workbench="1"]) #ss-erp-donor-workbench-trigger {
-  display: none !important;
 }
 
 #ss-erp-jingpu-tab:hover {

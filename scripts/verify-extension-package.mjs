@@ -630,15 +630,14 @@ const requiredAdapters = [
 const requiredSecurityModules = [
   'shared/message-security/runtime-message-policy.js',
   'shared/message-security/runtime-message-authorization.js',
+];
+
+const requiredMediaEditorByokHelpers = [
   'shared/byok/profile-schema.js',
-  'shared/byok/profile-store.js',
+  'shared/byok/image-input-inspector.js',
 ];
 
-const requiredSharedContracts = [
-  'shared/contracts/ai-image-workbench-v1.js',
-];
-
-const retiredStandaloneAiWorkbenchFiles = [
+const retiredLegacyWorkbenchFiles = [
   'pages/ai-image-workbench.html',
   'pages/ai-image-workbench-launch.html',
   'pages/ai-image-workbench.css',
@@ -648,6 +647,19 @@ const retiredStandaloneAiWorkbenchFiles = [
   'pages/ai-image-workbench-batch.js',
   'pages/ai-image-workbench-hosted.js',
   'pages/ai-image-workbench-publish.js',
+  'pages/precision-workbench.html',
+  'pages/precision-workbench.js',
+  'pages/precision-workbench.css',
+  'pages/ai-provider-settings.html',
+  'pages/ai-provider-settings.js',
+  'pages/ai-provider-settings.css',
+  'content/donor-workbench-bridge.js',
+  'content/donor-workbench-bridge.css',
+  'pages/donor/direct-lane-panel.js',
+  'shared/byok/device-session-lifecycle.js',
+  'shared/byok/profile-store.js',
+  'shared/byok/workbench-runtime-handler.js',
+  'shared/byok/precision-frame-registration.js',
   'shared/byok/execution-batch-client.js',
   'shared/byok/generated-asset-batch-ingest-client.js',
   'shared/byok/workbench-batch-client.js',
@@ -657,114 +669,30 @@ const retiredStandaloneAiWorkbenchFiles = [
   'shared/byok/workbench-batch-registry.js',
   'shared/byok/workbench-batch-runtime-handler.js',
   'shared/byok/workbench-workspace-state.js',
+  'shared/hosted/ai-image-suite-workbench-adapter.js',
+  'shared/hosted/ai-image-suite-candidate-preview-bridge.js',
+  'shared/hosted/ai-image-suite-workbench-client.js',
   'shared/hosted/ai-image-suite-workbench-runtime-client.js',
   'shared/hosted/ai-image-suite-candidate-preview-consumer.js',
   'shared/hosted/ai-image-suite-workspace-projection.js',
   'shared/hosted/ai-image-suite-workbench-client-registry.js',
   'shared/hosted/ai-image-suite-workbench-runtime-dispatcher.js',
-];
-
-const requiredByokModules = [
-  'shared/byok/device-session-lifecycle.js',
-  'shared/byok/permission-broker.js',
-  'shared/byok/permission-readiness-bridge.js',
-  'shared/byok/provider-settings-client.js',
-  'shared/byok/provider-settings-handler.js',
-  'shared/byok/execution-intent-client.js',
-  'shared/byok/execution-intent-claim-broker.js',
-  'shared/byok/image-input-inspector.js',
-  'shared/byok/image-mask-transform.js',
-  'shared/byok/image-edit-adapters.js',
-  'shared/byok/image-edit-probe-media.js',
-  'shared/byok/image-edit-client.js',
-  'shared/byok/media-job-engine.js',
-  'shared/byok/prompt-plan.js',
-  'shared/byok/generated-result-vault-persistence.js',
-  'shared/byok/generated-result-vault.js',
-  'shared/byok/workbench-launch-client.js',
-  'shared/byok/workbench-launch-session.js',
-  'shared/byok/workbench-preview-channel.js',
-  'shared/byok/workbench-provider-semaphore.js',
-  'shared/byok/workbench-media-channel.js',
-  'shared/byok/workbench-edit-media-store.js',
-  'shared/byok/workbench-edit-epoch-guard.js',
-  'shared/byok/workbench-edit-controller.js',
-  'shared/byok/workbench-source-media-library.js',
-  'shared/byok/workbench-runtime-handler.js',
-  'shared/byok/precision-frame-registration.js',
-  'shared/byok/precision-source-admission.js',
-  'shared/byok/listing-publish-coordinator.js',
-  'shared/byok/workbench-client.js',
-];
-
-const requiredByokBackgroundModules = [
-  'shared/byok/device-session-lifecycle.js',
-  'shared/byok/permission-broker.js',
-  'shared/byok/provider-settings-handler.js',
-  'shared/byok/execution-intent-client.js',
-  'shared/byok/execution-intent-claim-broker.js',
-  'shared/byok/image-input-inspector.js',
-  'shared/byok/image-mask-transform.js',
-  'shared/byok/image-edit-adapters.js',
-  'shared/byok/image-edit-probe-media.js',
-  'shared/byok/image-edit-client.js',
-  'shared/byok/generated-result-vault-persistence.js',
-  'shared/byok/generated-result-vault.js',
-  'shared/byok/media-job-engine.js',
-  'shared/byok/workbench-launch-client.js',
-  'shared/byok/workbench-launch-session.js',
-  'shared/byok/workbench-preview-channel.js',
-  'shared/byok/workbench-provider-semaphore.js',
-  'shared/byok/workbench-media-channel.js',
-  'shared/byok/workbench-edit-media-store.js',
-  'shared/byok/workbench-edit-epoch-guard.js',
-  'shared/byok/workbench-edit-controller.js',
-  'shared/byok/workbench-source-media-library.js',
-  'shared/byok/workbench-runtime-handler.js',
-  'shared/byok/precision-frame-registration.js',
-  'shared/byok/precision-source-admission.js',
-  'shared/byok/listing-publish-coordinator.js',
-];
-
-const requiredHostedBackgroundModules = [
-  'shared/hosted/ai-image-suite-workbench-adapter.js',
-  'shared/hosted/ai-image-suite-candidate-preview-bridge.js',
-  'shared/hosted/ai-image-suite-workbench-client.js',
-];
-
-const requiredUnifiedPublishModules = [
+  'shared/donor-workbench/precision-workflow.js',
+  'shared/donor-workbench/workspace-contract.js',
+  'shared/erp-adapter/erp-source-precision-launch.js',
   'shared/publish/workbench-listing-publish-coordinator.js',
   'shared/publish/source-workbench-publish-controller.js',
+  'shared/contracts/ai-image-workbench-v1.js',
+  'shared/source-costing/ai-workbench-launch-context.js',
+  'shared/collectors/donor-1688-capture.js',
 ];
 
-const requiredDonorWorkbenchFiles = [
-  'pages/donor/inline-confirmation.js',
-  'shared/donor-workbench/product-preparation-client.js',
-  'shared/donor-workbench/preparation-runtime-handler.js',
-  'shared/donor-workbench/preparation-image-client.js',
-  'shared/byok/product-analysis-contract.js',
-  'shared/byok/product-analysis-checkpoint.js',
-  'shared/byok/product-analysis-client.js',
-  'shared/byok/product-analysis-page-client.js',
-  'pages/donor/preparation-analysis-session.js',
-  'pages/donor/preparation-analysis-view.js',
-  'shared/donor-workbench/workspace-contract.js',
-  'shared/donor-workbench/prompt-adapter.js',
-  'shared/donor-workbench/prompt-handoff.js',
-  'content/donor-workbench-bridge.js',
-  'content/donor-workbench-bridge.css',
-  'pages/precision-workbench.html',
-  'pages/precision-workbench.js',
-  'pages/precision-workbench.css',
-  'shared/donor-workbench/precision-workflow.js',
-  'shared/erp-adapter/erp-source-precision-launch.js',
-  'pages/donor/erp-entry.js',
-  'shared/donor-workbench/precision-byok-flow.js',
-  'shared/donor-workbench/precision-byok-edit-flow.js',
+const requiredJingpuSharedFiles = [
   'content/donor/adapter-1688.js',
-  'shared/collectors/donor-1688-capture.js',
   'shared/collectors/donor-marketplace-normalizer.js',
-  'pages/donor/ui/panel.css',
+  'shared/publish/direct-lane.js',
+  'pages/donor/ozon-category-search.js',
+  'pages/donor/ozon-categories-data.js',
   'pages/donor/ui/modules/i18n.js',
   'pages/donor/ui/modules/field-key-utils.js',
   'pages/donor/ui/modules/ozon/field-semantics.js',
@@ -775,54 +703,21 @@ const requiredDonorWorkbenchFiles = [
   'pages/donor/ui/modules/product-editor-table-behavior.js',
   'pages/donor/ui/modules/product-editor-table-shell.js',
   'pages/donor/ui/modules/sku-upload-selection.js',
-  'pages/donor/ui/presentation/controllers/ui-scale-controller.js',
-  'pages/donor/ui/presentation/views/preview-view.js',
-  'pages/donor/ui/presentation/views/sku-picker-view.js',
-  'pages/donor/byok-editor.js',
-  'pages/donor/category-picker.js',
-  'pages/donor/category-dialog.js',
-  'pages/donor/category-dialog.css',
-  'pages/donor/suite-primary-action.js',
-  'pages/donor/sku-image-workspace.js',
-  'pages/donor/image-process-poller.js',
-  'pages/donor/source-video-view.js',
-  'pages/donor/combined-image-flow.js',
-  'pages/donor/watermark-editor.js',
-  'pages/donor/video-publish-editor.js',
-  'pages/donor/hosted-reference-selection.js',
-  'pages/donor/translation-flow.js',
-  'pages/donor/copy-editor.js',
-  'pages/donor/official-attribute-editor.js',
-  'pages/donor/precision-private-runtime.js',
 ];
 
-const requiredByokPages = [
-  'pages/ai-provider-settings.html',
-  'pages/ai-provider-settings.css',
-  'pages/ai-provider-settings.js',
-];
-
-for (const retiredFile of retiredStandaloneAiWorkbenchFiles) {
+for (const retiredFile of retiredLegacyWorkbenchFiles) {
   if (existsSync(relToAbs(retiredFile))) {
-    fail(`retired standalone AI image workbench file is still present: ${retiredFile}`);
+    fail(`retired legacy workbench file is still present: ${retiredFile}`);
   } else {
-    pass(`retired standalone AI image workbench file is absent: ${retiredFile}`);
+    pass(`retired legacy workbench file is absent: ${retiredFile}`);
   }
 }
 
 for (const adapter of requiredAdapters) fileExists(adapter, `adapter ${adapter}`);
 for (const modulePath of requiredSecurityModules) fileExists(modulePath, `security module ${modulePath}`);
-for (const contractPath of requiredSharedContracts) fileExists(contractPath, `shared contract ${contractPath}`);
-for (const modulePath of requiredByokModules) fileExists(modulePath, `BYOK module ${modulePath}`);
-for (const pagePath of requiredByokPages) fileExists(pagePath, `BYOK page ${pagePath}`);
-for (const modulePath of requiredHostedBackgroundModules) {
-  fileExists(modulePath, `hosted background module ${modulePath}`);
-}
-for (const modulePath of requiredUnifiedPublishModules) {
-  fileExists(modulePath, `unified publish module ${modulePath}`);
-}
-for (const donorPath of requiredDonorWorkbenchFiles) {
-  fileExists(donorPath, `donor workbench file ${donorPath}`);
+for (const modulePath of requiredMediaEditorByokHelpers) fileExists(modulePath, `media-editor helper ${modulePath}`);
+for (const sharedPath of requiredJingpuSharedFiles) {
+  fileExists(sharedPath, `jingpu shared file ${sharedPath}`);
 }
 
 const swText = readFileSync(relToAbs(manifest.background?.service_worker || ''), 'utf8');
@@ -836,40 +731,7 @@ for (const modulePath of requiredSecurityModules) {
   if (swText.includes(relFromBackground)) pass(`service worker imports ${modulePath}`);
   else fail(`service worker does not import ${modulePath}`);
 }
-for (const modulePath of requiredByokBackgroundModules) {
-  const relFromBackground = `../${modulePath}`;
-  if (swText.includes(relFromBackground)) pass(`service worker imports ${modulePath}`);
-  else fail(`service worker does not import ${modulePath}`);
-}
-for (const modulePath of requiredHostedBackgroundModules) {
-  const relFromBackground = `../${modulePath}`;
-  if (swText.includes(relFromBackground)) pass(`service worker imports ${modulePath}`);
-  else fail(`service worker does not import ${modulePath}`);
-}
-if (swText.includes('../shared/publish/workbench-listing-publish-coordinator.js')) {
-  pass('service worker imports the unified workbench publish coordinator');
-} else {
-  fail('service worker does not import the unified workbench publish coordinator');
-}
-if (swText.includes('../shared/publish/source-workbench-publish-controller.js')) {
-  pass('service worker imports the source workbench publish adapter');
-} else {
-  fail('service worker does not import the source workbench publish adapter');
-}
-checkScriptLoadOrder(
-  parseImportScripts(manifest.background?.service_worker || ''),
-  requiredHostedBackgroundModules,
-  'ERP-hosted service worker',
-);
-if (swText.includes('../shared/donor-workbench/prompt-handoff.js')) {
-  pass('service worker imports the donor prompt handoff owner');
-} else {
-  fail('service worker does not import the donor prompt handoff owner');
-}
 
-const donorContentEntry = (manifest.content_scripts || []).find((entry) => (
-  Array.isArray(entry.js) && entry.js.includes('content/donor-workbench-bridge.js')
-));
 const sourceCollectorEntry = (manifest.content_scripts || []).find((entry) => (
   Array.isArray(entry.js) && entry.js.includes('content/collect-content-script.js')
 ));
@@ -881,35 +743,6 @@ else checkScriptLoadOrder(sourceCollectorEntry.js, [
   'shared/collectors/marketplace-product.js',
   'content/collect-content-script.js',
 ], 'native donor marketplace collector');
-if (!donorContentEntry) {
-  fail('donor workbench content-script entry missing');
-} else {
-  checkScriptLoadOrder(donorContentEntry.js || [], [
-    'shared/donor-workbench/workspace-contract.js',
-    'content/donor/adapter-1688.js',
-    'shared/collectors/donor-1688-capture.js',
-    'content/donor-workbench-bridge.js',
-  ], 'donor workbench content-script');
-  if ((donorContentEntry.css || []).includes('content/donor-workbench-bridge.css')) {
-    pass('donor workbench content style is packaged');
-  } else {
-    fail('donor workbench content style missing');
-  }
-}
-
-const donorResourceGroup = (manifest.web_accessible_resources || []).find((group) => (
-  Array.isArray(group.resources) && group.resources.includes('pages/precision-workbench.html')
-));
-if (!donorResourceGroup
-  || !containsExactUniqueSet(donorResourceGroup.resources, ['pages/precision-workbench.html'])
-  || !containsExactUniqueSet(
-    donorResourceGroup.matches,
-    EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES,
-  )) {
-  fail('donor workbench web-accessible boundary is not exact');
-} else {
-  pass('donor workbench web-accessible boundary is exact');
-}
 
 const laneResourceGroup = (manifest.web_accessible_resources || []).find((group) => (
   Array.isArray(group.resources) && group.resources.includes(EXTENSION_JINGPU_LANE_PAGE)
@@ -920,48 +753,6 @@ if (!laneResourceGroup
   fail('jingpu lane web-accessible boundary is not exact');
 } else {
   pass('jingpu lane web-accessible boundary is exact');
-}
-
-const donorBridgeText = readFileSync(relToAbs('content/donor-workbench-bridge.js'), 'utf8');
-if (donorBridgeText.includes('var precisionEnabled = true')
-  && donorBridgeText.includes("pages/precision-workbench.html")
-  && !donorBridgeText.includes('ss-erp:donor-workbench-preview-enabled')
-  && !donorBridgeText.includes('normalizedAllowlist(allowlist)')) {
-  pass('donor workbench entrypoint is the default precision workbench');
-} else {
-  fail('donor workbench entrypoint is not the default precision workbench');
-}
-if (/\bfetch\s*\(/u.test(donorBridgeText)
-  || /api\.ozon\.ru|chrome\.debugger|https:\/\/\*\/\*/iu.test(donorBridgeText)) {
-  fail('donor workbench contains a forbidden direct network or broad-permission path');
-} else {
-  pass('donor workbench contains no direct Ozon/Provider network path');
-}
-
-const precisionPageText = readFileSync(relToAbs('pages/precision-workbench.js'), 'utf8');
-checkScriptLoadOrder(parseHtmlLocalRefs('pages/precision-workbench.html').filter((value) => value.endsWith('.js')), [
-  'shared/donor-workbench/workspace-contract.js',
-  'shared/donor-workbench/prompt-adapter.js',
-  'shared/donor-workbench/precision-workflow.js',
-  'shared/byok/profile-schema.js',
-  'shared/byok/permission-broker.js',
-  'shared/byok/permission-readiness-bridge.js',
-  'shared/byok/provider-settings-client.js',
-  'shared/byok/workbench-client.js',
-  'shared/donor-workbench/precision-byok-flow.js',
-  'pages/precision-workbench.js',
-], 'precision workbench page');
-const precisionModules = requiredDonorWorkbenchFiles.filter((file) => file.startsWith('pages/donor/') && file.endsWith('.js'));
-const precisionText = [precisionPageText,
-  readFileSync(relToAbs('shared/donor-workbench/precision-byok-flow.js'), 'utf8'),
-  readFileSync(relToAbs('shared/donor-workbench/precision-byok-edit-flow.js'), 'utf8'),
-  ...precisionModules.map((file) => readFileSync(relToAbs(file), 'utf8'))].join('\n');
-// Direct workbench operations use runtime messages. Network clients stay in the worker.
-const precisionExecutableText = precisionText.replace(/^\s*\/\/[^\n]*$/gmu, '');
-if (/\bfetch\s*\(|XMLHttpRequest|\bWebSocket\s*\(|api-seller\.ozon|chrome\.debugger|https:\/\/\*\/\*/iu.test(precisionExecutableText)) {
-  fail('precision workbench contains a forbidden direct network path');
-} else {
-  pass('precision workbench network requests go through the service worker');
 }
 
 // The automation switch (?sserp-e2e=1 / __SSERP_E2E__) was removed from the trusted-event gate.
@@ -975,35 +766,6 @@ if (e2eSwitchFiles.length) {
 } else {
   pass('package has no automation trust switch');
 }
-
-const hostedPreviewWired = [
-  'function getHostedAiImageSuitePreviewBridge()',
-  'SS_ERP_HOSTED_AI_IMAGE_SUITE_CANDIDATE_PREVIEW_BRIDGE',
-  'hostedAiImageSuitePreviewBridge = api.createBridge({',
-  'transport.post(',
-  'transport.postRaw(',
-  "result.state !== 'raw_response'",
-  'hostedAiImageSuitePreviewBridge.clear()',
-].every((token) => swText.includes(token));
-if (hostedPreviewWired) pass('service worker hosted preview wiring is complete');
-else fail('service worker hosted preview wiring is incomplete');
-
-const unifiedPublishWired = [
-  'function getWorkbenchListingPublishCoordinator()',
-  'SS_ERP_WORKBENCH_LISTING_PUBLISH_COORDINATOR',
-  'workbenchPublishCoordinator: getWorkbenchListingPublishCoordinator()',
-  'getWorkbenchListingPublishCoordinator().clear()',
-].every((token) => swText.includes(token));
-if (unifiedPublishWired) pass('service worker unified publish wiring is complete');
-else fail('service worker unified publish wiring is incomplete');
-
-const sourceMediaLibraryWired = [
-  "importScripts('../shared/byok/workbench-source-media-library.js')",
-  'function getByokWorkbenchSourceMediaLibrary()',
-  'sourceMediaLibrary: getByokWorkbenchSourceMediaLibrary()',
-].every((token) => swText.includes(token));
-if (sourceMediaLibraryWired) pass('service worker source media preview wiring is complete');
-else fail('service worker source media preview wiring is incomplete');
 
 const cloudText = readFileSync(relToAbs('shared/adapters/cloud-adapter.js'), 'utf8');
 if (cloudText.includes('Authorization') && cloudText.includes('Bearer ')) pass('cloud adapter sends bearer token');

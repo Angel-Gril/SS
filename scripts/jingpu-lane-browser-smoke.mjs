@@ -207,24 +207,12 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   await pressInFrame('#jingpu-settings-btn', 'reopen settings for P5 legacy check');
   await until(() => inFrame('document.getElementById("jingpu-settings-dialog").open'), 'settings reopened');
 
-  // P5：1688 页面默认隐藏旧版「工作台」按钮；在设置 → 高级里可勾选显示、取消隐藏，也可直接临时打开旧版工作台
-  await until(() => evaluate('!!document.getElementById("ss-erp-donor-workbench-trigger")'), '旧「工作台」节点已挂载');
-  assert.equal(await evaluate('document.getElementById("ss-erp-donor-workbench-trigger").getClientRects().length'), 0,
-    'P5 默认在 1688 页面隐藏旧「工作台」悬浮按钮');
-  await pressInFrame('#jingpu-legacy-advanced > summary', 'open legacy advanced section');
-  await until(() => inFrame('document.getElementById("jingpu-legacy-advanced").open'), 'legacy advanced open');
-  await pressInFrame('#jingpu-show-legacy-toggle', 'show legacy button toggle');
-  await until(() => evaluate('document.getElementById("ss-erp-donor-workbench-trigger").getClientRects().length > 0'),
-    '勾选后旧「工作台」按钮重新出现');
-  await pressInFrame('#jingpu-show-legacy-toggle', 'hide legacy button toggle');
-  await until(() => evaluate('document.getElementById("ss-erp-donor-workbench-trigger").getClientRects().length === 0'),
-    '取消勾选后旧「工作台」按钮再次隐藏');
-  await pressInFrame('#jingpu-open-legacy-btn', 'open legacy workbench from advanced');
-  await until(() => evaluate(`${frame}.hidden && !document.getElementById("ss-erp-donor-workbench-frame").hidden`),
-    '点「临时打开旧版工作台」后收起新通道并打开旧版 iframe');
-
-  // 8. 把旧版收起后核对默认「精铺上架」悬浮标签仍在
-  await evaluate('document.getElementById("ss-erp-donor-workbench-frame").hidden = true;');
+  // P6b：旧版工作台按钮与高级回退区已彻底移除，1688 页面仅存精铺通道入口
+  assert.equal(await evaluate('document.getElementById("ss-erp-donor-workbench-trigger")'), null, 'P6b 不再挂载旧版工作台按钮');
+  assert.equal(await inFrame('document.getElementById("jingpu-legacy-advanced")'), null, 'P6b 设置页不再保留旧版工作台回退区');
+  await pressInFrame('#jingpu-settings-close', 'close settings');
+  await until(() => inFrame('!document.getElementById("jingpu-settings-dialog").open'), 'settings closed');
+  await pressInFrame('#jingpu-close', 'close lane overlay');
   await until(() => evaluate(`${frame}.hidden && ${tab}.getClientRects().length > 0`), 'default jingpu tab visible');
 
   // 10. 审核的编辑表（第 7 阶段）：浏览器里没有真实的 Ozon 凭据，流程走不到审核，所以单独打开通道页面，

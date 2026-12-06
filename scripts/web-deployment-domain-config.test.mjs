@@ -198,14 +198,12 @@ test('cloud extension packaging rejects mixed SS ERP roots without blocking cust
   const customManifest = JSON.parse(read(path.join(customPackageDir, 'manifest.json')));
   const customErpBridge = customManifest.content_scripts.find((entry) =>
     entry.js.includes('content/erp-collect-bridge.js'));
-  const customDonorResources = customManifest.web_accessible_resources.find((group) =>
-    group.resources.includes('pages/precision-workbench.html'));
   const customLaneResources = customManifest.web_accessible_resources.find((group) =>
     group.resources.includes(EXTENSION_JINGPU_LANE_PAGE));
   assert.ok(customErpBridge);
-  assert.deepEqual(
-    customDonorResources?.matches,
-    [...EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES],
+  assert.equal(
+    customManifest.web_accessible_resources.some((group) => group.resources.includes('pages/precision-workbench.html')),
+    false,
   );
   // The jingpu lane page keeps its own 1688-only embedding boundary; it never gains ERP origins.
   assert.deepEqual(
@@ -219,7 +217,7 @@ test('cloud extension packaging rejects mixed SS ERP roots without blocking cust
     assert.ok(customManifest.externally_connectable.matches.includes(match));
     assert.ok(customErpBridge.matches.includes(match));
     assert.ok(customManifest.web_accessible_resources
-      .filter((group) => group !== customDonorResources && group !== customLaneResources)
+      .filter((group) => group !== customLaneResources)
       .every((group) => group.matches.includes(match)));
   }
   assert.ok(customManifest.host_permissions.includes('https://api.internal.example/*'));
@@ -239,11 +237,9 @@ test('cloud extension packaging rejects mixed SS ERP roots without blocking cust
   });
   assert.equal(local.status, 0, `${local.stdout}\n${local.stderr}`);
   const localManifest = JSON.parse(read(path.join(outRoot, 'ss-erp-local/manifest.json')));
-  const localDonorResources = localManifest.web_accessible_resources.find((group) =>
-    group.resources.includes('pages/precision-workbench.html'));
-  assert.deepEqual(
-    localDonorResources?.matches,
-    [...EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES],
+  assert.equal(
+    localManifest.web_accessible_resources.some((group) => group.resources.includes('pages/precision-workbench.html')),
+    false,
   );
   assert.deepEqual(
     localManifest.web_accessible_resources.find((group) =>

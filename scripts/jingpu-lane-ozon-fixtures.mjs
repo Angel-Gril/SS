@@ -2,11 +2,13 @@
 //   - Ozon 类目树：中文树由仓库里的官方快照 pages/donor/ozon-categories-data.js 现拼；俄文树只有提交记录里写下的类型名
 //     （scripts/fixtures/jingpu/ozon-recorded.json）；
 //   - 旧面板对照：从冻结的 pages/donor/direct-lane-panel.js 原样取出函数源码，在 vm 里跑，和新模块逐项比结果。
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { OZON_CATEGORIES } from '../extensions/ss-erp/pages/donor/ozon-categories-data.js';
 
 const PANEL = 'extensions/ss-erp/pages/donor/direct-lane-panel.js';
+const FROZEN_PANEL_COMMIT = 'b6e315762f71f7962c6a8f84c12561924e994e65';
 export const RECORDED = JSON.parse(fs.readFileSync('scripts/fixtures/jingpu/ozon-recorded.json', 'utf8'));
 
 // 快照的一行是 [categoryId, typeId, 中文类型名, 一级类目名, 二级类目名]；树是 一级 → 二级（带 description_category_id）→ 类型
@@ -40,9 +42,11 @@ export function fakeTreeBackend({ ru = ruTree(), zh = zhTree(), fail = {} } = {}
   return { send, calls };
 }
 
-// ---- 旧面板对照 ----
+// ---- 旧面板对照（P6b 删掉旧面板源码后从冻结提交读历史基线，保持对照回归有效） ----
 
-const panelSource = fs.readFileSync(PANEL, 'utf8');
+const panelSource = fs.existsSync(PANEL)
+  ? fs.readFileSync(PANEL, 'utf8')
+  : execFileSync('git', ['show', `${FROZEN_PANEL_COMMIT}:${PANEL}`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
 
 /** 冻结的旧面板里一个函数的源码（到函数体的右括号为止）。 */
 export function panelFunction(name) {

@@ -351,11 +351,9 @@
     return parsed;
   }
 
-  function senderSurface(sender, runtimeId) {
-    if (exactPrecisionFrame(sender, runtimeId)) return SENDER_SURFACES.PRECISION_FRAME;
-    if (exactExtensionUrl(sender, runtimeId, '/pages/ai-provider-settings.html')) {
-      return SENDER_SURFACES.PROVIDER_SETTINGS;
-    }
+  function senderSurface() {
+    // precision-workbench.html、ai-image-workbench.html、ai-provider-settings.html 均已在 P6 退役；
+    // 精铺通道 lanes/jingpu/workbench.html 走 legacyPolicy 的 direct-api 精确来源校验。
     return null;
   }
 

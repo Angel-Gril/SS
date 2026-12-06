@@ -492,14 +492,14 @@
         setActionStatus('商品页已变化，请重新打开扩展弹窗。', 'fail');
         return;
       }
-      chrome.tabs.sendMessage(tab.id, { type: 'ss-erp:precision-workbench-open' }, { frameId: 0 }, function (response) {
+      chrome.tabs.sendMessage(tab.id, { type: 'ss-erp:jingpu-open' }, { frameId: 0 }, function (response) {
         if (revision !== primaryActionRevision) return;
         restorePrimaryButton();
         if (chrome.runtime.lastError || !response || response.ok !== true || response.state !== 'WORKBENCH_OPENED') {
-          setActionStatus('精铺工作台未能打开，请刷新商品页后重试。', 'fail');
+          setActionStatus('精铺上架面板仅支持在 1688 商品页打开，请刷新商品页后重试。', 'fail');
           return;
         }
-        setActionStatus('已在当前商品页打开精铺工作台。', 'ok');
+        setActionStatus('已在当前商品页打开精铺上架面板。', 'ok');
       });
     });
   }

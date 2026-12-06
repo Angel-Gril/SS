@@ -233,19 +233,10 @@ const LOCAL_STEPS = [
     args: ['--test', 'scripts/deploy-build-inputs.test.mjs'],
   },
   {
-    name: 'precision same-page entry and target-pricing contracts',
+    name: 'extension target-pricing and popup entry contracts',
     command: 'node',
     args: ['--test', 'scripts/extension-precision-popup-entry.test.mjs', 'scripts/extension-target-pricing.test.mjs',
-      'scripts/extension-precision-pricing-session.test.mjs', 'scripts/extension-copy-generation-policy.test.mjs',
-      'scripts/extension-product-vision-client.test.mjs', 'scripts/extension-product-analysis-transport.test.mjs'],
-  },
-  {
-    name:'precision attribute/logistics preparation contracts',command:'node',
-    args:['--test','scripts/extension-preparation-adapters.test.mjs','scripts/extension-precision-preparation-flow.test.mjs',
-      'scripts/extension-attribute-suggestions-session.test.mjs','scripts/extension-logistics-pricing-client.test.mjs',
-      'scripts/extension-precision-editor-save.test.mjs','scripts/extension-precision-editor-readback.test.mjs','scripts/extension-precision-workflow-recovery.test.mjs',
-      'scripts/extension-official-attributes-readback.test.mjs','scripts/extension-precision-analysis-entry.test.mjs','scripts/extension-preparation-analysis-view.test.mjs','scripts/extension-inline-confirmation.test.mjs',
-      'scripts/extension-preparation-analysis-session.test.mjs','scripts/extension-product-preparation-client.test.mjs','scripts/extension-preparation-worker-stage.test.mjs'],
+      'scripts/extension-product-analysis-transport.test.mjs', 'scripts/extension-precision-workflow-recovery.test.mjs'],
   },
   {
     name: 'donor native marketplace capture contracts', command: 'node',
@@ -347,35 +338,16 @@ const LOCAL_STEPS = [
     args: ['scripts/extension-source-network-capture.test.mjs'],
   },
   {
-    name: 'extension precision default entry and retired surface contract',
+    name: 'extension retired media surface and costing panel contract',
     command: 'node',
-    args: ['--test', 'scripts/extension-precision-default-entry.test.mjs', 'scripts/extension-legacy-media-surface-retirement.test.mjs', 'scripts/extension-source-costing-panel.test.mjs'],
+    args: ['--test', 'scripts/extension-legacy-media-surface-retirement.test.mjs', 'scripts/extension-source-costing-panel.test.mjs',
+      'scripts/extension-category-response-bounds.test.mjs', 'scripts/extension-donor-editor-wheel.test.mjs',
+      'scripts/extension-image-translation-price.test.mjs'],
   },
   {
-    name: 'extension donor workbench shell contract',
+    name: 'extension jingpu lane boundary and P6 cleanup contracts',
     command: 'node',
-    args: ['--test', 'scripts/extension-donor-workbench-shell.test.mjs', 'scripts/extension-precision-workflow.test.mjs', 'scripts/extension-precision-byok-flow.test.mjs', 'scripts/extension-precision-byok-edit-flow.test.mjs', 'scripts/extension-donor-1688-capture.test.mjs', 'scripts/extension-listing-editor-client.test.mjs', 'scripts/extension-category-response-bounds.test.mjs', 'scripts/extension-precision-hosted-references.test.mjs', 'scripts/extension-precision-category-picker.test.mjs', 'scripts/extension-precision-category-dialog.test.mjs', 'scripts/extension-precision-suite-primary-action.test.mjs', 'scripts/extension-precision-sku-images.test.mjs', 'scripts/extension-precision-source-video.test.mjs', 'scripts/extension-precision-combined-images.test.mjs', 'scripts/extension-precision-watermark.test.mjs', 'scripts/extension-donor-mutation-refresh.test.mjs', 'scripts/extension-precision-translation-flow.test.mjs', 'scripts/extension-precision-translation-status.test.mjs', 'scripts/extension-donor-editor-wheel.test.mjs'],
-  },
-  {
-    name: 'extension precision image process contract',
-    command: 'node',
-    args: ['--test', 'scripts/extension-precision-image-process.test.mjs'],
-  },
-  {
-    name: 'extension source media display contract',
-    command: 'node',
-    args: ['--test', 'scripts/extension-source-media-display.test.mjs'],
-  },
-  {
-    name: 'extension precision BYOK registration recovery',
-    command: 'node',
-    args: ['--test', 'scripts/extension-precision-byok-registration-ui.test.mjs'],
-  },
-  {
-    name: 'extension video and paid translation contracts',
-    command: 'node',
-    args: ['--test', 'scripts/extension-precision-video-publish.test.mjs', 'scripts/extension-image-translation-price.test.mjs',
-      'scripts/extension-precision-watermark-boundary.test.mjs'],
+    args: ['--test', 'scripts/jingpu-lane-boundary.test.mjs', 'scripts/jingpu-lane-p6a.test.mjs', 'scripts/jingpu-lane-p6b.test.mjs'],
   },
   {
     name: 'extension donor workbench package verifier contract',
@@ -383,39 +355,9 @@ const LOCAL_STEPS = [
     args: ['scripts/extension-donor-workbench-package-verifier.test.mjs'],
   },
   {
-    name: 'extension dual-mode AI image workbench contract',
-    command: 'node',
-    args: ['scripts/extension-ai-image-workbench-contract.test.mjs'],
-  },
-  {
-    name: 'extension hosted AI image suite workbench adapter contract',
-    command: 'node',
-    args: ['scripts/extension-hosted-ai-image-suite-workbench-adapter.test.mjs'],
-  },
-  {
     name: 'extension hosted AI image transport contract',
     command: 'node',
     args: ['scripts/extension-hosted-ai-image-transport.test.mjs'],
-  },
-  {
-    name: 'extension hosted AI image candidate preview bridge contract',
-    command: 'node',
-    args: ['scripts/extension-hosted-ai-image-suite-candidate-preview-bridge.test.mjs'],
-  },
-  {
-    name: 'extension hosted AI image workbench client contract',
-    command: 'node',
-    args: ['scripts/extension-hosted-ai-image-suite-workbench-client.test.mjs'],
-  },
-  {
-    name: 'extension BYOK profile/session secret contract',
-    command: 'node',
-    args: ['scripts/extension-byok-profile-store.test.mjs'],
-  },
-  {
-    name: 'extension BYOK device-session lifecycle contract',
-    command: 'node',
-    args: ['scripts/extension-byok-device-session-lifecycle.test.mjs'],
   },
   {
     name: 'extension device credential manager contract',
@@ -423,149 +365,14 @@ const LOCAL_STEPS = [
     args: ['--test', 'scripts/extension-device-credential-manager.test.mjs'],
   },
   {
-    name: 'extension BYOK exact-origin permission contract',
-    command: 'node',
-    args: ['scripts/extension-byok-permission-broker.test.mjs'],
-  },
-  {
-    name: 'extension BYOK permission readiness bridge contract',
-    command: 'node',
-    args: ['scripts/extension-byok-permission-readiness-bridge.test.mjs'],
-  },
-  {
-    name: 'extension BYOK Provider settings client contract',
-    command: 'node',
-    args: ['scripts/extension-byok-provider-settings-client.test.mjs'],
-  },
-  {
-    name: 'extension BYOK Provider settings background handler contract',
-    command: 'node',
-    args: ['scripts/extension-byok-provider-settings-handler.test.mjs'],
-  },
-  {
-    name: 'extension BYOK Provider settings UI contract',
-    command: 'node',
-    args: ['scripts/extension-byok-provider-settings-ui.test.mjs'],
-  },
-  {
-    name: 'extension BYOK readiness handle cache contract',
-    command: 'node',
-    args: ['scripts/extension-byok-readiness-handle-cache.test.mjs'],
-  },
-  {
-    name: 'extension BYOK readiness client contract',
-    command: 'node',
-    args: ['scripts/extension-byok-readiness-client.test.mjs'],
-  },
-  {
-    name: 'extension BYOK execution intent client contract',
-    command: 'node',
-    args: ['scripts/extension-byok-execution-intent-client.test.mjs'],
-  },
-  {
-    name: 'extension BYOK execution intent claim broker contract',
-    command: 'node',
-    args: ['scripts/extension-byok-execution-intent-claim-broker.test.mjs'],
-  },
-  {
-    name: 'extension BYOK text-to-image client contract',
-    command: 'node',
-    args: ['scripts/extension-byok-text-to-image-client.test.mjs'],
-  },
-  {
     name: 'extension BYOK image input inspector contract',
     command: 'node',
     args: ['scripts/extension-byok-image-input-inspector.test.mjs'],
   },
   {
-    name: 'extension BYOK image mask transform contract',
-    command: 'node',
-    args: ['scripts/extension-byok-image-mask-transform.test.mjs'],
-  },
-  {
-    name: 'extension BYOK image edit adapter contract',
-    command: 'node',
-    args: ['scripts/extension-byok-image-edit-adapters.test.mjs'],
-  },
-  {
-    name: 'extension BYOK image edit probe media contract',
-    command: 'node',
-    args: ['scripts/extension-byok-image-edit-probe-media.test.mjs'],
-  },
-  {
-    name: 'extension BYOK image edit client contract',
-    command: 'node',
-    args: ['scripts/extension-byok-image-edit-client.test.mjs'],
-  },
-  {
-    name: 'extension BYOK image edit wiring contract',
-    command: 'node',
-    args: ['scripts/extension-byok-image-edit-wiring.test.mjs'],
-  },
-  {
-    name: 'extension BYOK media job engine contract',
-    command: 'node',
-    args: ['scripts/extension-byok-media-job-engine.test.mjs'],
-  },
-  {
-    name: 'extension BYOK Prompt plan contract',
-    command: 'node',
-    args: ['scripts/extension-byok-prompt-plan.test.mjs'],
-  },
-  {
-    name: 'extension BYOK generated result vault contract',
-    command: 'node',
-    args: ['scripts/extension-byok-generated-result-vault.test.mjs'],
-  },
-  {
-    name: 'extension BYOK generated result escrow contract',
-    command: 'node',
-    args: ['scripts/extension-byok-generated-result-vault-persistence.test.mjs'],
-  },
-  {
-    name: 'extension BYOK generated asset ingest client contract',
-    command: 'node',
-    args: ['scripts/extension-byok-generated-asset-ingest-client.test.mjs'],
-  },
-  {
     name: 'extension BYOK binary ingest transport contract',
     command: 'node',
     args: ['scripts/extension-byok-ingest-transport.test.mjs'],
-  },
-  {
-    name: 'extension BYOK workbench launch client contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-launch-client.test.mjs'],
-  },
-  {
-    name: 'extension BYOK tab-bound workbench session contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-launch-session.test.mjs'],
-  },
-  {
-    name: 'extension BYOK one-time workbench preview contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-preview-channel.test.mjs'],
-  },
-  {
-    name: 'extension BYOK workbench page client contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-client.test.mjs'],
-  },
-  {
-    name: 'extension BYOK source media library contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-source-media-library.test.mjs'],
-  },
-  {
-    name: 'extension BYOK workbench runtime handler contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-runtime-handler.test.mjs'],
-  },
-  {
-    name: 'extension BYOK one-use workbench media channel contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-media-channel.test.mjs'],
   },
   {
     name: 'extension ERP source launch, bridge and session contracts',
@@ -579,36 +386,6 @@ const LOCAL_STEPS = [
     args: ['--test', 'scripts/web-extension-erp-source-launch.test.mjs'],
   },
   {
-    name: 'extension BYOK shared Provider semaphore contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-provider-semaphore.test.mjs'],
-  },
-  {
-    name: 'extension BYOK edit workbench media store contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-edit-media-store.test.mjs'],
-  },
-  {
-    name: 'extension BYOK edit worker epoch guard contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-edit-epoch-guard.test.mjs'],
-  },
-  {
-    name: 'extension BYOK edit workbench controller contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-edit-controller.test.mjs'],
-  },
-  {
-    name: 'extension BYOK selected edit review handoff contract',
-    command: 'node',
-    args: ['--test', 'scripts/extension-byok-edit-review-handoff.test.mjs'],
-  },
-  {
-    name: 'extension BYOK edit workbench wiring contract',
-    command: 'node',
-    args: ['scripts/extension-byok-workbench-edit-wiring.test.mjs'],
-  },
-  {
     name: 'extension AI image workbench documentation contract',
     command: 'node',
     args: ['scripts/extension-ai-image-workbench-docs.test.mjs'],
@@ -617,26 +394,6 @@ const LOCAL_STEPS = [
     name: 'extension BYOK workbench package verifier contract',
     command: 'node',
     args: ['scripts/extension-byok-workbench-package-verifier.test.mjs'],
-  },
-  {
-    name: 'extension BYOK listing publish coordinator contract',
-    command: 'node',
-    args: ['scripts/extension-byok-listing-publish-coordinator.test.mjs'],
-  },
-  {
-    name: 'extension unified workbench listing publish coordinator contract',
-    command: 'node',
-    args: ['scripts/extension-workbench-listing-publish-coordinator.test.mjs'],
-  },
-  {
-    name: 'extension source workbench publish controller and sender contract',
-    command: 'node',
-    args: ['--test', 'scripts/extension-source-workbench-publish-controller.test.mjs', 'scripts/extension-source-workbench-publish-worker.test.mjs'],
-  },
-  {
-    name: 'extension BYOK text-to-image vertical fixture',
-    command: 'node',
-    args: ['scripts/extension-byok-text-to-image-vertical-fixture.test.mjs'],
   },
   {
     name: 'extension runtime message authorization contract',
