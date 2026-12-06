@@ -16,8 +16,10 @@
 // 地址，review.js 把它们排在生成的共用图后面，上传硬校验认它们；notes 是给审核页看的说明。
 // 和精铺不同：不轮询（精铺每 1.5 秒查一次、最多查 28 秒）；不带精铺那份汽车配件的术语表；领域提示照抄精铺。
 import { hostImage } from './image-host.js';
+import { IMAGE_MODES, readImageMode, sourceImagesOf } from './image-mode.js';
 import { UNKNOWN_OUTCOME } from './messages.js';
 import { MODEL_DEFAULTS, aliyunApiBase, readAliyunConfig } from './models.js';
+import { activeErpShopId } from './stores.js';
 import { isRunLost } from './workflow.js';
 
 // 每个货号最多 15 张图，生成图最多占 9 张（封面、主图、7 张共享详情图），所以详情图最多勾 6 张
@@ -157,15 +159,24 @@ export function createTranslateStage({ send, storage }) {
 
   return Object.freeze({
     run: async (ctx) => {
-      const picks = (Array.isArray(ctx.outputs.sku?.translate) ? ctx.outputs.sku.translate : [])
+      const mode = await readImageMode(storage);
+      const explicit = (Array.isArray(ctx.outputs.sku?.translate) ? ctx.outputs.sku.translate : [])
         .map(httpsOf).filter(Boolean).slice(0, MAX_TRANSLATE);
+      const picks = explicit.length
+        ? explicit
+        : mode === IMAGE_MODES.AI_MAIN_TRANSLATE
+          ? sourceImagesOf(ctx.outputs.collect, { includeMain: false }).slice(0, MAX_TRANSLATE)
+          : mode === IMAGE_MODES.TRANSLATE_ONLY
+            ? sourceImagesOf(ctx.outputs.collect, { includeMain: true }).slice(0, MAX_TRANSLATE)
+            : [];
       if (!picks.length) return finished([], '');
       const config = await readAliyunConfig(storage);
-      if (!config) return finished([], '', [`没填阿里云 Key：勾选的 ${picks.length} 张详情图没有翻译，不上传（在「设置 → 直连密钥」里填）`]);
+      if (!config) return finished([], '', [`没填阿里云 Key：${picks.length} 张待翻译图没有翻译，不上传（在「设置 → 直连密钥」里填）`]);
       const baseUrl = aliyunApiBase(config.baseUrl);
       if (!baseUrl) {
-        return finished([], '', [`阿里云地址 ${config.baseUrl.slice(0, 80)} 不是「…/compatible-mode/v1」，推不出图片翻译的接口地址：勾选的 ${picks.length} 张详情图没有翻译，不上传`]);
+        return finished([], '', [`阿里云地址 ${config.baseUrl.slice(0, 80)} 不是「…/compatible-mode/v1」，推不出图片翻译的接口地址：${picks.length} 张待翻译图没有翻译，不上传`]);
       }
+      const shopId = await activeErpShopId(storage);
       const request = { baseUrl, apiKey: config.apiKey };
       const progress = structuredClone(ctx.progress || { items: picks.map((source) => ({ source, state: 'new', taskId: '', url: '', error: '' })) });
       const { items } = progress;
@@ -208,7 +219,7 @@ export function createTranslateStage({ send, storage }) {
       // 翻译好的马上转存。ERP 那边出错时这一轮不再转，下次「继续」再转；阿里云的地址过期的那张改回待提交
       for (const [index, item] of items.entries()) {
         if (!unhosted(item)) continue;
-        const outcome = await hostImage(send, { url: item.url }, `${text(ctx.productId)}-translate-${index + 1}`);
+        const outcome = await hostImage(send, { url: item.url }, `${text(ctx.productId)}-translate-${index + 1}`, shopId);
         if (outcome.url) Object.assign(item, { hosted: outcome.url, hostError: '' });
         else if (outcome.sourceLost) Object.assign(item, { state: 'new', taskId: '', url: '', note: '', hostError: outcome.reason });
         else item.hostError = outcome.reason;

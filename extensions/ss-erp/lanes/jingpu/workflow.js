@@ -104,6 +104,13 @@ export function createWorkflow({ store, handlers, newRunId = () => crypto.random
       }
       const result = (await handler.run(contextFor(run, record, stage.id))) ?? null;
       if (stage.waitsForUser) {
+        const auto = typeof handler.autoAccept === 'function'
+          ? await handler.autoAccept(result, contextFor(run, record, stage.id))
+          : null;
+        if (auto !== null && auto !== undefined) {
+          await patchStage(run, stage.id, { status: DONE, prepared: result, output: auto, error: null });
+          return null;
+        }
         await patchStage(run, stage.id, { status: WAITING, prepared: result });
         return { state: 'waiting', stageId: stage.id };
       }

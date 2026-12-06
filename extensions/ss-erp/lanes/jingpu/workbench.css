@@ -1,26 +1,45 @@
 @import url("../../shared/ui/tokens.css");
 @import url("review.css");
+@import url("modals.css");
 
-/* 精铺上架页面：透明 iframe 外壳里一张磨砂卡片。颜色、圆角、阴影、字体、模糊只取 tokens.css。 */
+/* 精铺上架通道（方案 1 宽屏磨砂分栏工作台）：
+   全屏半透明遮罩 + 居中宽屏三段式外壳（固定顶栏 56px + 独立滚动工作区 + 固定底栏 56px）。
+   颜色、圆角、阴影、字体、模糊全部取自 shared/ui/tokens.css。 */
+* {
+  box-sizing: border-box;
+}
+
 html,
 body {
   height: 100%;
   margin: 0;
-  background: transparent;
+  overflow: hidden;
+  background: var(--ss-backdrop);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 body {
   display: grid;
   place-items: center;
   color: var(--ss-text);
-  font-family: var(--ss-font);
+  font: 14px/1.5 var(--ss-font);
+}
+
+.jingpu-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 
 .jingpu-shell {
-  box-sizing: border-box;
-  width: min(960px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  width: min(1320px, calc(100vw - 32px));
+  height: min(90vh, 880px);
+  overflow: hidden;
   border: 1px solid var(--ss-glass-border);
   border-radius: var(--ss-radius-lg);
   background: var(--ss-glass-shell);
@@ -29,232 +48,272 @@ body {
   -webkit-backdrop-filter: var(--ss-glass-blur);
 }
 
+/* 顶部固定工具栏 */
 .jingpu-bar {
+  flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 18px;
+  padding: 10px 18px;
   border-bottom: 1px solid var(--ss-line);
   background: var(--ss-glass-bar);
 }
 
-.jingpu-bar h1 {
-  margin: 0;
-  font-size: 16px;
+.jingpu-bar-left,
+.jingpu-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 
-#jingpu-close {
+.jingpu-brand-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ss-brand-gradient);
+  box-shadow: 0 0 0 3px var(--ss-brand-soft);
+  flex: 0 0 auto;
+}
+
+.jingpu-bar h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.jingpu-product {
+  padding: 2px 9px;
+  border-radius: var(--ss-radius-pill);
+  background: var(--ss-neutral-soft);
+  color: var(--ss-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.jingpu-store-select {
+  max-width: 190px;
+  padding: 5px 10px;
+  border: 1px solid var(--ss-line-strong);
+  border-radius: var(--ss-radius-pill);
+  background: var(--ss-glass-card);
+  color: var(--ss-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* 顶栏 4 步聚焦指示条 */
+.jingpu-stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jingpu-stepper li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--ss-radius-pill);
+  color: var(--ss-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.jingpu-step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ss-neutral-soft);
+  color: var(--ss-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.jingpu-stepper li.is-active {
+  border-color: var(--ss-brand-line);
+  background: var(--ss-brand-soft);
+  color: var(--ss-brand-strong);
+  font-weight: 600;
+}
+
+.jingpu-stepper li.is-active .jingpu-step-num {
+  background: var(--ss-brand);
+  color: var(--ss-on-brand);
+}
+
+.jingpu-stepper li.is-done {
+  color: var(--ss-ok);
+}
+
+.jingpu-stepper li.is-done .jingpu-step-num {
+  background: var(--ss-ok-soft);
+  color: var(--ss-ok);
+}
+
+.jingpu-stepper li.is-failed {
+  border-color: var(--ss-err);
+  background: var(--ss-err-soft);
+  color: var(--ss-err);
+  font-weight: 600;
+}
+
+/* 按钮 */
+button {
   padding: 6px 14px;
   border: 1px solid var(--ss-line-strong);
   border-radius: var(--ss-radius-pill);
   background: var(--ss-glass-card);
   color: var(--ss-text-2);
   font: inherit;
+  font-size: 13px;
   cursor: pointer;
 }
 
-#jingpu-close:hover {
+button:hover:not(:disabled) {
   border-color: var(--ss-brand-line);
   background: var(--ss-brand-soft);
 }
 
-#jingpu-close[hidden] {
-  display: none;
-}
-
-.jingpu-product {
-  margin-right: auto;
-  color: var(--ss-muted);
-  font-size: 13px;
-}
-
-.jingpu-body {
-  display: grid;
-  gap: 14px;
-  padding: 16px 18px 20px;
-}
-
-.jingpu-notice {
-  margin: 0;
-  min-height: 1.5em;
-  color: var(--ss-text-2);
-  line-height: 1.5;
-}
-
-.jingpu-stages {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.jingpu-stage {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--ss-line);
-  border-radius: var(--ss-radius-md);
-  background: var(--ss-glass-card);
-  font-size: 13px;
-}
-
-.jingpu-step {
-  color: var(--ss-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.jingpu-status {
-  margin-left: auto;
-  color: var(--ss-muted);
-}
-
-.jingpu-stage.is-running .jingpu-status,
-.jingpu-stage.is-waiting .jingpu-status {
-  color: var(--ss-brand-strong);
-  font-weight: 600;
-}
-
-.jingpu-stage.is-done .jingpu-status {
-  color: var(--ss-ok);
-}
-
-.jingpu-stage.is-failed .jingpu-status,
-.jingpu-error {
-  color: var(--ss-err);
-}
-
-.jingpu-stage.is-skipped .jingpu-status {
-  color: var(--ss-warn);
-}
-
-.jingpu-error {
-  flex-basis: 100%;
-  margin: 2px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.jingpu-actions {
-  display: flex;
-  gap: 10px;
-}
-
-.jingpu-body button {
-  padding: 7px 16px;
-  border: 1px solid var(--ss-line-strong);
-  border-radius: var(--ss-radius-pill);
-  background: var(--ss-glass-card);
-  color: var(--ss-text-2);
-  font: inherit;
-  cursor: pointer;
-}
-
-.jingpu-body button.jingpu-primary {
+button.jingpu-primary {
   border-color: transparent;
   background: var(--ss-brand-gradient);
   color: var(--ss-on-brand);
   font-weight: 600;
+  box-shadow: var(--ss-shadow-sm);
 }
 
-.jingpu-body button:disabled {
+button.jingpu-primary:hover:not(:disabled) {
+  background: var(--ss-brand-strong);
+}
+
+button:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.52;
 }
 
-.jingpu-body button[hidden],
-.jingpu-sku[hidden],
-.jingpu-picks[hidden],
-.jingpu-category[hidden],
-.jingpu-hint[hidden] {
-  display: none;
-}
-
-.jingpu-sku,
-.jingpu-category {
-  display: grid;
-  gap: 10px;
-  justify-items: start;
-}
-
-.jingpu-options {
-  display: grid;
-  gap: 6px;
-  justify-self: stretch;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.jingpu-options:empty {
-  display: none;
-}
-
-.jingpu-option {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--ss-line);
-  border-radius: var(--ss-radius-md);
-  background: var(--ss-glass-card);
-  cursor: pointer;
-}
-
-.jingpu-option:has(input:checked) {
-  border-color: var(--ss-brand);
-}
-
-.jingpu-option input {
-  grid-row: span 2;
-  margin: 2px 0 0;
-}
-
-.jingpu-option-name {
-  font-weight: 600;
-}
-
-.jingpu-option-where {
-  color: var(--ss-muted);
+.jingpu-ghost {
+  position: relative;
+  padding: 5px 12px;
   font-size: 12px;
 }
 
-.jingpu-search {
+.jingpu-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: var(--ss-radius-pill);
+  background: var(--ss-err);
+  color: var(--ss-on-brand);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* 中间独立滚动工作区 */
+.jingpu-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px;
 }
 
-.jingpu-search input {
-  min-width: 220px;
-  padding: 6px 8px;
+.jingpu-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
   border: 1px solid var(--ss-line);
-  border-radius: 6px;
-  font: inherit;
+  border-radius: var(--ss-radius-md);
+  background: var(--ss-glass-card);
+  box-shadow: var(--ss-shadow-sm);
 }
 
-.jingpu-sku h2,
-.jingpu-category h2 {
+.jingpu-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.jingpu-card h2,
+.jingpu-review h2 {
   margin: 0;
   font-size: 15px;
 }
 
 .jingpu-hint {
-  margin: 0;
+  margin: 2px 0 0;
   color: var(--ss-muted);
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
+.jingpu-hint.is-warn {
+  color: var(--ss-warn);
+  font-weight: 600;
+}
+
+/* 图片模式 3 选 1 卡片 */
+.jingpu-mode-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.jingpu-mode-card {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-sm);
+  background: var(--ss-neutral-soft);
+  cursor: pointer;
+}
+
+.jingpu-mode-card:has(input:checked) {
+  border-color: var(--ss-brand);
+  background: var(--ss-brand-soft);
+  box-shadow: 0 0 0 2px var(--ss-brand-ring);
+}
+
+.jingpu-mode-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ss-text);
+}
+
+.jingpu-mode-hint {
+  font-size: 11.5px;
+  color: var(--ss-muted);
+  padding-left: 20px;
+}
+
+/* SKU 表格 */
 .jingpu-table-wrap {
-  justify-self: stretch;
   max-height: 46vh;
   overflow: auto;
   border: 1px solid var(--ss-line);
-  border-radius: var(--ss-radius-md);
-  background: var(--ss-glass-card);
+  border-radius: var(--ss-radius-sm);
 }
 
 .jingpu-table {
@@ -265,13 +324,13 @@ body {
 
 .jingpu-table th,
 .jingpu-table td {
-  padding: 6px 10px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--ss-line);
   text-align: left;
   vertical-align: middle;
 }
 
-.jingpu-table th {
+.jingpu-table thead th {
   position: sticky;
   top: 0;
   background: var(--ss-neutral-soft);
@@ -288,134 +347,151 @@ body {
 }
 
 .jingpu-table tr.is-sold-out td {
-  color: var(--ss-muted);
-}
-
-.jingpu-price {
-  width: 88px;
-  padding: 4px 6px;
-  border: 1px solid var(--ss-warn);
-  border-radius: 6px;
-  background: var(--ss-warn-soft);
-  font: inherit;
-}
-
-/* 确认 SKU 时勾要翻译的详情图 */
-.jingpu-picks {
-  display: grid;
-  gap: 6px;
-  justify-self: stretch;
-}
-
-.jingpu-picks-title {
-  margin: 0;
-  font-size: 14px;
-}
-
-.jingpu-picks-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  max-height: 40vh;
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  list-style: none;
-}
-
-.jingpu-pick {
-  position: relative;
-  display: block;
-  padding: 4px;
-  border: 1px solid var(--ss-line);
-  border-radius: var(--ss-radius-md);
-  background: var(--ss-glass-card);
-  cursor: pointer;
-}
-
-.jingpu-pick:has(input:checked) {
-  border-color: var(--ss-brand);
-  box-shadow: 0 0 0 1px var(--ss-brand);
-}
-
-.jingpu-pick:has(input:disabled) {
-  cursor: not-allowed;
   opacity: 0.55;
 }
 
-.jingpu-pick input {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  margin: 0;
-}
-
-.jingpu-pick img {
-  display: block;
-  width: 110px;
-  height: 150px;
-  border-radius: 6px;
-  background: var(--ss-neutral-soft);
-  object-fit: contain;
-}
-
-/* 设置 → 直连密钥 */
-.jingpu-settings {
-  padding: 8px 12px;
-  border: 1px solid var(--ss-line);
-  border-radius: var(--ss-radius-md);
-  background: var(--ss-glass-card);
-}
-
-.jingpu-settings summary {
-  color: var(--ss-text-2);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.jingpu-settings > .jingpu-hint {
-  margin-top: 6px;
-}
-
-.jingpu-settings-form {
-  display: grid;
-  gap: 6px;
-  justify-items: start;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--ss-line);
-}
-
-.jingpu-settings-form h3 {
-  margin: 0;
-  font-size: 14px;
-}
-
-.jingpu-settings-form label {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 320px);
-  gap: 8px;
-  align-items: center;
-  font-size: 13px;
-}
-
-.jingpu-settings-form input {
-  padding: 5px 8px;
-  border: 1px solid var(--ss-line);
+.jingpu-price {
+  width: 96px;
+  padding: 4px 8px;
+  border: 1px solid var(--ss-line-strong);
   border-radius: 6px;
   font: inherit;
 }
 
-.jingpu-settings-more {
+/* 类目推荐与搜索 */
+.jingpu-options {
   display: grid;
-  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.jingpu-settings-more summary {
-  font-weight: 400;
+.jingpu-options:empty {
+  display: none;
+}
+
+.jingpu-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-sm);
+  background: var(--ss-neutral-soft);
+  cursor: pointer;
+}
+
+.jingpu-option:has(input:checked) {
+  border-color: var(--ss-brand);
+  background: var(--ss-brand-soft);
+}
+
+.jingpu-option input {
+  grid-row: span 2;
+  align-self: center;
+}
+
+.jingpu-option-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.jingpu-option-where {
+  font-size: 11.5px;
+  color: var(--ss-muted);
+}
+
+.jingpu-search {
+  display: flex;
+  gap: 8px;
+}
+
+.jingpu-search input {
+  flex: 1 1 auto;
+  padding: 7px 12px;
+  border: 1px solid var(--ss-line-strong);
+  border-radius: var(--ss-radius-pill);
+  font: inherit;
+}
+
+/* 实时出图进度缩略图网格 */
+.jingpu-live-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+}
+
+.jingpu-live-tile {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-sm);
+  background: var(--ss-neutral-soft);
+  font-size: 11px;
+  color: var(--ss-muted);
+}
+
+.jingpu-live-tile img {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+/* 完成态卡片 */
+.jingpu-done-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jingpu-done-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-sm);
+  background: var(--ss-ok-soft);
+  color: var(--ss-text);
   font-size: 13px;
 }
 
-.jingpu-hint.is-warn {
-  color: var(--ss-warn);
+/* 底部固定操作栏 */
+.jingpu-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--ss-line);
+  background: var(--ss-glass-bar);
+}
+
+.jingpu-notice {
+  margin: 0;
+  color: var(--ss-text-2);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jingpu-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+/* 模态弹窗与设置样式已拆分至 modals.css */
+@media (max-width: 980px) {
+  .jingpu-mode-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

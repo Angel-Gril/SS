@@ -1,8 +1,7 @@
-// 通道页面上第 7 阶段「审核」的编辑表：用旧工作台从精铺移植过来的编辑表 pages/donor/ui/modules/product-editor.js，
-// 每个货号一行。价格、折扣前价格、毛重、包装长宽高、标题可以改，属性只显示；勾掉的货号不上传。
-// 只显示和收集修改，校验在 review.js 的 acceptReview 里。
-//   - 货号前缀列和「复制」按钮是编辑表自带的：货号由通道按货源商品号定，复制 SKU 也不做，点了只提示、不改草稿；
-//   - 表格只在草稿变了（重新进入审核）时重建，记录别的变化不打断人正在改的内容。
+// 通道页面上第 7 阶段「审核」（方案 1 左表右图同屏分栏）：
+//   - 左半屏：编辑表（product-editor.js），改价格、折扣前价格、毛重、包装长宽高、标题，勾选要上传的货号，设库存和仓库；
+//   - 右半屏：可视化图片画廊（ui.gallery 可选），按货号切换预览大图，支持单张删除、前移/后移调序（首图即主图），
+//     并同步回左侧缩略图和确认上传的图片数组（经 review.js 的 acceptReview 硬校验）。
 import { renderProductEditor } from '../../pages/donor/ui/modules/product-editor.js';
 import { isDraftUploadEnabled, setDraftUploadEnabled } from '../../pages/donor/ui/modules/sku-upload-selection.js';
 import { element } from './dom.js';
@@ -83,12 +82,14 @@ export function applyChange(drafts, change) {
   }
 }
 
-/** 编辑表的行 + 库存和仓库 → 交给 review.js 的 acceptReview 的内容。 */
-export function confirmationOf(drafts, { stock, warehouseId }) {
+/** 编辑表的行 + 库存和仓库 + 可选图片修改 → 交给 review.js 的 acceptReview 的内容。 */
+export function confirmationOf(drafts, { stock, warehouseId, imagesByOffer = null }) {
   return {
     items: drafts.map((draft) => ({
-      offerId: draft.offerId, upload: isDraftUploadEnabled(draft),
+      offerId: draft.offerId,
+      upload: isDraftUploadEnabled(draft),
       ...Object.fromEntries(Object.entries(REVIEW_FIELDS).map(([key, label]) => [key, draft.fields[label]])),
+      ...(imagesByOffer && imagesByOffer.has(draft.offerId) ? { images: [...imagesByOffer.get(draft.offerId)] } : {}),
     })),
     stock: Number(stock),
     warehouseId: Number(warehouseId) || null,
@@ -96,8 +97,8 @@ export function confirmationOf(drafts, { stock, warehouseId }) {
 }
 
 /**
- * ui：section、summary、issues、editor、stock、warehouse、dialog、dialogTitle、dialogValue、dialogSave、confirm 几个节点
- * （见 workbench.html）。confirm(value) 提交审核；report(text) 显示提示。
+ * ui：section、summary、issues、editor、stock、warehouse、dialog、dialogTitle、dialogValue、dialogSave、confirm；
+ * 可选 issuesBox、issuesTitle、gallery（右侧可视化图片画廊）。
  */
 export function createReviewView({ ui, confirm, report }) {
   let source = '';
@@ -105,16 +106,138 @@ export function createReviewView({ ui, confirm, report }) {
   let drafts = [];
   let templateMeta = null;
   let editing = null;
+  let imagesByOffer = new Map();
+  let activeOfferId = '';
+  let selectedIndex = 0;
 
   const draw = () => renderProductEditor({
     container: ui.editor, drafts, templateMeta, onFieldChange, onOpenLongText,
   });
+
+  function syncRowMainImage(offerId) {
+    const draft = drafts.find((one) => one.offerId === offerId);
+    const first = (imagesByOffer.get(offerId) || [])[0] || '';
+    if (draft && draft.sourceImageUrl !== first) {
+      draft.sourceImageUrl = first;
+      draft.media = { mainImage: first };
+      draw();
+    }
+  }
+
+  function renderGallery() {
+    if (!ui.gallery) return;
+    const allItems = prepared ? prepared.cards.flatMap((card) => card.items) : [];
+    if (!allItems.length) {
+      ui.gallery.replaceChildren();
+      return;
+    }
+    if (!imagesByOffer.has(activeOfferId)) activeOfferId = allItems[0].offerId;
+    const list = imagesByOffer.get(activeOfferId) || [];
+    if (selectedIndex >= list.length) selectedIndex = Math.max(0, list.length - 1);
+    const activeUrl = list[selectedIndex] || '';
+
+    const head = element('div', { className: 'jingpu-gallery-head' }, [
+      element('h3', { textContent: `图片预览与排序（${list.length} / 15 张）` }),
+      element('span', { className: 'jingpu-hint', textContent: '第 1 张为主图，点缩略图放大核对' }),
+    ]);
+
+    const nodes = [head];
+    if (allItems.length > 1) {
+      const offerBar = element('div', { className: 'jingpu-gallery-offers' }, allItems.map((item) => {
+        const btn = element('button', {
+          type: 'button',
+          className: `jingpu-gallery-offer${item.offerId === activeOfferId ? ' is-active' : ''}`,
+          textContent: item.label || item.offerId,
+        });
+        btn.addEventListener('click', () => {
+          activeOfferId = item.offerId;
+          selectedIndex = 0;
+          renderGallery();
+        });
+        return btn;
+      }));
+      nodes.push(offerBar);
+    }
+
+    const stage = element('div', { className: 'jingpu-gallery-stage' }, activeUrl
+      ? [element('img', { src: activeUrl, alt: `预览图 ${selectedIndex + 1}`, referrerPolicy: 'no-referrer' })]
+      : [element('p', { className: 'jingpu-hint', textContent: '当前货号没有图片，无法上传' })]);
+    nodes.push(stage);
+
+    const grid = element('ul', { className: 'jingpu-gallery-grid' }, list.map((url, index) => {
+      const thumbBtn = element('button', { type: 'button', className: 'jingpu-gallery-thumb' }, [
+        element('img', { src: url, alt: `第 ${index + 1} 张`, loading: 'lazy', referrerPolicy: 'no-referrer' }),
+        element('span', { className: 'jingpu-gallery-tag', textContent: index === 0 ? '主图' : `#${index + 1}` }),
+      ]);
+      thumbBtn.addEventListener('click', () => {
+        selectedIndex = index;
+        renderGallery();
+      });
+      const leftBtn = element('button', { type: 'button', textContent: '←', title: '前移', disabled: index === 0 });
+      leftBtn.addEventListener('click', () => {
+        const next = [...list];
+        [next[index - 1], next[index]] = [next[index], next[index - 1]];
+        imagesByOffer.set(activeOfferId, next);
+        selectedIndex = index - 1;
+        syncRowMainImage(activeOfferId);
+        renderGallery();
+      });
+      const rightBtn = element('button', { type: 'button', textContent: '→', title: '后移', disabled: index === list.length - 1 });
+      rightBtn.addEventListener('click', () => {
+        const next = [...list];
+        [next[index + 1], next[index]] = [next[index], next[index + 1]];
+        imagesByOffer.set(activeOfferId, next);
+        selectedIndex = index + 1;
+        syncRowMainImage(activeOfferId);
+        renderGallery();
+      });
+      const delBtn = element('button', {
+        type: 'button', className: 'is-danger', textContent: '删', title: '从当前货号移除此图', disabled: list.length <= 1,
+      });
+      delBtn.addEventListener('click', () => {
+        const next = list.filter((_, i) => i !== index);
+        imagesByOffer.set(activeOfferId, next);
+        syncRowMainImage(activeOfferId);
+        renderGallery();
+      });
+      return element('li', { className: `jingpu-gallery-card${index === selectedIndex ? ' is-selected' : ''}` }, [
+        thumbBtn,
+        element('div', { className: 'jingpu-gallery-ops' }, [leftBtn, rightBtn, delBtn]),
+      ]);
+    }));
+    nodes.push(grid);
+
+    if (allItems.length > 1 && activeUrl) {
+      const removeFromAll = element('button', { type: 'button', textContent: '从全部货号移除当前选中图' });
+      removeFromAll.addEventListener('click', () => {
+        for (const [offerId, urls] of imagesByOffer.entries()) {
+          if (urls.length <= 1) continue;
+          const filtered = urls.filter((u) => u !== activeUrl);
+          if (filtered.length) {
+            imagesByOffer.set(offerId, filtered);
+            syncRowMainImage(offerId);
+          }
+        }
+        renderGallery();
+      });
+      nodes.push(removeFromAll);
+    }
+
+    ui.gallery.replaceChildren(...nodes);
+  }
+
   function onFieldChange(change) {
+    const target = drafts.find((draft) => draft.rowIndex === Number(change?.rowIndex));
+    if (target && target.offerId !== activeOfferId) {
+      activeOfferId = target.offerId;
+      selectedIndex = 0;
+      renderGallery();
+    }
     const { rerender, message } = applyChange(drafts, change);
     if (message) report(message);
     if (rerender) draw();
   }
-  // 长文本（标题、长属性值）在对话框里看和改；属性只能看
+
   function onOpenLongText(change) {
     editing = EDITABLE.has(change.fieldKey) ? change : null;
     ui.dialogTitle.textContent = String(change.label || change.fieldKey).replace(/^\*/u, '');
@@ -123,6 +246,7 @@ export function createReviewView({ ui, confirm, report }) {
     ui.dialogSave.hidden = !editing;
     ui.dialog.showModal();
   }
+
   ui.dialog.addEventListener('close', () => {
     if (ui.dialog.returnValue === 'save' && editing) {
       applyChange(drafts, { ...editing, value: ui.dialogValue.value });
@@ -130,8 +254,9 @@ export function createReviewView({ ui, confirm, report }) {
     }
     editing = null;
   });
+
   ui.confirm.addEventListener('click', () => {
-    confirm(confirmationOf(drafts, { stock: ui.stock.value, warehouseId: ui.warehouse.value }));
+    confirm(confirmationOf(drafts, { stock: ui.stock.value, warehouseId: ui.warehouse.value, imagesByOffer }));
   });
 
   function renderSummary() {
@@ -142,8 +267,14 @@ export function createReviewView({ ui, confirm, report }) {
       prepared.split.reason,
     ];
     ui.summary.textContent = lines.filter(Boolean).join('。');
-    ui.issues.replaceChildren(...[prepared.conflict, ...prepared.notes].filter(Boolean)
+    const issueLines = [prepared.conflict, ...prepared.notes].filter(Boolean);
+    ui.issues.replaceChildren(...issueLines
       .map((line) => element('li', { className: line === prepared.conflict ? 'is-blocking' : '', textContent: line })));
+    if (ui.issuesBox) {
+      ui.issuesBox.hidden = !issueLines.length;
+      ui.issuesBox.open = Boolean(prepared.conflict);
+      if (ui.issuesTitle) ui.issuesTitle.textContent = `提示与检查项（${issueLines.length} 条）`;
+    }
     ui.warehouse.replaceChildren(...prepared.warehouses.map((one) => element('option', {
       value: String(one.id), textContent: `${one.name || one.id}（${one.id}）`, selected: one.id === prepared.warehouseId,
     })));
@@ -151,7 +282,6 @@ export function createReviewView({ ui, confirm, report }) {
   }
 
   return Object.freeze({
-    /** 记录变了就调用；只在等人确认时显示，草稿变了才重建表格。 */
     render(record) {
       const entry = record?.stages.review;
       const waiting = entry?.status === STAGE_STATUS.WAITING && Boolean(entry.prepared?.cards);
@@ -163,12 +293,18 @@ export function createReviewView({ ui, confirm, report }) {
       prepared = waiting ? entry.prepared : null;
       if (!prepared) {
         ui.editor.replaceChildren();
+        ui.gallery?.replaceChildren();
+        imagesByOffer = new Map();
         return;
       }
       drafts = draftsOf(prepared);
+      imagesByOffer = new Map(prepared.cards.flatMap((card) => card.items.map((item) => [item.offerId, [...(item.images || [])]])));
+      activeOfferId = drafts[0]?.offerId || '';
+      selectedIndex = 0;
       templateMeta = templateMetaOf(prepared);
       renderSummary();
       draw();
+      renderGallery();
     },
   });
 }

@@ -16,8 +16,8 @@ import { createVisionStage } from './vision.js';
 export function createHandlers({ requestCapture, send, storage }) {
   return Object.freeze({
     collect: createCollectStage({ requestCapture }), sku: createSkuStage(), category: createCategoryStage({ send, storage }),
-    vision: createVisionStage({ send, storage }), copy: createCopyStage({ send, storage }), images: createImagesStage({ send }),
+    vision: createVisionStage({ send, storage }), copy: createCopyStage({ send, storage }), images: createImagesStage({ send, storage }),
     translate: createTranslateStage({ send, storage }), review: createReviewStage({ send, storage }),
-    upload: createUploadStage({ send, storage }), sync: createSyncStage({ send }),
+    upload: createUploadStage({ send, storage }), sync: createSyncStage({ send, storage }),
   });
 }

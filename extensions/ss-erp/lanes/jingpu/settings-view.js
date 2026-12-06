@@ -1,13 +1,18 @@
-// 「设置 → 直连密钥」（方案第 8 节第 1 项）：照精铺，只填 3 处。
-//   - Ozon 店铺：Client-Id、Api-Key，经后台 ss-erp:direct-ozon-credentials-read / -write 读写（格式由后台校验，读回不带 Key）；
-//   - 阿里云 API Key：视觉分析、标题和描述共用；地址和两个模型名在「高级」里，留空用 models.js 的默认值；存在 chrome.storage.local；
-//   - 生图服务：地址、Key、模型（留空用 models.js 的默认值），经后台 ss-erp:direct-image-provider-read / -write 读写。
-// 存过的 Key 一律不回显：输入框留空，提示已保存；Ozon 和生图服务要连 Key 一起重填才能保存（后台读回不带 Key），
-// 阿里云的 Key 留空保存时沿用已存的那把。这一块默认收起，标题上写着还有哪几处没填（读完才知道，展开会让页面跳动）。
+// 「设置 → 直连密钥」（方案第 8 节 + P4c 多店铺切换与视觉开关）：
+//   - Ozon 店铺：本地保存多组店铺（stores.js），切换时同步写入后台 ss-erp:direct-ozon-credentials-write；
+//     支持填可选的 ERP shopId（用于第 9 阶段同步和本地 ERP 的 ozon-cdn 图床兜底）；
+//   - 阿里云 API Key：文案和图片翻译共用；视觉分析默认关闭（P4c），可在勾选框里按需开启；
+//   - 生图服务：地址、Key、模型（留空用 models.js 的默认值），经后台读写；
+//   - 云端构建包把 https://*/* 放进 optional_host_permissions，保存阿里云和生图服务时在提交事件首个 await 前同步申请权限。
+import { element } from './dom.js';
 import { ALIYUN_KEY, MODEL_DEFAULTS, aliyunConfig, aliyunSettings, isPlanKey } from './models.js';
+import {
+  activeStoreOf, readStoreState, removeStore, selectStore, upsertStore, writeStoreState,
+} from './stores.js';
 
 const errorText = (error) => String(error?.message || error || '未知错误').slice(0, 200);
 const valueOf = (form, name) => String(form.elements[name]?.value ?? '').trim();
+const checkedOf = (form, name) => Boolean(form.elements[name]?.checked);
 const hostOf = (url) => {
   try {
     return new URL(url).host;
@@ -26,44 +31,97 @@ const originPattern = (url) => {
 const uniqueOrigins = (list) => [...new Set(list.filter(Boolean))];
 
 /**
- * ui = { section, ozon, aliyun, image }：section 是外面的 details，另外三个是 form，各带一个 [data-status] 的状态行。
- * send 见 messages.js，storage 见 run-store.js。load() 读出三处现在的状态；读不出来时写在各自的状态行里，不抛错。
+ * ui = { section, ozon, aliyun, image, badge?, storeSelect?, storeList? }。
+ * send 见 messages.js，storage 见 run-store.js。
  */
-export function createSettingsView({ ui, send, storage, permissions = globalThis.chrome?.permissions }) {
+export function createSettingsView({ ui, send, storage, permissions = globalThis.chrome?.permissions, onStoreChange = null }) {
   const filled = { ozon: false, aliyun: false, image: false };
   const NAMES = Object.freeze({ ozon: 'Ozon 店铺', aliyun: '阿里云 API Key', image: '生图服务' });
-  const summary = ui.section.querySelector('summary');
+  const summary = ui.section?.querySelector?.('summary') || null;
+  let storeState = { activeClientId: '', stores: [] };
+
   const setStatus = (form, line, warn = false) => {
     const node = form.querySelector('[data-status]');
+    if (!node) return;
     node.textContent = line;
     node.classList.toggle('is-warn', warn);
   };
+
   const showMissing = () => {
     const missing = Object.keys(NAMES).filter((name) => !filled[name]).map((name) => NAMES[name]);
-    summary.textContent = `设置 → 直连密钥${missing.length ? `（还没填：${missing.join('、')}）` : ''}`;
+    if (summary) summary.textContent = `设置 → 直连密钥${missing.length ? `（还没填：${missing.join('、')}）` : ''}`;
+    if (ui.badge) {
+      ui.badge.hidden = !missing.length;
+      ui.badge.textContent = missing.length ? String(missing.length) : '';
+    }
   };
 
+  function renderStoreSelectors(fallbackClientId = '') {
+    const { stores, activeClientId } = storeState;
+    if (ui.storeSelect) {
+      if (stores.length) {
+        ui.storeSelect.replaceChildren(...stores.map((one) => element('option', {
+          value: one.clientId,
+          textContent: `${one.label} (${one.clientId})`,
+          selected: one.clientId === activeClientId,
+        })));
+        ui.storeSelect.disabled = false;
+      } else if (fallbackClientId) {
+        ui.storeSelect.replaceChildren(element('option', {
+          value: fallbackClientId, textContent: `店铺 (${fallbackClientId})`, selected: true,
+        }));
+        ui.storeSelect.disabled = true;
+      } else {
+        ui.storeSelect.replaceChildren(element('option', { value: '', textContent: '未配置 Ozon 店铺', selected: true }));
+        ui.storeSelect.disabled = true;
+      }
+    }
+    if (ui.storeList) {
+      ui.storeList.replaceChildren(...stores.map((one) => {
+        const active = one.clientId === activeClientId;
+        const switchBtn = element('button', { type: 'button', textContent: active ? '当前' : '切换', disabled: active });
+        switchBtn.dataset.action = 'select';
+        switchBtn.dataset.clientId = one.clientId;
+        const delBtn = element('button', { type: 'button', textContent: '删' });
+        delBtn.dataset.action = 'remove';
+        delBtn.dataset.clientId = one.clientId;
+        const text = `${one.label} (${one.clientId})${one.erpShopId ? ' · 已绑 ERP' : ''}`;
+        return element('span', { className: `jingpu-store-chip${active ? ' is-active' : ''}` }, [text, switchBtn, delBtn]);
+      }));
+    }
+  }
+
   function showOzon(credentials) {
-    filled.ozon = Boolean(credentials?.clientId);
-    if (filled.ozon) ui.ozon.elements.clientId.value = String(credentials.clientId);
-    ui.ozon.elements.apiKey.placeholder = filled.ozon ? '已保存；要改就连 Key 一起重填' : '';
-    setStatus(ui.ozon, filled.ozon ? `已保存：Client-Id ${credentials.clientId}` : '还没填');
+    const active = activeStoreOf(storeState);
+    const clientId = String(active?.clientId || credentials?.clientId || '').trim();
+    filled.ozon = Boolean(clientId);
+    if (clientId) ui.ozon.elements.clientId.value = clientId;
+    if (ui.ozon.elements.label) ui.ozon.elements.label.value = active?.label || String(credentials?.label || '');
+    if (ui.ozon.elements.erpShopId) ui.ozon.elements.erpShopId.value = active?.erpShopId || '';
+    ui.ozon.elements.apiKey.placeholder = filled.ozon ? '已保存；编辑此店可留空沿用，新店请填 Key' : '';
+    const extra = active?.erpShopId ? `，ERP 店铺 ${active.erpShopId}` : '';
+    setStatus(ui.ozon, filled.ozon ? `当前店铺：${active?.label || 'Ozon'}（Client-Id ${clientId}${extra}）` : '还没填');
+    renderStoreSelectors(clientId);
   }
 
   function showAliyun(stored) {
     const config = aliyunConfig(stored);
     filled.aliyun = Boolean(config);
-    for (const name of ['baseUrl', 'visionModel', 'textModel']) ui.aliyun.elements[name].value = String(stored?.[name] || '');
+    for (const name of ['baseUrl', 'visionModel', 'textModel']) {
+      if (ui.aliyun.elements[name]) ui.aliyun.elements[name].value = String(stored?.[name] || '');
+    }
+    if (ui.aliyun.elements.visionEnabled) ui.aliyun.elements.visionEnabled.checked = Boolean(config?.visionEnabled);
     ui.aliyun.elements.apiKey.placeholder = config ? '已保存；不换就留空' : 'sk- 开头';
     if (!config) {
-      setStatus(ui.aliyun, '还没填：视觉分析会跳过，标题和描述用规则生成');
+      setStatus(ui.aliyun, '还没填：标题和描述用规则生成，不翻译详情图');
       return;
     }
     const where = stored.baseUrl ? `，地址 ${hostOf(config.baseUrl)}` : '';
+    const visionText = config.visionEnabled ? `，视觉 ${config.visionModel}` : '（视觉默认关闭）';
     if (isPlanKey(config.apiKey)) {
-      setStatus(ui.aliyun, '已保存，但这是套餐 Key（sk-sp-）：阿里云只许用在 AI 编程工具里，用在这里可能被停用，请换成按量计费的 Key', true);
+      setStatus(ui.aliyun, '已保存，但这是套餐 Key（sk-sp-）：不支持图片翻译，建议换成按量计费 Key', true);
     } else {
-      setStatus(ui.aliyun, `已保存：视觉 ${config.visionModel}，文案 ${config.textModel}${where}`);
+      setStatus(ui.aliyun, `已保存：文案 ${config.textModel}${visionText}${where}`);
     }
   }
 
@@ -77,8 +135,6 @@ export function createSettingsView({ ui, send, storage, permissions = globalThis
     setStatus(ui.image, filled.image ? `已保存：${hostOf(provider.baseUrl)}，模型 ${provider.model}` : '还没填');
   }
 
-  // 云端构建包把 https://*/* 放进 optional_host_permissions：必须在提交事件的首个 await 之前同步申请站点权限，
-  // Chrome 才认这次用户手势；源码包里已有权限时会直接返回 true、不弹窗。
   function requestHostOrigins(origins) {
     const list = uniqueOrigins(origins);
     if (!list.length || typeof permissions?.request !== 'function') return Promise.resolve(true);
@@ -90,7 +146,17 @@ export function createSettingsView({ ui, send, storage, permissions = globalThis
     }
   }
 
-  // 保存：按钮在请求期间不可点；失败的原因写在这一处的状态行
+  async function activateStore(clientId) {
+    const { state, active } = selectStore(storeState, clientId);
+    const written = await send('ss-erp:direct-ozon-credentials-write', {
+      clientId: active.clientId, apiKey: active.apiKey, label: active.label,
+    });
+    storeState = await writeStoreState(storage, state);
+    showOzon(written);
+    showMissing();
+    if (typeof onStoreChange === 'function') onStoreChange(active);
+  }
+
   function onSave(form, save, originsOf) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -114,27 +180,71 @@ export function createSettingsView({ ui, send, storage, permissions = globalThis
     });
   }
 
-  ui.aliyun.elements.baseUrl.placeholder = MODEL_DEFAULTS.aliyunBaseUrl;
-  ui.aliyun.elements.visionModel.placeholder = MODEL_DEFAULTS.vision;
-  ui.aliyun.elements.textModel.placeholder = MODEL_DEFAULTS.text;
-  ui.image.elements.model.placeholder = MODEL_DEFAULTS.image;
+  if (ui.aliyun.elements.baseUrl) ui.aliyun.elements.baseUrl.placeholder = MODEL_DEFAULTS.aliyunBaseUrl;
+  if (ui.aliyun.elements.visionModel) ui.aliyun.elements.visionModel.placeholder = MODEL_DEFAULTS.vision;
+  if (ui.aliyun.elements.textModel) ui.aliyun.elements.textModel.placeholder = MODEL_DEFAULTS.text;
+  if (ui.image.elements.model) ui.image.elements.model.placeholder = MODEL_DEFAULTS.image;
 
   onSave(ui.ozon, async () => {
-    showOzon(await send('ss-erp:direct-ozon-credentials-write', { clientId: valueOf(ui.ozon, 'clientId'), apiKey: valueOf(ui.ozon, 'apiKey') }));
+    const { state, entry } = upsertStore(storeState, {
+      clientId: valueOf(ui.ozon, 'clientId'),
+      apiKey: valueOf(ui.ozon, 'apiKey'),
+      label: valueOf(ui.ozon, 'label'),
+      erpShopId: valueOf(ui.ozon, 'erpShopId'),
+    });
+    const written = await send('ss-erp:direct-ozon-credentials-write', {
+      clientId: entry.clientId, apiKey: entry.apiKey, label: entry.label,
+    });
+    storeState = await writeStoreState(storage, state);
+    showOzon(written);
+    if (typeof onStoreChange === 'function') onStoreChange(entry);
   });
+
   onSave(ui.aliyun, async () => {
     const next = aliyunSettings({
-      apiKey: valueOf(ui.aliyun, 'apiKey'), baseUrl: valueOf(ui.aliyun, 'baseUrl'),
-      visionModel: valueOf(ui.aliyun, 'visionModel'), textModel: valueOf(ui.aliyun, 'textModel'),
+      apiKey: valueOf(ui.aliyun, 'apiKey'),
+      baseUrl: valueOf(ui.aliyun, 'baseUrl'),
+      visionModel: valueOf(ui.aliyun, 'visionModel'),
+      textModel: valueOf(ui.aliyun, 'textModel'),
+      visionEnabled: ui.aliyun.elements.visionEnabled ? checkedOf(ui.aliyun, 'visionEnabled') : undefined,
     }, await storage.get(ALIYUN_KEY));
     await storage.set(ALIYUN_KEY, { ...next, savedAt: Date.now() });
     showAliyun(next);
   }, () => [originPattern(valueOf(ui.aliyun, 'baseUrl') || MODEL_DEFAULTS.aliyunBaseUrl), 'https://*.aliyuncs.com/*']);
+
   onSave(ui.image, async () => {
     showImage(await send('ss-erp:direct-image-provider-write', {
       baseUrl: valueOf(ui.image, 'baseUrl'), apiKey: valueOf(ui.image, 'apiKey'), model: valueOf(ui.image, 'model') || MODEL_DEFAULTS.image,
     }));
   }, () => [originPattern(valueOf(ui.image, 'baseUrl')), 'https://*.alicdn.com/*', 'https://*/*']);
+
+  ui.storeSelect?.addEventListener('change', () => {
+    const chosen = String(ui.storeSelect.value || '').trim();
+    if (!chosen || chosen === storeState.activeClientId) return;
+    activateStore(chosen).catch((error) => setStatus(ui.ozon, `切换失败：${errorText(error)}`, true));
+  });
+
+  ui.storeList?.addEventListener('click', (event) => {
+    const btn = event.target?.closest?.('button[data-action]');
+    if (!btn) return;
+    const { action, clientId } = btn.dataset;
+    if (action === 'select') {
+      activateStore(clientId).catch((error) => setStatus(ui.ozon, `切换失败：${errorText(error)}`, true));
+    } else if (action === 'remove') {
+      const next = removeStore(storeState, clientId);
+      writeStoreState(storage, next).then(async (saved) => {
+        storeState = saved;
+        const active = activeStoreOf(storeState);
+        if (active) {
+          await send('ss-erp:direct-ozon-credentials-write', {
+            clientId: active.clientId, apiKey: active.apiKey, label: active.label,
+          });
+        }
+        showOzon(active ? { clientId: active.clientId, label: active.label } : null);
+        showMissing();
+      }).catch((error) => setStatus(ui.ozon, `删除失败：${errorText(error)}`, true));
+    }
+  });
 
   async function loadOne(form, read, show) {
     try {
@@ -146,6 +256,7 @@ export function createSettingsView({ ui, send, storage, permissions = globalThis
 
   return Object.freeze({
     async load() {
+      storeState = await readStoreState(storage);
       await Promise.all([
         loadOne(ui.ozon, () => send('ss-erp:direct-ozon-credentials-read'), showOzon),
         loadOne(ui.aliyun, () => storage.get(ALIYUN_KEY), showAliyun),

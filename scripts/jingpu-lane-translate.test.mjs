@@ -376,9 +376,9 @@ test('without picked images, an Aliyun key or a usable address the stage finishe
     .run({ outputs, progress: null, save: async () => { throw new Error('不该存进度'); } });
   assert.deepEqual(await once(await keyed(), outputsWith([])), { model: '', images: [], failed: [], notes: [] });
   assert.deepEqual(await once(await keyed(), { sku: { skus: [] } }), { model: '', images: [], failed: [], notes: [] }, 'P3e 之前确认的 SKU 没有这一项');
-  assert.deepEqual((await once(await keyed(null))).notes, ['没填阿里云 Key：勾选的 3 张详情图没有翻译，不上传（在「设置 → 直连密钥」里填）']);
+  assert.deepEqual((await once(await keyed(null))).notes, ['没填阿里云 Key：3 张待翻译图没有翻译，不上传（在「设置 → 直连密钥」里填）']);
   assert.deepEqual((await once(await keyed({ apiKey: KEY, baseUrl: 'https://proxy.example.com/v1' }))).notes,
-    ['阿里云地址 https://proxy.example.com/v1 不是「…/compatible-mode/v1」，推不出图片翻译的接口地址：勾选的 3 张详情图没有翻译，不上传']);
+    ['阿里云地址 https://proxy.example.com/v1 不是「…/compatible-mode/v1」，推不出图片翻译的接口地址：3 张待翻译图没有翻译，不上传']);
   assert.equal(aliyun.calls.length, 0);
   // 页面交给流程的阶段实现就是它
   const handlers = createHandlers({ requestCapture: async () => null, send: aliyun.send, storage: await keyed() });

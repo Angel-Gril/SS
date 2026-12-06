@@ -45,8 +45,8 @@ function modelName(value, label) {
 }
 
 /**
- * 设置里阿里云这一处填的内容 → 要存的 { apiKey, baseUrl, visionModel, textModel }；不合格时抛出给人看的错误。
- * Key 留空时沿用已存的那把（previous 是存着的内容）；地址和模型名留空表示用默认值，存成空串。
+ * 设置里阿里云这一处填的内容 → 要存的 { apiKey, baseUrl, visionModel, textModel, visionEnabled }；不合格时抛出给人看的错误。
+ * Key 留空时沿用已存的那把（previous 是存着的内容）；地址和模型名留空表示用默认值，存成空串；视觉分析默认关闭（P4c）。
  */
 export function aliyunSettings(input, previous) {
   const apiKey = text(input?.apiKey) || text(previous?.apiKey);
@@ -57,10 +57,11 @@ export function aliyunSettings(input, previous) {
     baseUrl: httpsBase(input?.baseUrl),
     visionModel: modelName(input?.visionModel, '视觉模型'),
     textModel: modelName(input?.textModel, '文案模型'),
+    visionEnabled: input?.visionEnabled === undefined ? Boolean(previous?.visionEnabled) : Boolean(input.visionEnabled),
   };
 }
 
-/** 存着的内容 → 各阶段实际用的 { apiKey, baseUrl, visionModel, textModel }；没有 Key 时返回 null。 */
+/** 存着的内容 → 各阶段实际用的 { apiKey, baseUrl, visionModel, textModel, visionEnabled }；没有 Key 时返回 null。 */
 export function aliyunConfig(stored) {
   const apiKey = text(stored?.apiKey);
   if (!apiKey) return null;
@@ -69,6 +70,7 @@ export function aliyunConfig(stored) {
     baseUrl: text(stored.baseUrl) || MODEL_DEFAULTS.aliyunBaseUrl,
     visionModel: text(stored.visionModel) || MODEL_DEFAULTS.vision,
     textModel: text(stored.textModel) || MODEL_DEFAULTS.text,
+    visionEnabled: Boolean(stored.visionEnabled),
   };
 }
 

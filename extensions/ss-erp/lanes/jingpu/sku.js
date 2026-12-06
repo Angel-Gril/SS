@@ -96,9 +96,16 @@ export function acceptSkuDrafts(value, prepared) {
   };
 }
 
+/** 仅 1 个有货且已读出进价的 SKU 时直接自动确认，不打断用户（P4c，Feature A）。 */
+export function canAutoConfirmSku(prepared) {
+  const drafts = prepared?.drafts;
+  return Array.isArray(drafts) && drafts.length === 1 && drafts[0].uploadEnabled === true && drafts[0].sourcePriceCny !== null;
+}
+
 export function createSkuStage() {
   return Object.freeze({
     run: async (ctx) => prepareSkuDrafts(ctx.outputs.collect),
+    autoAccept: (prepared) => (canAutoConfirmSku(prepared) ? acceptSkuDrafts({ drafts: prepared.drafts, translate: [] }, prepared) : null),
     accept: async (value, ctx) => acceptSkuDrafts(value, ctx.prepared),
   });
 }

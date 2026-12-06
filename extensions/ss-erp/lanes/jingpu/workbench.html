@@ -10,53 +10,51 @@
 <body>
   <main class="jingpu-shell" aria-labelledby="jingpu-title">
     <header class="jingpu-bar">
-      <h1 id="jingpu-title">精铺上架</h1>
-      <span id="jingpu-product" class="jingpu-product"></span>
-      <button id="jingpu-close" type="button">关闭</button>
-    </header>
-    <section class="jingpu-body">
-      <p id="jingpu-notice" class="jingpu-notice" role="status" aria-live="polite">正在连接商品页…</p>
-      <ol id="jingpu-stages" class="jingpu-stages" aria-label="各阶段状态"></ol>
-      <div class="jingpu-actions">
-        <button id="jingpu-start" class="jingpu-primary" type="button" disabled>开始</button>
-        <button id="jingpu-abandon" type="button" hidden>放弃本次运行</button>
+      <div class="jingpu-bar-left">
+        <span class="jingpu-brand-dot" aria-hidden="true"></span>
+        <h1 id="jingpu-title">精铺上架</h1>
+        <span id="jingpu-product" class="jingpu-product"></span>
+        <label class="jingpu-store-wrap" for="jingpu-store-select">
+          <span class="jingpu-sr">当前 Ozon 店铺</span>
+          <select id="jingpu-store-select" class="jingpu-store-select" aria-label="切换 Ozon 店铺">
+            <option value="">未配置店铺</option>
+          </select>
+        </label>
       </div>
-      <details id="jingpu-settings" class="jingpu-settings">
-        <summary>设置 → 直连密钥</summary>
-        <p class="jingpu-hint">只填这 3 处，都只存在本机浏览器里。存过的 Key 不再显示。</p>
-        <form id="jingpu-settings-ozon" class="jingpu-settings-form" autocomplete="off">
-          <h3>Ozon 店铺</h3>
-          <label>Client-Id <input name="clientId" inputmode="numeric" maxlength="12" required></label>
-          <label>Api-Key <input name="apiKey" type="password" maxlength="200" required></label>
-          <button type="submit">保存</button>
-          <p class="jingpu-hint" data-status role="status"></p>
-        </form>
-        <form id="jingpu-settings-aliyun" class="jingpu-settings-form" autocomplete="off">
-          <h3>阿里云 API Key</h3>
-          <p class="jingpu-hint">视觉分析、标题和描述共用这一把。请到阿里云百炼控制台建一把按量计费的 Key（sk- 开头）；套餐 Key（sk-sp- 开头）阿里云只许用在 AI 编程工具里。旧面板里填过的 AI Key 不会搬过来。</p>
-          <label>Key <input name="apiKey" type="password" maxlength="200"></label>
-          <details class="jingpu-settings-more">
-            <summary>高级（留空用默认值）</summary>
-            <label>地址 <input name="baseUrl" type="url" maxlength="200"></label>
-            <label>视觉模型 <input name="visionModel" maxlength="100"></label>
-            <label>文案模型 <input name="textModel" maxlength="100"></label>
-          </details>
-          <button type="submit">保存</button>
-          <p class="jingpu-hint" data-status role="status"></p>
-        </form>
-        <form id="jingpu-settings-image" class="jingpu-settings-form" autocomplete="off">
-          <h3>生图服务</h3>
-          <p class="jingpu-hint">AI 套图用，OpenAI 兼容接口（有参考图时走 /images/edits）。</p>
-          <label>地址 <input name="baseUrl" type="url" maxlength="200" required></label>
-          <label>Key <input name="apiKey" type="password" maxlength="200" required></label>
-          <label>模型 <input name="model" maxlength="100"></label>
-          <button type="submit">保存</button>
-          <p class="jingpu-hint" data-status role="status"></p>
-        </form>
-      </details>
-      <section id="jingpu-sku" class="jingpu-sku" aria-labelledby="jingpu-sku-title" hidden>
-        <h2 id="jingpu-sku-title">确认 SKU</h2>
-        <p class="jingpu-hint">勾选这次要上架的 SKU。没有读到进价的要填上进价；无货的默认不勾。</p>
+      <ol id="jingpu-stepper" class="jingpu-stepper" aria-label="上架流程步骤">
+        <li data-step="1"><span class="jingpu-step-num">1</span>选品与类目</li>
+        <li data-step="2"><span class="jingpu-step-num">2</span>文案与出图</li>
+        <li data-step="3"><span class="jingpu-step-num">3</span>审核修改</li>
+        <li data-step="4"><span class="jingpu-step-num">4</span>上架完成</li>
+      </ol>
+      <div class="jingpu-bar-right">
+        <button id="jingpu-process-btn" class="jingpu-ghost" type="button">查看过程</button>
+        <button id="jingpu-settings-btn" class="jingpu-ghost" type="button">
+          设置<span id="jingpu-settings-badge" class="jingpu-badge" hidden></span>
+        </button>
+        <button id="jingpu-close" class="jingpu-ghost" type="button" title="收起回右侧悬浮标签，可随时看原页再打开">收起</button>
+      </div>
+    </header>
+
+    <section class="jingpu-body">
+      <section id="jingpu-intro" class="jingpu-card jingpu-intro">
+        <div class="jingpu-intro-head">
+          <div>
+            <h2>准备采集并上架当前 1688 商品</h2>
+            <p class="jingpu-hint">点右下角「开始」后自动采集商品与规格；单 SKU 且读到进价时直接跳到选类目，多 SKU 或缺进价时停下核对。</p>
+          </div>
+        </div>
+        <div id="jingpu-image-mode" class="jingpu-mode-group" role="radiogroup" aria-label="图片处理模式"></div>
+      </section>
+
+      <section id="jingpu-sku" class="jingpu-card jingpu-sku" aria-labelledby="jingpu-sku-title" hidden>
+        <div class="jingpu-section-head">
+          <div>
+            <h2 id="jingpu-sku-title">确认要上架的 SKU</h2>
+            <p class="jingpu-hint">勾选本次要上架的规格；没读到进价的请补填进价，无货规格默认不勾。图片处理在下方模式里统一控制，不用这里逐张盲勾。</p>
+          </div>
+          <button id="jingpu-sku-confirm" class="jingpu-primary" type="button">确认</button>
+        </div>
         <div class="jingpu-table-wrap">
           <table class="jingpu-table">
             <thead>
@@ -72,37 +70,59 @@
             <tbody id="jingpu-sku-rows"></tbody>
           </table>
         </div>
-        <div id="jingpu-sku-translate" class="jingpu-picks" hidden>
-          <h3 class="jingpu-picks-title">要翻译成俄文的详情图</h3>
-          <p class="jingpu-hint">尺码表、参数图这类带中文的图可以勾上，第 6b 步用阿里云翻译成俄文后跟着上传；没勾的详情图不上传。可以不勾。</p>
-          <p id="jingpu-sku-translate-count" class="jingpu-hint" role="status"></p>
-          <ul id="jingpu-sku-translate-images" class="jingpu-picks-grid" aria-label="1688 详情图"></ul>
-        </div>
-        <button id="jingpu-sku-confirm" class="jingpu-primary" type="button">确认</button>
       </section>
-      <section id="jingpu-category" class="jingpu-category" aria-labelledby="jingpu-category-title" hidden>
-        <h2 id="jingpu-category-title">选类目</h2>
-        <p class="jingpu-hint">从推荐里选一个；都不对就按名称搜索（中文或俄文）。</p>
+
+      <section id="jingpu-category" class="jingpu-card jingpu-category" aria-labelledby="jingpu-category-title" hidden>
+        <div class="jingpu-section-head">
+          <div>
+            <h2 id="jingpu-category-title">选择 Ozon 类目</h2>
+            <p class="jingpu-hint">从推荐的叶子类目里选一个；不对就用中文或俄文搜索。确认后自动生成文案、属性和图片。</p>
+          </div>
+          <button id="jingpu-category-confirm" class="jingpu-primary" type="button">确认类目并生成</button>
+        </div>
         <p id="jingpu-category-empty" class="jingpu-hint" hidden>没有推荐出类目，请按名称搜索。</p>
         <ul id="jingpu-category-candidates" class="jingpu-options" aria-label="推荐的类目"></ul>
         <form id="jingpu-category-search" class="jingpu-search" role="search">
-          <input id="jingpu-category-query" type="search" maxlength="40" placeholder="例如 短裙 / Юбка" aria-label="按名称搜索类目">
+          <input id="jingpu-category-query" type="search" maxlength="40" placeholder="例如 连衣裙 / 短裙 / Платье" aria-label="按名称搜索类目">
           <button type="submit">搜索</button>
         </form>
         <ul id="jingpu-category-found" class="jingpu-options" aria-label="搜索到的类目"></ul>
-        <button id="jingpu-category-confirm" class="jingpu-primary" type="button">确认类目</button>
       </section>
-      <section id="jingpu-review" class="jingpu-review" aria-labelledby="jingpu-review-title" hidden>
-        <h2 id="jingpu-review-title">审核</h2>
-        <p class="jingpu-hint">核对每个货号的价格、包装和标题，属性只能看；勾掉的货号不上传。图片只有生成图和翻译过的详情图。</p>
-        <p id="jingpu-review-summary" class="jingpu-hint"></p>
-        <ul id="jingpu-review-issues" class="jingpu-issues" aria-label="要注意的地方"></ul>
-        <div id="jingpu-review-editor" class="jingpu-editor"></div>
-        <div class="jingpu-review-stock">
-          <label>库存 <input id="jingpu-review-stock" type="number" min="0" max="100000" step="1" inputmode="numeric"></label>
-          <label>仓库 <select id="jingpu-review-warehouse"></select></label>
+
+      <section id="jingpu-progress" class="jingpu-card jingpu-progress" aria-labelledby="jingpu-progress-title" hidden>
+        <div class="jingpu-section-head">
+          <div>
+            <h2 id="jingpu-progress-title">正在准备文案与图片</h2>
+            <p id="jingpu-progress-detail" class="jingpu-hint">系统按阶段执行，每张图片生成并转存到 ERP 图床后立刻亮起，中途中断可断点续跑。</p>
+          </div>
         </div>
-        <button id="jingpu-review-confirm" class="jingpu-primary" type="button">确认上传</button>
+        <div id="jingpu-progress-thumbs" class="jingpu-live-grid" aria-label="已转存的图片预览"></div>
+      </section>
+
+      <section id="jingpu-review" class="jingpu-review" aria-labelledby="jingpu-review-title" hidden>
+        <div class="jingpu-review-split">
+          <div class="jingpu-review-left">
+            <div class="jingpu-section-head">
+              <div>
+                <h2 id="jingpu-review-title">审核商品信息</h2>
+                <p id="jingpu-review-summary" class="jingpu-hint"></p>
+              </div>
+              <button id="jingpu-review-confirm" class="jingpu-primary" type="button">确认上架到 Ozon</button>
+            </div>
+            <details id="jingpu-review-issues-box" class="jingpu-issues-box">
+              <summary id="jingpu-review-issues-title">提示与检查项</summary>
+              <ul id="jingpu-review-issues" class="jingpu-issues" aria-label="要注意的地方"></ul>
+            </details>
+            <div id="jingpu-review-editor" class="jingpu-editor"></div>
+            <div class="jingpu-review-stock">
+              <label>库存 <input id="jingpu-review-stock" type="number" min="0" max="100000" step="1" inputmode="numeric"></label>
+              <label>仓库 <select id="jingpu-review-warehouse"></select></label>
+            </div>
+          </div>
+          <aside class="jingpu-review-right" aria-label="商品图片审核">
+            <div id="jingpu-review-gallery" class="jingpu-gallery"></div>
+          </aside>
+        </div>
         <dialog id="jingpu-review-text" class="jingpu-dialog" aria-labelledby="jingpu-review-text-title">
           <form method="dialog">
             <h3 id="jingpu-review-text-title"></h3>
@@ -114,7 +134,79 @@
           </form>
         </dialog>
       </section>
+
+      <section id="jingpu-done" class="jingpu-card jingpu-done" aria-labelledby="jingpu-done-title" hidden>
+        <h2 id="jingpu-done-title">上架完成</h2>
+        <p id="jingpu-done-summary" class="jingpu-hint"></p>
+        <ul id="jingpu-done-list" class="jingpu-done-list"></ul>
+      </section>
     </section>
+
+    <footer class="jingpu-footer">
+      <p id="jingpu-notice" class="jingpu-notice" role="status" aria-live="polite">正在连接商品页…</p>
+      <div class="jingpu-actions">
+        <button id="jingpu-abandon" type="button" hidden>放弃本次运行</button>
+        <button id="jingpu-start" class="jingpu-primary" type="button" disabled>开始</button>
+      </div>
+    </footer>
   </main>
+
+  <dialog id="jingpu-process-dialog" class="jingpu-modal" aria-labelledby="jingpu-process-title">
+    <div class="jingpu-modal-head">
+      <div>
+        <h2 id="jingpu-process-title">内部 9 阶段明细</h2>
+        <p class="jingpu-hint">用于排查卡顿或报错；主流程可直接在工作台完成。</p>
+      </div>
+      <button id="jingpu-process-close" class="jingpu-ghost" type="button">关闭</button>
+    </div>
+    <ol id="jingpu-stages" class="jingpu-stages" aria-label="各阶段状态"></ol>
+  </dialog>
+
+  <dialog id="jingpu-settings-dialog" class="jingpu-modal jingpu-settings-modal" aria-labelledby="jingpu-settings-title">
+    <div class="jingpu-modal-head">
+      <div>
+        <h2 id="jingpu-settings-title">设置 → 直连密钥</h2>
+        <p class="jingpu-hint">全部存在本机浏览器里，存过的 Key 不回显。可保存多个 Ozon 店铺并在顶栏一键切换。</p>
+      </div>
+      <button id="jingpu-settings-close" class="jingpu-ghost" type="button">关闭</button>
+    </div>
+    <div id="jingpu-settings" class="jingpu-settings-body">
+      <form id="jingpu-settings-ozon" class="jingpu-settings-form" autocomplete="off">
+        <h3>Ozon 店铺（支持多店切换）</h3>
+        <div id="jingpu-store-list" class="jingpu-store-list" aria-label="已保存的 Ozon 店铺"></div>
+        <div class="jingpu-field-grid">
+          <label>店铺备注名 <input name="label" maxlength="60" placeholder="例如 bini / 测试店"></label>
+          <label>Client-Id <input name="clientId" inputmode="numeric" maxlength="12" required></label>
+          <label>Api-Key <input name="apiKey" type="password" maxlength="200"></label>
+          <label>ERP 店铺 ID（可选） <input name="erpShopId" maxlength="64" placeholder="用于同步与本地兜底"></label>
+        </div>
+        <button type="submit">保存并设为当前店铺</button>
+        <p class="jingpu-hint" data-status role="status"></p>
+      </form>
+      <form id="jingpu-settings-aliyun" class="jingpu-settings-form" autocomplete="off">
+        <h3>阿里云 API Key（文案与图片翻译）</h3>
+        <p class="jingpu-hint">请填阿里云百炼按量计费 Key（sk- 开头）；套餐 Key（sk-sp-）不支持图片翻译。视觉分析默认关闭以提速降费。</p>
+        <label>Key <input name="apiKey" type="password" maxlength="200"></label>
+        <label class="jingpu-check-row"><input name="visionEnabled" type="checkbox"> 启用第 4 步视觉分析（可选增强，默认关闭）</label>
+        <details class="jingpu-settings-more">
+          <summary>高级（地址与模型名，留空用默认值）</summary>
+          <label>地址 <input name="baseUrl" type="url" maxlength="200"></label>
+          <label>视觉模型 <input name="visionModel" maxlength="100"></label>
+          <label>文案模型 <input name="textModel" maxlength="100"></label>
+        </details>
+        <button type="submit">保存</button>
+        <p class="jingpu-hint" data-status role="status"></p>
+      </form>
+      <form id="jingpu-settings-image" class="jingpu-settings-form" autocomplete="off">
+        <h3>生图服务（AI 套图 / AI 主图）</h3>
+        <p class="jingpu-hint">OpenAI 兼容接口（有参考图时走 /images/edits）。</p>
+        <label>地址 <input name="baseUrl" type="url" maxlength="200" required></label>
+        <label>Key <input name="apiKey" type="password" maxlength="200" required></label>
+        <label>模型 <input name="model" maxlength="100"></label>
+        <button type="submit">保存</button>
+        <p class="jingpu-hint" data-status role="status"></p>
+      </form>
+    </div>
+  </dialog>
 </body>
 </html>

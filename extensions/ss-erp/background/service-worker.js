@@ -6795,6 +6795,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           url: typeof payload.url === 'string' ? payload.url : '',
           b64: typeof payload.b64 === 'string' ? payload.b64 : '',
           jobId: typeof payload.jobId === 'string' ? payload.jobId : '',
+          ...(typeof payload.shopId === 'string' && payload.shopId.trim() ? { shopId: payload.shopId.trim() } : {}),
         })));
       // 上架做完后的结果同步：只把结果记到 ERP 的货源商品记录，不触发任何 Ozon 写入。
       case 'ss-erp:direct-erp-sync':

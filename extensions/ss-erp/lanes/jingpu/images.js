@@ -12,7 +12,9 @@
 // 服务那边如果其实已经出了图，这一张会多扣一次费。
 // 进度是 { results: { 图: 生图服务给的地址 }, hosted: { 图: 转存后的地址 } }；产出的 slots[].url 是转存后的地址。
 import { hostImage } from './image-host.js';
+import { IMAGE_MODES, readImageMode } from './image-mode.js';
 import { UNKNOWN_OUTCOME } from './messages.js';
+import { activeErpShopId } from './stores.js';
 import { heroGroups, imageSlots } from './variant-images.js';
 import { isRunLost } from './workflow.js';
 
@@ -50,8 +52,8 @@ function hostStopped(slot, outcome, kept) {
   return `${head}，${why}。点「继续」会重新生成这一张（再扣一次费）`;
 }
 
-/** send 见 messages.js。 */
-export function createImagesStage({ send }) {
+/** send 见 messages.js；storage 可选，读取图片处理模式（ai-suite / ai-main-translate / translate-only）和当前店铺 shopId。 */
+export function createImagesStage({ send, storage = null }) {
   if (typeof send !== 'function') throw new TypeError('createImagesStage 需要 send');
 
   // 生成一张：有 https 地址时先存下再回 { url }，只有图片数据时回 { b64 }
@@ -69,7 +71,14 @@ export function createImagesStage({ send }) {
 
   return Object.freeze({
     run: async (ctx) => {
-      const { groups, slots } = planImages(ctx.outputs);
+      const mode = await readImageMode(storage);
+      if (mode === IMAGE_MODES.TRANSLATE_ONLY) return { groups: [], slots: [], mode };
+      const planned = planImages(ctx.outputs);
+      const { groups } = planned;
+      const slots = mode === IMAGE_MODES.AI_MAIN_TRANSLATE
+        ? planned.slots.filter((slot) => slot.kind !== 'gallery')
+        : planned.slots;
+      const shopId = await activeErpShopId(storage);
       const results = { ...(ctx.progress?.results || {}) };
       const hosted = { ...(ctx.progress?.hosted || {}) };
       const save = () => ctx.save({ results, hosted });
@@ -88,7 +97,7 @@ export function createImagesStage({ send }) {
             continue;
           }
         }
-        const outcome = await hostImage(send, source, `${text(ctx.productId)}-${slot.id}`);
+        const outcome = await hostImage(send, source, `${text(ctx.productId)}-${slot.id}`, shopId);
         if (outcome.url) {
           hosted[slot.id] = outcome.url;
           await save();

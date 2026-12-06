@@ -43,7 +43,7 @@ function backendWith(reply, { attributesFail = false } = {}) {
 }
 async function keyed(settings = {}) {
   const storage = memoryStorage();
-  await storage.set(ALIYUN_KEY, { apiKey: KEY, baseUrl: '', visionModel: '', textModel: '', ...settings });
+  await storage.set(ALIYUN_KEY, { apiKey: KEY, baseUrl: '', visionModel: '', textModel: '', visionEnabled: true, ...settings });
   return storage;
 }
 // 模型常把 JSON 包在说明文字和 ```json 围栏里
@@ -53,7 +53,7 @@ const runVision = async (backend, storage, overrides) => createVisionStage({ sen
 test('the Aliyun settings need a key, keep the saved key when left blank and use the defaults for blank fields', () => {
   assert.throws(() => aliyunSettings({}), /先填阿里云 API Key/u);
   assert.throws(() => aliyunSettings({ apiKey: 'sk-has space-0123' }), /格式不对/u);
-  assert.deepEqual(aliyunSettings({ apiKey: ` ${KEY} ` }), { apiKey: KEY, baseUrl: '', visionModel: '', textModel: '' });
+  assert.deepEqual(aliyunSettings({ apiKey: ` ${KEY} ` }), { apiKey: KEY, baseUrl: '', visionModel: '', textModel: '', visionEnabled: false });
   assert.equal(aliyunSettings({ apiKey: '' }, { apiKey: KEY }).apiKey, KEY, 'Key 留空时沿用已存的');
   assert.equal(aliyunSettings({ apiKey: 'sk-new-0123456789' }, { apiKey: KEY }).apiKey, 'sk-new-0123456789');
   // 地址只收 https，不带账号、查询串和锚点；末尾的斜杠去掉
@@ -70,10 +70,10 @@ test('the Aliyun settings need a key, keep the saved key when left blank and use
   assert.equal(aliyunConfig(undefined), null);
   assert.equal(aliyunConfig({ apiKey: ' ' }), null);
   assert.deepEqual(aliyunConfig({ apiKey: KEY, baseUrl: '', visionModel: '', textModel: '' }), {
-    apiKey: KEY, baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', visionModel: 'qwen3.6-flash', textModel: 'qwen3-max',
+    apiKey: KEY, baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', visionModel: 'qwen3.6-flash', textModel: 'qwen3-max', visionEnabled: false,
   });
-  assert.deepEqual(aliyunConfig({ apiKey: KEY, baseUrl: 'https://example.com/v1', visionModel: 'qwen-vl-max', textModel: 'qwen-plus' }), {
-    apiKey: KEY, baseUrl: 'https://example.com/v1', visionModel: 'qwen-vl-max', textModel: 'qwen-plus',
+  assert.deepEqual(aliyunConfig({ apiKey: KEY, baseUrl: 'https://example.com/v1', visionModel: 'qwen-vl-max', textModel: 'qwen-plus', visionEnabled: true }), {
+    apiKey: KEY, baseUrl: 'https://example.com/v1', visionModel: 'qwen-vl-max', textModel: 'qwen-plus', visionEnabled: true,
   });
   assert.deepEqual([isPlanKey('sk-sp-abc.def'), isPlanKey(KEY)], [true, false]);
   assert.deepEqual([MODEL_DEFAULTS.translate, MODEL_DEFAULTS.image], ['qwen-mt-image', 'gpt-image-2']);

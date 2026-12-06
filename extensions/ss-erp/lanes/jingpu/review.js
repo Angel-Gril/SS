@@ -18,7 +18,7 @@ import { offerIdFor, planDirectItems } from '../../shared/publish/direct-lane.js
 import { skuLabelOf } from './attribute-plan.js';
 import { createLedger, legacyConflict } from './ledger.js';
 import { useCardBaseAsOffer } from './style-split.js';
-import { colourOf, imageEntries, imageProblems } from './variant-images.js';
+import { colourOf, imageEntries, imageProblems, MAX_IMAGES } from './variant-images.js';
 
 export const REVIEW_DEFAULTS = Object.freeze({
   multiplier: 3, oldPriceRatio: 1.5, weightG: 250, widthMm: 200, heightMm: 40, depthMm: 300, stock: 10,
@@ -69,10 +69,10 @@ function cardsOf(copy) {
 export function prepareReview({ outputs, offerBase, existing = new Set(), ledger = { offers: {}, legacy: null }, warehouses = [] }) {
   const { copy, category, images, translate } = outputs;
   if (!copy?.skuKeys?.length) throw new Error('还没有文案和属性');
-  if (!images?.slots?.length) throw new Error('还没有生成图');
+  const translated = translatedOf(translate);
+  if (!images?.slots?.length && !translated.length) throw new Error('还没有生成图或翻译图');
   const skuByKey = new Map((outputs.sku?.skus || []).map((sku) => [String(sku.key), sku]));
   const split = Boolean(copy.split?.enabled);
-  const translated = translatedOf(translate);
   const notes = [...textsOf(copy.textNotes), ...textsOf(translate?.notes)];
   const cards = cardsOf(copy).map((card) => {
     const cardBase = card.cardBase || offerBase;
@@ -147,10 +147,11 @@ function checkedItem(item, edit) {
   if (Object.values(dimensions).includes(null)) problems.push('包装长宽高都要大于 0');
   if (name.length < 3 || name.length > MAX_TITLE) problems.push(`标题要 3～${MAX_TITLE} 个字`);
   if (item.missingRequired.length) problems.push(`缺必填属性 ${item.missingRequired.map((one) => one.name || one.id).join('、')}`);
+  const images = Array.isArray(edit.images) ? edit.images.map(text).filter(Boolean).slice(0, MAX_IMAGES) : item.images;
   const upload = {
     offerId: item.offerId, name, description: item.description, categoryId: item.categoryId, typeId: item.typeId,
     price: price?.toFixed(2) ?? null, oldPrice: oldPrice ? oldPrice.toFixed(2) : null, currency: item.currency, vat: item.vat,
-    weight, dimensions, images: item.images, attributes: item.attributes,
+    weight, dimensions, images, attributes: item.attributes,
   };
   return { upload, problems: problems.map((one) => `${item.offerId}：${one}`) };
 }

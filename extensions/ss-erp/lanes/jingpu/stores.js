@@ -1,0 +1,111 @@
+// 本地多 Ozon 店铺管理（P4c，Feature C）：在浏览器本机保存多组 Ozon 店铺（Client-Id / Api-Key / 备注名 / 可选 ERP shopId），
+// 顶栏下拉一键切换，不用每次换店重填 Key；切换时同步写入后台的 ss-erp:direct-ozon-credentials-write。
+// 若填了对应的 ERP shopId，第 6a/6b 转存图片（兼容本地 ERP 的 ozon-cdn 登录态兜底）和第 9 阶段同步都会自动带上它。
+export const OZON_STORES_KEY = 'ss-erp:jingpu:ozon-stores:v1';
+
+const CLIENT_ID_SHAPE = /^\d{4,12}$/u;
+const SHOP_ID_SHAPE = /^[A-Za-z0-9_-]{4,64}$/u;
+const MAX_STORES = 30;
+
+const text = (value) => String(value ?? '').trim();
+
+function sanitizeStore(raw) {
+  const clientId = text(raw?.clientId);
+  const apiKey = text(raw?.apiKey);
+  if (!CLIENT_ID_SHAPE.test(clientId) || apiKey.length < 20) return null;
+  const erpShopId = text(raw?.erpShopId);
+  return {
+    clientId,
+    apiKey,
+    label: text(raw?.label).slice(0, 60) || `店铺 ${clientId}`,
+    erpShopId: SHOP_ID_SHAPE.test(erpShopId) ? erpShopId : '',
+    savedAt: Number(raw?.savedAt) || 0,
+  };
+}
+
+/** 从 storage 读出的原始对象 → 规范化的 { activeClientId, stores }。 */
+export function normalizeStoreState(raw) {
+  const seen = new Set();
+  const stores = [];
+  for (const item of Array.isArray(raw?.stores) ? raw.stores : []) {
+    const clean = sanitizeStore(item);
+    if (!clean || seen.has(clean.clientId)) continue;
+    seen.add(clean.clientId);
+    stores.push(clean);
+    if (stores.length >= MAX_STORES) break;
+  }
+  const active = text(raw?.activeClientId);
+  const activeClientId = stores.some((one) => one.clientId === active) ? active : (stores[0]?.clientId || '');
+  return { activeClientId, stores };
+}
+
+/** 校验并整理新增/编辑的一条店铺配置；修改已有店铺且 Api-Key 留空时沿用已存的那把。 */
+export function prepareStoreEntry(input, previous) {
+  const clientId = text(input?.clientId);
+  if (!CLIENT_ID_SHAPE.test(clientId)) throw new Error('Client-Id 应为 4～12 位数字');
+  const apiKey = text(input?.apiKey) || text(previous?.apiKey);
+  if (apiKey.length < 20) throw new Error('Api-Key 长度异常（至少 20 个字符）');
+  const erpShopId = text(input?.erpShopId);
+  if (erpShopId && !SHOP_ID_SHAPE.test(erpShopId)) throw new Error('ERP 店铺 ID 格式不对（应为字母、数字或连字符）');
+  return {
+    clientId,
+    apiKey,
+    label: text(input?.label).slice(0, 60) || text(previous?.label).slice(0, 60) || `店铺 ${clientId}`,
+    erpShopId,
+    savedAt: Date.now(),
+  };
+}
+
+/** 新增或更新一个店铺并设为当前店铺。 */
+export function upsertStore(rawState, input) {
+  const state = normalizeStoreState(rawState);
+  const existing = state.stores.find((one) => one.clientId === text(input?.clientId)) || null;
+  const entry = prepareStoreEntry(input, existing);
+  const stores = existing
+    ? state.stores.map((one) => (one.clientId === entry.clientId ? entry : one))
+    : [...state.stores.slice(0, MAX_STORES - 1), entry];
+  return { state: { activeClientId: entry.clientId, stores }, entry };
+}
+
+/** 切换当前店铺。 */
+export function selectStore(rawState, clientId) {
+  const state = normalizeStoreState(rawState);
+  const target = state.stores.find((one) => one.clientId === text(clientId)) || null;
+  if (!target) throw new Error(`找不到已保存的店铺：${text(clientId).slice(0, 30)}`);
+  return { state: { activeClientId: target.clientId, stores: state.stores }, active: target };
+}
+
+/** 删除一个已保存的店铺；删掉的是当前店铺时切到剩下的第一个。 */
+export function removeStore(rawState, clientId) {
+  const state = normalizeStoreState(rawState);
+  const stores = state.stores.filter((one) => one.clientId !== text(clientId));
+  const activeClientId = stores.some((one) => one.clientId === state.activeClientId)
+    ? state.activeClientId
+    : (stores[0]?.clientId || '');
+  return { activeClientId, stores };
+}
+
+export function activeStoreOf(rawState) {
+  const state = normalizeStoreState(rawState);
+  return state.stores.find((one) => one.clientId === state.activeClientId) || null;
+}
+
+export async function readStoreState(storage) {
+  if (!storage || typeof storage.get !== 'function') return { activeClientId: '', stores: [] };
+  try {
+    return normalizeStoreState(await storage.get(OZON_STORES_KEY));
+  } catch {
+    return { activeClientId: '', stores: [] };
+  }
+}
+
+export async function writeStoreState(storage, state) {
+  const clean = normalizeStoreState(state);
+  await storage.set(OZON_STORES_KEY, clean);
+  return clean;
+}
+
+/** 当前选中 Ozon 店铺对应的 ERP shopId（未配置时返回空串）。 */
+export async function activeErpShopId(storage) {
+  return activeStoreOf(await readStoreState(storage))?.erpShopId || '';
+}

@@ -7,6 +7,7 @@
 //   - 只同步第 8 阶段做完的货号，一次最多 100 个（ERP 的上限），多出来的不同步，写进产出的 notes。
 // 载荷照 feat/extension-direct-unified 的 buildDirectListingSyncPayload（shared/publish/direct-workspace.js）：只带 ERP 收的字段，
 // 图片只要 https、每个货号最多 15 张；标题用第一个货号上架时的标题。
+import { activeErpShopId } from './stores.js';
 import { isRunLost } from './workflow.js';
 
 export const SYNC_MESSAGE = 'ss-erp:direct-erp-sync';
@@ -31,8 +32,8 @@ function pageUrlOf(value) {
   }
 }
 
-/** 第 1、3、7、8 阶段的产出 → { payload, notes }（不发请求）。platform、productId 是来源商品。 */
-export function planSync({ platform, productId, outputs }) {
+/** 第 1、3、7、8 阶段的产出 → { payload, notes }（不发请求）。platform、productId 是来源商品；shopId 可选。 */
+export function planSync({ platform, productId, outputs, shopId = '' }) {
   const offers = Array.isArray(outputs.upload?.offers) ? outputs.upload.offers : [];
   if (!offers.length) throw new Error('第 8 阶段没有做完的货号，没有可同步的');
   const reviewed = new Map((outputs.review?.cards || []).flatMap((card) => card.items || []).map((item) => [item.offerId, item]));
@@ -56,9 +57,11 @@ export function planSync({ platform, productId, outputs }) {
   const sourceUrl = pageUrlOf(outputs.collect?.sourceUrl);
   const categoryId = positiveId(outputs.category?.categoryId);
   const typeId = positiveId(outputs.category?.typeId);
+  const cleanShopId = text(shopId);
   const payload = {
     sourcePlatform: text(platform).toLowerCase(),
     sourceProductId: text(productId),
+    ...(cleanShopId ? { shopId: cleanShopId } : {}),
     ...(sourceUrl ? { sourceUrl } : {}),
     title,
     ...(categoryId ? { categoryId } : {}),
@@ -69,12 +72,13 @@ export function planSync({ platform, productId, outputs }) {
   return { payload, notes };
 }
 
-/** send 见 messages.js。产出 { supplyGoodsId, created, itemCount, notes }：ERP 的货源商品记录、是不是新建的、记了几个货号。 */
-export function createSyncStage({ send }) {
+/** send 见 messages.js；storage 可选，用于读取当前 Ozon 店铺对应的 ERP shopId。 */
+export function createSyncStage({ send, storage = null }) {
   if (typeof send !== 'function') throw new TypeError('createSyncStage 需要 send');
   return Object.freeze({
     run: async (ctx) => {
-      const { payload, notes } = planSync(ctx);
+      const shopId = await activeErpShopId(storage);
+      const { payload, notes } = planSync({ ...ctx, shopId });
       let result;
       try {
         result = await send(SYNC_MESSAGE, payload);

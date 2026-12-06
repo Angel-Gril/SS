@@ -14,12 +14,14 @@ const text = (value) => String(value ?? '').trim();
 const reasonOf = (value) => text(value).slice(0, 160) || '没有转存成功';
 
 /**
- * 转存一张图。source 是 { url }（https 地址）或 { b64 }（生图服务只回了图片数据）；jobId 进 ERP 那边的文件名。
+ * 转存一张图。source 是 { url }（https 地址）或 { b64 }（生图服务只回了图片数据）；jobId 进 ERP 那边的文件名；
+ * shopId 可选（本地 ERP 走 ozon-cdn 兜底时需要指定店铺）。
  * 返回 { url }（转存后的 https 地址），或 { reason, sourceLost }。send 见 messages.js。
  */
-export async function hostImage(send, source, jobId) {
+export async function hostImage(send, source, jobId, shopId = '') {
   try {
-    const result = await send(HOST_MESSAGE, { ...source, jobId: text(jobId) });
+    const cleanShop = text(shopId);
+    const result = await send(HOST_MESSAGE, { ...source, jobId: text(jobId), ...(cleanShop ? { shopId: cleanShop } : {}) });
     const url = text(result?.url);
     if (result?.hosted === true && /^https:\/\//u.test(url)) return { url };
     const status = Number(result?.sourceStatus) || 0;

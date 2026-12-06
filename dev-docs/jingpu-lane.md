@@ -374,6 +374,20 @@ COM 线上 ERP（`ss-erp.com`，R2 对象存储）已按标准 `scripts/deploy.s
 - 第 8 步上传到 Ozon 店铺 `4494016` 成功建品：`product_id = 7258760645`、`sku = 6591793736`、`offer_id = 830772411954-1`，售价 `76.50 CNY` / 折扣前 `114.75 CNY`，库存 `10`（仓库 `1020005015672420`），状态 `Продаётся`（`moderate_status: approved`），全部 8 张图已被 Ozon 从 COM R2 拉取成功（`errors: []`）；
 - 第 9 步同步到 COM ERP 成功写入 `supply_goods` 记录 `cmxbm6u5600005o2bzltjwlfq`（含 `metadata.directListing` 与 8 张 R2 链接）。
 
+## 体验收口与宽屏分栏工作台（P4c，2026-12-06）
+
+按维护者 2026-12-06 确认的 A/B/C/D（方案 1）落地，全部保持在 `lanes/jingpu/` 边界内（仅 `background/service-worker.js`
+的 `ss-erp:direct-image-host` 透传可选 `shopId`）：
+
+| 模块 | 内容 |
+| --- | --- |
+| `lanes/jingpu/stores.js` | 本地多 Ozon 店铺列表（`ss-erp:jingpu:ozon-stores:v1`），保存备注名、`clientId`、`apiKey` 与可选 `erpShopId`；顶栏下拉一键切换，切换时同步写后台 Ozon 凭据；有 `erpShopId` 时自动带入图片转存（兼容本地 ERP 的 `ozon-cdn` 兜底）和第 9 阶段同步 |
+| `lanes/jingpu/image-mode.js` | 三种图片处理模式单选（`ai-suite` AI 套图 / `ai-main-translate` AI 主图+翻译 / `translate-only` 仅翻译，存 `ss-erp:jingpu:image-mode:v1`）与分辨率/宽高比预过滤（排除 `<200×200`、极端横幅/长条图、图标动图，优先接近 3:4 竖版） |
+| `lanes/jingpu/sku.js`、`workflow.js` | 单 SKU 且有货并已读到进价时经 `autoAccept` 自动跳过确认 SKU、直达选类目；取消确认 SKU 里的 14 张详情图盲勾区 |
+| `lanes/jingpu/models.js`、`vision.js` | 第 4 阶段视觉分析默认关闭（`visionEnabled: false`），设置弹窗里保留勾选开关按需开启 |
+| `lanes/jingpu/workbench.html`、`workbench.css`、`modals.css`、`workbench.js` | 方案 1 宽屏磨砂分栏工作台：全屏半透明遮罩 + 居中宽屏固定三段式外壳（固定顶栏：店铺下拉 + 4 步聚焦进度条 + 查看过程/设置弹窗 + 收起；独立滚动主工作区：准备与图片模式 → SKU/类目 → 实时出图缩略图 → 审核左表右图同屏 → 上架完成；固定底栏）；原 9 阶段明细收进「查看过程」弹窗 |
+| `lanes/jingpu/review.js`、`review-view.js`、`review.css` | 审核屏左 55% 编辑表 + 右 45% 可视化图片画廊：按货号切图预览大图、单张前移/后移/删除、从全部货号移除，确认上传继续执行托管图硬校验；支持 `translate-only` 仅翻译图草稿 |
+
 ## 接入前要处理的问题
 
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。

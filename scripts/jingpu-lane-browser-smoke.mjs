@@ -111,49 +111,30 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   const stageStatus = (id) => inFrame(`[...document.querySelectorAll('.jingpu-stage')][${['collect', 'sku', 'category'].indexOf(id)}].className`);
 
   // 4. 通道页面通过入口认出商品；「开始」后采集，只用本商品的数据，停在「确认 SKU」
-  await until(() => inFrame('document.getElementById("jingpu-product").textContent === "1688 商品 990499606077"'
+  await until(() => inFrame('document.getElementById("jingpu-product").textContent === "1688 #990499606077"'
     + ' && !document.getElementById("jingpu-start").disabled'), 'lane page knows the product');
+  // P4c：验证顶栏 4 步进度条与图片处理模式 3 选 1 持久化
+  assert.equal(await inFrame('document.querySelectorAll("#jingpu-stepper li").length'), 4, '顶栏 4 步进度条');
+  await pressInFrame('#jingpu-image-mode label:nth-child(2)', 'image mode ai-main-translate');
+  await until(() => inFrame(`chrome.storage.local.get('ss-erp:jingpu:image-mode:v1').then((s) => s['ss-erp:jingpu:image-mode:v1']?.mode === 'ai-main-translate')`),
+    'image mode persisted');
   await pressInFrame('#jingpu-start', 'start button');
   await until(() => inFrame('document.querySelectorAll("#jingpu-sku-rows tr").length === 4'), 'SKU choices shown', 30_000);
   assert.deepEqual(await inFrame(`[...document.querySelectorAll('#jingpu-sku-rows tr')].map((row) =>
     [...row.cells].slice(2, 5).map((cell) => cell.querySelector('input') ? '填进价' : cell.textContent))`),
   [['红色', 'M', '12.80'], ['红色', 'L', '12.80'], ['蓝色', 'M', '13.50'], ['蓝色', 'L', '填进价']], '只有本商品的 4 个 SKU');
+  assert.equal(await inFrame('document.getElementById("jingpu-sku-translate")'), null, 'P4c 已移除确认 SKU 里的详情图盲勾区');
   assert.match(await stageStatus('collect'), /is-done/);
   assert.match(await stageStatus('sku'), /is-waiting/);
   if (SCREENSHOT) await page.screenshot(SCREENSHOT);
 
-  // 5. 勾要翻译的详情图：默认都不勾，最多 6 张，点缩略图勾选。勾的状态写成「勾」，勾满后不能再勾的写成「禁」
-  const pickBoxes = '#jingpu-sku-translate-images input[type="checkbox"]';
-  const pickStates = () => inFrame(`[...document.querySelectorAll(${JSON.stringify(pickBoxes)})]
-    .map((box) => (box.checked ? '勾' : box.disabled ? '禁' : ''))`);
-  const pickCount = () => inFrame('document.getElementById("jingpu-sku-translate-count").textContent');
-  const pickImage = async (n) => {
-    const before = await pickCount();
-    await pressInFrame(`#jingpu-sku-translate-images li:nth-child(${n}) .jingpu-pick`, `detail image ${n}`);
-    await until(async () => (await pickCount()) !== before, `detail image ${n} toggled`);
-  };
-  assert.equal(await inFrame('document.getElementById("jingpu-sku-translate").hidden'), false);
-  assert.deepEqual(await inFrame(`[...document.querySelectorAll('#jingpu-sku-translate-images img')].map((image) => image.getAttribute('src'))`),
-    DETAIL_IMAGES, '列出页面上的 7 张详情图');
-  assert.deepEqual([await pickStates(), await pickCount()], [Array(7).fill(''), '已勾 0 张，最多 6 张'], '默认都不勾');
-  for (const n of [7, 1, 2, 3, 4, 5]) await pickImage(n);
-  assert.deepEqual([await pickStates(), await pickCount()], [['勾', '勾', '勾', '勾', '勾', '禁', '勾'], '已勾 6 张，最多 6 张'],
-    '勾满 6 张后别的不能再勾');
-  await pickImage(7);
-  assert.deepEqual([await pickStates(), await pickCount()], [['勾', '勾', '勾', '勾', '勾', '', ''], '已勾 5 张，最多 6 张'], '勾掉一张又能勾');
-
-  // 6. 没填进价不能确认，勾的详情图还在；填上后确认，流程停在「类目」，勾的图按页面上的顺序进了第 2 阶段的产出
+  // 5. 没填进价不能确认；填上后确认，流程停在「类目」
   await pressInFrame('#jingpu-sku-confirm', 'confirm button');
   await until(async () => /没有读到进价/.test(await notice()), 'missing cost is refused');
-  assert.deepEqual(await pickStates(), ['勾', '勾', '勾', '勾', '勾', '', ''], '确认被拒后勾选还在');
   await pressInFrame('#jingpu-sku-rows input.jingpu-price', 'price input');
   await page.send('Input.insertText', { text: '13.20' });
   await pressInFrame('#jingpu-sku-confirm', 'confirm button');
   await until(async () => /is-waiting/.test(await stageStatus('category')), 'stops at the category stage');
-  assert.deepEqual(await inFrame(`import('./run-store.js').then(async ({ runKey }) => {
-    const key = runKey('1688', '990499606077');
-    return (await chrome.storage.local.get(key))[key].stages.sku.output.translate;
-  })`), DETAIL_IMAGES.slice(0, 5), '勾的详情图交给第 6b 阶段');
   // 类目树的请求经后台的消息来源校验到了直连客户端（被拦时报「不允许的扩展消息来源」）；
   // 浏览器里没有 Ozon 凭据，客户端在发请求前就报错，不联网
   assert.match(await notice(), /尚未配置 Ozon 直连凭据/);
@@ -161,6 +142,12 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   assert.equal(await inFrame('document.getElementById("jingpu-sku").hidden'), true);
   assert.deepEqual(await inFrame(`[document.getElementById("jingpu-category").hidden,
     document.getElementById("jingpu-category-empty").hidden]`), [false, false], '没有候选时显示类目搜索');
+  // P4c：点击「查看过程」弹窗能看到完整 9 阶段明细并可关闭
+  await pressInFrame('#jingpu-process-btn', 'open process modal');
+  await until(() => inFrame('document.getElementById("jingpu-process-dialog").open'), 'process dialog open');
+  assert.equal(await inFrame('document.querySelectorAll("#jingpu-stages li").length'), 10, '10 个阶段明细（含 6a/6b）');
+  await pressInFrame('#jingpu-process-close', 'close process modal');
+  await until(() => inFrame('!document.getElementById("jingpu-process-dialog").open'), 'process dialog closed');
   // P4a：转存图片和同步上架结果的消息经消息来源校验到了后台（转存模块已加载），停在设备授权检查：浏览器里没有配对 ERP 设备，
   //   报「设备未配对」，不联网。转存给的是 1×1 的 PNG 数据，不用下载
   const sendFromLane = (type, payload) => inFrame(`chrome.runtime.sendMessage(${JSON.stringify({ type, payload })})`);
@@ -170,39 +157,47 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
     sourcePlatform: '1688', sourceProductId: '990499606077', title: 'smoke', items: [{ offerId: 'smoke-1', images: [] }],
   }), { ok: false, error: '设备未配对' }, '同步的消息到了后台的设备授权检查');
 
-  // 7. 设置 → 直连密钥：默认收起，标题上写着哪几处没填；真实点击展开、输入后保存。Ozon 店铺和生图服务经后台写进本机存储，
-  //    写入不联网；之后不再跑流程，所以这里的假凭据不会被拿去请求 Ozon 或生图服务
+  // 7. 设置弹窗（P4c）：顶栏角标显示缺 3 项；点开弹窗保存阿里云（视觉默认关闭）、两组 Ozon 店铺（顶栏下拉可见）和生图服务
   const statusOf = (form) => inFrame(`document.querySelector('#jingpu-settings-${form} [data-status]').textContent`);
-  const settingsTitle = () => inFrame('document.querySelector("#jingpu-settings > summary").textContent');
   const keyInput = (form) => `#jingpu-settings-${form} input[name="apiKey"]`;
   const typeInto = async (selector, text) => {
     await pressInFrame(selector, selector);
+    await inFrame(`document.querySelector(${JSON.stringify(selector)}).select()`);
     await page.send('Input.insertText', { text });
   };
-  assert.equal(await settingsTitle(), '设置 → 直连密钥（还没填：Ozon 店铺、阿里云 API Key、生图服务）');
-  assert.equal(await inFrame('document.getElementById("jingpu-settings").open'), false, '默认收起');
-  await pressInFrame('#jingpu-settings > summary', 'settings title');
-  await until(() => inFrame('document.getElementById("jingpu-settings").open'), 'settings open');
+  assert.equal(await inFrame('document.getElementById("jingpu-settings-badge").textContent'), '3', '缺 3 处配置');
+  await pressInFrame('#jingpu-settings-btn', 'open settings modal');
+  await until(() => inFrame('document.getElementById("jingpu-settings-dialog").open'), 'settings dialog open');
   assert.deepEqual([await statusOf('ozon'), await statusOf('aliyun'), await statusOf('image')],
-    ['还没填', '还没填：视觉分析会跳过，标题和描述用规则生成', '还没填']);
+    ['还没填', '还没填：标题和描述用规则生成，不翻译详情图', '还没填']);
   await typeInto(keyInput('aliyun'), 'sk-smoke-0123456789abcdef');
   await pressInFrame('#jingpu-settings-aliyun button[type="submit"]', 'save the Aliyun key');
-  await until(async () => /^已保存：视觉 qwen3\.6-flash，文案 qwen3-max$/.test(await statusOf('aliyun')), 'Aliyun key saved');
+  await until(async () => /已保存：文案 qwen3-max（视觉默认关闭）/.test(await statusOf('aliyun')), 'Aliyun key saved with vision off by default');
   assert.deepEqual(await inFrame(`chrome.storage.local.get('ss-erp:jingpu:aliyun:v1').then((stored) => {
     const saved = stored['ss-erp:jingpu:aliyun:v1'];
-    return [saved.apiKey, saved.baseUrl, saved.visionModel, saved.textModel, document.querySelector(${JSON.stringify(keyInput('aliyun'))}).value];
-  })`), ['sk-smoke-0123456789abcdef', '', '', '', ''], '高级里留空，Key 存下后输入框清空');
+    return [saved.apiKey, saved.baseUrl, saved.visionModel, saved.textModel, saved.visionEnabled, document.querySelector(${JSON.stringify(keyInput('aliyun'))}).value];
+  })`), ['sk-smoke-0123456789abcdef', '', '', '', false, ''], '视觉默认关闭，Key 存下后输入框清空');
+  // 保存两家 Ozon 店铺，验证多店铺列表和顶栏下拉框
+  await typeInto('#jingpu-settings-ozon input[name="label"]', '测试店A');
   await typeInto('#jingpu-settings-ozon input[name="clientId"]', '1234567');
   await typeInto(keyInput('ozon'), 'smoke-ozon-api-key-0123456789');
-  await pressInFrame('#jingpu-settings-ozon button[type="submit"]', 'save the Ozon store');
-  await until(async () => (await statusOf('ozon')) === '已保存：Client-Id 1234567', 'Ozon store saved through the background');
+  await pressInFrame('#jingpu-settings-ozon button[type="submit"]', 'save Ozon store A');
+  await until(async () => /Client-Id 1234567/.test(await statusOf('ozon')), 'Ozon store A saved');
+  await typeInto('#jingpu-settings-ozon input[name="label"]', '测试店B');
+  await typeInto('#jingpu-settings-ozon input[name="clientId"]', '7654321');
+  await typeInto(keyInput('ozon'), 'smoke-ozon-api-key-9876543210');
+  await pressInFrame('#jingpu-settings-ozon button[type="submit"]', 'save Ozon store B');
+  await until(async () => /Client-Id 7654321/.test(await statusOf('ozon')), 'Ozon store B saved');
+  assert.equal(await inFrame('document.querySelectorAll("#jingpu-store-select option").length'), 2, '顶栏店铺下拉列出两家店');
   await typeInto('#jingpu-settings-image input[name="baseUrl"]', 'https://images.example.test/v1');
   await typeInto(keyInput('image'), 'smoke-image-key-0123');
   await pressInFrame('#jingpu-settings-image button[type="submit"]', 'save the image service');
   await until(async () => (await statusOf('image')) === '已保存：images.example.test，模型 gpt-image-2', 'image service saved with the default model');
   assert.deepEqual(await inFrame(`['ozon', 'image'].map((form) => document.querySelector('#jingpu-settings-' + form + ' input[name="apiKey"]').value)`),
     ['', ''], '存过的 Key 不回显');
-  assert.equal(await settingsTitle(), '设置 → 直连密钥', '三处都填了');
+  assert.equal(await inFrame('document.getElementById("jingpu-settings-badge").hidden'), true, '三处都填了，角标隐藏');
+  await pressInFrame('#jingpu-settings-close', 'close settings modal');
+  await until(() => inFrame('!document.getElementById("jingpu-settings-dialog").open'), 'settings dialog closed');
 
   // 8. 页面里的「关闭」
   await pressInFrame('#jingpu-close', 'close button');
@@ -224,7 +219,8 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
     const $ = (id) => document.getElementById('jingpu-review' + id);
     window.reviewConfirmed = [];
     createReviewView({
-      ui: { section: $(''), summary: $('-summary'), issues: $('-issues'), editor: $('-editor'), stock: $('-stock'), warehouse: $('-warehouse'),
+      ui: { section: $(''), summary: $('-summary'), issues: $('-issues'), issuesBox: $('-issues-box'), issuesTitle: $('-issues-title'),
+        editor: $('-editor'), gallery: $('-gallery'), stock: $('-stock'), warehouse: $('-warehouse'),
         dialog: $('-text'), dialogTitle: $('-text-title'), dialogValue: $('-text-value'), dialogSave: $('-text-save'), confirm: $('-confirm') },
       confirm: (value) => window.reviewConfirmed.push(value),
       report: (text) => { document.getElementById('jingpu-notice').textContent = text; },
@@ -265,6 +261,14 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
     && document.querySelector(${JSON.stringify(cell(2, '标题'))})?.value === "Юбка женская мини"`), 'title saved');
   await press(`${rows}:nth-child(16) .editor-row-upload-checkbox`, 'upload checkbox');
   await until(() => inReview(`document.querySelector(${JSON.stringify(`${rows}:nth-child(16)`)}).classList.contains('is-upload-disabled')`), 'row 16 unticked');
+  // P4c：点右侧画廊第 1 个货号标签切回第 1 个货号，再把它的第 1 张图往右移一格，确认后交出的图片顺序跟着变
+  await press('#jingpu-review-gallery .jingpu-gallery-offer:nth-child(1)', 'switch gallery back to offer 1');
+  await until(() => inReview(`document.querySelector('#jingpu-review-gallery .jingpu-gallery-offer:nth-child(1)').classList.contains('is-active')`), 'offer 1 active');
+  const firstTwoBefore = await inReview(`[...document.querySelectorAll('#jingpu-review-gallery .jingpu-gallery-thumb img')].slice(0, 2).map((img) => img.getAttribute('src'))`);
+  assert.equal(firstTwoBefore.length, 2, '右侧画廊应渲染当前货号的缩略图');
+  await press('#jingpu-review-gallery .jingpu-gallery-card:nth-child(1) .jingpu-gallery-ops button:nth-child(2)', 'move image 1 right');
+  await until(async () => (await inReview(`document.querySelector('#jingpu-review-gallery .jingpu-gallery-card:nth-child(1) img').getAttribute('src')`)) === firstTwoBefore[1],
+    'gallery image reordered');
   if (SCREENSHOT) {
     const { data } = await reviewInput('Page.captureScreenshot', { format: 'png' });
     writeFileSync(SCREENSHOT.replace(/\.png$/u, '-review.png'), Buffer.from(data, 'base64'));
@@ -273,6 +277,7 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   const value = await until(() => inReview('window.reviewConfirmed[0]'), 'review confirmed');
   assert.deepEqual([value.items[0].price, value.items[1].name, value.items[15].upload, value.items[14].upload, value.stock, value.warehouseId],
     ['99.5', 'Юбка женская мини', false, true, 10, 77]);
+  assert.deepEqual(value.items[0].images.slice(0, 2), [firstTwoBefore[1], firstTwoBefore[0]], '画廊调序后的图片顺序交给上传');
   assert.deepEqual(page.pageErrors.filter((error) => error.includes('lanes/jingpu/')), [], '通道脚本不应报错');
   console.log(JSON.stringify({ ok: true, scope: 'LOADED_EXTENSION_LOCAL_FIXTURE', extensionId, lanePage: LANE_PAGE,
     otherPageErrors: page.pageErrors.length }));

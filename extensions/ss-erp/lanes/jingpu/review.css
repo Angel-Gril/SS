@@ -1,22 +1,53 @@
-/* 第 7 阶段「审核」：编辑表（pages/donor/ui/modules/product-editor.js 生成的节点）的样式只写在这里，颜色取 tokens.css。
-   编辑表的表头和表体是两张表，滚动由 product-editor-table-behavior.js 同步；横向滚动条是表格底下那条 .editor-scroll-sync。 */
+/* 第 7 阶段「审核」（方案 1 左表右图同屏分栏）：
+   左半屏为编辑表（pages/donor/ui/modules/product-editor.js）与库存仓库，右半屏为可视化图片画廊。 */
 .jingpu-review {
-  display: grid;
-  gap: 10px;
-  justify-items: start;
+  display: block;
+  min-width: 0;
 }
 
 .jingpu-review[hidden] {
   display: none;
 }
 
-.jingpu-review h2 {
-  margin: 0;
-  font-size: 15px;
+.jingpu-review-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(340px, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.jingpu-review-left,
+.jingpu-review-right {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-md);
+  background: var(--ss-glass-card);
+  box-shadow: var(--ss-shadow-sm);
+}
+
+.jingpu-issues-box {
+  padding: 6px 10px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-sm);
+  background: var(--ss-neutral-soft);
+  font-size: 12px;
+}
+
+.jingpu-issues-box[hidden] {
+  display: none;
+}
+
+.jingpu-issues-box summary {
+  cursor: pointer;
+  color: var(--ss-text-2);
+  font-weight: 600;
 }
 
 .jingpu-issues {
-  margin: 0;
+  margin: 6px 0 0;
   padding-left: 18px;
   color: var(--ss-text-2);
   font-size: 12px;
@@ -33,10 +64,9 @@
 }
 
 .jingpu-editor {
-  justify-self: stretch;
   min-width: 0;
   border: 1px solid var(--ss-line);
-  border-radius: var(--ss-radius-md);
+  border-radius: var(--ss-radius-sm);
   background: var(--ss-glass-card);
   font-size: 12px;
 }
@@ -47,7 +77,7 @@
 }
 
 .jingpu-editor .editor-table-body-viewport {
-  max-height: 46vh;
+  max-height: 44vh;
   overflow-y: auto;
 }
 
@@ -162,13 +192,134 @@
 .jingpu-review-stock select,
 .jingpu-dialog textarea {
   padding: 5px 8px;
-  border: 1px solid var(--ss-line);
+  border: 1px solid var(--ss-line-strong);
   border-radius: 6px;
   font: inherit;
 }
 
 .jingpu-review-stock input {
   width: 90px;
+}
+
+/* 右半屏：可视化图片画廊 */
+.jingpu-gallery {
+  display: grid;
+  gap: 10px;
+}
+
+.jingpu-gallery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.jingpu-gallery-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.jingpu-gallery-offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jingpu-gallery-offer {
+  padding: 3px 9px;
+  font-size: 11.5px;
+}
+
+.jingpu-gallery-offer.is-active {
+  border-color: var(--ss-brand);
+  background: var(--ss-brand-soft);
+  color: var(--ss-brand-strong);
+  font-weight: 600;
+}
+
+.jingpu-gallery-stage {
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-sm);
+  background: var(--ss-neutral-soft);
+  min-height: 200px;
+}
+
+.jingpu-gallery-stage img {
+  max-width: 100%;
+  max-height: 260px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.jingpu-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jingpu-gallery-card {
+  display: grid;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-sm);
+  background: var(--ss-neutral-soft);
+}
+
+.jingpu-gallery-card.is-selected {
+  border-color: var(--ss-brand);
+  box-shadow: 0 0 0 2px var(--ss-brand-ring);
+}
+
+.jingpu-gallery-thumb {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  overflow: hidden;
+}
+
+.jingpu-gallery-thumb img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+}
+
+.jingpu-gallery-tag {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(27, 26, 46, 0.72);
+  color: #fff;
+  font-size: 10px;
+}
+
+.jingpu-gallery-ops {
+  display: flex;
+  justify-content: space-between;
+  gap: 3px;
+}
+
+.jingpu-gallery-ops button {
+  flex: 1 1 0;
+  padding: 2px 0;
+  border-radius: 5px;
+  font-size: 11px;
+}
+
+.jingpu-gallery-ops button.is-danger {
+  color: var(--ss-err);
 }
 
 .jingpu-dialog {
@@ -192,4 +343,10 @@
   box-sizing: border-box;
   width: 100%;
   resize: vertical;
+}
+
+@media (max-width: 1040px) {
+  .jingpu-review-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

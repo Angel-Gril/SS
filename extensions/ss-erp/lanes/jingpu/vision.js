@@ -42,6 +42,7 @@ export function createVisionStage({ send, storage }) {
     run: async (ctx) => {
       const config = await readAliyunConfig(storage);
       if (!config) throw new Error('没填阿里云 Key，跳过视觉分析（在「设置 → 直连密钥」里填）');
+      if (!config.visionEnabled) throw new Error('默认关闭视觉分析（可在「设置」里开启）');
       const product = ctx.outputs.collect?.product?.global_data || {};
       const imageUrls = (product.media_gallery?.main_images || []).map(text).filter((url) => /^https:\/\//u.test(url));
       if (!imageUrls.length) throw new Error('商品没有 https 主图，跳过视觉分析');

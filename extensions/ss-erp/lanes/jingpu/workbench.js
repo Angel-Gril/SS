@@ -1,22 +1,20 @@
-// 精铺上架页面（lanes/jingpu/workbench.html），嵌在 1688 商品页的 iframe 里。
-// 界面只显示状态、接收人工操作，不驱动流程（见 workflow.js）：开始、继续、确认都是调用 workflow.start()。
-// 状态记录在 chrome.storage.local，互斥用 navigator.locks；记录变了（包括别的标签页里的运行）就重画。
-// 发给后台的 ss-erp:direct-* 消息经 messages.js；第 2 阶段的 SKU 表和要翻译的详情图在本文件，
-// 第 3 阶段的选择区在 category-view.js，第 7 阶段的编辑表在 review-view.js，
-// 「设置 → 直连密钥」在 settings-view.js（后台只收嵌在商品页里的本页发的消息，所以单独打开本页时设置不显示）。
-// 「关闭」只通知嵌入本页的 1688 商品页；不是嵌在那里时（例如单独打开本页）什么都不做，只提示。
+// 精铺上架页面（lanes/jingpu/workbench.html，方案 1 宽屏磨砂分栏工作台）：
+//   - 固定顶栏：店铺下拉切换 + 4 步聚焦进度条 + 查看过程/设置弹窗 + 收起；
+//   - 中间主工作区：按当前步骤动态聚焦（准备与图片模式 → 选 SKU / 选类目 → 实时文案与出图缩略图 → 审核左表右图同屏 → 上架完成）；
+//   - 固定底栏：一句话状态 + 唯一主按钮（开始 / 继续）与放弃本次运行；
+//   - 界面只负责显示状态和接收人工确认，流程仍由 workflow.js 驱动，状态存在 chrome.storage.local。
 import { isDraftUploadEnabled, setDraftUploadEnabled } from '../../pages/donor/ui/modules/sku-upload-selection.js';
 import { createCategoryView } from './category-view.js';
 import { CAPTURE_MESSAGE, PAGE_INFO_MESSAGE, offerIdOf } from './collect.js';
 import { element } from './dom.js';
 import { createHandlers } from './handlers.js';
+import { IMAGE_MODE_OPTIONS, readImageMode, writeImageMode } from './image-mode.js';
 import { createMessenger } from './messages.js';
 import { createReviewView } from './review-view.js';
 import { createRunStore, runKey } from './run-store.js';
 import { createSettingsView } from './settings-view.js';
 import { priceOf } from './sku.js';
 import { STAGES, STAGE_STATUS } from './stages.js';
-import { MAX_TRANSLATE } from './translate.js';
 import { createWorkflow } from './workflow.js';
 
 const PARENT_ORIGIN = 'https://detail.1688.com';
@@ -25,33 +23,47 @@ const STATUS_TEXT = Object.freeze({
   [STAGE_STATUS.PENDING]: '待开始', [STAGE_STATUS.RUNNING]: '进行中', [STAGE_STATUS.WAITING]: '等你确认',
   [STAGE_STATUS.DONE]: '完成', [STAGE_STATUS.FAILED]: '失败', [STAGE_STATUS.SKIPPED]: '跳过',
 });
+const STEP_GROUPS = Object.freeze([
+  ['collect', 'sku', 'category'],
+  ['vision', 'copy', 'images', 'translate'],
+  ['review'],
+  ['upload', 'sync'],
+]);
 
 const $ = (id) => document.getElementById(id);
 const ui = {
   close: $('jingpu-close'), product: $('jingpu-product'), notice: $('jingpu-notice'), stages: $('jingpu-stages'),
-  start: $('jingpu-start'), abandon: $('jingpu-abandon'), sku: $('jingpu-sku'), skuAll: $('jingpu-sku-all'),
-  skuRows: $('jingpu-sku-rows'), skuConfirm: $('jingpu-sku-confirm'),
-  picks: $('jingpu-sku-translate'), pickImages: $('jingpu-sku-translate-images'), pickCount: $('jingpu-sku-translate-count'),
+  stepper: $('jingpu-stepper'), start: $('jingpu-start'), abandon: $('jingpu-abandon'),
+  intro: $('jingpu-intro'), imageMode: $('jingpu-image-mode'),
+  sku: $('jingpu-sku'), skuAll: $('jingpu-sku-all'), skuRows: $('jingpu-sku-rows'), skuConfirm: $('jingpu-sku-confirm'),
+  progress: $('jingpu-progress'), progressTitle: $('jingpu-progress-title'), progressDetail: $('jingpu-progress-detail'),
+  progressThumbs: $('jingpu-progress-thumbs'),
+  done: $('jingpu-done'), doneSummary: $('jingpu-done-summary'), doneList: $('jingpu-done-list'),
+  processBtn: $('jingpu-process-btn'), processDialog: $('jingpu-process-dialog'), processClose: $('jingpu-process-close'),
+  settingsBtn: $('jingpu-settings-btn'), settingsDialog: $('jingpu-settings-dialog'), settingsClose: $('jingpu-settings-close'),
   category: {
     section: $('jingpu-category'), empty: $('jingpu-category-empty'), candidates: $('jingpu-category-candidates'),
     form: $('jingpu-category-search'), query: $('jingpu-category-query'), found: $('jingpu-category-found'),
     confirm: $('jingpu-category-confirm'),
   },
   review: {
-    section: $('jingpu-review'), summary: $('jingpu-review-summary'), issues: $('jingpu-review-issues'), editor: $('jingpu-review-editor'),
+    section: $('jingpu-review'), summary: $('jingpu-review-summary'), issues: $('jingpu-review-issues'),
+    issuesBox: $('jingpu-review-issues-box'), issuesTitle: $('jingpu-review-issues-title'),
+    editor: $('jingpu-review-editor'), gallery: $('jingpu-review-gallery'),
     stock: $('jingpu-review-stock'), warehouse: $('jingpu-review-warehouse'), dialog: $('jingpu-review-text'),
     dialogTitle: $('jingpu-review-text-title'), dialogValue: $('jingpu-review-text-value'), dialogSave: $('jingpu-review-text-save'),
     confirm: $('jingpu-review-confirm'),
   },
   settings: {
-    section: $('jingpu-settings'), ozon: $('jingpu-settings-ozon'), aliyun: $('jingpu-settings-aliyun'), image: $('jingpu-settings-image'),
+    section: $('jingpu-settings'), ozon: $('jingpu-settings-ozon'), aliyun: $('jingpu-settings-aliyun'),
+    image: $('jingpu-settings-image'), badge: $('jingpu-settings-badge'),
+    storeSelect: $('jingpu-store-select'), storeList: $('jingpu-store-list'),
   },
 };
 
 const setNotice = (text) => { ui.notice.textContent = text; };
 const errorText = (error) => String(error?.message || error || '未知错误').slice(0, 300);
 
-// 向所在标签页的顶层页面（入口 entry.js）发消息；入口只回应本页发来的消息
 async function askPage(type) {
   const tab = await chrome.tabs.getCurrent();
   if (!tab) throw new Error('找不到本页所在的标签页');
@@ -60,7 +72,6 @@ async function askPage(type) {
   return response;
 }
 
-// 状态记录、旧工作台的类目缓存和字典缓存都在 chrome.storage.local
 const localArea = Object.freeze({
   get: async (key) => (await chrome.storage.local.get(key))[key],
   set: (key, value) => chrome.storage.local.set({ [key]: value }),
@@ -69,6 +80,8 @@ const localArea = Object.freeze({
 function createStore() {
   return createRunStore({ storage: localArea, exclusive: (name, task) => navigator.locks.request(name, task) });
 }
+
+const titleOf = (stageId) => STAGES.find(({ id }) => id === stageId)?.title || stageId;
 
 function describeResult(result) {
   switch (result?.state) {
@@ -81,7 +94,6 @@ function describeResult(result) {
     default: return '';
   }
 }
-const titleOf = (stageId) => STAGES.find(({ id }) => id === stageId)?.title || stageId;
 
 function renderStages(record) {
   ui.stages.replaceChildren(...STAGES.map((stage) => {
@@ -97,9 +109,96 @@ function renderStages(record) {
   }));
 }
 
-// SKU 草稿：每次等确认时从记录里的 prepared 复制一份，人改的是这份；记录重画时不覆盖人已经改过的内容。
-// images 是可以勾来翻译的详情图，picked 是勾上的（默认都不勾）
-const sku = { source: '', drafts: [], images: [], picked: new Set() };
+function renderStepper(record) {
+  const items = [...ui.stepper.querySelectorAll('li[data-step]')];
+  const statusOf = (id) => record?.stages[id]?.status || STAGE_STATUS.PENDING;
+  const doneOrSkipped = (status) => status === STAGE_STATUS.DONE || status === STAGE_STATUS.SKIPPED;
+  let activeAssigned = false;
+  items.forEach((node, index) => {
+    const ids = STEP_GROUPS[index] || [];
+    const statuses = ids.map(statusOf);
+    const failed = statuses.includes(STAGE_STATUS.FAILED);
+    const allDone = statuses.every(doneOrSkipped);
+    const runningOrWaiting = statuses.some((s) => s === STAGE_STATUS.RUNNING || s === STAGE_STATUS.WAITING);
+    const active = !failed && !allDone && (runningOrWaiting || !activeAssigned);
+    if (active || failed) activeAssigned = true;
+    node.classList.toggle('is-done', allDone);
+    node.classList.toggle('is-failed', failed);
+    node.classList.toggle('is-active', active);
+  });
+}
+
+function renderImageMode(selectedMode, disabled) {
+  ui.imageMode.replaceChildren(...IMAGE_MODE_OPTIONS.map((opt) => {
+    const radio = element('input', {
+      type: 'radio', name: 'jingpu-image-mode', value: opt.value, checked: opt.value === selectedMode, disabled,
+    });
+    return element('label', { className: 'jingpu-mode-card' }, [
+      element('span', { className: 'jingpu-mode-title' }, [radio, opt.label]),
+      element('span', { className: 'jingpu-mode-hint', textContent: opt.hint }),
+    ]);
+  }));
+}
+
+function hostedPreviewList(record) {
+  const out = [];
+  const imgHosted = record?.stages.images?.progress?.hosted || {};
+  for (const [id, url] of Object.entries(imgHosted)) {
+    if (typeof url === 'string' && url.startsWith('https://')) out.push({ label: id, url });
+  }
+  const imgSlots = record?.stages.images?.output?.slots || [];
+  if (!out.length) {
+    for (const slot of imgSlots) {
+      if (slot?.url) out.push({ label: slot.id || '生成图', url: slot.url });
+    }
+  }
+  const transItems = record?.stages.translate?.progress?.items || [];
+  for (const [index, item] of transItems.entries()) {
+    if (item?.hosted) out.push({ label: `翻译 ${index + 1}`, url: item.hosted });
+  }
+  return out;
+}
+
+function renderProgressCard(record) {
+  const statusOf = (id) => record?.stages[id]?.status || STAGE_STATUS.PENDING;
+  const activeStage = STAGES.find(({ id }) => [STAGE_STATUS.RUNNING, STAGE_STATUS.FAILED].includes(statusOf(id)));
+  const waitingStage = STAGES.find(({ id }) => statusOf(id) === STAGE_STATUS.WAITING);
+  const finished = statusOf('upload') === STAGE_STATUS.DONE;
+  const show = Boolean(activeStage) && !waitingStage && !finished;
+  ui.progress.hidden = !show;
+  if (!show) return;
+  const entry = record.stages[activeStage.id];
+  const failed = entry.status === STAGE_STATUS.FAILED;
+  ui.progressTitle.textContent = failed ? `「${activeStage.title}」暂停（可点继续）` : `正在执行：${activeStage.title}`;
+  ui.progressDetail.textContent = failed
+    ? (entry.error?.message || '请检查后点右下角「继续」续跑')
+    : '已完成的图片和进度会自动保存在本机，中断可断点续跑。';
+  const previews = hostedPreviewList(record);
+  ui.progressThumbs.replaceChildren(...previews.map(({ label, url }) => element('div', { className: 'jingpu-live-tile' }, [
+    element('img', { src: url, alt: label, loading: 'lazy', referrerPolicy: 'no-referrer' }),
+    element('span', { textContent: label }),
+  ])));
+}
+
+function renderDoneCard(record) {
+  const done = record?.stages.upload?.status === STAGE_STATUS.DONE;
+  ui.done.hidden = !done;
+  if (!done) return;
+  const offers = record.stages.upload?.output?.offers || [];
+  const sync = record.stages.sync;
+  const syncText = sync?.status === STAGE_STATUS.DONE
+    ? `ERP 同步成功（货源记录 ${sync.output?.supplyGoodsId || '已写入'}）`
+    : sync?.status === STAGE_STATUS.SKIPPED
+      ? `ERP 同步已跳过（${sync.error?.message || '不影响上架'}）`
+      : 'ERP 同步处理中';
+  ui.doneSummary.textContent = `已上架 ${offers.length} 个货号到 Ozon · ${syncText}`;
+  ui.doneList.replaceChildren(...offers.map((offer) => element('li', {}, [
+    element('strong', { textContent: offer.offerId }),
+    element('span', { textContent: `Ozon 商品号：${offer.productId || '—'}` }),
+  ])));
+}
+
+const sku = { source: '', drafts: [] };
 
 function syncSkuDrafts(record) {
   const entry = record?.stages.sku;
@@ -108,8 +207,6 @@ function syncSkuDrafts(record) {
   if (source === sku.source) return false;
   sku.source = source;
   sku.drafts = (prepared?.drafts || []).map((draft) => ({ ...draft }));
-  sku.images = Array.isArray(prepared?.detailImages) ? [...prepared.detailImages] : [];
-  sku.picked = new Set();
   return true;
 }
 
@@ -145,30 +242,11 @@ function renderSkuCount() {
   ui.skuAll.indeterminate = selected > 0 && selected < sku.drafts.length;
 }
 
-function pickItem(url, index) {
-  const box = element('input', { type: 'checkbox', checked: sku.picked.has(url) });
-  box.dataset.index = String(index);
-  const image = element('img', { src: url, alt: `详情图 ${index + 1}`, loading: 'lazy', referrerPolicy: 'no-referrer' });
-  return element('li', {}, [element('label', { className: 'jingpu-pick', title: `详情图 ${index + 1}` }, [box, image])]);
-}
-
-// 勾满 6 张后，没勾的不能再勾
-function renderPickCount() {
-  const full = sku.picked.size >= MAX_TRANSLATE;
-  ui.pickCount.textContent = `已勾 ${sku.picked.size} 张，最多 ${MAX_TRANSLATE} 张`;
-  for (const box of ui.pickImages.querySelectorAll('input[type="checkbox"]')) box.disabled = full && !box.checked;
-}
-
 function renderSku(record, rebuilt) {
   ui.sku.hidden = !sku.drafts.length;
-  ui.picks.hidden = !sku.images.length;
-  if (rebuilt) {
-    ui.skuRows.replaceChildren(...sku.drafts.map(skuRow));
-    ui.pickImages.replaceChildren(...sku.images.map(pickItem));
-  }
+  if (rebuilt) ui.skuRows.replaceChildren(...sku.drafts.map(skuRow));
   ui.skuConfirm.disabled = Boolean(record?.lock);
   renderSkuCount();
-  renderPickCount();
 }
 
 function bindSkuTable() {
@@ -188,30 +266,37 @@ function bindSkuTable() {
     for (const box of ui.skuRows.querySelectorAll('input[type="checkbox"]')) box.checked = ui.skuAll.checked;
     renderSkuCount();
   });
-  ui.pickImages.addEventListener('change', (event) => {
-    const url = sku.images[Number(event.target.dataset.index)];
-    if (!url || event.target.type !== 'checkbox') return;
-    if (event.target.checked) sku.picked.add(url);
-    else sku.picked.delete(url);
-    renderPickCount();
-  });
 }
+
+let currentImageMode = 'ai-suite';
 
 function render(record) {
   renderStages(record);
+  renderStepper(record);
   const locked = Boolean(record?.lock);
   const started = STAGES.some(({ id }) => (record?.stages[id].status || STAGE_STATUS.PENDING) !== STAGE_STATUS.PENDING);
+  ui.intro.hidden = started;
+  renderImageMode(currentImageMode, locked);
   ui.start.disabled = locked;
   ui.start.textContent = locked ? '运行中…' : started ? '继续' : '开始';
   ui.abandon.hidden = !locked;
   renderSku(record, syncSkuDrafts(record));
+  renderProgressCard(record);
+  renderDoneCard(record);
 }
 
 async function main() {
+  ui.processBtn.addEventListener('click', () => ui.processDialog.showModal());
+  ui.processClose.addEventListener('click', () => ui.processDialog.close());
+  ui.settingsBtn.addEventListener('click', () => ui.settingsDialog.showModal());
+  ui.settingsClose.addEventListener('click', () => ui.settingsDialog.close());
+
   const embedded = window.parent !== window && location.ancestorOrigins?.[0] === PARENT_ORIGIN;
   if (!embedded) {
     ui.close.hidden = true;
-    ui.settings.section.hidden = true;
+    ui.settingsBtn.hidden = true;
+    ui.settings.storeSelect.hidden = true;
+    ui.intro.hidden = true;
     setNotice('请在 1688 商品页上点「精铺上架」打开本页。');
     return;
   }
@@ -220,10 +305,25 @@ async function main() {
   const productId = offerIdOf((await askPage(PAGE_INFO_MESSAGE)).pageUrl);
   if (!productId) throw new Error('这个页面不是 1688 商品页');
   const product = { platform: PLATFORM, productId };
-  ui.product.textContent = `1688 商品 ${productId}`;
+  ui.product.textContent = `1688 #${productId}`;
+
+  currentImageMode = await readImageMode(localArea);
+  ui.imageMode.addEventListener('change', (event) => {
+    if (event.target?.name !== 'jingpu-image-mode') return;
+    writeImageMode(localArea, event.target.value).then((mode) => {
+      currentImageMode = mode;
+    }).catch((error) => setNotice(errorText(error)));
+  });
+
   const store = createStore();
   const { send } = createMessenger({ sendMessage: (message) => chrome.runtime.sendMessage(message) });
-  createSettingsView({ ui: ui.settings, send, storage: localArea }).load().catch((error) => setNotice(errorText(error)));
+  createSettingsView({
+    ui: ui.settings,
+    send,
+    storage: localArea,
+    onStoreChange: (active) => setNotice(`已切换到店铺：${active.label}（${active.clientId}）`),
+  }).load().catch((error) => setNotice(errorText(error)));
+
   const handlers = createHandlers({
     requestCapture: async () => (await askPage(CAPTURE_MESSAGE)).capture, send, storage: localArea,
   });
@@ -245,7 +345,6 @@ async function main() {
     categoryView.render(record);
     reviewView.render(record);
   };
-  // 界面上的操作：等它结束后显示结果。运行中的状态由记录里的运行锁显示，不在这里另记
   const act = async (task) => {
     try {
       const result = await task();
@@ -272,8 +371,7 @@ async function main() {
   }));
   ui.skuConfirm.addEventListener('click', () => {
     const drafts = sku.drafts.map(({ key, uploadEnabled, priceCny }) => ({ key, uploadEnabled: uploadEnabled !== false, priceCny }));
-    const translate = sku.images.filter((url) => sku.picked.has(url));
-    act(() => workflow.start({ ...product, confirm: { stageId: 'sku', value: { drafts, translate } } }));
+    act(() => workflow.start({ ...product, confirm: { stageId: 'sku', value: { drafts, translate: [] } } }));
   });
 
   await refresh();
