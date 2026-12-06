@@ -15,12 +15,21 @@ const hostOf = (url) => {
     return String(url || '');
   }
 };
+const originPattern = (url) => {
+  try {
+    const parsed = new URL(String(url || '').trim());
+    return parsed.protocol === 'https:' ? `${parsed.origin}/*` : '';
+  } catch {
+    return '';
+  }
+};
+const uniqueOrigins = (list) => [...new Set(list.filter(Boolean))];
 
 /**
  * ui = { section, ozon, aliyun, image }：section 是外面的 details，另外三个是 form，各带一个 [data-status] 的状态行。
  * send 见 messages.js，storage 见 run-store.js。load() 读出三处现在的状态；读不出来时写在各自的状态行里，不抛错。
  */
-export function createSettingsView({ ui, send, storage }) {
+export function createSettingsView({ ui, send, storage, permissions = globalThis.chrome?.permissions }) {
   const filled = { ozon: false, aliyun: false, image: false };
   const NAMES = Object.freeze({ ozon: 'Ozon 店铺', aliyun: '阿里云 API Key', image: '生图服务' });
   const summary = ui.section.querySelector('summary');
@@ -68,15 +77,33 @@ export function createSettingsView({ ui, send, storage }) {
     setStatus(ui.image, filled.image ? `已保存：${hostOf(provider.baseUrl)}，模型 ${provider.model}` : '还没填');
   }
 
+  // 云端构建包把 https://*/* 放进 optional_host_permissions：必须在提交事件的首个 await 之前同步申请站点权限，
+  // Chrome 才认这次用户手势；源码包里已有权限时会直接返回 true、不弹窗。
+  function requestHostOrigins(origins) {
+    const list = uniqueOrigins(origins);
+    if (!list.length || typeof permissions?.request !== 'function') return Promise.resolve(true);
+    try {
+      const pending = permissions.request({ origins: list });
+      return Promise.resolve(pending).then((granted) => Boolean(granted)).catch(() => false);
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+
   // 保存：按钮在请求期间不可点；失败的原因写在这一处的状态行
-  function onSave(form, save) {
+  function onSave(form, save, originsOf) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      const permissionTask = originsOf ? requestHostOrigins(originsOf()) : Promise.resolve(true);
       const button = form.querySelector('button[type="submit"]');
       button.disabled = true;
       setStatus(form, '保存中…');
       try {
         await save();
+        const granted = await permissionTask;
+        if (!granted) {
+          setStatus(form, '已保存，但未授予站点访问权限，请求时可能被浏览器拦截；请再点一次「保存」并在弹框里点「允许」', true);
+        }
         form.elements.apiKey.value = '';
         showMissing();
       } catch (error) {
@@ -102,12 +129,12 @@ export function createSettingsView({ ui, send, storage }) {
     }, await storage.get(ALIYUN_KEY));
     await storage.set(ALIYUN_KEY, { ...next, savedAt: Date.now() });
     showAliyun(next);
-  });
+  }, () => [originPattern(valueOf(ui.aliyun, 'baseUrl') || MODEL_DEFAULTS.aliyunBaseUrl), 'https://*.aliyuncs.com/*']);
   onSave(ui.image, async () => {
     showImage(await send('ss-erp:direct-image-provider-write', {
       baseUrl: valueOf(ui.image, 'baseUrl'), apiKey: valueOf(ui.image, 'apiKey'), model: valueOf(ui.image, 'model') || MODEL_DEFAULTS.image,
     }));
-  });
+  }, () => [originPattern(valueOf(ui.image, 'baseUrl')), 'https://*.alicdn.com/*', 'https://*/*']);
 
   async function loadOne(form, read, show) {
     try {

@@ -430,7 +430,8 @@
       const skuRowsFromData = function () {
         const extractedValue30 = pageState ? skuModelFromPageState(pageState) : collectSkuModel();
         if (extractedValue30) {
-          return buildSkuRowsFromSkuModel(extractedValue30, 0, "sku_1688_data");
+          const uniformPrice = findUniformOfferPrice(pageState ? pageState.knownGlobals : { context: window.context });
+          return buildSkuRowsFromSkuModel(extractedValue30, uniformPrice, "sku_1688_data");
         } else {
           return [];
         }
@@ -1254,6 +1255,44 @@
     return sources.map(source => source && typeof source === "object" ? source[key] : null).filter(value => value != null && value !== "");
   }
   // SKU 模型先取绑定当前商品的内联脚本，再取裁掉别的商品分支后的页面全局变量（knownGlobals）
+  function parseSinglePositivePrice(value) {
+    const raw = String(value ?? "").replace(/,/g, "").trim();
+    if (!/^\d+(?:\.\d+)?$/.test(raw) || Number(raw) <= 0) {
+      return "";
+    }
+    return raw;
+  }
+  function findUniformOfferPrice(globals) {
+    const ctx = globals && typeof globals === "object" ? (globals.context || globals) : null;
+    if (!ctx || typeof ctx !== "object") {
+      return "";
+    }
+    const tradeModel = ctx.result?.global?.globalData?.model?.tradeModel;
+    if (tradeModel && tradeModel.skuTradeSupported === false) {
+      const sameBounds = parseSinglePositivePrice(tradeModel.minPrice) && tradeModel.minPrice === tradeModel.maxPrice
+        ? tradeModel.minPrice
+        : "";
+      const fromTrade = [
+        tradeModel.offerPriceModel?.currentPrices?.[0]?.price,
+        tradeModel.disPriceRanges?.[0]?.discountPrice,
+        tradeModel.disPriceRanges?.[0]?.price,
+        tradeModel.priceDisplay,
+        sameBounds
+      ].map(parseSinglePositivePrice).find(Boolean);
+      if (fromTrade) {
+        return fromTrade;
+      }
+    }
+    const skuParam = ctx.result?.data?.Root?.fields?.dataJson?.orderParamModel?.orderParam?.skuParam;
+    if (skuParam && skuParam.skuPriceType === "rangePrice" && Array.isArray(skuParam.skuRangePrices)) {
+      const sorted = [...skuParam.skuRangePrices].sort((a, b) => (Number(a?.beginAmount) || 0) - (Number(b?.beginAmount) || 0));
+      const fromRange = sorted.map(row => parseSinglePositivePrice(row?.discountPrice ?? row?.price)).find(Boolean);
+      if (fromRange) {
+        return fromRange;
+      }
+    }
+    return "";
+  }
   function skuModelFromPageState(pageState) {
     for (const local124 of boundPageEvidence(pageState, "skuModel")) {
       const extractedValue52 = findSkuModelInObject(local124, 0);
@@ -1494,6 +1533,7 @@
     const local144 = Math.max(arg139.skuProps.findIndex(arg167 => (arg167?.value || arg167?.values || []).some(arg168 => arg168?.imageUrl || arg168?.image || arg168?.picUrl || helperResult25.has(normalizeSkuKey(arg168?.name || arg168?.value || arg168?.text)))), 0);
     const arrayList27 = [];
     const local145 = new Set();
+    const fallbackOfferPrice = parseSinglePositivePrice(arg140);
     helperResult21.forEach(([local146, local147], arg169) => {
       const helperResult26 = function (arg170) {
         const local148 = String(arg170 ?? "").replace(/,/g, "").match(/\d+(?:\.\d+)?/);
@@ -1502,7 +1542,7 @@
         } else {
           return local148[0];
         }
-      }(local147?.discountPrice ?? local147?.price ?? local147?.salePrice ?? local147?.currentPrice);
+      }(local147?.discountPrice ?? local147?.price ?? local147?.salePrice ?? local147?.currentPrice) || fallbackOfferPrice;
       const extractedValue62 = splitSkuSpecAttrs(local147?.specAttrs || local146);
       if (!extractedValue62.length) {
         return;

@@ -317,3 +317,28 @@ test('without an Aliyun key nothing goes to the AI and the notes say the rules w
   assert.equal(ai.calls.length, 0);
   assert.deepEqual([lane.titleSource, lane.descriptionSource, lane.textNotes], ['rule', 'rule', ['没填阿里云 Key：标题和描述用规则生成']]);
 });
+
+test('fallback colour/size/gender matching skips free-text attributes (such as 10097 颜色名称) that have no dictionary', async () => {
+  const base = caseOf('skirt');
+  const fields = schemaFields([
+    { attributeId: 10097, name: '颜色名称', required: false, dictionary: false },
+    ...ATTRIBUTE_CASES.skirt.fields,
+  ]);
+  const backend = fakeAttributeBackend({
+    fields,
+    dictionaries: ATTRIBUTE_CASES.skirt.dictionaries,
+    fail: { 10097: 'Ozon 返回 404（/v1/description-category/attribute/values）：dictionary not found' },
+  });
+  const skus = [{ key: '5737671478629', colour: '杏色一字领长袖连衣裙', size: '均码', priceCny: 25.5, priceSource: 'source', stock: 1199, image: null }];
+  const lane = await createCopyStage({ send: backend.send, storage: memoryStorage() }).run({
+    productId: '830772411954',
+    outputs: {
+      collect: { product: { global_data: { product_name: '秋冬季新款针织连衣裙女' } } },
+      sku: { skus },
+      category: { categoryId: base.category.categoryId, typeId: base.category.typeId, ruName: 'Платье' },
+    },
+  });
+  const queried = backend.calls.filter((call) => call.type === 'ss-erp:direct-ozon-attribute-values').map((call) => call.payload.attributeId);
+  assert.ok(!queried.includes(10097), '没有字典的自由文本属性 10097 不应查字典');
+  assert.ok(resolved(lane.rows, 10096).length > 0, '应落到有字典的商品颜色 10096');
+});

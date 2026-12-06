@@ -355,6 +355,25 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
   不知道它在 ERP 里是哪个店铺。失败时记下错误、标为跳过，流程照样做完（方案第 2 节：不影响已经完成的上架）；跳过的阶段不会再跑，
   同步没成的要另外补。`check` 不查：ERP 按来源商品覆盖写，重发不会多出记录，ERP 也没有查询接口。
 
+## 真实验证与修复（P4b，2026-12-06）
+
+COM 线上 ERP（`ss-erp.com`，R2 对象存储）已按标准 `scripts/deploy.sh` 部署到 `9280bbba`（146 表恢复演练、0 迁移、官网下载 pointer 未动），
+新接口 `/api/extension-device/images` 与 `/api/extension-device/direct-listings` 均已上线。在隔离 Chromium 浏览器里用真实 1688 商品
+`830772411954` 与授权测试店铺 `4494016` 跑通第 1～9 阶段全流程，暴露并按 RED → GREEN 修复了 4 个真实环境问题：
+
+- `content/donor/adapter-1688.js`：1688 全品统一阶梯价商品（`tradeModel.skuTradeSupported === false` 或 `orderParamModel.orderParam.skuParam.skuPriceType === 'rangePrice'`）的 `skuInfoMap` 条目里不带单条 `price`，改为只在明确全品统一价时读取起批价兜底；按 SKU 定价但缺价时仍保留 `null`。
+- `shared/ozon/direct-ozon-client.js`：`AbortController.abort()` 超时抛出的 `AbortError`（`signal is aborted without reason`）现统一识别为可读的「Ozon 请求超时」；大响应体 `/v1/description-category/tree` 超时放宽到 60 秒。
+- `lanes/jingpu/settings-view.js`：云端构建包把 `https://*/*` 放进 `optional_host_permissions`，保存阿里云与生图服务时在提交事件首个 `await` 之前同步调用 `chrome.permissions.request` 申请对应站点权限，被拒时明确提示。
+- `lanes/jingpu/attribute-plan.js`：兜底找颜色/尺码/性别属性时只选带字典的属性（`dictionaryId > 0`），并在 `colourFromText` 中优先 `10096`，避免连衣裙类目里排在前面的自由文本属性 `10097`（颜色名称）触发 Ozon 404 `dictionary not found`。
+
+真实全流程结果（`830772411954` → Ozon 店铺 `4494016`，隔离浏览器配对 COM 设备会话）：
+- 真实 1688 页面标签与旧「工作台」按钮无重叠，自动读出统一进价 `25.50`；真实 Ozon 类目树推荐出 `连衣裙 / Платье`（`200000933 / 93182`）；
+- 第 4 步视觉（`qwen3.6-flash`）与第 5 步 AI 文案（`qwen3.8-max`）跑通，零未解析属性；
+- 第 6a 步在 `shinyapi.com/v1`（`gpt-image-2-cdn`）生成全部 8 张图并转存到 COM R2（8 条 `https://app.ss-erp.com/api/cdn/...` 均返回 `HTTP 200 image/png`；中途未配对时成功停在第 1 张并续跑补转存、未重复生图）；
+- 第 6b 步用套餐 Key（`token-plan.cn-beijing.maas.aliyuncs.com`）测 `qwen-mt-image` 返回 `HTTP 404 Model not exist`（套餐网关不含翻译模型），阶段按规则安全丢弃该张并继续；
+- 第 8 步上传到 Ozon 店铺 `4494016` 成功建品：`product_id = 7258760645`、`sku = 6591793736`、`offer_id = 830772411954-1`，售价 `76.50 CNY` / 折扣前 `114.75 CNY`，库存 `10`（仓库 `1020005015672420`），状态 `Продаётся`（`moderate_status: approved`），全部 8 张图已被 Ozon 从 COM R2 拉取成功（`errors: []`）；
+- 第 9 步同步到 COM ERP 成功写入 `supply_goods` 记录 `cmxbm6u5600005o2bzltjwlfq`（含 `metadata.directListing` 与 8 张 R2 链接）。
+
 ## 接入前要处理的问题
 
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。
@@ -430,12 +449,11 @@ P2a 接上第 1、2 阶段，P2b 接上第 3 阶段（见下一节）；其余�
   这台 Windows 上网页区域只有 1422×848，跨进程的通道页面在 848 以下收不到鼠标事件；加了详情图后「确认」按钮正好落在那里。
 - `node scripts/verify-extension-package.mjs` 通过；cloud（严格模式）与 local 两个构建产物通过包校验。
 
-未验证：真实的 1688 页面（宿主页样式对标签的影响、与页面上其它悬浮按钮是否重叠；page-bridge 在真实页面上能否取到 SKU 模型）；
-真实的 Ozon 类目树和字典（没有用店铺凭据读过，俄文树的形状和层数按旧面板与服务端测试的写法推断；类目树每页读两次、每次几百 KB，
-经 `chrome.runtime.sendMessage` 回到页面是否顺畅也没测过）；真实的阿里云调用（P3d：视觉模型对 1688 图片地址能否取图、`qwen3-max`
-写的标题过检查的比例、按中文回答的属性观察能补上多少，都没测过；P3e：`qwen-mt-image` 能否取到 1688 详情图、俄文是否可读、字有没有
-被截断也没测过，方案定在 P4 验证）；P4a 的转存和同步没连过真实的 ERP（两个接口还没部署）：后台从生图服务、阿里云 OSS 下载原图，
-ERP 存储 owner 落盘后的地址能否被 Ozon 取到、放 24 小时后能否打开，同步后 ERP 里的记录，都留到 P4b。
+未验证（P4b 后剩余项）：
+- 24 小时后复查 `https://app.ss-erp.com/api/cdn/...` 与 Ozon 商品 `7258760645` 的 8 张图是否仍可正常打开；
+- 用阿里云百炼按量计费官方 Key（`dashscope.aliyuncs.com`）实测 `qwen-mt-image` 俄文图片翻译的可读性与有无截断（本次套餐网关 `token-plan` 不支持 `qwen-mt-image`）；
+- 云端构建包里点击「保存」触发原生权限弹框由人工点「允许」后的完整交互路径（本次自动化实测用源码包跑完第 4～9 步，云端包已做单测与严格包校验）；
+- 第 2 个授权商品 `993256553541` 与多色/拆卡商品的真实上架。
 
 已知的冒烟偶发失败（没有改，原因没查出来）：第 4 步点「开始」后偶尔一直等不到 SKU 表（P3e 时 124 次里 2 次，之前的会话里也出现过 1 次）。
 失败时页面上各阶段都还是待开始、提示为空、「开始」可点，看起来是那次点击没被页面收到。在点击前给页面加事件监听后连跑 40 次没再出现。

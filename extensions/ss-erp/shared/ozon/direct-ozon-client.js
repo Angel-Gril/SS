@@ -15,6 +15,7 @@
 
 const OZON_BASE = 'https://api-seller.ozon.ru';
 const REQUEST_TIMEOUT_MS = 20000;
+const TREE_TIMEOUT_MS = 60000;
 const MAX_RETRY = 3;
 const RATE_WINDOW_MS = 60000;
 const RATE_LIMIT = 80;
@@ -66,7 +67,7 @@ async function throttle() {
 function describeFailure({ path, status, body, error }) {
   if (error) {
     const code = String((error && error.cause && error.cause.code) || error.code || error.name || '');
-    if (/Timeout|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT/i.test(code) || /timeout/i.test(String(error.message || ''))) {
+    if (/Timeout|AbortError|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT/i.test(code) || /timeout|aborted/i.test(String(error.message || ''))) {
       return `Ozon 请求超时（${path}）。若浏览器走了代理，请确认代理对 *.ozon.ru 的转发正常。`;
     }
     if (/Failed to fetch|ERR_|ECONNRESET|ENOTFOUND|EAI_AGAIN/i.test(String(error.message || '') + code)) {
@@ -168,10 +169,13 @@ async function ozonPost(path, body, options = {}) {
     const reservation = path === DIRECT_JOURNALED_IMPORT_PATH ? await inspectProductImport(credentials.clientId, body, true) : null;
     if (reservation?.replayTaskId) return { result: { task_id: reservation.replayTaskId } };
     await throttle();
+    const timeoutMs = Number(options.timeoutMs) > 0
+      ? Number(options.timeoutMs)
+      : (path === '/v1/description-category/tree' ? TREE_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
     let lastError = null;
     for (let attempt = 0; attempt < MAX_RETRY; attempt++) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const response = await fetch(OZON_BASE + path, {
           method: 'POST',

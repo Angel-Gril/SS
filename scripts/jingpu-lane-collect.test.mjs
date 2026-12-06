@@ -159,6 +159,90 @@ test('a SKU whose price cannot be read has no price instead of 0', async () => {
   assert.deepEqual(pc.sku_matrix.map((row) => row.price.amount), [null, null]);
 });
 
+test('offer-level uniform pricing (rangePrice / skuTradeSupported:false) fills missing per-SKU prices, while per-SKU pricing keeps null', async () => {
+  const offerId = '830772411954';
+  const modelNoSkuPrice = skuModel([{ colour: '杏色连衣裙', size: '均码', priceCny: null, stock: 1199, skuId: '5737671478629' }]);
+  delete modelNoSkuPrice.skuInfoMap['杏色连衣裙&gt;均码'].price;
+  modelNoSkuPrice.skuPriceScale = '25.00-25.50';
+
+  // 真实 1688 统一阶梯价：skuTradeSupported: false + orderParamModel.skuParam.skuPriceType === 'rangePrice'
+  const uniformContext = {
+    result: {
+      data: {
+        Root: {
+          fields: {
+            dataJson: {
+              skuModel: modelNoSkuPrice,
+              orderParamModel: {
+                orderParam: {
+                  skuParam: {
+                    skuPriceType: 'rangePrice',
+                    skuRangePrices: [
+                      { price: '25.50', beginAmount: '2' },
+                      { price: '25.30', beginAmount: '100' },
+                      { price: '25.00', beginAmount: '1000' },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      global: {
+        globalData: {
+          model: {
+            tradeModel: {
+              offerId: Number(offerId),
+              skuTradeSupported: false,
+              minPrice: '25.50',
+              maxPrice: '25.50',
+              priceDisplay: '25.50',
+              offerPriceModel: { currentPrices: [{ beginAmount: 2, price: '25.50' }] },
+            },
+          },
+        },
+      },
+    },
+  };
+  const uniform = await loadAdapter({ offerId, title: '杏色连衣裙' })
+    .scrape({ pageState: pageState(offerId, { knownGlobals: { context: uniformContext } }) });
+  assert.equal(uniform.sku_matrix.length, 1);
+  assert.equal(uniform.sku_matrix[0].price.amount, '25.50');
+
+  // 非统一价（按 SKU 定价但该 SKU 缺价）：不能拿区间价乱兜底，仍必须给 null
+  const perSkuContext = {
+    result: {
+      data: {
+        Root: {
+          fields: {
+            dataJson: {
+              skuModel: modelNoSkuPrice,
+              orderParamModel: { orderParam: { skuParam: { skuPriceType: 'skuPrice' } } },
+            },
+          },
+        },
+      },
+      global: {
+        globalData: {
+          model: {
+            tradeModel: {
+              offerId: Number(offerId),
+              skuTradeSupported: true,
+              minPrice: '25.00',
+              maxPrice: '39.00',
+              priceDisplay: '25.00-39.00',
+            },
+          },
+        },
+      },
+    },
+  };
+  const perSku = await loadAdapter({ offerId, title: '杏色连衣裙' })
+    .scrape({ pageState: pageState(offerId, { knownGlobals: { context: perSkuContext } }) });
+  assert.equal(perSku.sku_matrix[0].price.amount, null);
+});
+
 test('SKU IDs stay the same on repeated collection: native IDs are kept, derived ones do not use the clock', async () => {
   const socks = loadAdapter({ offerId: SOCKS.offerId, title: SOCKS.title });
   const sockProduct = await socks.scrape({ pageState: pageState(SOCKS.offerId, { model: skuModel(sockRows()) }) });

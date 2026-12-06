@@ -2,7 +2,9 @@
 // 类目树来自仓库里的 Ozon 官方快照；推荐用旧工作台的同义词打分（pages/donor/ozon-category-search.js），
 // 排第一的候选和冻结的旧面板 resolveCategoryFromText 比对，不一致的几段单独写明新预期和原因。后台是假实现。
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import {
   LEGACY_CATEGORY_KEY_PREFIX, createCategoryStage, rankCategories, recommendCategories, searchCategories, typesFromTrees,
 } from '../extensions/ss-erp/lanes/jingpu/category-detect.js';
@@ -184,4 +186,37 @@ test('with the page handlers a run stops at the category stage with candidates, 
   assert.equal(record.stages.vision.status, 'skipped');
   assert.equal(record.stages.category.status, 'done');
   assert.deepEqual(record.stages.category.output, prepared.candidates[0]);
+});
+
+test('direct-ozon-client formats AbortError as a readable timeout and grants >=60s for the large category tree', async () => {
+  const timeouts = [];
+  const context = vm.createContext({
+    AbortController,
+    DOMException,
+    URL,
+    chrome: {
+      storage: {
+        local: {
+          async get() { return { 'ss-erp:ozon:direct-credentials:v1': { clientId: '4494016', apiKey: 'a'.repeat(32) } }; },
+          async set() {},
+        },
+      },
+    },
+    setTimeout: (fn, ms) => {
+      timeouts.push(ms);
+      return setTimeout(fn, 0);
+    },
+    clearTimeout,
+    fetch: (_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => {
+        reject(new DOMException('signal is aborted without reason', 'AbortError'));
+      });
+    }),
+  });
+  vm.runInContext(fs.readFileSync('extensions/ss-erp/shared/ozon/direct-ozon-client.js', 'utf8'), context);
+  await assert.rejects(
+    context.SSERP_DIRECT_OZON.ozonPost('/v1/description-category/tree', { language: 'DEFAULT' }),
+    /Ozon 请求超时（\/v1\/description-category\/tree）/u,
+  );
+  assert.ok(timeouts[0] >= 60000, `类目树超时应不少于 60000ms，实际 ${timeouts[0]}`);
 });

@@ -105,7 +105,6 @@ export async function ruleValues({ fields, skus, sourceTitle, offerId, category,
   }
   return [...rows.values()];
 }
-const nameIs = (pattern) => (field) => pattern.test(String(field?.name || ''));
 const findField = (fields, ...tests) => {
   for (const test of tests) {
     const hit = fields.find(test);
@@ -114,11 +113,12 @@ const findField = (fields, ...tests) => {
   return null;
 };
 const byId = (id) => (field) => fieldId(field) === id;
+const hasDict = (field) => Number(field?.dictionaryId) > 0;
 const SIZE_NAME = /размер|尺码|尺寸/iu;
 
 // 2a. 规格名里一个颜色词都没有时（款式名、套装名），按标题和视觉总结里的颜色、没有就用米色，补给还没有颜色的 SKU
 async function colourFromTitle(rows, { fields, skus, sourceTitle, visionText, dictionary }) {
-  const field = findField(fields, byId(COLOUR_ID), nameIs(/颜色/iu));
+  const field = findField(fields, (one) => byId(COLOUR_ID)(one) && hasDict(one), (one) => /颜色/iu.test(String(one.name || '')) && hasDict(one));
   if (!field) return rows;
   const id = fieldId(field);
   const chosen = matchOrPick(await dictionary(id), colorsFromText([sourceTitle, visionText].join(' '))[0] || DEFAULT_COLOUR);
@@ -130,9 +130,9 @@ async function colourFromTitle(rows, { fields, skus, sourceTitle, visionText, di
 
 // 2b. 尺码：4295「俄罗斯尺码」优先（服装类目里还有 9533「制造商尺码」，均码不在它的字典里），均码对「универсальный」
 async function sizeFromSku(rows, { fields, skus, dictionary }) {
-  const field = findField(fields, byId(SIZE_ID),
-    (one) => one.required && SIZE_NAME.test(String(one.name || '')) && skuOwned(one),
-    (one) => SIZE_NAME.test(String(one.name || '')) && skuOwned(one));
+  const field = findField(fields, (one) => byId(SIZE_ID)(one) && hasDict(one),
+    (one) => one.required && SIZE_NAME.test(String(one.name || '')) && skuOwned(one) && hasDict(one),
+    (one) => SIZE_NAME.test(String(one.name || '')) && skuOwned(one) && hasDict(one));
   if (!field) return rows;
   const id = fieldId(field);
   if (rows.some((row) => row.attributeId === id && row.skuKey && !row.unresolved && hasValue(row))) return rows;
@@ -150,7 +150,7 @@ async function sizeFromSku(rows, { fields, skus, dictionary }) {
 
 // 2c. 性别：标题里有「男」是男款，否则女款（服装标题常常一个性别字都没有）
 async function genderFromTitle(rows, { fields, skus, sourceTitle, dictionary }) {
-  const field = findField(fields, nameIs(/性别|пол/iu));
+  const field = findField(fields, (one) => /性别|пол/iu.test(String(one.name || '')) && hasDict(one));
   if (!field) return rows;
   const id = fieldId(field);
   if (rows.some((row) => row.attributeId === id && !row.unresolved && hasValue(row))) return rows;
@@ -162,7 +162,10 @@ async function genderFromTitle(rows, { fields, skus, sourceTitle, dictionary }) 
 // 2d. 一个 SKU 都还没有颜色时：标题、视觉总结和规格名里出现的颜色；每个 SKU 优先用自己规格名里的颜色，
 //     全填同一个颜色会让同尺码的两个 SKU 变成同一个变体
 async function colourFromText(rows, { fields, skus, sourceTitle, visionText, dictionary }) {
-  const field = findField(fields, (one) => /颜色|色彩/u.test(String(one.name || '')) && skuOwned(one), byId(COLOUR_ID), nameIs(/颜色|色彩/u));
+  const field = findField(fields,
+    (one) => byId(COLOUR_ID)(one) && hasDict(one),
+    (one) => /颜色|色彩/u.test(String(one.name || '')) && skuOwned(one) && hasDict(one),
+    (one) => /颜色|色彩/u.test(String(one.name || '')) && hasDict(one));
   if (!field) return rows;
   const id = fieldId(field);
   if (rows.some((row) => row.attributeId === id && row.skuKey && !row.unresolved && hasValue(row))) return rows;

@@ -7,6 +7,7 @@ import test from 'node:test';
 import { createHandlers } from '../extensions/ss-erp/lanes/jingpu/handlers.js';
 import { ALIYUN_KEY, MODEL_DEFAULTS, aliyunConfig, aliyunSettings, isPlanKey } from '../extensions/ss-erp/lanes/jingpu/models.js';
 import { createRunStore } from '../extensions/ss-erp/lanes/jingpu/run-store.js';
+import { createSettingsView } from '../extensions/ss-erp/lanes/jingpu/settings-view.js';
 import { createVisionStage, visionFields, visionSkus } from '../extensions/ss-erp/lanes/jingpu/vision.js';
 import { createWorkflow } from '../extensions/ss-erp/lanes/jingpu/workflow.js';
 import { memoryLocks, memoryStorage } from './jingpu-lane-fakes.mjs';
@@ -150,4 +151,62 @@ test('unreadable attributes still let the model look; no https image, a failed c
   const slow = backendWith(new Error('AI 请求超时（240000ms）'));
   await assert.rejects(runVision(slow, await keyed()), /超时/u);
   assert.equal(slow.calls.length, 2);
+});
+
+test('settings-view requests optional host permissions synchronously in submit for Aliyun and image providers, and warns if denied', async () => {
+  const makeForm = (fields) => {
+    const status = { textContent: '', warned: false, classList: { toggle(_cls, flag) { status.warned = Boolean(flag); } } };
+    const button = { disabled: false };
+    const elements = Object.fromEntries(fields.map((name) => [name, { value: '', placeholder: '' }]));
+    const listeners = {};
+    return {
+      elements,
+      status,
+      querySelector: (sel) => (sel === '[data-status]' ? status : button),
+      addEventListener: (name, fn) => { listeners[name] = fn; },
+      submit: () => listeners.submit({ preventDefault() {} }),
+    };
+  };
+  const summary = { textContent: '' };
+  const ui = {
+    section: { querySelector: () => summary },
+    ozon: makeForm(['clientId', 'apiKey']),
+    aliyun: makeForm(['apiKey', 'baseUrl', 'visionModel', 'textModel']),
+    image: makeForm(['baseUrl', 'apiKey', 'model']),
+  };
+  const events = [];
+  const storage = {
+    inner: memoryStorage(),
+    async get(key) { events.push(`storage.get:${key}`); return this.inner.get(key); },
+    async set(key, val) { events.push(`storage.set:${key}`); return this.inner.set(key, val); },
+  };
+  const send = async (type, payload) => {
+    events.push(`send:${type}`);
+    if (type === 'ss-erp:direct-image-provider-write') return { baseUrl: payload.baseUrl, model: payload.model };
+    return {};
+  };
+  let grantNext = true;
+  const permissions = {
+    request(spec) {
+      events.push(`perm:${spec.origins.join(',')}`);
+      return Promise.resolve(grantNext);
+    },
+  };
+  createSettingsView({ ui, send, storage, permissions });
+
+  ui.aliyun.elements.apiKey.value = KEY;
+  ui.aliyun.elements.baseUrl.value = 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
+  await ui.aliyun.submit();
+  assert.equal(events[0], 'perm:https://token-plan.cn-beijing.maas.aliyuncs.com/*,https://*.aliyuncs.com/*',
+    '必须在首个 await 之前同步申请阿里云站点权限');
+
+  events.length = 0;
+  grantNext = false;
+  ui.image.elements.baseUrl.value = 'https://shinyapi.com/v1';
+  ui.image.elements.apiKey.value = KEY;
+  await ui.image.submit();
+  assert.equal(events[0], 'perm:https://shinyapi.com/*,https://*.alicdn.com/*,https://*/*',
+    '必须在首个 await 之前同步申请生图与参考图站点权限');
+  assert.equal(ui.image.status.warned, true);
+  assert.match(ui.image.status.textContent, /未授予.*权限/u);
 });
