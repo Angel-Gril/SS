@@ -43,6 +43,8 @@ async function chatCompletion(input) {
         messages,
         // 规划器要 JSON 对象时透传（OpenAI 兼容；网关不支持时会被忽略）
         ...(input.responseFormat ? { response_format: input.responseFormat } : {}),
+        // 显式关闭深度思考（千问 3.x 默认思考，写标题/描述会从 1 秒拖成 60～100 秒）
+        ...(input.enableThinking === false ? { enable_thinking: false } : {}),
       }),
       signal: controller.signal,
     });

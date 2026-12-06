@@ -67,7 +67,7 @@ export function heroGroups({ skus, rows, split }) {
  * 每张是 { id, kind, group, prompt, references }，kind 是 hero、main、gallery。
  * product = { title, typeName, attributes: [{ name, value }], mainImages }。
  */
-export function imageSlots({ product, groups, split }) {
+export function imageSlots({ product, groups, split, sharedCount = SHARED_GALLERY }) {
   const mainImages = (product.mainImages || []).map(httpsUrl).filter(Boolean);
   const media = mainImages.map((url, index) => ({
     refId: `img${index + 1}`, url, sourceType: index === 0 ? 'main' : 'detail', visualRole: index === 0 ? 'front' : '',
@@ -83,7 +83,10 @@ export function imageSlots({ product, groups, split }) {
     references: group.reference ? [group.reference] : (group.mode === 'style' ? [] : mainImages.slice(0, 2)),
   }));
   const main = { id: 'main', kind: 'main', group: null, prompt: plan.perSku[0].slots[0].prompt, references: shared };
-  const gallery = plan.sharedGallery.slice(0, split ? SPLIT_GALLERY : SHARED_GALLERY)
+  const galleryLimit = Number.isSafeInteger(Number(sharedCount)) && Number(sharedCount) >= 1
+    ? Math.min(Number(sharedCount), SHARED_GALLERY)
+    : SHARED_GALLERY;
+  const gallery = plan.sharedGallery.slice(0, split ? SPLIT_GALLERY : galleryLimit)
     .map((slot) => ({ id: slot.slotId, kind: 'gallery', group: null, prompt: slot.prompt, references: shared }));
   return [...heroes, main, ...gallery];
 }

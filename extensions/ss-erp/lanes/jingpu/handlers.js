@@ -4,7 +4,7 @@
 import { createCategoryStage } from './category-detect.js';
 import { createCollectStage } from './collect.js';
 import { createCopyStage } from './copy.js';
-import { createImagesStage } from './images.js';
+import { PRODUCTION_CONCURRENCY, createImagesStage } from './images.js';
 import { createReviewStage } from './review.js';
 import { createSkuStage } from './sku.js';
 import { createSyncStage } from './sync.js';
@@ -16,7 +16,8 @@ import { createVisionStage } from './vision.js';
 export function createHandlers({ requestCapture, send, storage }) {
   return Object.freeze({
     collect: createCollectStage({ requestCapture }), sku: createSkuStage(), category: createCategoryStage({ send, storage }),
-    vision: createVisionStage({ send, storage }), copy: createCopyStage({ send, storage }), images: createImagesStage({ send, storage }),
+    vision: createVisionStage({ send, storage }), copy: createCopyStage({ send, storage }),
+    images: createImagesStage({ send, storage, concurrency: PRODUCTION_CONCURRENCY }),
     translate: createTranslateStage({ send, storage }), review: createReviewStage({ send, storage }),
     upload: createUploadStage({ send, storage }), sync: createSyncStage({ send, storage }),
   });

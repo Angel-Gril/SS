@@ -63,6 +63,15 @@ async function resolveItem(item, { dictionary, category }) {
   if (item.kind === 'text') {
     return { attributeId: item.attributeId, value: String(item.value || ''), dictionaryValueIds: [], unresolved: false };
   }
+  // 品牌等 7000+ 条大字典且已有实测兜底 ID（如 Нет бренда = 126745801，fullScan: false）：直接命中，省掉每品 5 次 Ozon 翻页
+  if (item.fullScan === false && Number(item.fallbackValueId) > 0 && text(item.fallbackValue)) {
+    return {
+      attributeId: item.attributeId,
+      value: text(item.fallbackValue),
+      dictionaryValueIds: [Number(item.fallbackValueId)],
+      unresolved: false,
+    };
+  }
   const list = await dictionary(item.attributeId);
   const queries = Array.isArray(item.queries) && item.queries.length ? item.queries : [item.query || ''];
   let chosen = null;

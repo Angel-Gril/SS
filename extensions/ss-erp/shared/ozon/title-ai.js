@@ -75,6 +75,7 @@ export async function generateDescriptionWithAi(input, send) {
   const payload = {
     baseUrl, apiKey: input.apiKey, model: input.model,
     temperature: 0.3, maxTokens: 900, timeoutMs: 180000,
+    enableThinking: input.enableThinking === true,
     messages: [{ role: "user", content: user }],
   };
   const bodyText = (body) => String((body && (body.content || body.text)) || "");
@@ -108,6 +109,7 @@ export async function generateTitleWithAi(input, send) {
     model: input.model,
     temperature: 0.3,
     maxTokens: 600,
+    enableThinking: input.enableThinking === true,
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: user },

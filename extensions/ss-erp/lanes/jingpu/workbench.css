@@ -308,6 +308,37 @@ button:disabled {
   padding-left: 20px;
 }
 
+.jingpu-shared-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.jingpu-pill-group {
+  display: flex;
+  gap: 6px;
+}
+
+.jingpu-pill-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border: 1px solid var(--ss-line-strong);
+  border-radius: var(--ss-radius-pill);
+  background: var(--ss-neutral-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.jingpu-pill-opt:has(input:checked) {
+  border-color: var(--ss-brand);
+  background: var(--ss-brand-soft);
+  color: var(--ss-brand-strong);
+  font-weight: 600;
+}
+
 /* SKU 表格 */
 .jingpu-table-wrap {
   max-height: 46vh;

@@ -388,6 +388,17 @@ COM 线上 ERP（`ss-erp.com`，R2 对象存储）已按标准 `scripts/deploy.s
 | `lanes/jingpu/workbench.html`、`workbench.css`、`modals.css`、`workbench.js` | 方案 1 宽屏磨砂分栏工作台：全屏半透明遮罩 + 居中宽屏固定三段式外壳（固定顶栏：店铺下拉 + 4 步聚焦进度条 + 查看过程/设置弹窗 + 收起；独立滚动主工作区：准备与图片模式 → SKU/类目 → 实时出图缩略图 → 审核左表右图同屏 → 上架完成；固定底栏）；原 9 阶段明细收进「查看过程」弹窗 |
 | `lanes/jingpu/review.js`、`review-view.js`、`review.css` | 审核屏左 55% 编辑表 + 右 45% 可视化图片画廊：按货号切图预览大图、单张前移/后移/删除、从全部货号移除，确认上传继续执行托管图硬校验；支持 `translate-only` 仅翻译图草稿 |
 
+## 极速性能优化（P4d，2026-12-06）
+
+基于第 2 个授权商品 `993256553541`（8 SKU，2 色 × 4 码，在店铺 `4494016` 全链路开售并同步 COM ERP `cmxbope0q00015o2b4m7o3d91` 含 `shopId`）
+的毫秒级实测剖面（总耗时 ~690s：6a 串行 10 图 425.2s 占 61.6%，5 步 `qwen3.8-max` 思考模式 152.1s 占 22.5%，8 步 Ozon 审核等待 ~105s 占 15.2%），
+实施 4 项定向优化：
+
+- `shared/ozon/ai-text-client.js`、`title-ai.js`：透传并默认开启 `enable_thinking: false`，关闭千问 3.x 隐式深度思考（实测 `qwen3.8-max` 单次响应从 55～97 秒降至 ~1.1 秒）。
+- `lanes/jingpu/attribute-plan.js`：对 `fullScan: false` 且有实测兜底 ID 的品牌属性 31（`Нет бренда = 126745801`）直接命中，省掉每品 5 次 Ozon 字典翻页（约 2.3 秒）。
+- `lanes/jingpu/images.js`、`handlers.js`、`image-mode.js`、`variant-images.js`：第 6a 步改为「首张探路 + 3 路受控并发管线化转存」（未配对 ERP 时仍在第 1 张停下不浪费并发费用；遇 `UNKNOWN_OUTCOME`、转存失败或 429/502 立即停止派发新槽位；所有 `ctx.save` 串行化无竞争）；同时支持按需选择共享详情图张数（4 / 5 / 7 张）。
+- `lanes/jingpu/upload.js`、`workbench.html`、`workbench.js`：新增纯判定 `canAutoContinueUpload` 与可选的「每 30 秒自动查 Ozon 审核」开关，底层走 MV3 `chrome.alarms`（无 `setTimeout`、无程序点击，审核通过自动设库存并同步 ERP，遇 429/502 或硬错自动停止）。
+
 ## 接入前要处理的问题
 
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。

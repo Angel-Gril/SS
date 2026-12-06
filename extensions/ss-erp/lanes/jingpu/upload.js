@@ -48,6 +48,20 @@ function summary(progress, limited) {
 }
 
 /** send 见 messages.js，storage 见 run-store.js（台账也在 chrome.storage.local）。 */
+const AUTO_WAIT_STATES = new Set(['polling', 'imported', 'created']);
+const STOP_AUTO_ERROR = /\b(?:429|502)\b|TOO_MANY_REQUESTS|periodic_limit_exceeded/iu;
+
+/** 第 8 阶段是否处于「仅等 Ozon 导入或审核通过」的可后台自动续传状态（遇限流/502 或其它硬错返回 false）。 */
+export function canAutoContinueUpload(record) {
+  const entry = record?.stages?.upload;
+  if (!entry || entry.status !== 'failed' || record.lock) return false;
+  if (STOP_AUTO_ERROR.test(String(entry.error?.message || ''))) return false;
+  const offers = Object.values(entry.progress?.offers || {});
+  if (!offers.length) return false;
+  return offers.some((one) => AUTO_WAIT_STATES.has(one?.state))
+    && offers.every((one) => one?.state === 'done' || AUTO_WAIT_STATES.has(one?.state));
+}
+
 export function createUploadStage({ send, storage }) {
   if (typeof send !== 'function' || !storage) throw new TypeError('createUploadStage 需要 send 和 storage');
   const ledger = createLedger({ storage });

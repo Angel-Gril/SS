@@ -31,25 +31,51 @@ const PREFERRED_MAX_RATIO = 0.95;
 
 const text = (value) => String(value ?? '').trim();
 
+export const DEFAULT_SHARED_COUNT = 7;
+export const SHARED_COUNT_OPTIONS = Object.freeze([4, 5, 7]);
+const MIN_SHARED_COUNT = 1;
+const MAX_SHARED_COUNT = 7;
+
+export function normalizeSharedCount(value) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n >= MIN_SHARED_COUNT && n <= MAX_SHARED_COUNT ? n : DEFAULT_SHARED_COUNT;
+}
+
 export function normalizeImageMode(value) {
   const mode = text(value);
   return VALID_MODES.has(mode) ? mode : IMAGE_MODES.AI_SUITE;
 }
 
-export async function readImageMode(storage) {
-  if (!storage || typeof storage.get !== 'function') return IMAGE_MODES.AI_SUITE;
+export async function readImagePreferences(storage) {
+  if (!storage || typeof storage.get !== 'function') return { mode: IMAGE_MODES.AI_SUITE, sharedCount: DEFAULT_SHARED_COUNT };
   try {
     const stored = await storage.get(IMAGE_MODE_KEY);
-    return normalizeImageMode(typeof stored === 'object' ? stored?.mode : stored);
+    if (typeof stored === 'string') return { mode: normalizeImageMode(stored), sharedCount: DEFAULT_SHARED_COUNT };
+    return {
+      mode: normalizeImageMode(stored?.mode),
+      sharedCount: normalizeSharedCount(stored?.sharedCount),
+    };
   } catch {
-    return IMAGE_MODES.AI_SUITE;
+    return { mode: IMAGE_MODES.AI_SUITE, sharedCount: DEFAULT_SHARED_COUNT };
   }
 }
 
+export async function readImageMode(storage) {
+  return (await readImagePreferences(storage)).mode;
+}
+
+export async function writeImagePreferences(storage, patch) {
+  const current = await readImagePreferences(storage);
+  const next = {
+    mode: patch?.mode !== undefined ? normalizeImageMode(patch.mode) : current.mode,
+    sharedCount: patch?.sharedCount !== undefined ? normalizeSharedCount(patch.sharedCount) : current.sharedCount,
+  };
+  await storage.set(IMAGE_MODE_KEY, { ...next, savedAt: Date.now() });
+  return next;
+}
+
 export async function writeImageMode(storage, mode) {
-  const clean = normalizeImageMode(mode);
-  await storage.set(IMAGE_MODE_KEY, { mode: clean, savedAt: Date.now() });
-  return clean;
+  return (await writeImagePreferences(storage, { mode })).mode;
 }
 
 function httpsUrlOf(value) {

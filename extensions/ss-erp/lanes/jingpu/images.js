@@ -12,20 +12,22 @@
 // 服务那边如果其实已经出了图，这一张会多扣一次费。
 // 进度是 { results: { 图: 生图服务给的地址 }, hosted: { 图: 转存后的地址 } }；产出的 slots[].url 是转存后的地址。
 import { hostImage } from './image-host.js';
-import { IMAGE_MODES, readImageMode } from './image-mode.js';
+import { IMAGE_MODES, readImagePreferences } from './image-mode.js';
 import { UNKNOWN_OUTCOME } from './messages.js';
 import { activeErpShopId } from './stores.js';
 import { heroGroups, imageSlots } from './variant-images.js';
 import { isRunLost } from './workflow.js';
 
+export const PRODUCTION_CONCURRENCY = 3;
 const TIMEOUT_MS = 240000;
 const LISTED_IN_ERROR = 5;
+const STOP_ON_HTTP = /\b(?:429|502)\b/u;
 
 const text = (value) => String(value ?? '').trim();
 const errorText = (error) => String(error?.message || error).slice(0, 160);
 
 /** 第 1、2、3、5 阶段的产出 → 这次要生成的组和图（不发请求）。 */
-export function planImages(outputs) {
+export function planImages(outputs, { sharedCount } = {}) {
   const copy = outputs.copy;
   if (!copy?.skuKeys?.length) throw new Error('还没有文案和属性');
   const kept = new Set(copy.skuKeys);
@@ -41,7 +43,7 @@ export function planImages(outputs) {
       .filter((one) => one.name && one.value),
     mainImages: outputs.collect?.product?.global_data?.media_gallery?.main_images || [],
   };
-  return { groups, slots: imageSlots({ product, groups, split }) };
+  return { groups, slots: imageSlots({ product, groups, split, sharedCount }) };
 }
 
 // 转存失败时停下的说明：原来的地址还在就下次补转存，存不下来或过期了就下次重新生成
@@ -52,11 +54,15 @@ function hostStopped(slot, outcome, kept) {
   return `${head}，${why}。点「继续」会重新生成这一张（再扣一次费）`;
 }
 
-/** send 见 messages.js；storage 可选，读取图片处理模式（ai-suite / ai-main-translate / translate-only）和当前店铺 shopId。 */
-export function createImagesStage({ send, storage = null }) {
+/**
+ * send 见 messages.js；storage 可选，读取图片处理模式、共享图张数和当前店铺 shopId。
+ * concurrency > 1 时先单张探路（同时确认生图和 ERP 转存可用），探路通过后按受控并发池管线化生成与转存，
+ * 遇到转存失败、结果不确定或 429/502 立刻停止派发新槽位。
+ */
+export function createImagesStage({ send, storage = null, concurrency = 1 }) {
   if (typeof send !== 'function') throw new TypeError('createImagesStage 需要 send');
+  const limit = Math.max(1, Math.min(4, Math.floor(Number(concurrency) || 1)));
 
-  // 生成一张：有 https 地址时先存下再回 { url }，只有图片数据时回 { b64 }
   async function generate(slot, results, save) {
     const result = await send('ss-erp:direct-image-generate', { prompt: slot.prompt, inputImageUrls: slot.references, timeoutMs: TIMEOUT_MS });
     const url = text(result?.url);
@@ -71,9 +77,9 @@ export function createImagesStage({ send, storage = null }) {
 
   return Object.freeze({
     run: async (ctx) => {
-      const mode = await readImageMode(storage);
+      const { mode, sharedCount } = await readImagePreferences(storage);
       if (mode === IMAGE_MODES.TRANSLATE_ONLY) return { groups: [], slots: [], mode };
-      const planned = planImages(ctx.outputs);
+      const planned = planImages(ctx.outputs, { sharedCount });
       const { groups } = planned;
       const slots = mode === IMAGE_MODES.AI_MAIN_TRANSLATE
         ? planned.slots.filter((slot) => slot.kind !== 'gallery')
@@ -81,36 +87,71 @@ export function createImagesStage({ send, storage = null }) {
       const shopId = await activeErpShopId(storage);
       const results = { ...(ctx.progress?.results || {}) };
       const hosted = { ...(ctx.progress?.hosted || {}) };
-      const save = () => ctx.save({ results, hosted });
+      let saveChain = Promise.resolve();
+      const save = () => {
+        const snapshot = { results: { ...results }, hosted: { ...hosted } };
+        saveChain = saveChain.then(() => ctx.save(snapshot));
+        return saveChain;
+      };
       const failed = [];
       let stopped = '';
-      for (const slot of slots) {
-        if (hosted[slot.id]) continue;
+      let halted = false;
+      let runLostError = null;
+
+      async function processSlot(slot) {
         let source = results[slot.id] ? { url: results[slot.id] } : null;
         if (!source) {
           try {
             source = await generate(slot, results, save);
           } catch (error) {
-            if (isRunLost(error)) throw error;
-            failed.push(`${slot.id}：${errorText(error)}`);
-            if (error?.outcome === UNKNOWN_OUTCOME) break;
-            continue;
+            if (isRunLost(error)) {
+              halted = true;
+              runLostError = error;
+              return;
+            }
+            const msg = errorText(error);
+            failed.push(`${slot.id}：${msg}`);
+            if (error?.outcome === UNKNOWN_OUTCOME || STOP_ON_HTTP.test(msg)) halted = true;
+            return;
           }
         }
         const outcome = await hostImage(send, source, `${text(ctx.productId)}-${slot.id}`, shopId);
         if (outcome.url) {
           hosted[slot.id] = outcome.url;
           await save();
-          continue;
+          return;
         }
         const kept = Boolean(source.url) && !outcome.sourceLost;
         if (!kept && results[slot.id]) {
           delete results[slot.id];
           await save();
         }
-        stopped = hostStopped(slot, outcome, kept);
-        break;
+        if (!stopped) stopped = hostStopped(slot, outcome, kept);
+        halted = true;
       }
+
+      const pending = slots.filter((slot) => !hosted[slot.id]);
+      const alreadyHosted = slots.length - pending.length;
+      let queue = pending;
+      // 首次跑且开启并发时先单张探路：未配对 ERP 或 Key 错时绝不并发白烧多张图
+      if (limit > 1 && alreadyHosted === 0 && pending.length > 1) {
+        await processSlot(pending[0]);
+        queue = pending.slice(1);
+      }
+      if (!halted && queue.length) {
+        let cursor = 0;
+        const worker = async () => {
+          while (!halted && cursor < queue.length) {
+            const next = queue[cursor];
+            cursor += 1;
+            await processSlot(next);
+          }
+        };
+        const workers = Array.from({ length: Math.min(limit, queue.length) }, () => worker());
+        await Promise.all(workers);
+      }
+      await saveChain;
+      if (runLostError) throw runLostError;
       if (failed.length || stopped) {
         const generated = slots.filter((slot) => results[slot.id] || hosted[slot.id]).length;
         const listed = failed.slice(0, LISTED_IN_ERROR).join('；') + (failed.length > LISTED_IN_ERROR ? ` 等 ${failed.length} 张` : '');

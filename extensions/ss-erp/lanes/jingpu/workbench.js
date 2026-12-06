@@ -8,13 +8,17 @@ import { createCategoryView } from './category-view.js';
 import { CAPTURE_MESSAGE, PAGE_INFO_MESSAGE, offerIdOf } from './collect.js';
 import { element } from './dom.js';
 import { createHandlers } from './handlers.js';
-import { IMAGE_MODE_OPTIONS, readImageMode, writeImageMode } from './image-mode.js';
+import {
+  DEFAULT_SHARED_COUNT, IMAGE_MODES, IMAGE_MODE_OPTIONS, SHARED_COUNT_OPTIONS,
+  readImagePreferences, writeImagePreferences,
+} from './image-mode.js';
 import { createMessenger } from './messages.js';
 import { createReviewView } from './review-view.js';
 import { createRunStore, runKey } from './run-store.js';
 import { createSettingsView } from './settings-view.js';
 import { priceOf } from './sku.js';
 import { STAGES, STAGE_STATUS } from './stages.js';
+import { canAutoContinueUpload } from './upload.js';
 import { createWorkflow } from './workflow.js';
 
 const PARENT_ORIGIN = 'https://detail.1688.com';
@@ -33,8 +37,9 @@ const STEP_GROUPS = Object.freeze([
 const $ = (id) => document.getElementById(id);
 const ui = {
   close: $('jingpu-close'), product: $('jingpu-product'), notice: $('jingpu-notice'), stages: $('jingpu-stages'),
-  stepper: $('jingpu-stepper'), start: $('jingpu-start'), abandon: $('jingpu-abandon'),
+  stepper: $('jingpu-stepper'), start: $('jingpu-start'), abandon: $('jingpu-abandon'), autoPoll: $('jingpu-auto-poll'),
   intro: $('jingpu-intro'), imageMode: $('jingpu-image-mode'),
+  sharedCountWrap: $('jingpu-shared-count-wrap'), sharedCount: $('jingpu-shared-count'),
   sku: $('jingpu-sku'), skuAll: $('jingpu-sku-all'), skuRows: $('jingpu-sku-rows'), skuConfirm: $('jingpu-sku-confirm'),
   progress: $('jingpu-progress'), progressTitle: $('jingpu-progress-title'), progressDetail: $('jingpu-progress-detail'),
   progressThumbs: $('jingpu-progress-thumbs'),
@@ -128,7 +133,7 @@ function renderStepper(record) {
   });
 }
 
-function renderImageMode(selectedMode, disabled) {
+function renderImageMode(selectedMode, sharedCount, disabled) {
   ui.imageMode.replaceChildren(...IMAGE_MODE_OPTIONS.map((opt) => {
     const radio = element('input', {
       type: 'radio', name: 'jingpu-image-mode', value: opt.value, checked: opt.value === selectedMode, disabled,
@@ -137,6 +142,14 @@ function renderImageMode(selectedMode, disabled) {
       element('span', { className: 'jingpu-mode-title' }, [radio, opt.label]),
       element('span', { className: 'jingpu-mode-hint', textContent: opt.hint }),
     ]);
+  }));
+  ui.sharedCountWrap.hidden = selectedMode !== IMAGE_MODES.AI_SUITE;
+  ui.sharedCount.replaceChildren(...SHARED_COUNT_OPTIONS.map((count) => {
+    const radio = element('input', {
+      type: 'radio', name: 'jingpu-shared-count', value: String(count), checked: count === sharedCount, disabled,
+    });
+    const suffix = count === 4 ? ' 张（快省）' : count === 7 ? ' 张（全套）' : ' 张';
+    return element('label', { className: 'jingpu-pill-opt' }, [radio, `${count}${suffix}`]);
   }));
 }
 
@@ -268,7 +281,9 @@ function bindSkuTable() {
   });
 }
 
-let currentImageMode = 'ai-suite';
+let currentImageMode = IMAGE_MODES.AI_SUITE;
+let currentSharedCount = DEFAULT_SHARED_COUNT;
+let autoPollActive = false;
 
 function render(record) {
   renderStages(record);
@@ -276,10 +291,13 @@ function render(record) {
   const locked = Boolean(record?.lock);
   const started = STAGES.some(({ id }) => (record?.stages[id].status || STAGE_STATUS.PENDING) !== STAGE_STATUS.PENDING);
   ui.intro.hidden = started;
-  renderImageMode(currentImageMode, locked);
+  renderImageMode(currentImageMode, currentSharedCount, locked);
   ui.start.disabled = locked;
   ui.start.textContent = locked ? '运行中…' : started ? '继续' : '开始';
   ui.abandon.hidden = !locked;
+  const pollable = canAutoContinueUpload(record);
+  ui.autoPoll.hidden = !pollable && !autoPollActive;
+  ui.autoPoll.textContent = autoPollActive ? '停止自动查审核' : '每 30 秒自动查 Ozon 审核';
   renderSku(record, syncSkuDrafts(record));
   renderProgressCard(record);
   renderDoneCard(record);
@@ -307,11 +325,21 @@ async function main() {
   const product = { platform: PLATFORM, productId };
   ui.product.textContent = `1688 #${productId}`;
 
-  currentImageMode = await readImageMode(localArea);
+  const prefs = await readImagePreferences(localArea);
+  currentImageMode = prefs.mode;
+  currentSharedCount = prefs.sharedCount;
   ui.imageMode.addEventListener('change', (event) => {
     if (event.target?.name !== 'jingpu-image-mode') return;
-    writeImageMode(localArea, event.target.value).then((mode) => {
-      currentImageMode = mode;
+    writeImagePreferences(localArea, { mode: event.target.value }).then((next) => {
+      currentImageMode = next.mode;
+      currentSharedCount = next.sharedCount;
+      renderImageMode(currentImageMode, currentSharedCount, false);
+    }).catch((error) => setNotice(errorText(error)));
+  });
+  ui.sharedCount.addEventListener('change', (event) => {
+    if (event.target?.name !== 'jingpu-shared-count') return;
+    writeImagePreferences(localArea, { sharedCount: Number(event.target.value) }).then((next) => {
+      currentSharedCount = next.sharedCount;
     }).catch((error) => setNotice(errorText(error)));
   });
 
@@ -339,8 +367,14 @@ async function main() {
     confirm: (value) => act(() => workflow.start({ ...product, confirm: { stageId: 'review', value } })),
     report: setNotice,
   });
+  const alarmName = `jingpu-upload-poll:${PLATFORM}:${productId}`;
+  const stopAutoPoll = async () => {
+    autoPollActive = false;
+    try { await chrome.alarms?.clear(alarmName); } catch { /* ignore */ }
+  };
   const refresh = async () => {
     const record = await store.read(PLATFORM, productId);
+    if (autoPollActive && !record?.lock && !canAutoContinueUpload(record)) await stopAutoPoll();
     render(record);
     categoryView.render(record);
     reviewView.render(record);
@@ -355,6 +389,26 @@ async function main() {
     await refresh();
   };
 
+  chrome.alarms?.onAlarm.addListener((alarm) => {
+    if (alarm?.name !== alarmName || !autoPollActive) return;
+    act(() => workflow.start(product));
+  });
+  ui.autoPoll.addEventListener('click', async () => {
+    if (autoPollActive) {
+      await stopAutoPoll();
+      setNotice('已停止自动查 Ozon 审核。');
+      await refresh();
+      return;
+    }
+    if (!chrome.alarms?.create) {
+      setNotice('当前环境不支持后台定时复查，请手动点「继续」。');
+      return;
+    }
+    autoPollActive = true;
+    await chrome.alarms.create(alarmName, { periodInMinutes: 0.5 });
+    setNotice('已开启每 30 秒自动查一次 Ozon 审核（通过后自动设库存并同步 ERP，遇限流自动停止）。');
+    await refresh();
+  });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes[runKey(PLATFORM, productId)]) refresh().catch((error) => setNotice(errorText(error)));
   });
@@ -364,6 +418,7 @@ async function main() {
     act(() => workflow.start(product));
   });
   ui.abandon.addEventListener('click', () => act(async () => {
+    await stopAutoPoll();
     const record = await store.read(PLATFORM, productId);
     if (!record?.lock) return null;
     if (await workflow.abandon({ ...product, runId: record.lock.runId })) setNotice('已放弃本次运行，可以重新开始。');

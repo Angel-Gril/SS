@@ -45,6 +45,10 @@
           </div>
         </div>
         <div id="jingpu-image-mode" class="jingpu-mode-group" role="radiogroup" aria-label="图片处理模式"></div>
+        <div id="jingpu-shared-count-wrap" class="jingpu-shared-row">
+          <span class="jingpu-hint">AI 套图共享详情图张数（减少张数可显著提速省费）：</span>
+          <div id="jingpu-shared-count" class="jingpu-pill-group" role="radiogroup" aria-label="共享详情图张数"></div>
+        </div>
       </section>
 
       <section id="jingpu-sku" class="jingpu-card jingpu-sku" aria-labelledby="jingpu-sku-title" hidden>
@@ -145,6 +149,7 @@
     <footer class="jingpu-footer">
       <p id="jingpu-notice" class="jingpu-notice" role="status" aria-live="polite">正在连接商品页…</p>
       <div class="jingpu-actions">
+        <button id="jingpu-auto-poll" type="button" hidden>每 30 秒自动查 Ozon 审核</button>
         <button id="jingpu-abandon" type="button" hidden>放弃本次运行</button>
         <button id="jingpu-start" class="jingpu-primary" type="button" disabled>开始</button>
       </div>
