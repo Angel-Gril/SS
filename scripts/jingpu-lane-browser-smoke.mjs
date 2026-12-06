@@ -188,7 +188,7 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   await typeInto(keyInput('ozon'), 'smoke-ozon-api-key-9876543210');
   await pressInFrame('#jingpu-settings-ozon button[type="submit"]', 'save Ozon store B');
   await until(async () => /Client-Id 7654321/.test(await statusOf('ozon')), 'Ozon store B saved');
-  assert.equal(await inFrame('document.querySelectorAll("#jingpu-store-select option").length'), 2, '顶栏店铺下拉列出两家店');
+  assert.equal(await inFrame('document.querySelectorAll("#jingpu-store-menu [role=option]").length'), 2, '顶栏自定义磨砂店铺菜单列出两家店');
   await typeInto('#jingpu-settings-image input[name="baseUrl"]', 'https://images.example.test/v1');
   await typeInto(keyInput('image'), 'smoke-image-key-0123');
   await pressInFrame('#jingpu-settings-image button[type="submit"]', 'save the image service');
@@ -196,6 +196,16 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   assert.deepEqual(await inFrame(`['ozon', 'image'].map((form) => document.querySelector('#jingpu-settings-' + form + ' input[name="apiKey"]').value)`),
     ['', ''], '存过的 Key 不回显');
   assert.equal(await inFrame('document.getElementById("jingpu-settings-badge").hidden'), true, '三处都填了，角标隐藏');
+
+  // 关设置弹窗后真实点击顶栏自定义磨砂店铺胶囊，核对展开与收起
+  await pressInFrame('#jingpu-settings-close', 'close settings before checking store picker');
+  await until(() => inFrame('!document.getElementById("jingpu-settings-dialog").open'), 'settings closed');
+  await pressInFrame('#jingpu-store-trigger', 'open custom frosted store menu');
+  await until(() => inFrame('!document.getElementById("jingpu-store-menu").hidden'), 'custom frosted store menu visible');
+  await pressInFrame('#jingpu-store-trigger', 'close custom frosted store menu');
+  await until(() => inFrame('document.getElementById("jingpu-store-menu").hidden'), 'custom frosted store menu hidden');
+  await pressInFrame('#jingpu-settings-btn', 'reopen settings for P5 legacy check');
+  await until(() => inFrame('document.getElementById("jingpu-settings-dialog").open'), 'settings reopened');
 
   // P5：1688 页面默认隐藏旧版「工作台」按钮；在设置 → 高级里可勾选显示、取消隐藏，也可直接临时打开旧版工作台
   await until(() => evaluate('!!document.getElementById("ss-erp-donor-workbench-trigger")'), '旧「工作台」节点已挂载');

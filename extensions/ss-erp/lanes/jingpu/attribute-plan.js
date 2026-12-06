@@ -24,6 +24,9 @@ import { exactDictionaryValue, matchDictionaryValue } from './dictionary-match.j
 const COLOUR_ID = 10096;
 const SIZE_ID = 4295;
 const TYPE_ID = 8229;
+// 8292（合并至一张卡片）与 9048（型号名称）在多变体同卡商品上所有 SKU 必须取值完全相同，
+// 且 Ozon 真实类目里 8292 往往是 is_required:false；绝不能当成单值非必填属性剔除。
+const MERGE_ATTR_IDS = new Set([8292, 9048]);
 const DEFAULT_COLOUR = 'бежевый';
 const ONE_SIZE = /均码|统一码|均一码|free\s*size|one\s*size/iu;
 const ONE_SIZE_RU = 'универсальный';
@@ -263,7 +266,11 @@ export function pruneForVariants({ fields, rows, skuCount }) {
     if (key) seen.get(row.attributeId).add(key);
   }
   const required = new Set(fields.filter((field) => field?.required).map(fieldId));
-  const single = new Set([...seen].filter(([id, values]) => values.size === 1 && !required.has(id)).map(([id]) => id));
+  const single = new Set(
+    [...seen]
+      .filter(([id, values]) => values.size === 1 && !required.has(id) && !MERGE_ATTR_IDS.has(id))
+      .map(([id]) => id),
+  );
   kept = kept.filter((row) => !single.has(row.attributeId));
   return { rows: kept, variant, blockers, singleCard };
 }

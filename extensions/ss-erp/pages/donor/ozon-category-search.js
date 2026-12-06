@@ -279,6 +279,16 @@ function extractTokens(text) {
   for (const suf of CATEGORY_SUFFIXES) {
     if (norm.includes(suf)) tokens.add(suf);
   }
+  // 中英混合品类词（如「长袖T恤」「短袖T恤」「T恤」「A字裙」「Polo衫」）：
+  // 同时提取带前置 2 字修饰的复合词与去前缀的核心混合词，让「长袖T恤」命中 93148 而「短袖T恤…上衣」命中 93244。
+  for (const m of norm.matchAll(/([一-鿿]{0,2})([a-z]+[一-鿿]+)/g)) {
+    const prefix = m[1] || '';
+    const core = m[2] || '';
+    if (core.length >= 2) tokens.add(core.slice(0, 2));
+    if (core.length >= 3) tokens.add(core.slice(0, 3));
+    if (prefix && core.length >= 2) tokens.add(prefix + core.slice(0, 2));
+    if (prefix.length === 2 && core.length >= 2) tokens.add(prefix.slice(1) + core.slice(0, 2));
+  }
   // 中文：只从**连续中文段**提取 2 字片段。
   // 之前对整串无差别切片，英文商标（Star / Bethlehem）会产出 'ta' 'he' 'le'
   // 这类片段，进而误触英文同义词组（见 expandSynonyms 注释）。

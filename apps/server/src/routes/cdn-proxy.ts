@@ -168,8 +168,9 @@ export async function cdnProxyRoutes(app: FastifyInstance) {
       if (etag) reply.header('ETag', etag);
       if (lastModified) reply.header('Last-Modified', lastModified.toUTCString());
 
-      // 缓存策略：公开资源，1 年有效期
+      // 缓存策略：公开资源，1 年有效期；允许浏览器扩展与 Ozon/ERP 跨源 <img> 加载
       reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+      reply.header('Cross-Origin-Resource-Policy', 'cross-origin');
 
       const body = result.Body;
       if (!body) {

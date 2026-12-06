@@ -424,6 +424,16 @@ COM 线上 ERP（`ss-erp.com`，R2 对象存储）已按标准 `scripts/deploy.s
 - **清理后台与消息安全**：`service-worker.js` 同步 `importScripts` 由 `123` 降至 `114`（移除 9 个后台脚本、8 个工厂函数、批量生命周期端口 `ss-erp:ai-image-workbench-batch-lifecycle` 与 `relaySourceAiImageSuiteCommand`）；`runtime-message-policy.js` 与 `runtime-message-authorization.js` 不再识别 `/pages/ai-image-workbench*.html`、移除 `HOSTED_WORKBENCH` / `BATCH_*` 与 `ss-erp:source-listing-workbench-ai-image-suite-relay`。
 - **包校验与测试**：`scripts/verify-extension-package.mjs` 改为拒绝这 23 个已退役文件回流；删除 31 个仅覆盖已删模块的旧测试脚本并同步 `scripts/preflight.mjs` 与相关契约测试；新增 `scripts/jingpu-lane-p6a.test.mjs`。
 
+## 实战收口与极速升级（P5-fix，2026-12-06）
+
+针对 P4d+P5 真实上架复盘（5 张实操截图 + Ozon 只读核查）定位并按 RED → GREEN 落地 6 项修复与体验升级：
+- **多变体同卡合并修复（`attribute-plan.js`、`attribute-prefill.js`、`direct-ozon-client.js`、`review.js`）**：Ozon 服装类目真实返回 `8292`（合并至一张卡片）为 `is_required: false`，此前被 `pruneForVariants` 按「单值非必填集合属性」整行误删导致 6 个 T 恤 / 8 个裙子 SKU 全被拆成独立单品卡（`count: 1`）。现永久豁免 `8292` / `9048` 合并属性、`attribute-prefill.js` 优先 `8292`、`direct-ozon-client.js` 透出真实 `isAspect` / `isCollection`，并在 `review.js` 上传前硬校验拦截缺少一致 `8292`/`9048` 的未拆卡多变体。
+- **多颜色商品中性标题（`copy-ai.js`）**：同卡存在 2 个及以上颜色时，自动从共享标题提示词里省略 `10096` 与视觉单色字段，避免白款标题被写入首 SKU 的 `черная` / `хаки`。
+- **CDN 缩略图裂图修复（`apps/server/src/routes/cdn-proxy.ts`）**：`/api/cdn/*` 显式返回 `Cross-Origin-Resource-Policy: cross-origin`，解决 `helmet` 默认 `same-origin` 导致扩展页面跨源 `<img>` 全裂的问题（需部署服务端生效）。
+- **Ozon 类目 7 天本地缓存 + 混合词推荐修复（`category-detect.js`、`category-view.js`、`ozon-category-search.js`）**：扁平压缩后的中俄双语类目树持久化缓存在 `ss-erp:jingpu:ozon-tree:v1`（7 天有效，跨商品页 0 次打 Ozon，附「刷新类目」手动按钮）；修复中英混合词（`T恤`、`长袖T恤`、`A字裙` 等）分词丢失，使 `短袖T恤…落肩上衣` 命中 `T恤 (93244)` 第 1 且 `长袖T恤` 仍命中 `93148`。
+- **界面与全自动审核优化（`store-picker.js`、`settings-view.js`、`upload.js`、`workbench.html/js`、`modals.css`）**：顶栏以自定义磨砂圆角店铺菜单替代原生 OS `<select>`；Ozon 审核排队改柔和等待态与一句话摘要、货号明细收进折叠区、底栏不再重复刷屏，且默认自动开启 `chrome.alarms` 30 秒后台复查（支持暂停）；新增可选「无异常自动跳过审核表直接上架」开关（`canAutoAcceptReview` 严格兜底，默认关闭）。
+- **生图再提速（`image-mode.js`、`images.js`）**：AI 套图默认共享详情图由 7 张调为 4 张（4/5/7 仍可选），并发池升至 4 路；记录 `ss-erp:jingpu:host-verified:v1`（24 小时内转存成功后开局直发并发免首张单跑等待，转存失败立刻撤销标记恢复首张探路）。
+
 ## 接入前要处理的问题
 
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。

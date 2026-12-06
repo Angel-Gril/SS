@@ -6,6 +6,7 @@
 //   - 云端构建包把 https://*/* 放进 optional_host_permissions，保存阿里云和生图服务时在提交事件首个 await 前同步申请权限。
 import { element } from './dom.js';
 import { ALIYUN_KEY, MODEL_DEFAULTS, aliyunConfig, aliyunSettings, isPlanKey } from './models.js';
+import { createStorePicker } from './store-picker.js';
 import {
   activeStoreOf, readStoreState, removeStore, selectStore, upsertStore, writeStoreState,
 } from './stores.js';
@@ -34,11 +35,21 @@ const uniqueOrigins = (list) => [...new Set(list.filter(Boolean))];
  * ui = { section, ozon, aliyun, image, badge?, storeSelect?, storeList? }。
  * send 见 messages.js，storage 见 run-store.js。
  */
-export function createSettingsView({ ui, send, storage, permissions = globalThis.chrome?.permissions, onStoreChange = null }) {
+export function createSettingsView({
+  ui, send, storage, permissions = globalThis.chrome?.permissions, onStoreChange = null, onOpenSettings = null,
+}) {
   const filled = { ozon: false, aliyun: false, image: false };
   const NAMES = Object.freeze({ ozon: 'Ozon 店铺', aliyun: '阿里云 API Key', image: '生图服务' });
   const summary = ui.section?.querySelector?.('summary') || null;
   let storeState = { activeClientId: '', stores: [] };
+  const storePicker = createStorePicker({
+    root: ui.storePicker || null,
+    onSelect: (chosen) => {
+      if (!chosen || chosen === storeState.activeClientId) return;
+      activateStore(chosen).catch((error) => setStatus(ui.ozon, `切换失败：${errorText(error)}`, true));
+    },
+    onManage: () => { if (typeof onOpenSettings === 'function') onOpenSettings(); },
+  });
 
   const setStatus = (form, line, warn = false) => {
     const node = form.querySelector('[data-status]');
@@ -58,6 +69,7 @@ export function createSettingsView({ ui, send, storage, permissions = globalThis
 
   function renderStoreSelectors(fallbackClientId = '') {
     const { stores, activeClientId } = storeState;
+    storePicker.render({ stores, activeClientId, fallbackClientId });
     if (ui.storeSelect) {
       if (stores.length) {
         ui.storeSelect.replaceChildren(...stores.map((one) => element('option', {

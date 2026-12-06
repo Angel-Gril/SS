@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -48,6 +49,7 @@ const { cdnProxyRoutes } = await import('../routes/cdn-proxy.js');
 
 async function buildApp() {
   const app = Fastify();
+  await app.register(helmet);
   await app.register(rateLimit, { max: 1, timeWindow: '1 minute' });
   app.get('/api/ping', async () => ({ ok: true }));
   await app.register(cdnProxyRoutes, { prefix: '/api' });
@@ -60,7 +62,7 @@ describe('cdn proxy rate limiting', () => {
     vi.clearAllMocks();
   });
 
-  it('keeps public image proxy traffic out of the normal API rate limit bucket', async () => {
+  it('keeps public image proxy traffic out of the normal API rate limit bucket and allows cross-origin <img> loading', async () => {
     const app = await buildApp();
 
     try {
@@ -68,6 +70,7 @@ describe('cdn proxy rate limiting', () => {
         const response = await app.inject({ method: 'GET', url: '/api/cdn/users/u/raw/a.jpg' });
         expect(response.statusCode).toBe(200);
         expect(response.headers['content-type']).toContain('image/jpeg');
+        expect(response.headers['cross-origin-resource-policy']).toBe('cross-origin');
       }
 
       const firstApiCall = await app.inject({ method: 'GET', url: '/api/ping' });

@@ -8,6 +8,8 @@
 import { recommendCategories as scoreCategories } from '../../pages/donor/ozon-category-search.js';
 
 export const LEGACY_CATEGORY_KEY_PREFIX = 'ss-erp:direct-lane:category:';
+export const CATEGORY_TREE_CACHE_KEY = 'ss-erp:jingpu:ozon-tree:v1';
+export const CATEGORY_TREE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const CANDIDATE_LIMIT = 3;
 const SEARCH_LIMIT = 10;
 // 打分结果多取一些：快照里有、读回的类目树里没有的会被去掉
@@ -120,16 +122,80 @@ export async function recommendCategories({ collected, types, storage, productId
   return { title, sourceCategory, candidates };
 }
 
+function packList(list, pathIndex, paths) {
+  return (list || []).map((one) => {
+    const key = Array.isArray(one.path) ? one.path.join('\u0001') : '';
+    let idx = pathIndex.get(key);
+    if (idx === undefined) {
+      idx = paths.length;
+      pathIndex.set(key, idx);
+      paths.push(Array.isArray(one.path) ? one.path : []);
+    }
+    return [one.categoryId, one.typeId, one.name, idx];
+  });
+}
+
+function packTypes(types, savedAt) {
+  const pathIndex = new Map();
+  const paths = [];
+  return {
+    v: 1,
+    savedAt,
+    paths,
+    ru: packList(types.ru, pathIndex, paths),
+    zh: packList(types.zh, pathIndex, paths),
+  };
+}
+
+function unpackTypes(raw) {
+  if (!raw || raw.v !== 1 || !Array.isArray(raw.paths) || !Array.isArray(raw.ru) || !raw.ru.length) return null;
+  const decode = (rows) => (Array.isArray(rows) ? rows : [])
+    .map((row) => ({
+      categoryId: positiveId(row?.[0]),
+      typeId: positiveId(row?.[1]),
+      name: text(row?.[2]),
+      path: Array.isArray(raw.paths[row?.[3]]) ? raw.paths[row[3]] : [],
+    }))
+    .filter((one) => one.categoryId && one.typeId && one.name);
+  const ru = decode(raw.ru);
+  return ru.length ? { ru, zh: decode(raw.zh), savedAt: Number(raw.savedAt) || 0 } : null;
+}
+
 /**
- * send 见 messages.js，storage 见 run-store.js。类目树每页只读一次，读失败下次再读。
+ * send 见 messages.js，storage 见 run-store.js。类目树压缩后本地缓存 7 天（跨商品页 0 次打 Ozon），
+ * 读 Ozon 失败时降级用过期缓存；也暴露 refresh() 供人工手动刷新。
  * accept 收 { categoryId, typeId }：是推荐的候选之一，或者在类目树里；产出 { categoryId, typeId, ruName, zhName, path, from }。
  * search(query) 给界面的手动搜索用。
  */
-export function createCategoryStage({ send, storage }) {
+export function createCategoryStage({ send, storage, now = () => Date.now() }) {
   if (typeof send !== 'function' || !storage) throw new TypeError('createCategoryStage 需要 send 和 storage');
   let loading = null;
-  const types = () => {
-    loading ||= loadOzonTypes(send).catch((error) => { loading = null; throw error; });
+  const fetchAndSave = async () => {
+    const fresh = await loadOzonTypes(send);
+    try {
+      await storage.set(CATEGORY_TREE_CACHE_KEY, packTypes(fresh, now()));
+    } catch { /* 存储配额满时照常返回内存结果 */ }
+    return fresh;
+  };
+  const types = (forceRefresh = false) => {
+    if (forceRefresh) loading = null;
+    loading ||= (async () => {
+      let cached = null;
+      if (!forceRefresh) {
+        try {
+          cached = unpackTypes(await storage.get(CATEGORY_TREE_CACHE_KEY));
+        } catch { cached = null; }
+        if (cached && now() - cached.savedAt < CATEGORY_TREE_TTL_MS) {
+          return { ru: cached.ru, zh: cached.zh };
+        }
+      }
+      try {
+        return await fetchAndSave();
+      } catch (error) {
+        if (cached) return { ru: cached.ru, zh: cached.zh };
+        throw error;
+      }
+    })().catch((error) => { loading = null; throw error; });
     return loading;
   };
   return Object.freeze({
@@ -146,5 +212,6 @@ export function createCategoryStage({ send, storage }) {
       return candidateOf(loaded, pick, 'search');
     },
     search: async (query) => searchCategories(query, await types()),
+    refresh: async () => types(true),
   });
 }

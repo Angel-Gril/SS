@@ -28,6 +28,51 @@ const MAX_SIZE = 1000000;
 const MAX_STOCK = 100000;
 const MAX_TITLE = 200;
 const LISTED = 8;
+const MERGE_ATTR_IDS = [8292, 9048];
+
+function mergeValueOf(item, attrId) {
+  const attr = (item?.attributes || []).find((one) => Number(one?.id) === attrId);
+  return text(attr?.values?.[0]?.value);
+}
+
+/** 未拆卡的多 SKU 卡片，若类目支持 8292/9048 合并属性，则同卡所有货号必须共享同一非空合并值，否则 Ozon 会建成多张独立单品卡。 */
+export function mergeProblems(cards, fields = []) {
+  const schemaIds = MERGE_ATTR_IDS.filter((id) => (fields || []).some((f) => Number(f?.attributeId ?? f?.id) === id));
+  if (!schemaIds.length) return [];
+  const problems = [];
+  for (const card of cards || []) {
+    const items = card?.items || [];
+    if (items.length <= 1) continue;
+    const validAttr = schemaIds.some((id) => {
+      const vals = items.map((item) => mergeValueOf(item, id));
+      return vals.every(Boolean) && new Set(vals).size === 1;
+    });
+    if (!validAttr) {
+      problems.push(`卡片 ${card.cardBase} 共 ${items.length} 个变体缺少一致的合并属性（${schemaIds.join('/')}），直接上传会被 Ozon 拆成独立单品卡`);
+    }
+  }
+  return problems;
+}
+
+/** 是否满足「无异常自动上架」条件：无冲突、仓库有效、所有勾选新货号无缺项、无未解析属性、多变体合并属性完整。 */
+export function canAutoAcceptReview(prepared) {
+  if (!prepared?.cards?.length || prepared.conflict) return false;
+  if (prepared.stock > 0 && !prepared.warehouses?.some((w) => w.id === prepared.warehouseId)) return false;
+  if ((prepared.notes || []).some((n) => /字典里对不上|冲突|失败/u.test(String(n || '')))) return false;
+  const activeCards = prepared.cards
+    .map((card) => ({ ...card, items: (card.items || []).filter((item) => item.upload && item.state === 'new') }))
+    .filter((card) => card.items.length);
+  if (!activeCards.length) return false;
+  if (mergeProblems(activeCards, prepared.fields).length) return false;
+  for (const card of activeCards) {
+    for (const item of card.items) {
+      if (!(Number(item.price) > 0) || item.missingRequired?.length || !item.images?.length) return false;
+      const title = text(item.name);
+      if (title.length < 3 || title.length > MAX_TITLE) return false;
+    }
+  }
+  return true;
+}
 
 const text = (value) => String(value ?? '').trim();
 const listOf = (lines) => lines.slice(0, LISTED).join('；') + (lines.length > LISTED ? ` 等 ${lines.length} 项` : '');
@@ -193,6 +238,7 @@ export function acceptReview(value, prepared, allowedImages) {
   }).filter((card) => card.items.length);
   if (!chosen.length) throw new Error('至少选一个要上传的货号');
   problems.push(...imageProblems(chosen, allowedImages));
+  problems.push(...mergeProblems(cards, prepared.fields));
   const count = Number(value.stock);
   if (!Number.isSafeInteger(count) || count < 0 || count > MAX_STOCK) problems.push(`库存要是 0～${MAX_STOCK} 的整数`);
   const warehouseId = Number(value.warehouseId) || null;

@@ -162,3 +162,195 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 顶栏自定义磨砂店铺选择器（替代原生 OS <select> 弹窗） */
+.jingpu-store-picker {
+  position: relative;
+}
+
+.jingpu-store-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 5px 11px;
+  border: 1px solid var(--ss-line-strong);
+  border-radius: var(--ss-radius-pill);
+  background: var(--ss-glass-card);
+  color: var(--ss-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.jingpu-store-trigger:hover,
+.jingpu-store-picker.is-open .jingpu-store-trigger {
+  border-color: var(--ss-brand);
+  box-shadow: 0 0 0 3px var(--ss-brand-soft);
+}
+
+.jingpu-store-trigger-label {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jingpu-store-trigger-id {
+  padding: 1px 6px;
+  border-radius: var(--ss-radius-pill);
+  background: var(--ss-neutral-soft);
+  color: var(--ss-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.jingpu-store-caret {
+  font-size: 10px;
+  color: var(--ss-muted);
+  transition: transform 0.15s ease;
+}
+
+.jingpu-store-picker.is-open .jingpu-store-caret {
+  transform: rotate(180deg);
+}
+
+.jingpu-store-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 240px;
+  padding: 6px;
+  border: 1px solid var(--ss-glass-border);
+  border-radius: var(--ss-radius-md);
+  background: var(--ss-glass-card);
+  box-shadow: var(--ss-shadow-lg);
+  backdrop-filter: var(--ss-glass-blur);
+  -webkit-backdrop-filter: var(--ss-glass-blur);
+}
+
+.jingpu-store-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ss-text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.jingpu-store-item:hover {
+  background: var(--ss-neutral-soft);
+}
+
+.jingpu-store-item.is-active {
+  background: var(--ss-brand-soft);
+  color: var(--ss-brand-strong);
+}
+
+.jingpu-store-item-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.jingpu-store-item-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jingpu-store-item-meta {
+  font-size: 11px;
+  color: var(--ss-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.jingpu-store-item-check {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ss-brand-strong);
+}
+
+.jingpu-store-empty {
+  margin: 4px 8px;
+  font-size: 12px;
+  color: var(--ss-muted);
+}
+
+.jingpu-store-sep {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--ss-line);
+}
+
+.jingpu-store-manage {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ss-brand-strong);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jingpu-store-manage:hover {
+  background: var(--ss-brand-soft);
+}
+
+/* 进度卡片里的可折叠明细 + 柔和审核排队态 */
+.jingpu-progress.is-waiting-ozon {
+  border-color: var(--ss-brand-border);
+  background: linear-gradient(180deg, rgba(124, 92, 255, 0.05), var(--ss-glass-card) 44%);
+}
+
+.jingpu-progress-more {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--ss-muted);
+}
+
+.jingpu-progress-more summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.jingpu-progress-more p {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ss-neutral-soft);
+  word-break: break-word;
+}
+
+.jingpu-intro-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--ss-text-2);
+  cursor: pointer;
+}
+
+.jingpu-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}

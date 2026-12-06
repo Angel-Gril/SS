@@ -14,12 +14,14 @@
         <span class="jingpu-brand-dot" aria-hidden="true"></span>
         <h1 id="jingpu-title">精铺上架</h1>
         <span id="jingpu-product" class="jingpu-product"></span>
-        <label class="jingpu-store-wrap" for="jingpu-store-select">
-          <span class="jingpu-sr">当前 Ozon 店铺</span>
-          <select id="jingpu-store-select" class="jingpu-store-select" aria-label="切换 Ozon 店铺">
-            <option value="">未配置店铺</option>
-          </select>
-        </label>
+        <div id="jingpu-store-picker" class="jingpu-store-picker">
+          <button id="jingpu-store-trigger" class="jingpu-store-trigger" type="button" data-store-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="切换 Ozon 店铺">
+            <span class="jingpu-store-trigger-label" data-store-label>未配置店铺</span>
+            <span class="jingpu-store-trigger-id" data-store-id hidden></span>
+            <span class="jingpu-store-caret" aria-hidden="true">▾</span>
+          </button>
+          <div id="jingpu-store-menu" class="jingpu-store-menu" data-store-menu role="listbox" aria-label="已保存的 Ozon 店铺" hidden></div>
+        </div>
       </div>
       <ol id="jingpu-stepper" class="jingpu-stepper" aria-label="上架流程步骤">
         <li data-step="1"><span class="jingpu-step-num">1</span>选品与类目</li>
@@ -46,9 +48,13 @@
         </div>
         <div id="jingpu-image-mode" class="jingpu-mode-group" role="radiogroup" aria-label="图片处理模式"></div>
         <div id="jingpu-shared-count-wrap" class="jingpu-shared-row">
-          <span class="jingpu-hint">AI 套图共享详情图张数（减少张数可显著提速省费）：</span>
+          <span class="jingpu-hint">AI 套图共享详情图张数（默认 4 张更省时省费）：</span>
           <div id="jingpu-shared-count" class="jingpu-pill-group" role="radiogroup" aria-label="共享详情图张数"></div>
         </div>
+        <label class="jingpu-intro-opt">
+          <input id="jingpu-auto-publish" type="checkbox">
+          <span>无异常时自动跳过审核表直接上架（有缺价、缺属性或冲突时仍停下人工核对）</span>
+        </label>
       </section>
 
       <section id="jingpu-sku" class="jingpu-card jingpu-sku" aria-labelledby="jingpu-sku-title" hidden>
@@ -80,9 +86,12 @@
         <div class="jingpu-section-head">
           <div>
             <h2 id="jingpu-category-title">选择 Ozon 类目</h2>
-            <p class="jingpu-hint">从推荐的叶子类目里选一个；不对就用中文或俄文搜索。确认后自动生成文案、属性和图片。</p>
+            <p class="jingpu-hint">已启用本地 7 天类目树缓存（秒开不占 Ozon 额度）；从推荐里选一个，不对就按中俄文搜索。</p>
           </div>
-          <button id="jingpu-category-confirm" class="jingpu-primary" type="button">确认类目并生成</button>
+          <div class="jingpu-head-actions">
+            <button id="jingpu-category-refresh" class="jingpu-ghost" type="button" title="绕过 7 天缓存，重新从 Ozon 拉取最新类目树">刷新类目</button>
+            <button id="jingpu-category-confirm" class="jingpu-primary" type="button">确认类目并生成</button>
+          </div>
         </div>
         <p id="jingpu-category-empty" class="jingpu-hint" hidden>没有推荐出类目，请按名称搜索。</p>
         <ul id="jingpu-category-candidates" class="jingpu-options" aria-label="推荐的类目"></ul>
@@ -98,6 +107,10 @@
           <div>
             <h2 id="jingpu-progress-title">正在准备文案与图片</h2>
             <p id="jingpu-progress-detail" class="jingpu-hint">系统按阶段执行，每张图片生成并转存到 ERP 图床后立刻亮起，中途中断可断点续跑。</p>
+            <details id="jingpu-progress-more" class="jingpu-progress-more" hidden>
+              <summary>展开明细</summary>
+              <p id="jingpu-progress-more-text"></p>
+            </details>
           </div>
         </div>
         <div id="jingpu-progress-thumbs" class="jingpu-live-grid" aria-label="已转存的图片预览"></div>

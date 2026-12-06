@@ -37,14 +37,24 @@ export function titleProblem(title, typeName) {
   return '';
 }
 
+function distinctColoursOf(rows) {
+  return new Set(
+    (rows || [])
+      .filter((row) => row.attributeId === 10096 && !row.unresolved && text(row.value))
+      .map((row) => fold(row.value)),
+  );
+}
+
 /**
  * 旧面板 collectAttributePairs（新商品，Ozon 上还没有这些货号）：性别、材质、类型、颜色四项，各取规划出的第一行有文本的值；
- * 只有字典 ID 没有文本的不取。和旧面板不同：字典里对不上的行不取（旧面板会把对不上的查询词也交给 AI）。
+ * 多颜色同卡商品省略 10096 颜色，避免 AI 把第一个 SKU 的颜色写进所有变体共用的标题（例如白款标题写着 черный）。
  */
 export function attributePairs({ fields, rows }) {
   const nameOf = new Map(fields.map((field) => [fieldId(field), text(field.name)]));
+  const multiColor = distinctColoursOf(rows).size > 1;
   const pairs = [];
   for (const [id, fallbackName] of PAIR_IDS) {
+    if (id === 10096 && multiColor) continue;
     const own = rows.filter((row) => row.attributeId === id && !row.unresolved);
     const row = own.find((one) => text(one.value)) || own[0];
     if (row && text(row.value)) pairs.push({ name: nameOf.get(id) || fallbackName, value: text(row.value) });
@@ -52,9 +62,15 @@ export function attributePairs({ fields, rows }) {
   return pairs;
 }
 
-/** 给 AI 标题的属性：视觉报告的属性对，规划出的属性盖掉同名的。 */
+/** 给 AI 标题的属性：视觉报告的属性对，规划出的属性盖掉同名的；多颜色商品同时剔除视觉里的单一颜色词。 */
 export function titlePairs({ fields, rows, report }) {
+  const multiColor = distinctColoursOf(rows).size > 1;
   const merged = new Map(visionReportToPairs(report).map((one) => [one.name, one.value]));
+  if (multiColor) {
+    for (const key of [...merged.keys()]) {
+      if (/цвет|颜色|color/iu.test(key)) merged.delete(key);
+    }
+  }
   for (const one of attributePairs({ fields, rows })) merged.set(one.name, one.value);
   return [...merged].map(([name, value]) => ({ name, value }));
 }

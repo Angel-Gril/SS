@@ -62,6 +62,15 @@ export function canAutoContinueUpload(record) {
     && offers.every((one) => one?.state === 'done' || AUTO_WAIT_STATES.has(one?.state));
 }
 
+/** Ozon 审核排队时的精简一句话状态（不再把每条货号重复刷两屏）。 */
+export function moderationWaitSummary(record) {
+  const offers = Object.values(record?.stages?.upload?.progress?.offers || {});
+  if (!offers.length) return '正在等待 Ozon 审核，后台将自动复查并补设库存。';
+  const done = offers.filter((one) => one?.state === 'done').length;
+  const waiting = offers.length - done;
+  return `已完成 ${done}/${offers.length} 个货号，其余 ${waiting} 个正等待 Ozon 审核（每 30 秒自动复查并补设库存）。`;
+}
+
 export function createUploadStage({ send, storage }) {
   if (typeof send !== 'function' || !storage) throw new TypeError('createUploadStage 需要 send 和 storage');
   const ledger = createLedger({ storage });

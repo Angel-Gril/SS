@@ -13,17 +13,19 @@ import {
   readImagePreferences, writeImagePreferences,
 } from './image-mode.js';
 import { createMessenger } from './messages.js';
+import { canAutoAcceptReview } from './review.js';
 import { createReviewView } from './review-view.js';
 import { createRunStore, runKey } from './run-store.js';
 import { createSettingsView } from './settings-view.js';
 import { priceOf } from './sku.js';
 import { STAGES, STAGE_STATUS } from './stages.js';
-import { canAutoContinueUpload } from './upload.js';
+import { canAutoContinueUpload, moderationWaitSummary } from './upload.js';
 import { createWorkflow } from './workflow.js';
 
 const PARENT_ORIGIN = 'https://detail.1688.com';
 const PLATFORM = '1688';
 const SHOW_LEGACY_KEY = 'ss-erp:jingpu:show-legacy-workbench:v1';
+const AUTO_PUBLISH_KEY = 'ss-erp:jingpu:auto-publish:v1';
 const OPEN_LEGACY_MESSAGE = 'ss-erp:jingpu-open-legacy';
 const STATUS_TEXT = Object.freeze({
   [STAGE_STATUS.PENDING]: '待开始', [STAGE_STATUS.RUNNING]: '进行中', [STAGE_STATUS.WAITING]: '等你确认',
@@ -40,10 +42,11 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   close: $('jingpu-close'), product: $('jingpu-product'), notice: $('jingpu-notice'), stages: $('jingpu-stages'),
   stepper: $('jingpu-stepper'), start: $('jingpu-start'), abandon: $('jingpu-abandon'), autoPoll: $('jingpu-auto-poll'),
-  intro: $('jingpu-intro'), imageMode: $('jingpu-image-mode'),
+  intro: $('jingpu-intro'), imageMode: $('jingpu-image-mode'), autoPublish: $('jingpu-auto-publish'),
   sharedCountWrap: $('jingpu-shared-count-wrap'), sharedCount: $('jingpu-shared-count'),
   sku: $('jingpu-sku'), skuAll: $('jingpu-sku-all'), skuRows: $('jingpu-sku-rows'), skuConfirm: $('jingpu-sku-confirm'),
   progress: $('jingpu-progress'), progressTitle: $('jingpu-progress-title'), progressDetail: $('jingpu-progress-detail'),
+  progressMore: $('jingpu-progress-more'), progressMoreText: $('jingpu-progress-more-text'),
   progressThumbs: $('jingpu-progress-thumbs'),
   done: $('jingpu-done'), doneSummary: $('jingpu-done-summary'), doneList: $('jingpu-done-list'),
   processBtn: $('jingpu-process-btn'), processDialog: $('jingpu-process-dialog'), processClose: $('jingpu-process-close'),
@@ -52,7 +55,7 @@ const ui = {
   category: {
     section: $('jingpu-category'), empty: $('jingpu-category-empty'), candidates: $('jingpu-category-candidates'),
     form: $('jingpu-category-search'), query: $('jingpu-category-query'), found: $('jingpu-category-found'),
-    confirm: $('jingpu-category-confirm'),
+    refresh: $('jingpu-category-refresh'), confirm: $('jingpu-category-confirm'),
   },
   review: {
     section: $('jingpu-review'), summary: $('jingpu-review-summary'), issues: $('jingpu-review-issues'),
@@ -65,7 +68,7 @@ const ui = {
   settings: {
     section: $('jingpu-settings'), ozon: $('jingpu-settings-ozon'), aliyun: $('jingpu-settings-aliyun'),
     image: $('jingpu-settings-image'), badge: $('jingpu-settings-badge'),
-    storeSelect: $('jingpu-store-select'), storeList: $('jingpu-store-list'),
+    storePicker: $('jingpu-store-picker'), storeList: $('jingpu-store-list'),
   },
 };
 
@@ -91,16 +94,37 @@ function createStore() {
 
 const titleOf = (stageId) => STAGES.find(({ id }) => id === stageId)?.title || stageId;
 
-function describeResult(result) {
+function describeResult(result, record = null) {
   switch (result?.state) {
     case 'done': return '全部完成。';
     case 'waiting': return result.error ? `停在「${titleOf(result.stageId)}」：${result.error.message}` : `「${titleOf(result.stageId)}」等你确认。`;
     case 'paused': return '已暂停。';
-    case 'failed': return `「${titleOf(result.stageId)}」失败：${result.error?.message || ''}`;
+    case 'failed':
+      if (result.stageId === 'upload' && canAutoContinueUpload(record)) return '已提交 Ozon，后台正自动复查审核…';
+      return `「${titleOf(result.stageId)}」失败：${String(result.error?.message || '').slice(0, 120)}`;
     case 'abandoned': return '这次运行已被放弃，结果没有写入。';
     case 'locked': return '这个商品正在另一处运行，等它停下或放弃它后再开始。';
     default: return '';
   }
+}
+
+function defaultReviewPayload(prepared) {
+  return {
+    items: (prepared?.cards || []).flatMap((card) => (card.items || []).map((item) => ({
+      offerId: item.offerId,
+      upload: Boolean(item.upload),
+      price: item.price,
+      oldPrice: item.oldPrice,
+      weight: item.weight,
+      width: item.width,
+      height: item.height,
+      depth: item.depth,
+      name: item.name,
+      images: item.images,
+    }))),
+    stock: prepared.stock,
+    warehouseId: prepared.warehouseId,
+  };
 }
 
 function renderStages(record) {
@@ -121,13 +145,15 @@ function renderStepper(record) {
   const items = [...ui.stepper.querySelectorAll('li[data-step]')];
   const statusOf = (id) => record?.stages[id]?.status || STAGE_STATUS.PENDING;
   const doneOrSkipped = (status) => status === STAGE_STATUS.DONE || status === STAGE_STATUS.SKIPPED;
+  const waitingOzon = canAutoContinueUpload(record);
   let activeAssigned = false;
   items.forEach((node, index) => {
     const ids = STEP_GROUPS[index] || [];
     const statuses = ids.map(statusOf);
-    const failed = statuses.includes(STAGE_STATUS.FAILED);
+    const softWait = waitingOzon && ids.includes('upload');
+    const failed = !softWait && statuses.includes(STAGE_STATUS.FAILED);
     const allDone = statuses.every(doneOrSkipped);
-    const runningOrWaiting = statuses.some((s) => s === STAGE_STATUS.RUNNING || s === STAGE_STATUS.WAITING);
+    const runningOrWaiting = softWait || statuses.some((s) => s === STAGE_STATUS.RUNNING || s === STAGE_STATUS.WAITING);
     const active = !failed && !allDone && (runningOrWaiting || !activeAssigned);
     if (active || failed) activeAssigned = true;
     node.classList.toggle('is-done', allDone);
@@ -184,11 +210,23 @@ function renderProgressCard(record) {
   ui.progress.hidden = !show;
   if (!show) return;
   const entry = record.stages[activeStage.id];
-  const failed = entry.status === STAGE_STATUS.FAILED;
-  ui.progressTitle.textContent = failed ? `「${activeStage.title}」暂停（可点继续）` : `正在执行：${activeStage.title}`;
-  ui.progressDetail.textContent = failed
-    ? (entry.error?.message || '请检查后点右下角「继续」续跑')
-    : '已完成的图片和进度会自动保存在本机，中断可断点续跑。';
+  const waitingOzon = activeStage.id === 'upload' && canAutoContinueUpload(record);
+  const failed = entry.status === STAGE_STATUS.FAILED && !waitingOzon;
+  ui.progress.classList.toggle('is-waiting-ozon', waitingOzon);
+  ui.progressTitle.textContent = waitingOzon
+    ? 'Ozon 正在审核新商品'
+    : failed ? `「${activeStage.title}」暂停（可点继续）` : `正在执行：${activeStage.title}`;
+  ui.progressDetail.textContent = waitingOzon
+    ? moderationWaitSummary(record)
+    : failed
+      ? String(entry.error?.message || '请检查后点右下角「继续」续跑').slice(0, 140)
+      : '已完成的图片和进度会自动保存在本机，中断可断点续跑。';
+  const rawErr = String(entry.error?.message || '').trim();
+  const showMore = Boolean(rawErr) && (waitingOzon || rawErr.length > 140);
+  if (ui.progressMore && ui.progressMoreText) {
+    ui.progressMore.hidden = !showMore;
+    ui.progressMoreText.textContent = showMore ? rawErr : '';
+  }
   const previews = hostedPreviewList(record);
   ui.progressThumbs.replaceChildren(...previews.map(({ label, url }) => element('div', { className: 'jingpu-live-tile' }, [
     element('img', { src: url, alt: label, loading: 'lazy', referrerPolicy: 'no-referrer' }),
@@ -287,6 +325,9 @@ function bindSkuTable() {
 let currentImageMode = IMAGE_MODES.AI_SUITE;
 let currentSharedCount = DEFAULT_SHARED_COUNT;
 let autoPollActive = false;
+let autoPollPausedByUser = false;
+let autoPublishEnabled = false;
+let autoSubmittedReviewAttempt = 0;
 
 function render(record) {
   renderStages(record);
@@ -316,7 +357,7 @@ async function main() {
   if (!embedded) {
     ui.close.hidden = true;
     ui.settingsBtn.hidden = true;
-    ui.settings.storeSelect.hidden = true;
+    if (ui.settings.storePicker) ui.settings.storePicker.hidden = true;
     ui.intro.hidden = true;
     setNotice('请在 1688 商品页上点「精铺上架」打开本页。');
     return;
@@ -348,6 +389,14 @@ async function main() {
   const prefs = await readImagePreferences(localArea);
   currentImageMode = prefs.mode;
   currentSharedCount = prefs.sharedCount;
+  if (ui.autoPublish) {
+    autoPublishEnabled = Boolean(await localArea.get(AUTO_PUBLISH_KEY));
+    ui.autoPublish.checked = autoPublishEnabled;
+    ui.autoPublish.addEventListener('change', () => {
+      autoPublishEnabled = Boolean(ui.autoPublish.checked);
+      localArea.set(AUTO_PUBLISH_KEY, autoPublishEnabled).catch((error) => setNotice(errorText(error)));
+    });
+  }
   ui.imageMode.addEventListener('change', (event) => {
     if (event.target?.name !== 'jingpu-image-mode') return;
     writeImagePreferences(localArea, { mode: event.target.value }).then((next) => {
@@ -370,6 +419,7 @@ async function main() {
     send,
     storage: localArea,
     onStoreChange: (active) => setNotice(`已切换到店铺：${active.label}（${active.clientId}）`),
+    onOpenSettings: () => ui.settingsDialog.showModal(),
   }).load().catch((error) => setNotice(errorText(error)));
 
   const handlers = createHandlers({
@@ -379,6 +429,7 @@ async function main() {
   const categoryView = createCategoryView({
     ui: ui.category,
     search: handlers.category.search,
+    refresh: handlers.category.refresh,
     confirm: (value) => act(() => workflow.start({ ...product, confirm: { stageId: 'category', value } })),
     report: setNotice,
   });
@@ -388,21 +439,38 @@ async function main() {
     report: setNotice,
   });
   const alarmName = `jingpu-upload-poll:${PLATFORM}:${productId}`;
+  const startAutoPoll = async () => {
+    if (autoPollActive || !chrome.alarms?.create) return;
+    autoPollActive = true;
+    await chrome.alarms.create(alarmName, { periodInMinutes: 0.5 });
+  };
   const stopAutoPoll = async () => {
     autoPollActive = false;
     try { await chrome.alarms?.clear(alarmName); } catch { /* ignore */ }
   };
   const refresh = async () => {
     const record = await store.read(PLATFORM, productId);
-    if (autoPollActive && !record?.lock && !canAutoContinueUpload(record)) await stopAutoPoll();
+    const pollable = canAutoContinueUpload(record);
+    if (autoPollActive && !record?.lock && !pollable) await stopAutoPoll();
+    else if (pollable && !autoPollActive && !autoPollPausedByUser && chrome.alarms?.create) {
+      await startAutoPoll();
+    }
     render(record);
     categoryView.render(record);
     reviewView.render(record);
+    const rev = record?.stages?.review;
+    if (autoPublishEnabled && !record?.lock && rev?.status === STAGE_STATUS.WAITING
+      && rev.attempts !== autoSubmittedReviewAttempt && canAutoAcceptReview(rev.prepared)) {
+      autoSubmittedReviewAttempt = rev.attempts;
+      setNotice('所有校验项通过，正在自动提交上架到 Ozon…');
+      act(() => workflow.start({ ...product, confirm: { stageId: 'review', value: defaultReviewPayload(rev.prepared) } }));
+    }
   };
   const act = async (task) => {
     try {
       const result = await task();
-      if (result) setNotice(describeResult(result));
+      const latest = await store.read(PLATFORM, productId).catch(() => null);
+      if (result) setNotice(describeResult(result, latest));
     } catch (error) {
       setNotice(errorText(error));
     }
@@ -415,8 +483,9 @@ async function main() {
   });
   ui.autoPoll.addEventListener('click', async () => {
     if (autoPollActive) {
+      autoPollPausedByUser = true;
       await stopAutoPoll();
-      setNotice('已停止自动查 Ozon 审核。');
+      setNotice('已暂停自动查 Ozon 审核，可随时手动点「继续」。');
       await refresh();
       return;
     }
@@ -424,9 +493,9 @@ async function main() {
       setNotice('当前环境不支持后台定时复查，请手动点「继续」。');
       return;
     }
-    autoPollActive = true;
-    await chrome.alarms.create(alarmName, { periodInMinutes: 0.5 });
-    setNotice('已开启每 30 秒自动查一次 Ozon 审核（通过后自动设库存并同步 ERP，遇限流自动停止）。');
+    autoPollPausedByUser = false;
+    await startAutoPoll();
+    setNotice('已开启每 30 秒自动查一次 Ozon 审核。');
     await refresh();
   });
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -434,6 +503,7 @@ async function main() {
   });
   bindSkuTable();
   ui.start.addEventListener('click', () => {
+    autoPollPausedByUser = false;
     setNotice('');
     act(() => workflow.start(product));
   });

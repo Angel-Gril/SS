@@ -22,8 +22,22 @@ function optionOf(candidate, checked = false) {
  * ui：section、empty、candidates、form、query、found、confirm 几个节点（见 workbench.html）。
  * search(query) 返回候选列表；confirm({ categoryId, typeId }) 提交选择；report(text) 显示提示。
  */
-export function createCategoryView({ ui, search, confirm, report }) {
+export function createCategoryView({ ui, search, refresh = null, confirm, report }) {
   let source = '';
+
+  ui.refresh?.addEventListener('click', async () => {
+    if (typeof refresh !== 'function') return;
+    ui.refresh.disabled = true;
+    report('正在从 Ozon 刷新最新类目树…');
+    try {
+      await refresh();
+      report('已刷新 Ozon 类目树并写入本地 7 天缓存。');
+    } catch (error) {
+      report(`刷新类目失败：${String(error?.message || error).slice(0, 200)}`);
+    } finally {
+      ui.refresh.disabled = false;
+    }
+  });
 
   ui.form.addEventListener('submit', async (event) => {
     event.preventDefault();

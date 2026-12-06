@@ -83,8 +83,8 @@ test('P4d-2: brand attribute 31 (fullScan:false with fallback Нет бренд�
   assert.deepEqual([brandRow.value, brandRow.dictionaryValueIds], ['Нет бренда', [126745801]]);
 });
 
-test('P4d-3: images stage probes slot #1 first, then fans out to 3 concurrent workers and respects sharedCount', async () => {
-  assert.equal(PRODUCTION_CONCURRENCY, 3);
+test('P4d-3: images stage probes slot #1 first, then fans out to concurrent workers and respects sharedCount', async () => {
+  assert.equal(PRODUCTION_CONCURRENCY, 4);
   const storage = memoryStorage();
   await writeImagePreferences(storage, { mode: 'ai-suite', sharedCount: 4 });
   assert.deepEqual(await readImagePreferences(storage), { mode: 'ai-suite', sharedCount: 4 });

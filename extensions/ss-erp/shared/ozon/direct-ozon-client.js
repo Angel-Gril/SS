@@ -332,8 +332,10 @@ async function readCategoryAttributes(categoryId, typeId, options = {}) {
       valueType: String((item && item.type) || 'String'),
       cardinality: isCollection ? 'MULTIPLE' : 'SINGLE',
       maxValues: isCollection ? 10 : 1,
-      // 变体属性（颜色/尺码）Ozon 侧没有独立标记；名字能判断的交给调用方，
-      // 这里统一给 SKU，让 applyPrefill 按 skuKey 落行时不被拒绝。
+      isCollection,
+      isAspect: Boolean(item && item.is_aspect),
+      // 变体属性（颜色/尺码）Ozon 侧由 is_aspect 区分；这里保留 ownership:'SKU' 兼容旧调用方，
+      // 调用方可通过 isAspect / isCollection 识别真实变体维度。
       ownership: 'SKU',
       description: String((item && item.description) || '').slice(0, 400),
     };

@@ -18,7 +18,9 @@ import { activeErpShopId } from './stores.js';
 import { heroGroups, imageSlots } from './variant-images.js';
 import { isRunLost } from './workflow.js';
 
-export const PRODUCTION_CONCURRENCY = 3;
+export const PRODUCTION_CONCURRENCY = 4;
+export const HOST_VERIFIED_KEY = 'ss-erp:jingpu:host-verified:v1';
+const HOST_VERIFIED_TTL_MS = 24 * 60 * 60 * 1000;
 const TIMEOUT_MS = 240000;
 const LISTED_IN_ERROR = 5;
 const STOP_ON_HTTP = /\b(?:429|502)\b/u;
@@ -119,6 +121,7 @@ export function createImagesStage({ send, storage = null, concurrency = 1 }) {
         if (outcome.url) {
           hosted[slot.id] = outcome.url;
           await save();
+          if (storage?.set) storage.set(HOST_VERIFIED_KEY, { verifiedAt: Date.now() }).catch(() => {});
           return;
         }
         const kept = Boolean(source.url) && !outcome.sourceLost;
@@ -126,15 +129,24 @@ export function createImagesStage({ send, storage = null, concurrency = 1 }) {
           delete results[slot.id];
           await save();
         }
+        if (!outcome.sourceLost && storage?.set) storage.set(HOST_VERIFIED_KEY, { verifiedAt: 0 }).catch(() => {});
         if (!stopped) stopped = hostStopped(slot, outcome, kept);
         halted = true;
       }
 
       const pending = slots.filter((slot) => !hosted[slot.id]);
       const alreadyHosted = slots.length - pending.length;
+      let hostVerified = false;
+      if (storage?.get) {
+        try {
+          const rec = await storage.get(HOST_VERIFIED_KEY);
+          hostVerified = Number(rec?.verifiedAt) > 0 && Date.now() - Number(rec.verifiedAt) < HOST_VERIFIED_TTL_MS;
+        } catch { hostVerified = false; }
+      }
       let queue = pending;
-      // 首次跑且开启并发时先单张探路：未配对 ERP 或 Key 错时绝不并发白烧多张图
-      if (limit > 1 && alreadyHosted === 0 && pending.length > 1) {
+      // 首次跑且最近未验证过 ERP 转存时先单张探路：未配对 ERP 或 Key 错时绝不并发白烧多张图；
+      // 已验证过转存健康时直接全速并发，避免首张长尾白白卡住整轮出图。
+      if (limit > 1 && alreadyHosted === 0 && !hostVerified && pending.length > 1) {
         await processSlot(pending[0]);
         queue = pending.slice(1);
       }
