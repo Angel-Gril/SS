@@ -1,21 +1,27 @@
-/* 精铺上架通道的来源页入口：悬浮标签 + 同页全屏 iframe。颜色、圆角、阴影、字体只取 shared/ui/tokens.css。 */
+/* 精铺上架通道的来源页入口（P5 切换）：1688 商品页默认只显示本悬浮标签，旧「工作台」按钮退进「设置 → 高级」。
+   颜色、圆角、阴影、字体只取 shared/ui/tokens.css。 */
 #ss-erp-jingpu-tab {
   all: initial;
   position: fixed;
   right: 18px;
-  bottom: 192px;
+  bottom: 136px;
   z-index: var(--ss-z-top);
   box-sizing: border-box;
-  min-width: 64px;
+  min-width: 72px;
   height: 44px;
-  padding: 0 12px;
-  border-radius: var(--ss-radius-sm);
+  padding: 0 14px;
+  border-radius: var(--ss-radius-pill);
   background: var(--ss-brand-gradient);
   box-shadow: var(--ss-shadow-md);
   color: var(--ss-on-brand);
-  font: 700 12px/44px var(--ss-font);
+  font: 700 12.5px/44px var(--ss-font);
   text-align: center;
   cursor: pointer;
+}
+
+/* P5：在 1688 商品页默认隐藏旧版「工作台」悬浮按钮，只有在设置 → 高级开启或临时打开旧版时才显示 */
+html:not([data-ss-erp-legacy-workbench="1"]) #ss-erp-donor-workbench-trigger {
+  display: none !important;
 }
 
 #ss-erp-jingpu-tab:hover {

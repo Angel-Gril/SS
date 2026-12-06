@@ -196,15 +196,26 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   assert.deepEqual(await inFrame(`['ozon', 'image'].map((form) => document.querySelector('#jingpu-settings-' + form + ' input[name="apiKey"]').value)`),
     ['', ''], '存过的 Key 不回显');
   assert.equal(await inFrame('document.getElementById("jingpu-settings-badge").hidden'), true, '三处都填了，角标隐藏');
-  await pressInFrame('#jingpu-settings-close', 'close settings modal');
-  await until(() => inFrame('!document.getElementById("jingpu-settings-dialog").open'), 'settings dialog closed');
 
-  // 8. 页面里的「关闭」
-  await pressInFrame('#jingpu-close', 'close button');
-  await until(() => evaluate(`${frame}.hidden && ${tab}.getClientRects().length > 0`), 'lane frame closed and tab back');
+  // P5：1688 页面默认隐藏旧版「工作台」按钮；在设置 → 高级里可勾选显示、取消隐藏，也可直接临时打开旧版工作台
+  await until(() => evaluate('!!document.getElementById("ss-erp-donor-workbench-trigger")'), '旧「工作台」节点已挂载');
+  assert.equal(await evaluate('document.getElementById("ss-erp-donor-workbench-trigger").getClientRects().length'), 0,
+    'P5 默认在 1688 页面隐藏旧「工作台」悬浮按钮');
+  await pressInFrame('#jingpu-legacy-advanced > summary', 'open legacy advanced section');
+  await until(() => inFrame('document.getElementById("jingpu-legacy-advanced").open'), 'legacy advanced open');
+  await pressInFrame('#jingpu-show-legacy-toggle', 'show legacy button toggle');
+  await until(() => evaluate('document.getElementById("ss-erp-donor-workbench-trigger").getClientRects().length > 0'),
+    '勾选后旧「工作台」按钮重新出现');
+  await pressInFrame('#jingpu-show-legacy-toggle', 'hide legacy button toggle');
+  await until(() => evaluate('document.getElementById("ss-erp-donor-workbench-trigger").getClientRects().length === 0'),
+    '取消勾选后旧「工作台」按钮再次隐藏');
+  await pressInFrame('#jingpu-open-legacy-btn', 'open legacy workbench from advanced');
+  await until(() => evaluate(`${frame}.hidden && !document.getElementById("ss-erp-donor-workbench-frame").hidden`),
+    '点「临时打开旧版工作台」后收起新通道并打开旧版 iframe');
 
-  // 9. 原来的「工作台」入口照常存在
-  await until(() => evaluate('!!document.getElementById("ss-erp-donor-workbench-trigger")'), '原「工作台」入口仍在');
+  // 8. 把旧版收起后核对默认「精铺上架」悬浮标签仍在
+  await evaluate('document.getElementById("ss-erp-donor-workbench-frame").hidden = true;');
+  await until(() => evaluate(`${frame}.hidden && ${tab}.getClientRects().length > 0`), 'default jingpu tab visible');
 
   // 10. 审核的编辑表（第 7 阶段）：浏览器里没有真实的 Ozon 凭据，流程走不到审核，所以单独打开通道页面，
   //    用裙子夹具的审核草稿（scripts/jingpu-lane-publish-fixtures.mjs）画出编辑表，真实点击、输入后确认

@@ -1408,6 +1408,15 @@
       sendResponse({ ok: true, state: 'WORKBENCH_OPENED' });
       return false;
     }
+    if (message && message.type === 'ss-erp:jingpu-open-legacy') {
+      if (Object.keys(message).length !== 1 || !sender || sender.id !== chrome.runtime.id
+        || sender.url !== chrome.runtime.getURL('lanes/jingpu/workbench.html') || !precisionEnabled || !frame || !trigger) {
+        sendResponse({ ok: false }); return false;
+      }
+      if (!open) showFrame();
+      sendResponse({ ok: true, state: 'LEGACY_WORKBENCH_OPENED' });
+      return false;
+    }
     if (message && message.type === 'ss-erp:precision-source-attest') {
       // 2026-11 诊断：这一层此前只 sendResponse({ok:false})，background 侧
       // 无法区分「被拒」和「没收到」，最终只表现为 5 秒 ATTESTATION_EXPIRED。

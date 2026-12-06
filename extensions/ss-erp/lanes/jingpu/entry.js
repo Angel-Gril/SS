@@ -11,6 +11,7 @@
   var TAB_ID = 'ss-erp-jingpu-tab';
   var FRAME_ID = 'ss-erp-jingpu-frame';
   var CLOSE_MESSAGE = 'ss-erp:jingpu-close';
+  var SHOW_LEGACY_KEY = 'ss-erp:jingpu:show-legacy-workbench:v1';
   // 和 collect.js 的同名常量一致
   var PAGE_INFO_MESSAGE = 'ss-erp:jingpu-page-info';
   var CAPTURE_MESSAGE = 'ss-erp:jingpu-capture';
@@ -123,6 +124,24 @@
     });
     return true;
   });
+
+  function applyLegacyButtonVisibility(show) {
+    if (show) document.documentElement.dataset.ssErpLegacyWorkbench = '1';
+    else delete document.documentElement.dataset.ssErpLegacyWorkbench;
+  }
+
+  if (chrome.storage && chrome.storage.local) {
+    chrome.storage.local.get(SHOW_LEGACY_KEY, function (stored) {
+      applyLegacyButtonVisibility(Boolean(stored && stored[SHOW_LEGACY_KEY]));
+    });
+    if (chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener(function (changes, area) {
+        if (area === 'local' && changes[SHOW_LEGACY_KEY]) {
+          applyLegacyButtonVisibility(Boolean(changes[SHOW_LEGACY_KEY].newValue));
+        }
+      });
+    }
+  }
 
   document.documentElement.appendChild(tab);
 }());

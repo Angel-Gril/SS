@@ -399,6 +399,14 @@ COM 线上 ERP（`ss-erp.com`，R2 对象存储）已按标准 `scripts/deploy.s
 - `lanes/jingpu/images.js`、`handlers.js`、`image-mode.js`、`variant-images.js`：第 6a 步改为「首张探路 + 3 路受控并发管线化转存」（未配对 ERP 时仍在第 1 张停下不浪费并发费用；遇 `UNKNOWN_OUTCOME`、转存失败或 429/502 立即停止派发新槽位；所有 `ctx.save` 串行化无竞争）；同时支持按需选择共享详情图张数（4 / 5 / 7 张）。
 - `lanes/jingpu/upload.js`、`workbench.html`、`workbench.js`：新增纯判定 `canAutoContinueUpload` 与可选的「每 30 秒自动查 Ozon 审核」开关，底层走 MV3 `chrome.alarms`（无 `setTimeout`、无程序点击，审核通过自动设库存并同步 ERP，遇 429/502 或硬错自动停止）。
 
+## 默认入口切换（P5，2026-12-06）
+
+1688 商品详情页默认只显示「精铺上架」淡紫磨砂悬浮胶囊（`lanes/jingpu/entry.css`），旧版深绿「工作台」按钮（`#ss-erp-donor-workbench-trigger`）
+默认隐藏，退进「设置 → 高级：旧版工作台（备用）」（`workbench.html`、`workbench.js`、`entry.js`、`donor-workbench-bridge.js`）：
+- 勾选「在 1688 页面显示旧版『工作台』备用悬浮按钮」（`ss-erp:jingpu:show-legacy-workbench:v1`）可即时切回显示旧按钮；
+- 点「临时打开旧版工作台」经 `chrome.tabs.sendMessage` 发 `ss-erp:jingpu-open-legacy`（`donor-workbench-bridge.js` 严格校验 `sender.id` 和 `lanes/jingpu/workbench.html` 来源，宿主页无法伪造，也不用 `.click()`），收起新通道并直接打开旧版 iframe；
+- PDD / 淘宝等非 1688 站点不加载 `lanes/jingpu/`，旧工作台行为不变。
+
 ## 接入前要处理的问题
 
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。
