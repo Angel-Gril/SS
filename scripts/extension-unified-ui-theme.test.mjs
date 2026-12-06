@@ -5,7 +5,6 @@ const files = {
   popup: 'extensions/ss-erp/pages/popup.html',
   settings: 'extensions/ss-erp/pages/settings.css',
   provider: 'extensions/ss-erp/pages/ai-provider-settings.css',
-  imageWorkbench: 'extensions/ss-erp/pages/ai-image-workbench.css',
   product: 'extensions/ss-erp/content/collect-content-script.js',
   list: 'extensions/ss-erp/content/ozon-list-overlay.js',
   calculator: 'extensions/ss-erp/content/ozon-panel.css',
@@ -31,6 +30,5 @@ assert.doesNotMatch(contents.settings, /radial-gradient|linear-gradient/i, 'sett
 assert.doesNotMatch(contents.list, /headerGradient:\s*['"]linear-gradient/i, 'list workbench header should stay flat');
 assert.doesNotMatch(contents.product, /headerGradient:\s*['"]linear-gradient/i, 'product workbench header should stay flat');
 assert.match(contents.costing, /linear-gradient\(90deg/, 'costing loading shimmer remains a functional gradient');
-assert.match(contents.imageWorkbench, /linear-gradient\(45deg/, 'image preview checkerboard remains a functional gradient');
 
 console.log('PASS unified extension UI theme contract');

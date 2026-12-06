@@ -25,13 +25,6 @@
     PROVIDER_SETTINGS: 'ai_provider_settings',
     PRECISION_FRAME: 'precision_frame',
   });
-  // This legacy message is intentionally retained as a narrow bridge from the
-  // hosted workbench to the authoritative marketplace source tab. It must still
-  // pass the legacy policy's exact sender checks; other legacy messages remain
-  // denied from new security surfaces.
-  var LEGACY_WORKBENCH_TYPES = new Set([
-    'ss-erp:source-listing-workbench-ai-image-suite-relay',
-  ]);
   // These messages keep their dedicated private handler, which claims the
   // registered precision document and checks its current source/draft binding.
   // Do not include them in NEW_TYPES: the generic BYOK dispatcher does not own them.
@@ -97,25 +90,6 @@
       EDIT_REGENERATE: 'ss-erp:ai-image-workbench-edit-regenerate',
       EDIT_PREVIEW: 'ss-erp:ai-image-workbench-edit-preview',
       EDIT_CLEANUP: 'ss-erp:ai-image-workbench-edit-cleanup',
-      BATCH_STATE: 'ss-erp:ai-image-workbench-batch-state',
-      BATCH_START: 'ss-erp:ai-image-workbench-batch-start',
-      BATCH_COMMAND: 'ss-erp:ai-image-workbench-batch-command',
-      BATCH_PREVIEW: 'ss-erp:ai-image-workbench-batch-preview',
-      BATCH_INGEST: 'ss-erp:ai-image-workbench-batch-ingest',
-      BATCH_RECOVER: 'ss-erp:ai-image-workbench-batch-ingest-recover',
-      BATCH_CLEAR: 'ss-erp:ai-image-workbench-batch-clear',
-    }),
-    HOSTED_WORKBENCH: Object.freeze({
-      GET_MODE_LOCK: 'SS_ERP_HOSTED_WORKBENCH_GET_MODE_LOCK',
-      GET_CURRENT_PLAN: 'SS_ERP_HOSTED_WORKBENCH_GET_CURRENT_PLAN',
-      CREATE_PLAN: 'SS_ERP_HOSTED_WORKBENCH_CREATE_PLAN',
-      GET_PLAN: 'SS_ERP_HOSTED_WORKBENCH_GET_PLAN',
-      REVIEW_PLAN: 'SS_ERP_HOSTED_WORKBENCH_REVIEW_PLAN',
-      LOAD_SUITE: 'SS_ERP_HOSTED_WORKBENCH_LOAD_SUITE',
-      EXECUTE_INTENT: 'SS_ERP_HOSTED_WORKBENCH_EXECUTE_INTENT',
-      OPEN_PREVIEW: 'SS_ERP_HOSTED_WORKBENCH_OPEN_PREVIEW',
-      ASSIGN_APPROVED_OUTPUT: 'SS_ERP_HOSTED_WORKBENCH_ASSIGN_APPROVED_OUTPUT',
-      CLEAR: 'SS_ERP_HOSTED_WORKBENCH_CLEAR',
     }),
   });
 
@@ -123,12 +97,9 @@
     .map(function (key) { return MESSAGE_TYPES.PROVIDER_SETTINGS[key]; }));
   var WORKBENCH_TYPES = new Set(Object.keys(MESSAGE_TYPES.WORKBENCH)
     .map(function (key) { return MESSAGE_TYPES.WORKBENCH[key]; }));
-  var HOSTED_WORKBENCH_TYPES = new Set(Object.keys(MESSAGE_TYPES.HOSTED_WORKBENCH)
-    .map(function (key) { return MESSAGE_TYPES.HOSTED_WORKBENCH[key]; }));
   var NEW_TYPES = new Set([
     ...PROVIDER_SETTINGS_TYPES,
     ...WORKBENCH_TYPES,
-    ...HOSTED_WORKBENCH_TYPES,
     MESSAGE_TYPES.PRECISION_FRAME.PUBLIC_UI_REGISTER,
   ]);
   var SECRET_REQUEST_TYPES = new Set([
@@ -382,9 +353,6 @@
 
   function senderSurface(sender, runtimeId) {
     if (exactPrecisionFrame(sender, runtimeId)) return SENDER_SURFACES.PRECISION_FRAME;
-    if (exactExtensionUrl(sender, runtimeId, '/pages/ai-image-workbench.html')) {
-      return SENDER_SURFACES.WORKBENCH;
-    }
     if (exactExtensionUrl(sender, runtimeId, '/pages/ai-provider-settings.html')) {
       return SENDER_SURFACES.PROVIDER_SETTINGS;
     }
@@ -433,7 +401,7 @@
         secretRequest: SECRET_REQUEST_TYPES.has(type),
       };
     }
-    if (WORKBENCH_TYPES.has(type) || HOSTED_WORKBENCH_TYPES.has(type)) {
+    if (WORKBENCH_TYPES.has(type)) {
       return {
         surface: SENDER_SURFACES.WORKBENCH,
         readiness: READINESS_REQUIRED_TYPES.has(type),
@@ -466,9 +434,6 @@
       }
       return __t('new+other', Boolean(descriptor && surface === descriptor.surface));
     }
-    if (surface === SENDER_SURFACES.WORKBENCH && LEGACY_WORKBENCH_TYPES.has(normalized)) {
-      return __t('legacy-workbench', legacyPolicy.isAllowedRuntimeMessageSender(normalized, sender, runtimeId));
-    }
     if (surface === SENDER_SURFACES.PRECISION_FRAME && PRIVATE_PREPARATION_TYPES.has(normalized)) {
       return __t('private+precision', legacyPolicy.isAllowedRuntimeMessageSender(normalized, sender, runtimeId));
     }
@@ -496,19 +461,6 @@
         throw authError('SS_ERP_RUNTIME_MESSAGE_SECRET_FORBIDDEN');
       }
     });
-  }
-
-  function isPublicOwnershipKey(parent, key, messageType, responseMode) {
-    if (!responseMode
-      || !HOSTED_WORKBENCH_TYPES.has(messageType)
-      || normalizedKey(key) !== 'key'
-      || !isRecord(parent)) return false;
-    var keys = Object.keys(parent);
-    return keys.length === 2
-      && keys.includes('level')
-      && keys.includes('key')
-      && (parent.level === 'sku' || parent.level === 'compatibility_group')
-      && typeof parent.key === 'string';
   }
 
   function inspectPublicValue(value, state, forbiddenValues, responseMode, messageType) {
@@ -541,7 +493,7 @@
     if (!isRecord(value)) throw authError('SS_ERP_RUNTIME_MESSAGE_PAYLOAD_INVALID');
     state.depth += 1;
     Object.keys(value).forEach(function (key) {
-      if (isSecretField(key) && !isPublicOwnershipKey(value, key, messageType, responseMode)) {
+      if (isSecretField(key)) {
         throw authError('SS_ERP_RUNTIME_MESSAGE_SECRET_FORBIDDEN');
       }
       if (responseMode && RESPONSE_URL_FIELD_NAMES.has(normalizedKey(key))) {

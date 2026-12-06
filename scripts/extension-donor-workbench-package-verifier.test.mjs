@@ -50,8 +50,8 @@ try {
       'content/source-costing-panel.js',
       'shared/contracts/ai-image-workbench-v1.js',
       'shared/hosted/ai-image-suite-workbench-client.js',
-      'pages/ai-image-workbench.html',
     ]) assert.equal(existsSync(path.join(builtDir, file)), true, `${target} package lost a retained owner: ${file}`);
+    assert.equal(existsSync(path.join(builtDir, 'pages/ai-image-workbench.html')), false, `${target} package must not include retired standalone AI workbench`);
     const normal = verify(builtDir, target);
     assert.equal(normal.status, 0, `${normal.stdout}\n${normal.stderr}`);
   }

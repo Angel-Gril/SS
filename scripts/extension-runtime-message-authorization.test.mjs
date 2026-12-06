@@ -195,14 +195,15 @@ test('limits precision publish actions to the exact source-product main frame', 
   }
 });
 
-test('limits selected-edit review handoff to the exact workbench page', () => {
+test('limits selected-edit review handoff to the precision workbench frame and denies retired standalone workbench', () => {
   const { api, policy } = loadApi();
   const type = 'ss-erp:ai-image-workbench-edit-review';
   assert.equal(policy.isAllowedRuntimeMessageSender(
-    type, extensionSender('/pages/ai-image-workbench.html'), extensionId,
+    type, precisionFrameSender(), extensionId,
   ), true);
   assert.equal(api.MESSAGE_TYPES.WORKBENCH.EDIT_REVIEW, type);
   for (const sender of [
+    extensionSender('/pages/ai-image-workbench.html'),
     extensionSender('/pages/settings.html'),
     extensionSender('/pages/ai-provider-settings.html'),
     extensionSender('/pages/media-editor.html'),
@@ -215,14 +216,14 @@ test('limits selected-edit review handoff to the exact workbench page', () => {
   }
 });
 
-test('allows only the source-suite relay from the exact workbench page', () => {
+test('denies the retired source-suite relay message from every surface', () => {
   const { policy } = loadApi();
-  const workbench = extensionSender('/pages/ai-image-workbench.html');
+  const retiredWorkbench = extensionSender('/pages/ai-image-workbench.html');
   assert.equal(policy.isAllowedRuntimeMessageSender(
-    'ss-erp:source-listing-workbench-ai-image-suite-relay', workbench, extensionId,
-  ), true);
+    'ss-erp:source-listing-workbench-ai-image-suite-relay', retiredWorkbench, extensionId,
+  ), false);
   assert.equal(policy.isAllowedRuntimeMessageSender(
-    'ss-erp:source-listing-workbench-ai-image-suite-command', workbench, extensionId,
+    'ss-erp:source-listing-workbench-ai-image-suite-command', retiredWorkbench, extensionId,
   ), false);
   assert.equal(policy.isAllowedRuntimeMessageSender(
     'ss-erp:source-listing-workbench-ai-image-suite-relay',
@@ -285,16 +286,6 @@ test('adds closed workbench and Provider-settings sender matrices without wideni
   const review = api.MESSAGE_TYPES.WORKBENCH.REVIEW_RESULT;
   const recoverIngest = api.MESSAGE_TYPES.WORKBENCH.RECOVER_INGEST;
   const publish = api.MESSAGE_TYPES.WORKBENCH.PUBLISH;
-  const batchTypes = [
-    api.MESSAGE_TYPES.WORKBENCH.BATCH_STATE,
-    api.MESSAGE_TYPES.WORKBENCH.BATCH_START,
-    api.MESSAGE_TYPES.WORKBENCH.BATCH_COMMAND,
-    api.MESSAGE_TYPES.WORKBENCH.BATCH_PREVIEW,
-    api.MESSAGE_TYPES.WORKBENCH.BATCH_INGEST,
-    api.MESSAGE_TYPES.WORKBENCH.BATCH_RECOVER,
-    api.MESSAGE_TYPES.WORKBENCH.BATCH_CLEAR,
-  ];
-  const hostedTypes = Object.values(api.MESSAGE_TYPES.HOSTED_WORKBENCH);
 
   for (const type of [
     setupContext,
@@ -309,11 +300,11 @@ test('adds closed workbench and Provider-settings sender matrices without wideni
     review,
     recoverIngest,
     publish,
-    ...batchTypes,
-    ...hostedTypes,
   ]) {
     assert.equal(policy.isKnownRuntimeMessageType(type), true);
   }
+  assert.equal(api.MESSAGE_TYPES.HOSTED_WORKBENCH, undefined);
+  assert.equal(api.MESSAGE_TYPES.WORKBENCH.BATCH_START, undefined);
   assert.equal(policy.isAllowedRuntimeMessageSender(
     setupContext,
     extensionSender('/pages/ai-provider-settings.html'),
@@ -341,12 +332,12 @@ test('adds closed workbench and Provider-settings sender matrices without wideni
   ), true);
   assert.equal(policy.isAllowedRuntimeMessageSender(
     workbenchState,
-    extensionSender('/pages/ai-image-workbench.html'),
+    precisionFrameSender(),
     extensionId,
   ), true);
   assert.equal(policy.isAllowedRuntimeMessageSender(
     promptPrefill,
-    extensionSender('/pages/ai-image-workbench.html'),
+    precisionFrameSender(),
     extensionId,
   ), true);
   assert.equal(policy.isAllowedRuntimeMessageSender(
@@ -356,58 +347,23 @@ test('adds closed workbench and Provider-settings sender matrices without wideni
   ), false);
   assert.equal(policy.isAllowedRuntimeMessageSender(
     execute,
-    extensionSender('/pages/ai-image-workbench.html'),
+    precisionFrameSender(),
     extensionId,
   ), true);
-  for (const type of hostedTypes) {
-    assert.equal(policy.isAllowedRuntimeMessageSender(
-      type,
-      extensionSender('/pages/ai-image-workbench.html'),
-      extensionId,
-    ), true);
-    for (const path of [
-      '/pages/ai-provider-settings.html',
-      '/pages/settings.html',
-      '/pages/media-editor.html',
-    ]) {
-      assert.equal(policy.isAllowedRuntimeMessageSender(
-        type,
-        extensionSender(path),
-        extensionId,
-      ), false);
-    }
-    assert.equal(policy.isAllowedRuntimeMessageSender(type, {
-      id: extensionId,
-      url: 'https://detail.1688.com/offer/1.html',
-      tab: { url: 'https://detail.1688.com/offer/1.html' },
-    }, extensionId), false);
-  }
   assert.equal(policy.isAllowedRuntimeMessageSender(
     publish,
-    extensionSender('/pages/ai-image-workbench.html'),
+    precisionFrameSender(),
     extensionId,
   ), true);
-  for (const type of batchTypes) {
-    assert.equal(policy.isAllowedRuntimeMessageSender(
-      type,
-      extensionSender('/pages/ai-image-workbench.html'),
-      extensionId,
-    ), true);
-    assert.equal(policy.isAllowedRuntimeMessageSender(
-      type,
-      extensionSender('/pages/ai-provider-settings.html'),
-      extensionId,
-    ), false);
-    assert.equal(policy.isAllowedRuntimeMessageSender(type, {
-      id: extensionId,
-      url: 'https://detail.1688.com/offer/1.html',
-      tab: { url: 'https://detail.1688.com/offer/1.html' },
-    }, extensionId), false);
-  }
 
   assert.equal(policy.isAllowedRuntimeMessageSender(
     execute,
     extensionSender('/pages/ai-provider-settings.html'),
+    extensionId,
+  ), false);
+  assert.equal(policy.isAllowedRuntimeMessageSender(
+    execute,
+    extensionSender('/pages/ai-image-workbench.html'),
     extensionId,
   ), false);
   assert.equal(policy.isAllowedRuntimeMessageSender(
@@ -421,12 +377,13 @@ test('adds closed workbench and Provider-settings sender matrices without wideni
   }
 });
 
-test('allows receipt-only ingest recovery from the exact workbench without a stale draft readiness handle', async () => {
+test('allows receipt-only ingest recovery from the precision workbench without a stale draft readiness handle', async () => {
   const { api } = loadApi();
   let verificationCalls = 0;
   const decision = await api.authorizeRuntimeMessage({
     runtimeId: extensionId,
-    sender: extensionSender('/pages/ai-image-workbench.html'),
+    sender: precisionFrameSender(),
+    authorizeEmbeddedFrame: async () => 'MEDIA_READY',
     message: {
       type: api.MESSAGE_TYPES.WORKBENCH.RECOVER_INGEST,
       payload: { resultId: 'br_' + 'a'.repeat(48) },
@@ -443,7 +400,8 @@ test('allows approved Blob ingest to rely on its dedicated server grant instead 
   let verificationCalls = 0;
   const decision = await api.authorizeRuntimeMessage({
     runtimeId: extensionId,
-    sender: extensionSender('/pages/ai-image-workbench.html'),
+    sender: precisionFrameSender(),
+    authorizeEmbeddedFrame: async () => 'MEDIA_READY',
     message: {
       type: api.MESSAGE_TYPES.WORKBENCH.INGEST,
       payload: { resultId: 'br_' + 'b'.repeat(48) },
@@ -465,7 +423,8 @@ test('allows publish preview and confirmation to rely on the exact live server p
   ]) {
     const decision = await api.authorizeRuntimeMessage({
       runtimeId: extensionId,
-      sender: extensionSender('/pages/ai-image-workbench.html'),
+      sender: precisionFrameSender(),
+      authorizeEmbeddedFrame: async () => 'MEDIA_READY',
       message: { type: api.MESSAGE_TYPES.WORKBENCH.PUBLISH, payload },
       async verifyReadinessHandle() { verificationCalls += 1; },
     });
@@ -608,7 +567,8 @@ test('permits one exact settings-to-background key request without returning or 
       runtimeId: extensionId,
       sender: message.type === api.MESSAGE_TYPES.PROVIDER_SETTINGS.SAVE_PROFILE
         ? extensionSender('/pages/ai-provider-settings.html')
-        : extensionSender('/pages/ai-image-workbench.html'),
+        : precisionFrameSender(),
+      authorizeEmbeddedFrame: async () => 'MEDIA_READY',
       message,
     });
     assert.equal(rejected.allowed, false);
@@ -626,7 +586,8 @@ test('rejects byte-like arrays and encoded image bodies before a workbench handl
   ]) {
     const rejected = await api.authorizeRuntimeMessage({
       runtimeId: extensionId,
-      sender: extensionSender('/pages/ai-image-workbench.html'),
+      sender: precisionFrameSender(),
+      authorizeEmbeddedFrame: async () => 'MEDIA_READY',
       message: {
         type: api.MESSAGE_TYPES.WORKBENCH.GET_PUBLIC_STATE,
         payload,
@@ -649,7 +610,8 @@ test('requires an authenticated exact ERP readiness binding for Provider actions
 
   const missingVerifier = await api.authorizeRuntimeMessage({
     runtimeId: extensionId,
-    sender: extensionSender('/pages/ai-image-workbench.html'),
+    sender: precisionFrameSender(),
+    authorizeEmbeddedFrame: async () => 'MEDIA_READY',
     message,
   });
   assert.equal(missingVerifier.allowed, false);
@@ -658,14 +620,15 @@ test('requires an authenticated exact ERP readiness binding for Provider actions
   let verificationCalls = 0;
   const allowed = await api.authorizeRuntimeMessage({
     runtimeId: extensionId,
-    sender: extensionSender('/pages/ai-image-workbench.html'),
+    sender: precisionFrameSender(),
+    authorizeEmbeddedFrame: async () => 'MEDIA_READY',
     message,
     now: () => new Date('2026-07-25T12:00:00.000Z'),
     async verifyReadinessHandle(input) {
       verificationCalls += 1;
       assert.equal(input.handle, 'opaque-erp-readiness-handle');
       assert.equal(input.messageType, message.type);
-      assert.equal(input.senderSurface, api.SENDER_SURFACES.WORKBENCH);
+      assert.equal(input.senderSurface, api.SENDER_SURFACES.PRECISION_FRAME);
       return verifiedReadiness(api, input.expectedBinding);
     },
   });
@@ -680,7 +643,8 @@ test('requires an authenticated exact ERP readiness binding for Provider actions
 
   const mismatch = await api.authorizeRuntimeMessage({
     runtimeId: extensionId,
-    sender: extensionSender('/pages/ai-image-workbench.html'),
+    sender: precisionFrameSender(),
+    authorizeEmbeddedFrame: async () => 'MEDIA_READY',
     message,
     now: () => new Date('2026-07-25T12:00:00.000Z'),
     async verifyReadinessHandle() {
@@ -692,7 +656,8 @@ test('requires an authenticated exact ERP readiness binding for Provider actions
 
   const expired = await api.authorizeRuntimeMessage({
     runtimeId: extensionId,
-    sender: extensionSender('/pages/ai-image-workbench.html'),
+    sender: precisionFrameSender(),
+    authorizeEmbeddedFrame: async () => 'MEDIA_READY',
     message,
     now: () => new Date('2026-07-25T14:00:00.000Z'),
     async verifyReadinessHandle() {
@@ -704,7 +669,8 @@ test('requires an authenticated exact ERP readiness binding for Provider actions
 
   const tooLong = await api.authorizeRuntimeMessage({
     runtimeId: extensionId,
-    sender: extensionSender('/pages/ai-image-workbench.html'),
+    sender: precisionFrameSender(),
+    authorizeEmbeddedFrame: async () => 'MEDIA_READY',
     message,
     now: () => new Date('2026-07-25T12:00:00.000Z'),
     async verifyReadinessHandle() {
@@ -733,7 +699,8 @@ test('authorizes only selected-SKU hero and the four exact shared-detail readine
     });
     const decision = await api.authorizeRuntimeMessage({
       runtimeId: extensionId,
-      sender: extensionSender('/pages/ai-image-workbench.html'),
+      sender: precisionFrameSender(),
+      authorizeEmbeddedFrame: async () => 'MEDIA_READY',
       message: {
         type: api.MESSAGE_TYPES.WORKBENCH.EXECUTE_PROVIDER,
         payload: { profileId: 'relay-profile-1' },
@@ -765,7 +732,8 @@ test('authorizes only selected-SKU hero and the four exact shared-detail readine
   ].entries()) {
     const decision = await api.authorizeRuntimeMessage({
       runtimeId: extensionId,
-      sender: extensionSender('/pages/ai-image-workbench.html'),
+      sender: precisionFrameSender(),
+      authorizeEmbeddedFrame: async () => 'MEDIA_READY',
       message: {
         type: api.MESSAGE_TYPES.WORKBENCH.EXECUTE_PROVIDER,
         payload: { profileId: 'relay-profile-1' },
@@ -800,7 +768,8 @@ test('rejects private, localhost and metadata Provider origins before readiness 
   ]) {
     const decision = await api.authorizeRuntimeMessage({
       runtimeId: extensionId,
-      sender: extensionSender('/pages/ai-image-workbench.html'),
+      sender: precisionFrameSender(),
+      authorizeEmbeddedFrame: async () => 'MEDIA_READY',
       message: {
         type: api.MESSAGE_TYPES.WORKBENCH.EXECUTE_PROVIDER,
         payload: { profileId: 'relay-profile-1' },
@@ -874,7 +843,7 @@ test('rejects secrets from every public runtime response while allowing redacted
   }
 });
 
-test('allows only hosted ownership keys in hosted workbench responses', () => {
+test('rejects ownership key fields in public workbench responses now that hosted workbench messages are retired', () => {
   const { api } = loadApi();
   const ownershipResponse = {
     ok: true,
@@ -882,31 +851,9 @@ test('allows only hosted ownership keys in hosted workbench responses', () => {
       ownership: { level: 'sku', key: 'sku-1' },
     },
   };
-  const hostedType = api.MESSAGE_TYPES.HOSTED_WORKBENCH.GET_CURRENT_PLAN;
-  assert.doesNotThrow(() => api.assertSafeRuntimeResponse(
-    ownershipResponse,
-    [],
-    hostedType,
-  ));
-  const sent = [];
-  api.createSafeSendResponse({ type: hostedType }, (value) => sent.push(value))(ownershipResponse);
-  assert.deepEqual(sent, [ownershipResponse]);
+  assert.equal(api.MESSAGE_TYPES.HOSTED_WORKBENCH, undefined);
   assert.throws(
     () => api.assertSafeRuntimeResponse(ownershipResponse, [], api.MESSAGE_TYPES.WORKBENCH.GET_PUBLIC_STATE),
-    (error) => error && error.code === 'SS_ERP_RUNTIME_RESPONSE_SECRET',
-  );
-  assert.throws(
-    () => api.assertSafeRuntimeResponse({
-      ok: true,
-      data: { ownership: { level: 'sku', key: 'sk-not-a-real-key' } },
-    }, [], hostedType),
-    (error) => error && error.code === 'SS_ERP_RUNTIME_RESPONSE_SECRET',
-  );
-  assert.throws(
-    () => api.assertSafeRuntimeResponse({
-      ok: true,
-      data: { ownership: { level: 'sku', key: 'sku-1', extra: 'unexpected' } },
-    }, [], hostedType),
     (error) => error && error.code === 'SS_ERP_RUNTIME_RESPONSE_SECRET',
   );
 });
@@ -966,7 +913,8 @@ test('dispatcher authorizes before invoking handlers and sanitizes handler respo
   const guardedResponses = [];
   await api.dispatchAuthorizedRuntimeMessage({
     runtimeId: extensionId,
-    sender: extensionSender('/pages/ai-image-workbench.html'),
+    sender: precisionFrameSender(),
+    authorizeEmbeddedFrame: async () => 'MEDIA_READY',
     message: { type: publicType, payload: { profileId: 'relay-profile-1' } },
     handlers: {
       [publicType]: async () => ({ ok: false, error: `Provider echoed ${opaqueSecret}` }),
@@ -978,23 +926,26 @@ test('dispatcher authorizes before invoking handlers and sanitizes handler respo
   assert.equal(JSON.stringify(guardedResponses).includes(opaqueSecret), false);
 
   const senderResponses = [];
+  const precisionSender = precisionFrameSender({
+    tab: { id: 77, url: 'https://detail.1688.com/offer/990499606077.html' },
+    documentId: 'workbench-document-1',
+  });
   await api.dispatchAuthorizedRuntimeMessage({
     runtimeId: extensionId,
-    sender: extensionSender('/pages/ai-image-workbench.html', {
-      tab: { id: 77, url: `chrome-extension://${extensionId}/pages/ai-image-workbench.html` },
-      documentId: 'workbench-document-1',
-    }),
+    sender: precisionSender,
+    authorizeEmbeddedFrame: async () => 'MEDIA_READY',
     message: { type: publicType, payload: {} },
     handlers: {
-      [publicType]: async ({ sender }) => ({ ok: true, data: sender }),
+      [publicType]: async ({ sender }) => ({
+        ok: true,
+        data: { tabId: sender.tabId, documentId: sender.documentId, frameId: sender.frameId },
+      }),
     },
     sendResponse(value) { senderResponses.push(value); },
   });
-  assert.deepEqual(JSON.parse(JSON.stringify(senderResponses[0].data)), {
-    tabId: 77,
-    documentId: 'workbench-document-1',
-    frameId: 0,
-  });
+  assert.equal(senderResponses[0].data.tabId, 77);
+  assert.equal(senderResponses[0].data.documentId, 'workbench-document-1');
+  assert.equal(senderResponses[0].data.frameId, 7);
 });
 
 test('ships the authorization module as a background-only security boundary', () => {
@@ -1028,7 +979,7 @@ test('ships the authorization module as a background-only security boundary', ()
   assert.match(serviceWorkerSource, /installByokReadinessRuntime/u);
   assert.match(
     serviceWorkerSource,
-    /providerSettingsDispatcher\.handlers[\s\S]*workbenchDispatcher\.handlers[\s\S]*batchWorkbenchDispatcher\.handlers/u,
+    /providerSettingsDispatcher\.handlers[\s\S]*workbenchDispatcher\.handlers/u,
   );
   assert.match(serviceWorkerSource, /SS_ERP_SOURCE_AI_WORKBENCH_OPEN_MESSAGE/u);
   assert.match(serviceWorkerSource, /chrome\.tabs\.onRemoved\.addListener/u);

@@ -12,7 +12,6 @@ try { importScripts('../shared/byok/permission-broker.js'); } catch (e) { consol
 try { importScripts('../shared/byok/readiness-handle-cache.js'); } catch (e) { console.warn('[SS ERP] BYOK readiness cache load error:', e); }
 try { importScripts('../shared/byok/readiness-client.js'); } catch (e) { console.warn('[SS ERP] BYOK readiness client load error:', e); }
 try { importScripts('../shared/byok/execution-intent-client.js'); } catch (e) { console.warn('[SS ERP] BYOK execution intent client load error:', e); }
-try { importScripts('../shared/byok/execution-batch-client.js'); } catch (e) { console.warn('[SS ERP] BYOK execution batch client load error:', e); }
 try { importScripts('../shared/byok/execution-intent-claim-broker.js'); } catch (e) { console.warn('[SS ERP] BYOK execution intent broker load error:', e); }
 try { importScripts('../shared/byok/text-to-image-client.js'); } catch (e) { console.warn('[SS ERP] BYOK text-to-image client load error:', e); }
 try { importScripts('../shared/byok/image-input-inspector.js'); } catch (e) { console.warn('[SS ERP] BYOK image input inspector load error:', e); }
@@ -21,8 +20,6 @@ try { importScripts('../shared/byok/image-edit-adapters.js'); } catch (e) { cons
 try { importScripts('../shared/byok/image-edit-probe-media.js'); } catch (e) { console.warn('[SS ERP] BYOK image edit probe media load error:', e); }
 try { importScripts('../shared/byok/image-edit-client.js'); } catch (e) { console.warn('[SS ERP] BYOK image edit client load error:', e); }
 try { importScripts('../shared/byok/media-job-engine.js'); } catch (e) { console.warn('[SS ERP] BYOK media job engine load error:', e); }
-try { importScripts('../shared/byok/workbench-batch-provider-executor.js'); } catch (e) { console.warn('[SS ERP] BYOK batch Provider executor load error:', e); }
-try { importScripts('../shared/byok/workbench-batch-coordinator.js'); } catch (e) { console.warn('[SS ERP] BYOK batch coordinator load error:', e); }
 try { importScripts('../shared/byok/workbench-provider-semaphore.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench Provider semaphore load error:', e); }
 try { importScripts('../shared/byok/workbench-media-channel.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench media channel load error:', e); }
 try { importScripts('../shared/byok/workbench-edit-media-store.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench edit media store load error:', e); }
@@ -32,14 +29,12 @@ try { importScripts('../shared/byok/provider-settings-handler.js'); } catch (e) 
 try { importScripts('../shared/byok/generated-result-vault-persistence.js'); } catch (e) { console.warn('[SS ERP] BYOK result escrow load error:', e); }
 try { importScripts('../shared/byok/generated-result-vault.js'); } catch (e) { console.warn('[SS ERP] BYOK result vault load error:', e); }
 try { importScripts('../shared/byok/generated-asset-ingest-client.js'); } catch (e) { console.warn('[SS ERP] BYOK ingest client load error:', e); }
-try { importScripts('../shared/byok/generated-asset-batch-ingest-client.js'); } catch (e) { console.warn('[SS ERP] BYOK batch ingest client load error:', e); }
 try { importScripts('../shared/byok/listing-publish-coordinator.js'); } catch (e) { console.warn('[SS ERP] BYOK publish coordinator load error:', e); }
 try { importScripts('../shared/publish/workbench-listing-publish-coordinator.js'); } catch (e) { console.warn('[SS ERP] workbench publish coordinator load error:', e); }
 try { importScripts('../shared/publish/source-workbench-publish-controller.js'); } catch (e) { console.warn('[SS ERP] source publish controller load error:', e); }
 try { importScripts('../shared/byok/precision-source-admission.js'); } catch (e) { console.warn('[SS ERP] precision source admission load error:', e); }
 try { importScripts('../shared/byok/precision-frame-registration.js'); } catch (e) { console.warn('[SS ERP] precision frame registry load error:', e); }
 try { importScripts('../shared/byok/workbench-launch-client.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench launch client load error:', e); }
-try { importScripts('../shared/byok/workbench-batch-launch-client.js'); } catch (e) { console.warn('[SS ERP] BYOK batch launch client load error:', e); }
 try { importScripts('../shared/byok/workbench-launch-session.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench session load error:', e); }
 try { importScripts('../shared/donor-workbench/prompt-handoff.js'); } catch (e) { console.warn('[SS ERP] donor prompt handoff load error:', e); }
 try { importScripts('../shared/byok/workbench-preview-channel.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench preview channel load error:', e); }
@@ -51,8 +46,6 @@ try { importScripts('../shared/byok/workbench-source-media-library.js'); } catch
 try { importScripts('../shared/byok/workbench-runtime-handler.js'); } catch (e) { console.warn('[SS ERP] BYOK workbench runtime handler load error:', e); }
 let precisionSourceAdmission = null;
 let precisionFrameRegistry = null;
-try { importScripts('../shared/byok/workbench-batch-registry.js'); } catch (e) { console.warn('[SS ERP] BYOK batch registry load error:', e); }
-try { importScripts('../shared/byok/workbench-batch-runtime-handler.js'); } catch (e) { console.warn('[SS ERP] BYOK batch runtime handler load error:', e); }
 try { importScripts('../shared/erp-adapter/deployment-defaults.js'); } catch (e) { console.warn('[SS ERP] deployment defaults load error:', e); }
 try { importScripts('../shared/erp-adapter/device-connection-state.js'); } catch (e) { console.warn('[SS ERP] device connection state load error:', e); }
 try { importScripts('../shared/erp-adapter/device-claim-queue.js'); } catch (e) { console.warn('[SS ERP] device claim queue load error:', e); }
@@ -116,8 +109,6 @@ const SS_ERP_SOURCE_WORKBENCH_AI_IMAGE_SUITE_MESSAGE =
   'ss-erp:source-listing-workbench-ai-image-suite';
 const SS_ERP_SOURCE_WORKBENCH_AI_IMAGE_SUITE_COMMAND_MESSAGE =
   'ss-erp:source-listing-workbench-ai-image-suite-command';
-const SS_ERP_SOURCE_WORKBENCH_AI_IMAGE_SUITE_RELAY_MESSAGE =
-  'ss-erp:source-listing-workbench-ai-image-suite-relay';
 const SS_ERP_SOURCE_AI_WORKBENCH_OPEN_MESSAGE = 'ss-erp:source-ai-workbench-open';
 const SS_ERP_SOURCE_WORKBENCH_MEDIA_CONFIRM_PREPARE_MESSAGE =
   'ss-erp:source-listing-workbench-media-confirm-prepare';
@@ -367,12 +358,6 @@ try { importScripts('../shared/hosted/ai-image-suite-candidate-preview-bridge.js
 try { importScripts('../shared/hosted/ai-image-suite-workbench-client.js'); } catch (error) {
   console.warn('[SS ERP] hosted AI image suite workbench client failed to load', error);
 }
-try { importScripts('../shared/hosted/ai-image-suite-workbench-client-registry.js'); } catch (error) {
-  console.warn('[SS ERP] hosted AI image suite client registry failed to load', error);
-}
-try { importScripts('../shared/hosted/ai-image-suite-workbench-runtime-dispatcher.js'); } catch (error) {
-  console.warn('[SS ERP] hosted AI image suite runtime dispatcher failed to load', error);
-}
 try { importScripts('../shared/erp-adapter/source-media-mutation-intent.js'); } catch (error) {
   console.warn('[SS ERP] source media mutation intent module failed to load', error);
 }
@@ -427,7 +412,6 @@ let byokProfileStore = null;
 let byokReadinessHandleCache = null;
 let byokReadinessClient = null;
 let byokExecutionIntentClient = null;
-let byokExecutionBatchClient = null;
 let byokExecutionIntentClaimBroker = null;
 let byokDeviceTransport = null;
 let byokPermissionBroker = null;
@@ -440,27 +424,21 @@ let byokGeneratedResultVault = null;
 let byokGeneratedResultAuthorityResetQueue = Promise.resolve();
 let byokDeviceSessionCleanupDepth = 0;
 let byokGeneratedAssetIngestClient = null;
-let byokGeneratedAssetBatchIngestClient = null;
 let byokListingPublishCoordinator = null;
 let workbenchListingPublishCoordinator = null;
 let byokRuntimeAuthorityGuard = null;
 let byokWorkbenchLaunchClient = null;
-let byokWorkbenchBatchLaunchClient = null;
 let byokWorkbenchSessionManager = null;
 let donorPromptHandoffStore = null;
 let byokWorkbenchPreviewBroker = null;
 let byokWorkbenchSourceMediaLibrary = null;
 let byokWorkbenchRuntimeDispatcher = null;
-let byokWorkbenchBatchRegistry = null;
-let byokWorkbenchBatchRuntimeDispatcher = null;
 let byokWorkbenchMediaBroker = null;
 let byokWorkbenchEditMediaStore = null;
 let byokWorkbenchEditEpochGuard = null;
 let byokWorkbenchEditController = null;
 let byokWorkbenchProviderSemaphore = null;
 let hostedAiImageSuitePreviewBridge = null;
-let hostedAiImageSuiteClientRegistry = null;
-let hostedAiImageSuiteRuntimeDispatcher = null;
 let sourceTranslationIntentWriteQueue = Promise.resolve();
 let sourceMediaMutationIntentStore = null;
 let sourceMediaConfirmationCoordinator = null;
@@ -469,12 +447,6 @@ const SS_ERP_LOGISTICS_RULE_SYNC_ALARM_NAME = 'ss-erp-logistics-rule-sync-v1';
 const SS_ERP_LOGISTICS_RULE_SYNC_INTERVAL_MINUTES = 30;
 const SS_ERP_LOGISTICS_CAPTURE_ALARM_NAME = 'ss-erp-logistics-capture-v1';
 const SS_ERP_LOGISTICS_CAPTURE_INTERVAL_MINUTES = 1;
-const SS_ERP_BYOK_BATCH_LIFECYCLE_PORT_NAME =
-  'ss-erp:ai-image-workbench-batch-lifecycle';
-const SS_ERP_BYOK_BATCH_LIFECYCLE_PING =
-  'ss-erp:ai-image-workbench-batch-lifecycle-ping/v1';
-const SS_ERP_BYOK_BATCH_LIFECYCLE_ACK =
-  'ss-erp:ai-image-workbench-batch-lifecycle-ack/v1';
 
 async function clearCachedByokGeneratedResults() {
   if (byokWorkbenchEditController) byokWorkbenchEditController.clear();
@@ -515,12 +487,6 @@ async function clearCachedByokGeneratedResults() {
       if (precisionSourceAdmission) precisionSourceAdmission.clear();
       if (failure) throw failure;
     };
-    if (byokWorkbenchBatchRegistry) {
-      return byokWorkbenchBatchRegistry.clearAll(
-        'provider_state_changed',
-        finalize,
-      );
-    }
     return finalize();
   };
   const pending = byokGeneratedResultAuthorityResetQueue.then(reset, reset);
@@ -528,12 +494,7 @@ async function clearCachedByokGeneratedResults() {
   return pending;
 }
 
-function clearHostedAiImageSuiteRuntime(reason) {
-  if (hostedAiImageSuiteClientRegistry) {
-    hostedAiImageSuiteClientRegistry.clearAll(
-      String(reason || 'device_session_changed').slice(0, 100),
-    );
-  }
+function clearHostedAiImageSuiteRuntime() {
   if (hostedAiImageSuitePreviewBridge) hostedAiImageSuitePreviewBridge.clear();
 }
 
@@ -571,10 +532,10 @@ async function clearByokDeviceSessionState(input) {
     const reason = String(input && input.reason || 'device_session_changed').slice(0, 100);
     const cleanups = [
       Promise.resolve().then(function () { clearHostedAiImageSuiteRuntime(reason); }),
-      Promise.resolve().then(function () { getByokReadinessHandleCache().clear(); }),
       Promise.resolve().then(function () {
-        if (!byokWorkbenchBatchRegistry) return undefined;
-        return byokWorkbenchBatchRegistry.clearAll(reason);
+        if (byokReadinessHandleCache || globalThis.SS_ERP_BYOK_READINESS_HANDLE_CACHE) {
+          getByokReadinessHandleCache().clear();
+        }
       }).catch(function () {}),
       Promise.resolve().then(function () {
         if (byokWorkbenchEditController) byokWorkbenchEditController.clear();
@@ -1793,44 +1754,6 @@ function createHostedAiImageSuiteWorkbenchClient() {
   });
 }
 
-function getHostedAiImageSuiteClientRegistry() {
-  if (hostedAiImageSuiteClientRegistry) return hostedAiImageSuiteClientRegistry;
-  const api = globalThis.SS_ERP_HOSTED_AI_IMAGE_SUITE_WORKBENCH_CLIENT_REGISTRY;
-  if (!api || typeof api.createRegistry !== 'function') {
-    throw new Error('Hosted AI image suite client registry is unavailable');
-  }
-  hostedAiImageSuiteClientRegistry = api.createRegistry({
-    createClient() {
-      return createHostedAiImageSuiteWorkbenchClient();
-    },
-  });
-  return hostedAiImageSuiteClientRegistry;
-}
-
-function getHostedAiImageSuiteRuntimeDispatcher() {
-  if (hostedAiImageSuiteRuntimeDispatcher) return hostedAiImageSuiteRuntimeDispatcher;
-  const api = globalThis.SS_ERP_HOSTED_AI_IMAGE_SUITE_WORKBENCH_RUNTIME_DISPATCHER;
-  const authorization = globalThis.SS_ERP_RUNTIME_MESSAGE_AUTHORIZATION;
-  if (!api || typeof api.createDispatcher !== 'function'
-    || !authorization || !authorization.MESSAGE_TYPES?.HOSTED_WORKBENCH) {
-    throw new Error('Hosted AI image suite runtime dispatcher is unavailable');
-  }
-  hostedAiImageSuiteRuntimeDispatcher = api.createDispatcher({
-    messageTypes: authorization.MESSAGE_TYPES.HOSTED_WORKBENCH,
-    async getClient(sender, binding) {
-      const session = await getByokWorkbenchSessionManager().claim(sender);
-      const context = session.context;
-      if (context.sourceCaptureSnapshotId !== binding.snapshotId || context.supplyGoodsId !== binding.supplyGoodsId
-        || context.shopId !== binding.shopId || context.workflowId !== binding.listingWorkflowId
-        || context.draftRevision !== binding.draftRevision || context.draftVersion !== binding.draftVersion) {
-        throw Object.assign(new Error('Hosted workbench context changed'), { code: 'SS_ERP_HOSTED_WORKBENCH_CONTEXT_STALE' });
-      }
-      return getHostedAiImageSuiteClientRegistry().getClient(sender, binding);
-    },
-  });
-  return hostedAiImageSuiteRuntimeDispatcher;
-}
-
 function getByokReadinessClient() {
   if (byokReadinessClient) return byokReadinessClient;
   const api = globalThis.SS_ERP_BYOK_READINESS_CLIENT;
@@ -1853,16 +1776,6 @@ function getByokExecutionIntentClient() {
   }
   byokExecutionIntentClient = api.createClient({ transport: getByokDeviceTransport() });
   return byokExecutionIntentClient;
-}
-
-function getByokExecutionBatchClient() {
-  if (byokExecutionBatchClient) return byokExecutionBatchClient;
-  const api = globalThis.SS_ERP_BYOK_EXECUTION_BATCH_CLIENT;
-  if (!api || typeof api.createClient !== 'function') {
-    throw new Error('BYOK execution batch client is unavailable');
-  }
-  byokExecutionBatchClient = api.createClient({ transport: getByokDeviceTransport() });
-  return byokExecutionBatchClient;
 }
 
 function getByokExecutionIntentClaimBroker() {
@@ -2074,22 +1987,6 @@ function getByokGeneratedAssetIngestClient() {
   return byokGeneratedAssetIngestClient;
 }
 
-function getByokGeneratedAssetBatchIngestClient() {
-  if (byokGeneratedAssetBatchIngestClient) return byokGeneratedAssetBatchIngestClient;
-  const api = globalThis.SS_ERP_BYOK_GENERATED_ASSET_BATCH_INGEST_CLIENT;
-  if (!api || typeof api.createClient !== 'function') {
-    throw new Error('BYOK generated asset batch ingest client is unavailable');
-  }
-  byokGeneratedAssetBatchIngestClient = api.createClient({
-    transport: getByokDeviceTransport(),
-    vault: getByokGeneratedResultVault(),
-    isAuthorityCurrent: (authority) => (
-      getLogisticsDeviceCredentials().isAuthorityCurrent(authority)
-    ),
-  });
-  return byokGeneratedAssetBatchIngestClient;
-}
-
 function getByokListingPublishCoordinator() {
   if (byokListingPublishCoordinator) return byokListingPublishCoordinator;
   const api = globalThis.SS_ERP_BYOK_LISTING_PUBLISH_COORDINATOR;
@@ -2128,16 +2025,6 @@ function getByokWorkbenchLaunchClient() {
   }
   byokWorkbenchLaunchClient = api.createClient({ transport: getByokDeviceTransport() });
   return byokWorkbenchLaunchClient;
-}
-
-function getByokWorkbenchBatchLaunchClient() {
-  if (byokWorkbenchBatchLaunchClient) return byokWorkbenchBatchLaunchClient;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_BATCH_LAUNCH_CLIENT;
-  if (!api || typeof api.createClient !== 'function') {
-    throw new Error('BYOK workbench batch launch client is unavailable');
-  }
-  byokWorkbenchBatchLaunchClient = api.createClient({ transport: getByokDeviceTransport() });
-  return byokWorkbenchBatchLaunchClient;
 }
 
 function getByokWorkbenchSessionManager() {
@@ -2356,94 +2243,6 @@ function getByokWorkbenchEditEpochGuard() {
   return byokWorkbenchEditEpochGuard;
 }
 
-function createByokWorkbenchBatchCoordinator(options) {
-  const coordinatorApi = globalThis.SS_ERP_BYOK_WORKBENCH_BATCH_COORDINATOR;
-  const providerExecutorApi = globalThis.SS_ERP_BYOK_WORKBENCH_BATCH_PROVIDER_EXECUTOR;
-  const mediaJobEngine = globalThis.SS_ERP_BYOK_MEDIA_JOB_ENGINE;
-  if (!coordinatorApi || typeof coordinatorApi.createCoordinator !== 'function'
-    || !providerExecutorApi || typeof providerExecutorApi.createExecutor !== 'function'
-    || !mediaJobEngine || typeof mediaJobEngine.createEngine !== 'function') {
-    throw new Error('BYOK workbench batch coordinator is unavailable');
-  }
-  const concurrencyAuthority = options.concurrencyAuthority;
-  const providerExecutor = providerExecutorApi.createExecutor({
-    textClient: getByokTextToImageClient(),
-    editClient: getByokImageEditClient(),
-    authorityGuard: getByokRuntimeAuthorityGuard(),
-    vault: getByokGeneratedResultVault(),
-    providerSemaphore: getByokWorkbenchProviderSemaphore(),
-    ownerToken: 'byok-batch:' + globalThis.crypto.randomUUID(),
-    concurrencyAuthority,
-  });
-  return coordinatorApi.createCoordinator({
-    mediaJobEngine,
-    providerExecutor,
-    resultVault: getByokGeneratedResultVault(),
-    atomicBatchIngest: getByokGeneratedAssetBatchIngestClient(),
-    requestedConcurrency: options.requestedConcurrency,
-    concurrencyAuthority,
-    runnerMaxConcurrency: coordinatorApi.MAX_SELECTED_SLOTS,
-    resolveDispatchInput: options.resolveDispatchInput,
-    resolveRecovery: options.resolveRecovery,
-  });
-}
-
-function getByokWorkbenchBatchRegistry() {
-  if (byokWorkbenchBatchRegistry) return byokWorkbenchBatchRegistry;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_BATCH_REGISTRY;
-  if (!api || typeof api.createRegistry !== 'function') {
-    throw new Error('BYOK workbench batch registry is unavailable');
-  }
-  byokWorkbenchBatchRegistry = api.createRegistry({
-    sessionManager: getByokWorkbenchSessionManager(),
-    batchLaunchClient: getByokWorkbenchBatchLaunchClient(),
-    readinessClient: getByokReadinessClient(),
-    executionBatchClient: getByokExecutionBatchClient(),
-    claimBroker: getByokExecutionIntentClaimBroker(),
-    textClient: getByokTextToImageClient(),
-    editClient: getByokImageEditClient(),
-    authorityGuard: getByokRuntimeAuthorityGuard(),
-    createCoordinator: createByokWorkbenchBatchCoordinator,
-    resolveProviderInput: async () => Object.freeze({}),
-    resolveRecovery: async () => {
-      const error = new Error('Trusted Provider lookup is unavailable');
-      error.code = 'SS_ERP_BYOK_BATCH_PROVIDER_LOOKUP_UNAVAILABLE';
-      error.outcome = 'UNKNOWN_OUTCOME';
-      error.automaticRetryAllowed = false;
-      throw error;
-    },
-    resultVault: getByokGeneratedResultVault(),
-    resultEscrow: getByokGeneratedResultEscrow(),
-    previewBroker: getByokWorkbenchPreviewBroker(),
-    crypto: globalThis.crypto,
-  });
-  return byokWorkbenchBatchRegistry;
-}
-
-function getByokWorkbenchBatchRuntimeDispatcher() {
-  if (byokWorkbenchBatchRuntimeDispatcher) return byokWorkbenchBatchRuntimeDispatcher;
-  const api = globalThis.SS_ERP_BYOK_WORKBENCH_BATCH_RUNTIME_HANDLER;
-  const authorization = globalThis.SS_ERP_RUNTIME_MESSAGE_AUTHORIZATION;
-  const workbenchTypes = authorization && authorization.MESSAGE_TYPES
-    && authorization.MESSAGE_TYPES.WORKBENCH;
-  if (!api || typeof api.createDispatcher !== 'function' || !workbenchTypes) {
-    throw new Error('BYOK workbench batch runtime dispatcher is unavailable');
-  }
-  byokWorkbenchBatchRuntimeDispatcher = api.createDispatcher({
-    messageTypes: {
-      BATCH_STATE: workbenchTypes.BATCH_STATE,
-      BATCH_START: workbenchTypes.BATCH_START,
-      BATCH_COMMAND: workbenchTypes.BATCH_COMMAND,
-      BATCH_PREVIEW: workbenchTypes.BATCH_PREVIEW,
-      BATCH_INGEST: workbenchTypes.BATCH_INGEST,
-      BATCH_RECOVER: workbenchTypes.BATCH_RECOVER,
-      BATCH_CLEAR: workbenchTypes.BATCH_CLEAR,
-    },
-    registry: getByokWorkbenchBatchRegistry(),
-  });
-  return byokWorkbenchBatchRuntimeDispatcher;
-}
-
 function getByokWorkbenchRuntimeDispatcher() {
   if (byokWorkbenchRuntimeDispatcher) return byokWorkbenchRuntimeDispatcher;
   const api = globalThis.SS_ERP_BYOK_WORKBENCH_RUNTIME_HANDLER;
@@ -2493,21 +2292,26 @@ function installByokReadinessRuntime() {
   };
   const providerSettingsDispatcher = availableDispatcher(() => getByokProviderSettingsDispatcher());
   const workbenchDispatcher = availableDispatcher(() => getByokWorkbenchRuntimeDispatcher());
-  const batchWorkbenchDispatcher = availableDispatcher(() => getByokWorkbenchBatchRuntimeDispatcher());
-  const hostedWorkbenchDispatcher = availableDispatcher(() => getHostedAiImageSuiteRuntimeDispatcher());
+  const precisionHandlers = {};
+  const registerType = authorization.MESSAGE_TYPES.PRECISION_FRAME?.PUBLIC_UI_REGISTER;
+  if (registerType && globalThis.SS_ERP_BYOK_PRECISION_FRAME_REGISTRATION) {
+    precisionHandlers[registerType] = async (context) => ({
+      ok: true, data: await getPrecisionFrameRegistry().registerFrame(context.sender),
+    });
+  }
   globalThis.SS_ERP_BYOK_RUNTIME_MESSAGE_HANDLERS = Object.freeze({
     ...previousHandlers,
     ...providerSettingsDispatcher.handlers,
     ...workbenchDispatcher.handlers,
-    ...batchWorkbenchDispatcher.handlers,
-    ...hostedWorkbenchDispatcher.handlers,
-    [authorization.MESSAGE_TYPES.PRECISION_FRAME.PUBLIC_UI_REGISTER]: async (context) => ({
-      ok: true, data: await getPrecisionFrameRegistry().registerFrame(context.sender),
-    }),
+    ...precisionHandlers,
   });
-  globalThis.SS_ERP_BYOK_READINESS_HANDLE_VERIFIER = (input) => (
-    getByokReadinessHandleCache().consume(input)
-  );
+  globalThis.SS_ERP_BYOK_READINESS_HANDLE_VERIFIER = (input) => {
+    try {
+      return getByokReadinessHandleCache().consume(input);
+    } catch {
+      return null;
+    }
+  };
   globalThis.SS_ERP_BYOK_RESPONSE_SECRET_VALUES = async ({ payload }) => {
     const profileId = payload && typeof payload.profileId === 'string'
       ? payload.profileId
@@ -2516,8 +2320,12 @@ function installByokReadinessRuntime() {
         ? payload.startRequest.profileId
         : '';
     if (!profileId) return [];
-    const apiKey = await getByokProfileStore().readSecretForBackground(profileId);
-    return apiKey ? [apiKey] : [];
+    try {
+      const apiKey = await getByokProfileStore().readSecretForBackground(profileId);
+      return apiKey ? [apiKey] : [];
+    } catch {
+      return [];
+    }
   };
 }
 
@@ -3614,35 +3422,6 @@ function sourcePageUrlMatches(platform, sourceProductId, value) {
     pageProductId = parsed.searchParams.get('id') || '';
   }
   return pageProductId.normalize('NFKC').trim() === normalizedProductId;
-}
-
-async function relaySourceAiImageSuiteCommand(message) {
-  const allowedKeys = new Set([
-    'type', 'sourceProductId', 'platform', 'listingWorkflowId',
-    'action', 'slotId', 'decision', 'costConfirmed', 'intentWitness',
-  ]);
-  if (!message || typeof message !== 'object' || Array.isArray(message)
-    || Object.keys(message).some((key) => !allowedKeys.has(key))) {
-    throw new Error('ERP AI 主图/套图转发请求字段无效');
-  }
-  const sourceProductId = sourceWorkflowHandoffText(message.sourceProductId, 200);
-  const platform = sourceWorkflowPlatform(message.platform);
-  if (!sourceProductId || !platform || !sourceWorkflowHandoffText(message.listingWorkflowId, 200)) {
-    throw new Error('ERP AI 主图/套图转发上下文无效');
-  }
-  const tabs = await chrome.tabs.query({});
-  const matches = tabs.filter((tab) => tab && Number.isSafeInteger(tab.id)
-    && sourcePageUrlMatches(platform, sourceProductId, tab.pendingUrl || tab.url || ''));
-  if (matches.length !== 1) {
-    throw new Error(matches.length === 0
-      ? '没有找到当前来源商品页，请保持来源页打开'
-      : '当前来源商品页不唯一，请只保留一个来源页');
-  }
-  const response = await chrome.tabs.sendMessage(matches[0].id, message, { frameId: 0 });
-  if (!response || response.ok !== true) {
-    throw new Error('source page did not acknowledge AI suite command');
-  }
-  return response;
 }
 
 async function executeSourceMediaCreateWorkflow(input) {
@@ -7145,15 +6924,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === SS_ERP_SOURCE_WORKBENCH_AI_IMAGE_SUITE_RELAY_MESSAGE) {
-    Promise.resolve().then(() => relaySourceAiImageSuiteCommand(message)).then((result) => {
-      sendResponse(result);
-    }).catch((error) => {
-      sendResponse({ ok: false, error: error && error.message ? error.message : String(error) });
-    });
-    return true;
-  }
-
   if (message.type === SS_ERP_SOURCE_WORKBENCH_AI_IMAGE_SUITE_COMMAND_MESSAGE) {
     Promise.resolve().then(
       () => executeAuthoritativeSourceAiImageSuiteCommand(message),
@@ -8853,47 +8623,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return false;
 });
 
-if (chrome.runtime?.onConnect?.addListener) {
-  chrome.runtime.onConnect.addListener((port) => {
-    if (!port || port.name !== SS_ERP_BYOK_BATCH_LIFECYCLE_PORT_NAME) return;
-    const authorization = globalThis.SS_ERP_RUNTIME_MESSAGE_AUTHORIZATION;
-    const sender = port.sender;
-    const tabId = Number(sender?.tab?.id);
-    const documentId = typeof sender?.documentId === 'string'
-      ? sender.documentId.normalize('NFKC').trim()
-      : '';
-    const trusted = authorization
-      && typeof authorization.senderSurface === 'function'
-      && authorization.senderSurface(sender, chrome.runtime.id)
-        === authorization.SENDER_SURFACES?.WORKBENCH
-      && Number.isSafeInteger(tabId) && tabId >= 0
-      && documentId.length > 0 && documentId.length <= 200;
-    if (!trusted) {
-      try { port.disconnect(); } catch {}
-      return;
-    }
-    const owner = Object.freeze({ tabId, documentId });
-    port.onMessage.addListener((message) => {
-      if (message !== SS_ERP_BYOK_BATCH_LIFECYCLE_PING) {
-        try { port.disconnect(); } catch {}
-        return;
-      }
-      try { port.postMessage(SS_ERP_BYOK_BATCH_LIFECYCLE_ACK); } catch {}
-    });
-    port.onDisconnect.addListener(() => {
-      if (!byokWorkbenchBatchRegistry) return;
-      void Promise.resolve(byokWorkbenchBatchRegistry.clear(owner)).catch(() => {});
-    });
-  });
-}
-
 if (chrome.tabs?.onRemoved?.addListener) {
   chrome.tabs.onRemoved.addListener((tabId) => {
     Promise.allSettled([
-      Promise.resolve().then(() => getByokWorkbenchRuntimeDispatcher().removeTab(tabId)),
-      Promise.resolve().then(() => getByokWorkbenchBatchRegistry().removeTab(tabId)),
-      Promise.resolve().then(() => getHostedAiImageSuiteClientRegistry().removeTab(tabId)),
-      Promise.resolve().then(() => getDonorPromptHandoffStore().clearTab(tabId)),
+      Promise.resolve().then(() => byokWorkbenchRuntimeDispatcher && byokWorkbenchRuntimeDispatcher.removeTab(tabId)),
+      Promise.resolve().then(() => donorPromptHandoffStore && donorPromptHandoffStore.clearTab(tabId)),
       Promise.resolve().then(() => precisionFrameRegistry && precisionFrameRegistry.invalidateTab(tabId)),
       Promise.resolve().then(() => precisionSourceAdmission && precisionSourceAdmission.invalidateTab(tabId)),
     ]).catch(() => {});

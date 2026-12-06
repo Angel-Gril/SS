@@ -407,6 +407,23 @@ COM 线上 ERP（`ss-erp.com`，R2 对象存储）已按标准 `scripts/deploy.s
 - 点「临时打开旧版工作台」经 `chrome.tabs.sendMessage` 发 `ss-erp:jingpu-open-legacy`（`donor-workbench-bridge.js` 严格校验 `sender.id` 和 `lanes/jingpu/workbench.html` 来源，宿主页无法伪造，也不用 `.click()`），收起新通道并直接打开旧版 iframe；
 - PDD / 淘宝等非 1688 站点不加载 `lanes/jingpu/`，旧工作台行为不变。
 
+### P4d + P5 随机多 SKU 真实上架实测（`925390227078`，2026-12-06）
+
+在隔离浏览器对随机选取的多 SKU 1688 商品 `925390227078`（纯棉圆领短袖 T 恤，99 个 SKU / 10 色，勾选 2 色 × 3 码 = 6 个 SKU）执行全链路实测（Ozon 店铺 `4494016` / `bini`，COM 线上 ERP）：
+- 默认入口核验通过：真实 1688 页仅显示「精铺上架」淡紫胶囊，旧版工作台悬浮按钮 `display: none`；
+- 第 1 步采集 `0.52s`、第 3 步类目树与搜索 `Футболка` (`200000933/93244`) `2.59s`、第 4 步视觉默认关闭 `0ms` 跳过；
+- 第 5 步文案与属性由 P4d 优化前 `156.9s` 压到 **`7.72s`**（`enable_thinking: false` + 品牌 31 直用 `Нет бренда / 126745801` 免翻 5 页，提速约 **20.3 倍**）；
+- 第 6a 步 10 张全套 AI 生图 + COM R2 转存由 P4d 优化前 `421s` 压到 **`177.2s`**（含第 1 张探路长尾 73.5s，后 9 张经 3 路并发管线化转存仅 `103.7s`，等效 `11.5s/张`）；
+- 第 8～9 步开启「每 30 秒自动查 Ozon 审核」（`chrome.alarms`）零人工介入在 `+33.0s / +62.6s / +93.2s` 自动续跑完成，总计 `95.2s` 完成后自动清除闹钟；6 个货号（`7260005113`～`7260005216`）在 Ozon 全部 `Продаётся` / `approved` / 库存 `10` / 各 9 张图且 `0` 报错，COM ERP 写入 `cmxbsm4ue00025o2bt25hb64k`；总耗时由优化前约 `11.5 分钟` 压到 **`4.75 分钟`**。
+
+## 删除旧代码第 1 批（P6a，2026-12-06）
+
+按方案第 10 节第 5 条前置与 `HANDOFF-2026-11-11.md` 第一阶段计划执行首批瘦身（保留 `precision-workbench` 与 P5 高级备用入口完好）：
+- **前置保护（`service-worker.js`）**：加固 `installByokReadinessRuntime()`、清空会话与 `tabs.onRemoved` 回调，在缺少 BYOK / precision-frame 模块时安全降级（`HANDLE_VERIFIER` 返回 `null`、`RESPONSE_SECRET_VALUES` 返回 `[]`、不注册无效处理器），不再阻塞或抛错。
+- **删除 23 个独立旧文件**：独立 AI 生图工作台页面 `pages/ai-image-workbench*.html/js/css`（9 个）、BYOK 批量执行栈与独立工作区状态 `shared/byok/*batch*` / `workbench-workspace-state.js`（9 个）、独立托管工作台页面与分发/注册层 `shared/hosted/ai-image-suite-workbench-{runtime-client,client-registry,runtime-dispatcher}.js` / `candidate-preview-consumer.js` / `workspace-projection.js`（5 个）。
+- **清理后台与消息安全**：`service-worker.js` 同步 `importScripts` 由 `123` 降至 `114`（移除 9 个后台脚本、8 个工厂函数、批量生命周期端口 `ss-erp:ai-image-workbench-batch-lifecycle` 与 `relaySourceAiImageSuiteCommand`）；`runtime-message-policy.js` 与 `runtime-message-authorization.js` 不再识别 `/pages/ai-image-workbench*.html`、移除 `HOSTED_WORKBENCH` / `BATCH_*` 与 `ss-erp:source-listing-workbench-ai-image-suite-relay`。
+- **包校验与测试**：`scripts/verify-extension-package.mjs` 改为拒绝这 23 个已退役文件回流；删除 31 个仅覆盖已删模块的旧测试脚本并同步 `scripts/preflight.mjs` 与相关契约测试；新增 `scripts/jingpu-lane-p6a.test.mjs`。
+
 ## 接入前要处理的问题
 
 - 状态记录存在 `chrome.storage.local`。扩展没有申请 `unlimitedStorage`，总配额 10 MB；往记录里放采集数据时要控制体积。

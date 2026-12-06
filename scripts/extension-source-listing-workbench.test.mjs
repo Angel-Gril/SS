@@ -7,7 +7,6 @@ const root = 'extensions/ss-erp';
 const manifest = JSON.parse(fs.readFileSync(`${root}/manifest.json`, 'utf8'));
 const worker = fs.readFileSync(`${root}/background/service-worker.js`, 'utf8');
 const panel = fs.readFileSync(`${root}/content/source-costing-panel.js`, 'utf8');
-const hostedWorkbench = fs.readFileSync(`${root}/pages/ai-image-workbench-hosted.js`, 'utf8');
 const panelCss = fs.readFileSync(`${root}/content/source-costing-panel.css`, 'utf8');
 const viewCss = fs.readFileSync(`${root}/content/source-listing-workbench.css`, 'utf8');
 const popup = fs.readFileSync(`${root}/pages/popup.js`, 'utf8');
@@ -206,11 +205,7 @@ assert.match(policy, /ss-erp:source-listing-workbench-media-history/);
 assert.match(policy, /ss-erp:source-listing-workbench-media-command/);
 assert.match(policy, /ss-erp:source-listing-workbench-ai-image-suite/);
 assert.match(policy, /ss-erp:source-listing-workbench-ai-image-suite-command/);
-assert.match(policy, /ss-erp:source-listing-workbench-ai-image-suite-relay/);
-assert.match(policy, /ai-image-workbench\.html/);
 assert.match(panel, /ss-erp:source-listing-workbench-ai-image-suite-relay/);
-assert.match(hostedWorkbench, /relaySourceSuiteCommand/);
-assert.match(hostedWorkbench, /CREATE_AND_REVIEW_PLAN/);
 const sourceSuiteRelayListener = panel.slice(
   panel.indexOf("message.type !== 'ss-erp:source-listing-workbench-ai-image-suite-relay'"),
   panel.indexOf('function bindSourceMediaConfirmationNotifications'),
@@ -400,7 +395,7 @@ assert.equal(runtimePolicy.isAllowedRuntimeMessageSender(
 ), true);
 assert.equal(runtimePolicy.isAllowedRuntimeMessageSender(
   'ss-erp:source-listing-workbench-ai-image-suite-relay', workbenchSender, extensionId,
-), true);
+), false);
 assert.equal(runtimePolicy.isAllowedRuntimeMessageSender(
   'ss-erp:source-listing-workbench-ai-image-suite-command', workbenchSender, extensionId,
 ), false);

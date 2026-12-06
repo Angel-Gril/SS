@@ -638,16 +638,30 @@ const requiredSharedContracts = [
   'shared/contracts/ai-image-workbench-v1.js',
 ];
 
-const requiredByokBatchBackgroundModules = [
-  'shared/byok/execution-intent-client.js',
+const retiredStandaloneAiWorkbenchFiles = [
+  'pages/ai-image-workbench.html',
+  'pages/ai-image-workbench-launch.html',
+  'pages/ai-image-workbench.css',
+  'pages/ai-image-workbench.js',
+  'pages/ai-image-workbench-edit.js',
+  'pages/ai-image-workbench-workspace.js',
+  'pages/ai-image-workbench-batch.js',
+  'pages/ai-image-workbench-hosted.js',
+  'pages/ai-image-workbench-publish.js',
   'shared/byok/execution-batch-client.js',
-  'shared/byok/execution-intent-claim-broker.js',
-  'shared/byok/workbench-batch-provider-executor.js',
-  'shared/byok/workbench-batch-coordinator.js',
   'shared/byok/generated-asset-batch-ingest-client.js',
+  'shared/byok/workbench-batch-client.js',
+  'shared/byok/workbench-batch-coordinator.js',
   'shared/byok/workbench-batch-launch-client.js',
+  'shared/byok/workbench-batch-provider-executor.js',
   'shared/byok/workbench-batch-registry.js',
   'shared/byok/workbench-batch-runtime-handler.js',
+  'shared/byok/workbench-workspace-state.js',
+  'shared/hosted/ai-image-suite-workbench-runtime-client.js',
+  'shared/hosted/ai-image-suite-candidate-preview-consumer.js',
+  'shared/hosted/ai-image-suite-workspace-projection.js',
+  'shared/hosted/ai-image-suite-workbench-client-registry.js',
+  'shared/hosted/ai-image-suite-workbench-runtime-dispatcher.js',
 ];
 
 const requiredByokModules = [
@@ -656,6 +670,8 @@ const requiredByokModules = [
   'shared/byok/permission-readiness-bridge.js',
   'shared/byok/provider-settings-client.js',
   'shared/byok/provider-settings-handler.js',
+  'shared/byok/execution-intent-client.js',
+  'shared/byok/execution-intent-claim-broker.js',
   'shared/byok/image-input-inspector.js',
   'shared/byok/image-mask-transform.js',
   'shared/byok/image-edit-adapters.js',
@@ -673,21 +689,20 @@ const requiredByokModules = [
   'shared/byok/workbench-edit-media-store.js',
   'shared/byok/workbench-edit-epoch-guard.js',
   'shared/byok/workbench-edit-controller.js',
-  'shared/byok/workbench-workspace-state.js',
   'shared/byok/workbench-source-media-library.js',
   'shared/byok/workbench-runtime-handler.js',
   'shared/byok/precision-frame-registration.js',
   'shared/byok/precision-source-admission.js',
   'shared/byok/listing-publish-coordinator.js',
   'shared/byok/workbench-client.js',
-  'shared/byok/workbench-batch-client.js',
-  ...requiredByokBatchBackgroundModules,
 ];
 
 const requiredByokBackgroundModules = [
   'shared/byok/device-session-lifecycle.js',
   'shared/byok/permission-broker.js',
   'shared/byok/provider-settings-handler.js',
+  'shared/byok/execution-intent-client.js',
+  'shared/byok/execution-intent-claim-broker.js',
   'shared/byok/image-input-inspector.js',
   'shared/byok/image-mask-transform.js',
   'shared/byok/image-edit-adapters.js',
@@ -709,28 +724,17 @@ const requiredByokBackgroundModules = [
   'shared/byok/precision-frame-registration.js',
   'shared/byok/precision-source-admission.js',
   'shared/byok/listing-publish-coordinator.js',
-  ...requiredByokBatchBackgroundModules,
 ];
 
 const requiredHostedBackgroundModules = [
   'shared/hosted/ai-image-suite-workbench-adapter.js',
   'shared/hosted/ai-image-suite-candidate-preview-bridge.js',
   'shared/hosted/ai-image-suite-workbench-client.js',
-  'shared/hosted/ai-image-suite-workbench-client-registry.js',
-  'shared/hosted/ai-image-suite-workbench-runtime-dispatcher.js',
-];
-
-const requiredHostedPageModules = [
-  'shared/hosted/ai-image-suite-workbench-runtime-client.js',
-  'shared/hosted/ai-image-suite-candidate-preview-consumer.js',
-  'shared/hosted/ai-image-suite-workspace-projection.js',
-  'pages/ai-image-workbench-hosted.js',
 ];
 
 const requiredUnifiedPublishModules = [
   'shared/publish/workbench-listing-publish-coordinator.js',
   'shared/publish/source-workbench-publish-controller.js',
-  'pages/ai-image-workbench-publish.js',
 ];
 
 const requiredDonorWorkbenchFiles = [
@@ -796,14 +800,15 @@ const requiredByokPages = [
   'pages/ai-provider-settings.html',
   'pages/ai-provider-settings.css',
   'pages/ai-provider-settings.js',
-  'pages/ai-image-workbench-launch.html',
-  'pages/ai-image-workbench.html',
-  'pages/ai-image-workbench.css',
-  'pages/ai-image-workbench.js',
-  'pages/ai-image-workbench-edit.js',
-  'pages/ai-image-workbench-workspace.js',
-  'pages/ai-image-workbench-batch.js',
 ];
+
+for (const retiredFile of retiredStandaloneAiWorkbenchFiles) {
+  if (existsSync(relToAbs(retiredFile))) {
+    fail(`retired standalone AI image workbench file is still present: ${retiredFile}`);
+  } else {
+    pass(`retired standalone AI image workbench file is absent: ${retiredFile}`);
+  }
+}
 
 for (const adapter of requiredAdapters) fileExists(adapter, `adapter ${adapter}`);
 for (const modulePath of requiredSecurityModules) fileExists(modulePath, `security module ${modulePath}`);
@@ -812,9 +817,6 @@ for (const modulePath of requiredByokModules) fileExists(modulePath, `BYOK modul
 for (const pagePath of requiredByokPages) fileExists(pagePath, `BYOK page ${pagePath}`);
 for (const modulePath of requiredHostedBackgroundModules) {
   fileExists(modulePath, `hosted background module ${modulePath}`);
-}
-for (const modulePath of requiredHostedPageModules) {
-  fileExists(modulePath, `hosted page module ${modulePath}`);
 }
 for (const modulePath of requiredUnifiedPublishModules) {
   fileExists(modulePath, `unified publish module ${modulePath}`);
@@ -839,11 +841,6 @@ for (const modulePath of requiredByokBackgroundModules) {
   if (swText.includes(relFromBackground)) pass(`service worker imports ${modulePath}`);
   else fail(`service worker does not import ${modulePath}`);
 }
-checkScriptLoadOrder(
-  parseImportScripts(manifest.background?.service_worker || ''),
-  requiredByokBatchBackgroundModules,
-  'BYOK batch service worker',
-);
 for (const modulePath of requiredHostedBackgroundModules) {
   const relFromBackground = `../${modulePath}`;
   if (swText.includes(relFromBackground)) pass(`service worker imports ${modulePath}`);
@@ -991,28 +988,6 @@ const hostedPreviewWired = [
 if (hostedPreviewWired) pass('service worker hosted preview wiring is complete');
 else fail('service worker hosted preview wiring is incomplete');
 
-const hostedRegistryWired = [
-  'function getHostedAiImageSuiteClientRegistry()',
-  'SS_ERP_HOSTED_AI_IMAGE_SUITE_WORKBENCH_CLIENT_REGISTRY',
-  'hostedAiImageSuiteClientRegistry = api.createRegistry({',
-  'return createHostedAiImageSuiteWorkbenchClient();',
-  'getHostedAiImageSuiteClientRegistry().getClient(sender, binding)',
-  'hostedAiImageSuiteClientRegistry.clearAll(',
-  'getHostedAiImageSuiteClientRegistry().removeTab(tabId)',
-].every((token) => swText.includes(token));
-if (hostedRegistryWired) pass('service worker hosted registry wiring is complete');
-else fail('service worker hosted registry wiring is incomplete');
-
-const hostedDispatcherWired = [
-  'function getHostedAiImageSuiteRuntimeDispatcher()',
-  'SS_ERP_HOSTED_AI_IMAGE_SUITE_WORKBENCH_RUNTIME_DISPATCHER',
-  'authorization.MESSAGE_TYPES.HOSTED_WORKBENCH',
-  'hostedAiImageSuiteRuntimeDispatcher = api.createDispatcher({',
-  '...hostedWorkbenchDispatcher.handlers,',
-].every((token) => swText.includes(token));
-if (hostedDispatcherWired) pass('service worker hosted dispatcher wiring is complete');
-else fail('service worker hosted dispatcher wiring is incomplete');
-
 const unifiedPublishWired = [
   'function getWorkbenchListingPublishCoordinator()',
   'SS_ERP_WORKBENCH_LISTING_PUBLISH_COORDINATOR',
@@ -1029,80 +1004,6 @@ const sourceMediaLibraryWired = [
 ].every((token) => swText.includes(token));
 if (sourceMediaLibraryWired) pass('service worker source media preview wiring is complete');
 else fail('service worker source media preview wiring is incomplete');
-
-const workbenchHtmlText = readFileSync(relToAbs('pages/ai-image-workbench.html'), 'utf8');
-const workbenchLaunchHtmlText = readFileSync(
-  relToAbs('pages/ai-image-workbench-launch.html'),
-  'utf8',
-);
-const requiredWorkbenchScripts = [
-  '../shared/ai-media/image-mask-core.js',
-  '../shared/ai-media/image-mask-layout.js',
-  '../shared/ai-media/image-mask-canvas.js',
-  '../shared/contracts/ai-image-workbench-v1.js',
-  '../shared/byok/workbench-workspace-state.js',
-  '../shared/byok/workbench-client.js',
-  '../shared/byok/workbench-batch-client.js',
-  './ai-image-workbench-workspace.js',
-  './ai-image-workbench-publish.js',
-  './ai-image-workbench-batch.js',
-  './ai-image-workbench.js',
-  './ai-image-workbench-edit.js',
-];
-const orderedWorkbenchScripts = [
-  '../shared/contracts/ai-image-workbench-v1.js',
-  '../shared/byok/workbench-workspace-state.js',
-  '../shared/byok/workbench-client.js',
-  '../shared/byok/workbench-batch-client.js',
-  './ai-image-workbench-workspace.js',
-  './ai-image-workbench-publish.js',
-  './ai-image-workbench-batch.js',
-  './ai-image-workbench.js',
-  './ai-image-workbench-edit.js',
-];
-const requiredHostedWorkbenchScripts = [
-  '../shared/hosted/ai-image-suite-workbench-runtime-client.js',
-  '../shared/hosted/ai-image-suite-candidate-preview-consumer.js',
-  '../shared/hosted/ai-image-suite-workspace-projection.js',
-  './ai-image-workbench-hosted.js',
-];
-const orderedHostedWorkbenchScripts = [
-  '../shared/byok/workbench-client.js',
-  '../shared/byok/workbench-batch-client.js',
-  '../shared/hosted/ai-image-suite-workbench-runtime-client.js',
-  '../shared/hosted/ai-image-suite-candidate-preview-consumer.js',
-  '../shared/hosted/ai-image-suite-workspace-projection.js',
-  './ai-image-workbench-workspace.js',
-  './ai-image-workbench-publish.js',
-  './ai-image-workbench-hosted.js',
-  './ai-image-workbench-batch.js',
-  './ai-image-workbench.js',
-  './ai-image-workbench-edit.js',
-];
-const workbenchScriptSources = parseHtmlScriptSources(workbenchHtmlText);
-if (requiredWorkbenchScripts.every((source) => workbenchScriptSources.includes(source))
-  && workbenchHtmlText.includes('./ai-image-workbench.css')) {
-  pass('BYOK workbench page references packaged client, controller, and styles');
-} else {
-  fail('BYOK workbench page references are incomplete');
-}
-checkScriptLoadOrder(workbenchScriptSources, orderedWorkbenchScripts, 'BYOK workbench page');
-if (requiredHostedWorkbenchScripts.every((source) => workbenchScriptSources.includes(source))) {
-  pass('ERP-hosted workbench page references packaged runtime, preview, projection, and controller');
-} else {
-  fail('ERP-hosted workbench page references are incomplete');
-}
-checkScriptLoadOrder(
-  workbenchScriptSources,
-  orderedHostedWorkbenchScripts,
-  'ERP-hosted workbench page',
-);
-if (!/<script(?:\s|>)/iu.test(workbenchLaunchHtmlText)
-  && !/[?#](?:source|product|workflow|shop|draft|sku|slot|key)=/iu.test(workbenchLaunchHtmlText)) {
-  pass('BYOK workbench launch placeholder is inert and context-free');
-} else {
-  fail('BYOK workbench launch placeholder must remain inert and context-free');
-}
 
 const cloudText = readFileSync(relToAbs('shared/adapters/cloud-adapter.js'), 'utf8');
 if (cloudText.includes('Authorization') && cloudText.includes('Bearer ')) pass('cloud adapter sends bearer token');

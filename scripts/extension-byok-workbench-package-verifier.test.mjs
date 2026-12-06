@@ -216,64 +216,15 @@ function outputOf(result) {
 {
   const { tempRoot, extensionDir } = createPackageCopy();
   try {
-    const htmlPath = path.join(extensionDir, 'pages/ai-image-workbench.html');
-    const html = readFileSync(htmlPath, 'utf8');
-    const stateTag = '  <script src="../shared/byok/workbench-workspace-state.js"></script>';
-    const workspaceTag = '  <script src="./ai-image-workbench-workspace.js"></script>';
-    assert.ok(html.includes(stateTag));
-    assert.ok(html.includes(workspaceTag));
-    const reordered = html
-      .replace(workspaceTag, '')
-      .replace(stateTag, `${workspaceTag}\n${stateTag}`);
-    writeFileSync(htmlPath, reordered);
-
-    const result = verify(extensionDir);
-    assert.notEqual(result.status, 0, 'the verifier must reject dependency-inverted scripts');
-    assert.match(
-      outputOf(result),
-      /BYOK workbench page script order invalid: .*workbench-batch-client\.js must load before .*ai-image-workbench-workspace\.js/u,
-    );
-  } finally {
-    assert.ok(tempRoot.startsWith(tempPrefix));
-    rmSync(tempRoot, { recursive: true, force: true });
-  }
-}
-
-{
-  const { tempRoot, extensionDir } = createPackageCopy();
-  try {
-    unlinkSync(path.join(extensionDir, 'shared/byok/workbench-batch-registry.js'));
-    const result = verify(extensionDir);
-    assert.notEqual(result.status, 0, 'the verifier must reject a package without the batch registry');
-    assert.match(
-      outputOf(result),
-      /BYOK module shared\/byok\/workbench-batch-registry\.js missing/u,
-    );
-  } finally {
-    assert.ok(tempRoot.startsWith(tempPrefix));
-    rmSync(tempRoot, { recursive: true, force: true });
-  }
-}
-
-{
-  const { tempRoot, extensionDir } = createPackageCopy();
-  try {
-    const workerPath = path.join(extensionDir, 'background/service-worker.js');
-    const worker = readFileSync(workerPath, 'utf8');
-    const intentImport = "try { importScripts('../shared/byok/execution-intent-client.js'); }";
-    const batchImport = "try { importScripts('../shared/byok/execution-batch-client.js'); }";
-    assert.ok(worker.includes(intentImport));
-    assert.ok(worker.includes(batchImport));
     writeFileSync(
-      workerPath,
-      worker.replace(intentImport, '').replace(batchImport, `${batchImport}\n${intentImport}`),
+      path.join(extensionDir, 'pages/ai-image-workbench.html'),
+      '<!doctype html><title>retired</title>\n',
     );
-
     const result = verify(extensionDir);
-    assert.notEqual(result.status, 0, 'the verifier must reject intent client dependency inversion');
+    assert.notEqual(result.status, 0, 'the verifier must reject reintroduced retired standalone AI workbench files');
     assert.match(
       outputOf(result),
-      /BYOK batch service worker script order invalid: .*execution-intent-client\.js must load before .*execution-batch-client\.js/u,
+      /retired standalone AI image workbench file is still present: pages\/ai-image-workbench\.html/u,
     );
   } finally {
     assert.ok(tempRoot.startsWith(tempPrefix));
