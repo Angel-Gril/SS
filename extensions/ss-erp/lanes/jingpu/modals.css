@@ -354,3 +354,105 @@
   gap: 8px;
   flex-shrink: 0;
 }
+
+/* Service Worker 后台异步上架队列弹窗列表 */
+.jingpu-queue-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 56vh;
+  overflow-y: auto;
+}
+
+.jingpu-queue-empty {
+  padding: 20px 12px;
+  text-align: center;
+  color: var(--ss-muted);
+  font-size: 13px;
+}
+
+.jingpu-queue-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-md);
+  background: var(--ss-neutral-soft);
+}
+
+.jingpu-queue-item.is-done {
+  border-color: rgba(17, 138, 87, 0.25);
+  background: rgba(17, 138, 87, 0.04);
+}
+
+.jingpu-queue-item.is-paused,
+.jingpu-queue-item.is-failed {
+  border-color: rgba(201, 61, 75, 0.28);
+}
+
+.jingpu-queue-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.jingpu-queue-top strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jingpu-queue-pill {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--ss-radius-pill);
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--ss-brand-soft);
+  color: var(--ss-brand-strong);
+}
+
+.jingpu-queue-item.is-done .jingpu-queue-pill {
+  background: rgba(17, 138, 87, 0.14);
+  color: var(--ss-ok);
+}
+
+.jingpu-queue-item.is-paused .jingpu-queue-pill {
+  background: rgba(183, 121, 31, 0.14);
+  color: var(--ss-warn);
+}
+
+.jingpu-queue-item.is-failed .jingpu-queue-pill {
+  background: rgba(201, 61, 75, 0.14);
+  color: var(--ss-err);
+}
+
+.jingpu-queue-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--ss-muted);
+}
+
+.jingpu-queue-msg {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ss-text-2);
+  word-break: break-word;
+}
+
+.jingpu-queue-ops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jingpu-queue-ops button {
+  padding: 3px 9px;
+  font-size: 11.5px;
+}

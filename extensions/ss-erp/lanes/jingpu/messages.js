@@ -19,6 +19,7 @@ const READ_ONLY_TYPES = new Set([
   'ss-erp:direct-publish-verify',
   'ss-erp:direct-publish-build',
   'ss-erp:direct-image-translate-task',
+  'ss-erp:jingpu-upload-queue-read',
 ]);
 // direct-ozon-post 后台只放行 5 个路径，另一个 /v2/products/stocks 是设库存
 const READ_ONLY_OZON_PATHS = new Set([

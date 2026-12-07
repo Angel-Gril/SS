@@ -14,6 +14,11 @@
   var erpStatusRow = document.getElementById('erpStatus');
   var ozonStatusRow = document.getElementById('ozonStatus');
   var jingpuStatusRow = document.getElementById('jingpuStatus');
+  var uploadQueueSection = document.getElementById('uploadQueueSection');
+  var uploadQueueTitle = document.getElementById('uploadQueueTitle');
+  var uploadQueueList = document.getElementById('uploadQueueList');
+  var uploadQueueTickBtn = document.getElementById('uploadQueueTickBtn');
+  var uploadQueueClearBtn = document.getElementById('uploadQueueClearBtn');
   var analyticsSyncTime = document.getElementById('analyticsSyncTime');
   var graphsSyncTime = document.getElementById('graphsSyncTime');
   var syncAnalyticsBtn = document.getElementById('syncAnalyticsBtn');
@@ -907,6 +912,81 @@
     });
   }
 
+  var UPLOAD_QUEUE_LABELS = {
+    queued: '排队中',
+    polling: '查审核中',
+    syncing: '同步 ERP',
+    done: '已完成',
+    paused: '已暂停',
+    failed: '待处理',
+  };
+
+  function renderUploadQueueSnapshot(snapshot) {
+    if (!uploadQueueSection || !uploadQueueList) return;
+    var jobs = snapshot && Array.isArray(snapshot.jobs) ? snapshot.jobs.slice().reverse() : [];
+    uploadQueueSection.hidden = jobs.length === 0;
+    if (!jobs.length) return;
+    var activeCount = Number(snapshot.activeCount) || 0;
+    setText(uploadQueueTitle, '后台上架队列' + (activeCount ? ('（进行中 ' + activeCount + '）') : ('（共 ' + jobs.length + '）')));
+    if (uploadQueueTickBtn) uploadQueueTickBtn.disabled = activeCount === 0;
+    if (uploadQueueClearBtn) uploadQueueClearBtn.disabled = !jobs.some(function (j) { return j && j.status === 'done'; });
+    uploadQueueList.textContent = '';
+    jobs.slice(0, 6).forEach(function (job) {
+      var li = document.createElement('li');
+      li.className = 'queue-item';
+      var top = document.createElement('div');
+      top.className = 'queue-item-top';
+      var title = document.createElement('strong');
+      title.textContent = (job.title || ('#' + job.productId)) + ' (' + (job.offersDone || 0) + '/' + (job.offersTotal || 0) + ')';
+      var tag = document.createElement('span');
+      tag.className = 'queue-tag is-' + String(job.status || '');
+      tag.textContent = UPLOAD_QUEUE_LABELS[job.status] || String(job.status || '');
+      top.appendChild(title);
+      top.appendChild(tag);
+      var msg = document.createElement('div');
+      msg.className = 'queue-item-msg';
+      msg.textContent = (job.storeLabel || job.clientId || '') + ' · ' + (job.lastMessage || '');
+      li.appendChild(top);
+      li.appendChild(msg);
+      uploadQueueList.appendChild(li);
+    });
+  }
+
+  function loadUploadQueueStatus() {
+    if (!uploadQueueSection) return;
+    sendRuntimeMessage({ type: 'ss-erp:jingpu-upload-queue-read', payload: {} }, function (response) {
+      if (response && response.ok && response.result) {
+        renderUploadQueueSnapshot(response.result);
+      }
+    });
+  }
+
+  if (uploadQueueTickBtn) {
+    uploadQueueTickBtn.addEventListener('click', function () {
+      uploadQueueTickBtn.disabled = true;
+      sendRuntimeMessage({ type: 'ss-erp:jingpu-upload-queue-tick', payload: { reason: 'manual' } }, function (response) {
+        if (response && response.ok && response.result) renderUploadQueueSnapshot(response.result);
+        else loadUploadQueueStatus();
+      });
+    });
+  }
+
+  if (uploadQueueClearBtn) {
+    uploadQueueClearBtn.addEventListener('click', function () {
+      sendRuntimeMessage({ type: 'ss-erp:jingpu-upload-queue-action', payload: { action: 'clearDone' } }, function (response) {
+        if (response && response.ok && response.result) renderUploadQueueSnapshot(response.result);
+      });
+    });
+  }
+
+  if (chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener(function (changes, area) {
+      if (area === 'local' && changes && changes['ss-erp:jingpu:upload-queue:v1']) {
+        loadUploadQueueStatus();
+      }
+    });
+  }
+
   // Load sync times
   function loadSyncTimes() {
     chrome.storage.local.get([SYNC_STORAGE_KEY], function (result) {
@@ -1259,6 +1339,7 @@
   loadSourceSearchPlatformPrefs();
   configurePrimaryAction();
   checkJingpuConfigStatus();
+  loadUploadQueueStatus();
   checkErpConnection();
   checkOzonLogin();
   loadSyncTimes();

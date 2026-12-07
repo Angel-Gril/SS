@@ -26,8 +26,12 @@
 
   const asArray = (value) => (Array.isArray(value) ? value : []);
 
-  async function run(payload) {
+  async function run(payload, options) {
     const input = payload || {};
+    const postOptions = options && typeof options === 'object' && options.credentials
+      ? { credentials: options.credentials }
+      : undefined;
+    const post = (path, body) => (postOptions ? ozon().ozonPost(path, body, postOptions) : ozon().ozonPost(path, body));
     const action = String(input.action || '');
     const offers = asArray(input.offers).map(String);
     switch (action) {
@@ -37,7 +41,7 @@
           imageUrls: asArray(one && one.imageUrls).filter((url) => /^https:\/\//.test(String(url))),
         })).filter((one) => one.offerId && one.imageUrls.length);
         if (!entries.length) throw new Error('没有可提交的图片');
-        const response = await ozon().ozonPost(PICTURE_IMPORT_PATH, {
+        const response = await post(PICTURE_IMPORT_PATH, {
           items: entries.map((one) => ({ offer_id: one.offerId, images: one.imageUrls })),
         });
         return { action, taskId: (response && response.task_id) || null, count: entries.length };
@@ -68,13 +72,13 @@
           images: asArray(item.images),
           attributes: asArray(item.attributes),
         }));
-        const response = await ozon().ozonPost(PRODUCT_IMPORT_PATH, { items: mapped });
+        const response = await post(PRODUCT_IMPORT_PATH, { items: mapped });
         return { action, taskId: (response && response.result && response.result.task_id) || null, count: items.length };
       }
       case 'poll': {
         const taskId = Number(input.taskId) || 0;
         if (!taskId) throw new Error('缺少 taskId');
-        const response = await ozon().ozonPost(IMPORT_STATUS_PATH, { task_id: taskId });
+        const response = await post(IMPORT_STATUS_PATH, { task_id: taskId });
         const rows = asArray(response && response.result && response.result.items);
         const statuses = rows.map((row) => String((row && row.status) || ''));
         const done = rows.length > 0 && statuses.every((status) => ['imported', 'failed', 'partial_success'].includes(status));
@@ -89,7 +93,7 @@
       }
       case 'products': {
         if (!offers.length) throw new Error('缺少 offers');
-        const response = await ozon().ozonPost(PRODUCT_INFO_PATH, { offer_id: offers });
+        const response = await post(PRODUCT_INFO_PATH, { offer_id: offers });
         const rows = asArray((response && (response.items || (response.result && response.result.items))));
         const ready = rows.filter((row) => Number(row && row.id) > 0).map((row) => String(row.offer_id));
         return {
@@ -122,7 +126,7 @@
           prices.set(offerId, { offer_id: offerId, price, old_price: oldPrice, currency_code: currency, vat });
         }
         if (!prices.size) throw new Error('缺少逐货号 prices');
-        const response = await ozon().ozonPost('/v1/product/import/prices', { prices: [...prices.values()] });
+        const response = await post('/v1/product/import/prices', { prices: [...prices.values()] });
         const rows = new Map(asArray(response?.result).map(row => [String(row?.offer_id || ''), row]));
         const ok = [], failed = [], unknown = [];
         for (const offerId of prices.keys()) {
@@ -136,7 +140,7 @@
       }
       case 'stock': {
         if (!offers.length) throw new Error('缺少 offers');
-        const response = await ozon().ozonPost('/v2/products/stocks', {
+        const response = await post('/v2/products/stocks', {
           stocks: offers.map((offer_id) => ({
             offer_id, stock: Number(input.stock) || 0, warehouse_id: Number(input.warehouseId) || 0,
           })),
@@ -155,9 +159,9 @@
         if (!offers.length) throw new Error('缺少 offers');
         const out = [];
         for (const offer of offers) {
-          const info = await ozon().ozonPost(PRODUCT_INFO_PATH, { offer_id: [offer] }).catch(() => null);
+          const info = await post(PRODUCT_INFO_PATH, { offer_id: [offer] }).catch(() => null);
           const row = asArray(info && (info.items || (info.result && info.result.items)))[0] || {};
-          const attrs = await ozon().ozonPost(PRODUCT_ATTRIBUTES_PATH, {
+          const attrs = await post(PRODUCT_ATTRIBUTES_PATH, {
             filter: { offer_id: [offer], visibility: 'ALL' }, limit: 1,
           }).catch(() => null);
           const attrRow = asArray(attrs && attrs.result)[0] || {};

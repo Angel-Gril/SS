@@ -30,6 +30,9 @@
         <li data-step="4"><span class="jingpu-step-num">4</span>上架完成</li>
       </ol>
       <div class="jingpu-bar-right">
+        <button id="jingpu-queue-btn" class="jingpu-ghost" type="button">
+          后台队列<span id="jingpu-queue-badge" class="jingpu-badge" hidden></span>
+        </button>
         <button id="jingpu-process-btn" class="jingpu-ghost" type="button">查看过程</button>
         <button id="jingpu-settings-btn" class="jingpu-ghost" type="button">
           设置<span id="jingpu-settings-badge" class="jingpu-badge" hidden></span>
@@ -178,6 +181,21 @@
       <button id="jingpu-process-close" class="jingpu-ghost" type="button">关闭</button>
     </div>
     <ol id="jingpu-stages" class="jingpu-stages" aria-label="各阶段状态"></ol>
+  </dialog>
+
+  <dialog id="jingpu-queue-dialog" class="jingpu-modal" aria-labelledby="jingpu-queue-title">
+    <div class="jingpu-modal-head">
+      <div>
+        <h2 id="jingpu-queue-title">Service Worker 后台上架队列</h2>
+        <p id="jingpu-queue-summary" class="jingpu-hint">确认上架后由后台每 30 秒自动查 Ozon 审核、补设价格库存并同步 ERP，关闭 1688 标签页也不中断。</p>
+      </div>
+      <div class="jingpu-head-actions">
+        <button id="jingpu-queue-tick" class="jingpu-ghost" type="button">立即复查</button>
+        <button id="jingpu-queue-clear-done" class="jingpu-ghost" type="button">清理已完成</button>
+        <button id="jingpu-queue-close" class="jingpu-ghost" type="button">关闭</button>
+      </div>
+    </div>
+    <ul id="jingpu-queue-list" class="jingpu-queue-list" aria-label="后台上架队列任务"></ul>
   </dialog>
 
   <dialog id="jingpu-settings-dialog" class="jingpu-modal jingpu-settings-modal" aria-labelledby="jingpu-settings-title">

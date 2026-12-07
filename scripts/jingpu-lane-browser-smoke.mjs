@@ -148,6 +148,16 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   assert.equal(await inFrame('document.querySelectorAll("#jingpu-stages li").length'), 10, '10 个阶段明细（含 6a/6b）');
   await pressInFrame('#jingpu-process-close', 'close process modal');
   await until(() => inFrame('!document.getElementById("jingpu-process-dialog").open'), 'process dialog closed');
+  // Service Worker 后台异步上架队列：点击「后台队列」弹窗能正常读回空队列并关闭，且 SW 已成功加载队列模块
+  await pressInFrame('#jingpu-queue-btn', 'open upload queue modal');
+  await until(() => inFrame('document.getElementById("jingpu-queue-dialog").open'), 'queue dialog open');
+  assert.deepEqual(
+    await inFrame(`chrome.runtime.sendMessage({ type: 'ss-erp:jingpu-upload-queue-read', payload: {} })`),
+    { ok: true, result: { schemaVersion: 1, jobs: [], activeCount: 0, alarmActive: false } },
+    '后台上架队列在 Service Worker 内应已加载并可读',
+  );
+  await pressInFrame('#jingpu-queue-close', 'close upload queue modal');
+  await until(() => inFrame('!document.getElementById("jingpu-queue-dialog").open'), 'queue dialog closed');
   // P4a：转存图片和同步上架结果的消息经消息来源校验到了后台（转存模块已加载），停在设备授权检查：浏览器里没有配对 ERP 设备，
   //   报「设备未配对」，不联网。转存给的是 1×1 的 PNG 数据，不用下载
   const sendFromLane = (type, payload) => inFrame(`chrome.runtime.sendMessage(${JSON.stringify({ type, payload })})`);

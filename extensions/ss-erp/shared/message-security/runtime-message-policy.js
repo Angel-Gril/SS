@@ -337,8 +337,24 @@
     'ss-erp:direct-image-provider-write',
   ]);
 
+  // 2026-12：精铺通道 Service Worker 后台异步上架队列消息。
+  // enqueue 仅允许嵌在 1688 商品页的精铺工作台 iframe；read / tick / action 额外放行顶层 Popup，
+  // read 亦允许顶层设置页查看状态；内容脚本与任意网页一律拒绝。
+  var JINGPU_UPLOAD_QUEUE_TYPES = setOf([
+    'ss-erp:jingpu-upload-enqueue',
+    'ss-erp:jingpu-upload-queue-read',
+    'ss-erp:jingpu-upload-queue-tick',
+    'ss-erp:jingpu-upload-queue-action',
+  ]);
+  var JINGPU_UPLOAD_QUEUE_POPUP_TYPES = setOf([
+    'ss-erp:jingpu-upload-queue-read',
+    'ss-erp:jingpu-upload-queue-tick',
+    'ss-erp:jingpu-upload-queue-action',
+  ]);
+
   var KNOWN_TYPES = union(
     DIRECT_API_TYPES,
+    JINGPU_UPLOAD_QUEUE_TYPES,
     PRECISION_FRAME_TYPES,
     setOf(['ss-erp:product-analysis-readiness', 'ss-erp:product-analysis-analyze', 'ss-erp:product-analysis-read',
       'ss-erp:product-analysis-permission-prepare', 'ss-erp:product-analysis-permission-commit',
@@ -503,6 +519,24 @@
         && sender?.frameId === 0
         && typeof sender?.documentId === 'string' && Boolean(sender.documentId);
       return __trace('direct-api', isLaneFrame || isTopSettingsConfig);
+    }
+    if (JINGPU_UPLOAD_QUEUE_TYPES.has(messageType)) {
+      var isQueueLaneFrame = sender?.id === runtimeId
+        && sender?.url === 'chrome-extension://' + runtimeId + '/lanes/jingpu/workbench.html'
+        && sender?.origin === 'chrome-extension://' + runtimeId && Number.isSafeInteger(sender?.tab?.id)
+        && Number.isSafeInteger(sender?.frameId) && sender.frameId > 0 && typeof sender?.documentId === 'string' && Boolean(sender.documentId);
+      var isQueuePopupTop = JINGPU_UPLOAD_QUEUE_POPUP_TYPES.has(messageType)
+        && sender?.id === runtimeId
+        && sender?.url === 'chrome-extension://' + runtimeId + '/pages/popup.html'
+        && (!sender?.origin || sender.origin === 'chrome-extension://' + runtimeId)
+        && (sender?.frameId === undefined || sender.frameId === 0);
+      var isQueueSettingsRead = messageType === 'ss-erp:jingpu-upload-queue-read'
+        && sender?.id === runtimeId
+        && sender?.url === 'chrome-extension://' + runtimeId + '/pages/settings.html'
+        && sender?.origin === 'chrome-extension://' + runtimeId
+        && sender?.frameId === 0
+        && typeof sender?.documentId === 'string' && Boolean(sender.documentId);
+      return __trace('jingpu-upload-queue', isQueueLaneFrame || isQueuePopupTop || isQueueSettingsRead);
     }
     var kind = senderKind(sender, runtimeId);
     if (messageType.startsWith('ss-erp:source-workbench-preparation-')

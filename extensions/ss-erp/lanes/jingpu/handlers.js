@@ -13,12 +13,12 @@ import { createUploadStage } from './upload.js';
 import { createVisionStage } from './vision.js';
 
 /** requestCapture 见 collect.js；send 见 messages.js；storage 见 run-store.js。 */
-export function createHandlers({ requestCapture, send, storage }) {
+export function createHandlers({ requestCapture, send, storage, fastHandoff = false }) {
   return Object.freeze({
     collect: createCollectStage({ requestCapture }), sku: createSkuStage(), category: createCategoryStage({ send, storage }),
     vision: createVisionStage({ send, storage }), copy: createCopyStage({ send, storage }),
     images: createImagesStage({ send, storage, concurrency: PRODUCTION_CONCURRENCY }),
     translate: createTranslateStage({ send, storage }), review: createReviewStage({ send, storage }),
-    upload: createUploadStage({ send, storage }), sync: createSyncStage({ send, storage }),
+    upload: createUploadStage({ send, storage, fastHandoff }), sync: createSyncStage({ send, storage }),
   });
 }

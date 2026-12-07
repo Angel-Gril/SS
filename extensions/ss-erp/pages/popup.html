@@ -341,6 +341,66 @@
       line-height: 14px;
     }
 
+    .queue-section[hidden] { display: none; }
+    .queue-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .queue-head-title {
+      font-size: 12px;
+      font-weight: 750;
+      color: var(--text);
+    }
+    .queue-head-ops { display: flex; gap: 5px; }
+    .queue-list {
+      display: grid;
+      gap: 6px;
+      list-style: none;
+      max-height: 148px;
+      overflow-y: auto;
+    }
+    .queue-item {
+      padding: 6px 8px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--surface-2);
+      font-size: 11px;
+    }
+    .queue-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .queue-item-top strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 650;
+    }
+    .queue-tag {
+      flex-shrink: 0;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 650;
+      background: var(--brand-soft);
+      color: var(--brand-dark);
+    }
+    .queue-tag.is-done { background: rgba(17, 138, 87, 0.14); color: var(--green); }
+    .queue-tag.is-paused { background: rgba(183, 121, 31, 0.14); color: var(--orange); }
+    .queue-tag.is-failed { background: rgba(201, 61, 75, 0.14); color: var(--red); }
+    .queue-item-msg {
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 10px;
+      line-height: 14px;
+      word-break: break-word;
+    }
+
     .footer {
       display: flex;
       align-items: center;
@@ -399,6 +459,17 @@
         <span class="status-label">Ozon / Lotmi 卖家后台</span>
         <span class="status-value">检测中...</span>
       </div>
+    </section>
+
+    <section class="section queue-section" id="uploadQueueSection" hidden>
+      <div class="queue-head">
+        <span class="queue-head-title" id="uploadQueueTitle">后台上架队列</span>
+        <div class="queue-head-ops">
+          <button class="btn btn-primary" id="uploadQueueTickBtn" type="button">立即复查</button>
+          <button class="btn" id="uploadQueueClearBtn" type="button">清已完成</button>
+        </div>
+      </div>
+      <ul class="queue-list" id="uploadQueueList"></ul>
     </section>
 
     <section class="section">

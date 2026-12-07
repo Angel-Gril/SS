@@ -347,7 +347,7 @@ const LOCAL_STEPS = [
   {
     name: 'extension jingpu lane boundary and P6 cleanup contracts',
     command: 'node',
-    args: ['--test', 'scripts/jingpu-lane-boundary.test.mjs', 'scripts/jingpu-lane-p6a.test.mjs', 'scripts/jingpu-lane-p6b.test.mjs'],
+    args: ['--test', 'scripts/jingpu-lane-boundary.test.mjs', 'scripts/jingpu-lane-p6a.test.mjs', 'scripts/jingpu-lane-p6b.test.mjs', 'scripts/jingpu-lane-upload-queue.test.mjs'],
   },
   {
     name: 'extension donor workbench package verifier contract',

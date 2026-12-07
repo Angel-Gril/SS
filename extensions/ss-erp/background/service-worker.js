@@ -3777,11 +3777,42 @@ try {
 } catch (error) {
   console.warn('[SS ERP] direct image host load failed', error);
 }
+// 2026-12：精铺上架 Service Worker 后台异步上架队列（经 chrome.alarms 每 30 秒推进审核、价格、库存、台账与 ERP 同步）。
+try {
+  importScripts('../lanes/jingpu/upload-queue-worker.js');
+} catch (error) {
+  console.warn('[SS ERP] jingpu upload queue worker load failed', error);
+}
+
+let jingpuUploadQueueWorkerInstance = null;
+function getJingpuUploadQueueWorker() {
+  if (jingpuUploadQueueWorkerInstance) return jingpuUploadQueueWorkerInstance;
+  const api = globalThis.SS_ERP_JINGPU_UPLOAD_QUEUE;
+  if (!api || typeof api.createUploadQueueWorker !== 'function') return null;
+  jingpuUploadQueueWorkerInstance = api.createUploadQueueWorker({
+    chrome,
+    navigator,
+    runPublishStep: (stepPayload, options) => {
+      const steps = globalThis.SSERP_DIRECT_PUBLISH_STEPS;
+      if (!steps || typeof steps.run !== 'function') return Promise.reject(new Error('上架单步执行器未加载'));
+      return steps.run(stepPayload, options);
+    },
+    syncDirectListing: (syncPayload) => postDirectDeviceData('/api/extension-device/direct-listings', syncPayload, {
+      phase: '同步', label: '上架结果同步', errorPrefix: 'device_direct_listing',
+    }).then((result) => {
+      if (!result.ok) throw new Error(result.error || 'ERP 同步失败');
+      return result.data;
+    }),
+  });
+  return jingpuUploadQueueWorkerInstance;
+}
 
 chrome.runtime.onInstalled.addListener(() => {
   console.log('[ozon-calc] installed');
   if (self.SS_ERP_RUNTIME) self.SS_ERP_RUNTIME.syncRuntimeMode();
   ensureOzonAutoSyncAlarm();
+  const qWorker = getJingpuUploadQueueWorker();
+  if (qWorker) qWorker.reconcileAlarm().catch(() => {});
   injectErpBridgeIntoOpenTabs().catch(() => {});
   if (!isLogisticsDistributionFeatureEnabled()) {
     disableLogisticsDistributionAlarms();
@@ -3792,6 +3823,10 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 
 ensureOzonAutoSyncAlarm();
+{
+  const qWorker = getJingpuUploadQueueWorker();
+  if (qWorker) qWorker.reconcileAlarm().catch(() => {});
+}
 if (!isLogisticsDistributionFeatureEnabled()) {
   disableLogisticsDistributionAlarms();
 }
@@ -4991,6 +5026,15 @@ if (chrome.alarms && chrome.alarms.onAlarm) {
       });
       return;
     }
+    if (alarm.name === 'ss-erp-jingpu-upload-queue') {
+      const qWorker = getJingpuUploadQueueWorker();
+      if (qWorker) {
+        qWorker.tick({ reason: 'alarm' }).catch((error) => {
+          console.warn('[SS ERP] jingpu upload queue alarm tick failed:', error);
+        });
+      }
+      return;
+    }
     if (alarm.name !== SS_ERP_OZON_AUTO_SYNC_ALARM_NAME) return;
     enqueueOzonAutoSyncMaintenance({ reason: 'alarm' }).catch((error) => {
       console.warn('[SS ERP] Ozon auto sync alarm failed:', error);
@@ -5895,6 +5939,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'ss-erp:direct-publish-build':
         if (!publishClient) return reply(Promise.reject(new Error('上架客户端未加载')));
         return reply(Promise.resolve(publishClient.buildItem(payload.item)));
+      default:
+        return false;
+    }
+  }
+  if (typeof message.type === 'string' && message.type.startsWith('ss-erp:jingpu-upload-')) {
+    const qWorker = getJingpuUploadQueueWorker();
+    const payload = message.payload && typeof message.payload === 'object' ? message.payload : {};
+    const replyQueue = (promise) => {
+      Promise.resolve(promise).then(
+        (result) => { try { sendResponse({ ok: true, result }); } catch (_e) {} },
+        (error) => { try { sendResponse({ ok: false, error: String((error && error.message) || error).slice(0, 400) }); } catch (_e) {} },
+      );
+      return true;
+    };
+    if (!qWorker) return replyQueue(Promise.reject(new Error('后台上架队列未加载')));
+    switch (message.type) {
+      case 'ss-erp:jingpu-upload-enqueue':
+        return replyQueue(qWorker.enqueue(payload));
+      case 'ss-erp:jingpu-upload-queue-read':
+        return replyQueue(qWorker.read());
+      case 'ss-erp:jingpu-upload-queue-tick':
+        return replyQueue(qWorker.tick({ reason: typeof payload.reason === 'string' ? payload.reason : 'manual' }));
+      case 'ss-erp:jingpu-upload-queue-action':
+        return replyQueue(qWorker.action(payload));
       default:
         return false;
     }

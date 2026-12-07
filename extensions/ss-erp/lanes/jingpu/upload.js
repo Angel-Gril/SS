@@ -63,15 +63,21 @@ export function canAutoContinueUpload(record) {
 }
 
 /** Ozon 审核排队时的精简一句话状态（不再把每条货号重复刷两屏）。 */
-export function moderationWaitSummary(record) {
+export function moderationWaitSummary(record, queued = false) {
   const offers = Object.values(record?.stages?.upload?.progress?.offers || {});
-  if (!offers.length) return '正在等待 Ozon 审核，后台将自动复查并补设库存。';
+  if (!offers.length) {
+    return queued
+      ? '已移交后台上架队列，可直接切换或关闭当前标签页，后台每 30 秒自动复查并补设价格库存。'
+      : '正在等待 Ozon 审核，后台将自动复查并补设库存。';
+  }
   const done = offers.filter((one) => one?.state === 'done').length;
   const waiting = offers.length - done;
-  return `已完成 ${done}/${offers.length} 个货号，其余 ${waiting} 个正等待 Ozon 审核（每 30 秒自动复查并补设库存）。`;
+  return queued
+    ? `已完成 ${done}/${offers.length} 个货号，其余 ${waiting} 个已移交后台队列（每 30 秒自动查审核、补设价格库存并同步 ERP，现可直接切换或关闭标签页）。`
+    : `已完成 ${done}/${offers.length} 个货号，其余 ${waiting} 个正等待 Ozon 审核（每 30 秒自动复查并补设库存）。`;
 }
 
-export function createUploadStage({ send, storage }) {
+export function createUploadStage({ send, storage, fastHandoff = false }) {
   if (typeof send !== 'function' || !storage) throw new TypeError('createUploadStage 需要 send 和 storage');
   const ledger = createLedger({ storage });
   const step = (action, payload) => send('ss-erp:direct-publish-step', { action, ...payload });
@@ -164,6 +170,7 @@ export function createUploadStage({ send, storage }) {
     run: async (ctx) => {
       const plan = ctx.outputs.review;
       if (!plan?.cards?.length) throw new Error('还没有审核通过的上架条目');
+      const isFirstSubmit = !ctx.progress;
       const progress = structuredClone(ctx.progress || initialProgress(plan));
       const { offers } = progress;
       const save = () => ctx.save(progress);
@@ -176,9 +183,20 @@ export function createUploadStage({ send, storage }) {
         await save();
       }
       let limited = '';
-      for (const card of plan.cards) {
-        if (!limited) limited = await importCard(card, offers, save);
-        await settleCard(card, offers, save);
+      if (fastHandoff && isFirstSubmit) {
+        for (const card of plan.cards) {
+          if (!limited) limited = await importCard(card, offers, save);
+        }
+        const entries = Object.entries(offers);
+        if (!limited && entries.every(([, entry]) => entry.state === 'polling')) {
+          throw new Error(`已提交到 Ozon，已移交后台队列：${summary(progress, '')}`);
+        }
+        for (const card of plan.cards) await settleCard(card, offers, save);
+      } else {
+        for (const card of plan.cards) {
+          if (!limited) limited = await importCard(card, offers, save);
+          await settleCard(card, offers, save);
+        }
       }
       await setStock(plan, offers, save);
       await finish(ctx, plan, offers, save);

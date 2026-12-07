@@ -19,7 +19,11 @@ import { createRunStore, runKey } from './run-store.js';
 import { createSettingsView } from './settings-view.js';
 import { priceOf } from './sku.js';
 import { STAGES, STAGE_STATUS } from './stages.js';
+import { activeStoreOf, readStoreState } from './stores.js';
 import { canAutoContinueUpload, moderationWaitSummary } from './upload.js';
+import {
+  QUEUE_MESSAGES, UPLOAD_QUEUE_KEY, createUploadQueueView, findQueueJob, isJobActive,
+} from './upload-queue.js';
 import { createWorkflow } from './workflow.js';
 
 const PARENT_ORIGIN = 'https://detail.1688.com';
@@ -49,6 +53,11 @@ const ui = {
   done: $('jingpu-done'), doneSummary: $('jingpu-done-summary'), doneList: $('jingpu-done-list'),
   processBtn: $('jingpu-process-btn'), processDialog: $('jingpu-process-dialog'), processClose: $('jingpu-process-close'),
   settingsBtn: $('jingpu-settings-btn'), settingsDialog: $('jingpu-settings-dialog'), settingsClose: $('jingpu-settings-close'),
+  queue: {
+    btn: $('jingpu-queue-btn'), badge: $('jingpu-queue-badge'), dialog: $('jingpu-queue-dialog'),
+    summary: $('jingpu-queue-summary'), tickNow: $('jingpu-queue-tick'), clearDone: $('jingpu-queue-clear-done'),
+    close: $('jingpu-queue-close'), list: $('jingpu-queue-list'),
+  },
   category: {
     section: $('jingpu-category'), empty: $('jingpu-category-empty'), candidates: $('jingpu-category-candidates'),
     form: $('jingpu-category-search'), query: $('jingpu-category-query'), found: $('jingpu-category-found'),
@@ -97,7 +106,9 @@ function describeResult(result, record = null) {
     case 'waiting': return result.error ? `停在「${titleOf(result.stageId)}」：${result.error.message}` : `「${titleOf(result.stageId)}」等你确认。`;
     case 'paused': return '已暂停。';
     case 'failed':
-      if (result.stageId === 'upload' && canAutoContinueUpload(record)) return '已提交 Ozon，后台正自动复查审核…';
+      if (result.stageId === 'upload' && canAutoContinueUpload(record)) {
+        return '已提交 Ozon 并移交后台队列，现在可以直接切到下一个 1688 商品或关闭本页。';
+      }
       return `「${titleOf(result.stageId)}」失败：${String(result.error?.message || '').slice(0, 120)}`;
     case 'abandoned': return '这次运行已被放弃，结果没有写入。';
     case 'locked': return '这个商品正在另一处运行，等它停下或放弃它后再开始。';
@@ -211,10 +222,10 @@ function renderProgressCard(record) {
   const failed = entry.status === STAGE_STATUS.FAILED && !waitingOzon;
   ui.progress.classList.toggle('is-waiting-ozon', waitingOzon);
   ui.progressTitle.textContent = waitingOzon
-    ? 'Ozon 正在审核新商品'
+    ? (currentProductQueued ? '已移交后台队列 · Ozon 审核中' : 'Ozon 正在审核新商品')
     : failed ? `「${activeStage.title}」暂停（可点继续）` : `正在执行：${activeStage.title}`;
   ui.progressDetail.textContent = waitingOzon
-    ? moderationWaitSummary(record)
+    ? moderationWaitSummary(record, currentProductQueued)
     : failed
       ? String(entry.error?.message || '请检查后点右下角「继续」续跑').slice(0, 140)
       : '已完成的图片和进度会自动保存在本机，中断可断点续跑。';
@@ -321,8 +332,7 @@ function bindSkuTable() {
 
 let currentImageMode = IMAGE_MODES.AI_SUITE;
 let currentSharedCount = DEFAULT_SHARED_COUNT;
-let autoPollActive = false;
-let autoPollPausedByUser = false;
+let currentProductQueued = false;
 let autoPublishEnabled = false;
 let autoSubmittedReviewAttempt = 0;
 
@@ -337,8 +347,8 @@ function render(record) {
   ui.start.textContent = locked ? '运行中…' : started ? '继续' : '开始';
   ui.abandon.hidden = !locked;
   const pollable = canAutoContinueUpload(record);
-  ui.autoPoll.hidden = !pollable && !autoPollActive;
-  ui.autoPoll.textContent = autoPollActive ? '停止自动查审核' : '每 30 秒自动查 Ozon 审核';
+  ui.autoPoll.hidden = !pollable && !currentProductQueued;
+  ui.autoPoll.textContent = currentProductQueued ? '立即复查后台队列' : '移交后台自动复查';
   renderSku(record, syncSkuDrafts(record));
   renderProgressCard(record);
   renderDoneCard(record);
@@ -403,9 +413,10 @@ async function main() {
   }).load().catch((error) => setNotice(errorText(error)));
 
   const handlers = createHandlers({
-    requestCapture: async () => (await askPage(CAPTURE_MESSAGE)).capture, send, storage: localArea,
+    requestCapture: async () => (await askPage(CAPTURE_MESSAGE)).capture, send, storage: localArea, fastHandoff: true,
   });
   const workflow = createWorkflow({ store, handlers });
+  const queueView = createUploadQueueView({ ui: ui.queue, send, report: setNotice });
   const categoryView = createCategoryView({
     ui: ui.category,
     search: handlers.category.search,
@@ -418,23 +429,36 @@ async function main() {
     confirm: (value) => act(() => workflow.start({ ...product, confirm: { stageId: 'review', value } })),
     report: setNotice,
   });
-  const alarmName = `jingpu-upload-poll:${PLATFORM}:${productId}`;
-  const startAutoPoll = async () => {
-    if (autoPollActive || !chrome.alarms?.create) return;
-    autoPollActive = true;
-    await chrome.alarms.create(alarmName, { periodInMinutes: 0.5 });
-  };
-  const stopAutoPoll = async () => {
-    autoPollActive = false;
-    try { await chrome.alarms?.clear(alarmName); } catch { /* ignore */ }
-  };
-  const refresh = async () => {
-    const record = await store.read(PLATFORM, productId);
-    const pollable = canAutoContinueUpload(record);
-    if (autoPollActive && !record?.lock && !pollable) await stopAutoPoll();
-    else if (pollable && !autoPollActive && !autoPollPausedByUser && chrome.alarms?.create) {
-      await startAutoPoll();
+
+  const enqueueCurrentProduct = async (record) => {
+    const storeState = await readStoreState(localArea);
+    let active = activeStoreOf(storeState);
+    if (!active) {
+      const creds = await send('ss-erp:direct-ozon-credentials-read', {}).catch(() => null);
+      if (creds?.clientId) active = { clientId: creds.clientId, erpShopId: '', label: creds.label || '' };
     }
+    if (!active?.clientId) throw new Error('未识别当前 Ozon 店铺，无法移交后台队列');
+    const title = record?.stages?.review?.output?.cards?.[0]?.items?.[0]?.name
+      || record?.stages?.collect?.output?.product?.global_data?.product_name
+      || `1688 #${productId}`;
+    const snapshot = await send(QUEUE_MESSAGES.ENQUEUE, {
+      platform: PLATFORM,
+      productId,
+      title,
+      clientId: active.clientId,
+      erpShopId: active.erpShopId || '',
+      storeLabel: active.label || '',
+    });
+    queueView.render(snapshot);
+    currentProductQueued = isJobActive(findQueueJob(snapshot, PLATFORM, productId));
+  };
+
+  const refresh = async () => {
+    const [record, snapshot] = await Promise.all([
+      store.read(PLATFORM, productId),
+      queueView.refresh(),
+    ]);
+    currentProductQueued = isJobActive(findQueueJob(snapshot, PLATFORM, productId));
     render(record);
     categoryView.render(record);
     reviewView.render(record);
@@ -450,6 +474,15 @@ async function main() {
     try {
       const result = await task();
       const latest = await store.read(PLATFORM, productId).catch(() => null);
+      if (result?.state === 'failed' && result.stageId === 'upload' && canAutoContinueUpload(latest)) {
+        try {
+          await enqueueCurrentProduct(latest);
+        } catch (queueError) {
+          setNotice(`已提交到 Ozon，但移交后台队列失败：${errorText(queueError)}`);
+          await refresh();
+          return;
+        }
+      }
       if (result) setNotice(describeResult(result, latest));
     } catch (error) {
       setNotice(errorText(error));
@@ -457,38 +490,41 @@ async function main() {
     await refresh();
   };
 
-  chrome.alarms?.onAlarm.addListener((alarm) => {
-    if (alarm?.name !== alarmName || !autoPollActive) return;
-    act(() => workflow.start(product));
-  });
   ui.autoPoll.addEventListener('click', async () => {
-    if (autoPollActive) {
-      autoPollPausedByUser = true;
-      await stopAutoPoll();
-      setNotice('已暂停自动查 Ozon 审核，可随时手动点「继续」。');
+    const record = await store.read(PLATFORM, productId).catch(() => null);
+    if (!currentProductQueued && canAutoContinueUpload(record)) {
+      try {
+        await enqueueCurrentProduct(record);
+        setNotice('已移交后台队列，每 30 秒自动查 Ozon 审核并补设价格库存。');
+      } catch (error) {
+        setNotice(errorText(error));
+      }
       await refresh();
       return;
     }
-    if (!chrome.alarms?.create) {
-      setNotice('当前环境不支持后台定时复查，请手动点「继续」。');
-      return;
+    ui.autoPoll.disabled = true;
+    try {
+      const snapshot = await send(QUEUE_MESSAGES.TICK, { reason: 'manual' });
+      queueView.render(snapshot);
+      setNotice('已完成一轮后台审核复查。');
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      ui.autoPoll.disabled = false;
+      await refresh();
     }
-    autoPollPausedByUser = false;
-    await startAutoPoll();
-    setNotice('已开启每 30 秒自动查一次 Ozon 审核。');
-    await refresh();
   });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes[runKey(PLATFORM, productId)]) refresh().catch((error) => setNotice(errorText(error)));
+    if (area === 'local' && (changes[runKey(PLATFORM, productId)] || changes[UPLOAD_QUEUE_KEY])) {
+      refresh().catch((error) => setNotice(errorText(error)));
+    }
   });
   bindSkuTable();
   ui.start.addEventListener('click', () => {
-    autoPollPausedByUser = false;
     setNotice('');
     act(() => workflow.start(product));
   });
   ui.abandon.addEventListener('click', () => act(async () => {
-    await stopAutoPoll();
     const record = await store.read(PLATFORM, productId);
     if (!record?.lock) return null;
     if (await workflow.abandon({ ...product, runId: record.lock.runId })) setNotice('已放弃本次运行，可以重新开始。');
