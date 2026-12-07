@@ -570,7 +570,14 @@ function validateRestrictedPilotPolicy(value: unknown, rollout: unknown, region:
   if (binding.policySha256 !== sha256(policyBytes)) {
     fail('REL-04 restricted pilot policy digest is invalid');
   }
-  return { ownerUserIds, shopIds, deviceSessionIds, allowedOperations };
+  return {
+    ownerUserIds,
+    shopIds,
+    deviceSessionIds,
+    allowedOperations,
+    sourcePolicyRevision: policy.sourcePolicyRevision,
+    listingStage,
+  };
 }
 
 function validateCanary(
@@ -678,8 +685,9 @@ function validateCanary(
     }
   }
 
+  let validatedPilotPolicy: ReturnType<typeof validateRestrictedPilotPolicy> | null = null;
   if (restrictedPilot) {
-    validateRestrictedPilotPolicy(
+    validatedPilotPolicy = validateRestrictedPilotPolicy(
       rel04Evidence(checks, REL04_PILOT_CHECK_IDS[1]),
       bindings.rollout,
       approval.region,
@@ -799,11 +807,18 @@ function validateCanary(
       ],
       'REL-04 regression reconciliation evidence',
     );
+    const allowComV2EnabledCapability = approval.region === 'COM'
+      && restrictedPilot
+      && validatedPilotPolicy?.listingStage === 'v2_only'
+      && reconciliationEvidence.capabilityEnabled === true
+      && reconciliationEvidence.capabilityReason === 'pilot_match'
+      && reconciliationEvidence.capabilityRevision === validatedPilotPolicy.sourcePolicyRevision
+      && reconciliationEvidence.capabilityLegacyAllowed === false;
     if (reconciliationEvidence.mode !== reconciliation.mode
       || reconciliationEvidence.liveAttemptRead !== false
       || reconciliationEvidence.regressionEvidenceSha256
         !== reconciliation.regressionEvidenceSha256
-      || reconciliationEvidence.capabilityEnabled !== false
+      || (reconciliationEvidence.capabilityEnabled !== false && !allowComV2EnabledCapability)
       || typeof reconciliationEvidence.capabilityReason !== 'string'
       || reconciliationEvidence.capabilityReason.length < 1
       || reconciliationEvidence.capabilityReason.length > 200

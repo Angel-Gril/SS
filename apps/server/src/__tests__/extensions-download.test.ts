@@ -865,6 +865,57 @@ describe('extensionDownloadRoutes', () => {
     })).resolves.toMatchObject({ approvalSha256: published.approvalSha256 });
   });
 
+  it('allows capabilityEnabled=true only for COM v2_only six-operation contract with exact pilot_match revision and legacyAllowed=false', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const value = await fixture();
+    const published = await publishedFixture({
+      ...value,
+      canaryVersion: 3,
+      pilotOperations: approvedComPilotOperations,
+      mutateDarkCanary(canary) {
+        const policy = (canary.checks as any[]).find(check => check.id === 'restricted-pilot-policy').evidence;
+        policy.listingStage = 'v2_only';
+        (canary.bindings as any).rollout.policySha256 = sha256(Buffer.from(canonical(policy)));
+        const recon = (canary.checks as any[]).find(check => check.id === 'publish-reconciliation-read').evidence;
+        recon.capabilityEnabled = true;
+        recon.capabilityReason = 'pilot_match';
+        recon.capabilityRevision = policy.sourcePolicyRevision;
+        recon.capabilityLegacyAllowed = false;
+      },
+    });
+    await expect(loadPublishedExtensionRelease({
+      publicationRoot: published.publicationRoot,
+      keyringPath: published.keyringPath,
+      expectedDistributionOrigin: 'https://api.example.com',
+      expectedRegion: 'COM',
+      trustedOwnerUid: null,
+    })).resolves.toMatchObject({ approvalSha256: published.approvalSha256 });
+
+    // Rejects capabilityEnabled=true if legacyAllowed=true or wrong revision
+    const badLegacy = await publishedFixture({
+      ...value,
+      canaryVersion: 3,
+      pilotOperations: approvedComPilotOperations,
+      mutateDarkCanary(canary) {
+        const policy = (canary.checks as any[]).find(check => check.id === 'restricted-pilot-policy').evidence;
+        policy.listingStage = 'v2_only';
+        (canary.bindings as any).rollout.policySha256 = sha256(Buffer.from(canonical(policy)));
+        const recon = (canary.checks as any[]).find(check => check.id === 'publish-reconciliation-read').evidence;
+        recon.capabilityEnabled = true;
+        recon.capabilityReason = 'pilot_match';
+        recon.capabilityRevision = policy.sourcePolicyRevision;
+        recon.capabilityLegacyAllowed = true;
+      },
+    });
+    await expect(loadPublishedExtensionRelease({
+      publicationRoot: badLegacy.publicationRoot,
+      keyringPath: badLegacy.keyringPath,
+      expectedDistributionOrigin: 'https://api.example.com',
+      expectedRegion: 'COM',
+      trustedOwnerUid: null,
+    })).rejects.toThrow(/reconciliation/u);
+  });
+
   it.each([
     ['forbidden listing:publish scope', (policy: any) => { policy.deviceScopes['device-session-01'] = ['capture:write', 'listing:publish']; }],
     ['forbidden byok:media:ingest scope', (policy: any) => { policy.deviceScopes['device-session-01'] = ['byok:media:ingest', 'capture:write']; }],

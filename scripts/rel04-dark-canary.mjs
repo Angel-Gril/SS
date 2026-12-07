@@ -935,8 +935,15 @@ export async function runRel04DarkCanary(input, dependencies = {}) {
       { token: ownerToken, search: `?shopId=${encodeURIComponent(shopId)}` },
     );
     const capabilityData = exactObject(capability.body?.data, 'PUBLISH_CAPABILITY');
+    const allowComV2EnabledCapability = rolloutExpectation === 'hosted-pilot'
+      && releaseBinding.candidate.region === 'COM'
+      && hostedPilotExpectation?.listingStage === 'v2_only'
+      && expectedPublishCapability.reason === 'pilot_match'
+      && expectedPublishCapability.revision === hostedPilotExpectation.sourcePolicyRevision
+      && expectedPublishCapability.legacyAllowed === false;
+    const expectedCapabilityEnabled = allowComV2EnabledCapability;
     if (capability.body?.code !== 1
-      || capabilityData.enabled !== false
+      || capabilityData.enabled !== expectedCapabilityEnabled
       || capabilityData.reason !== expectedPublishCapability.reason
       || capabilityData.revision !== expectedPublishCapability.revision
       || capabilityData.legacyAllowed !== expectedPublishCapability.legacyAllowed) {
@@ -992,7 +999,7 @@ export async function runRel04DarkCanary(input, dependencies = {}) {
       mode: publishReconciliation.mode,
       liveAttemptRead: false,
       regressionEvidenceSha256: publishReconciliation.regressionSha256,
-      capabilityEnabled: false,
+      capabilityEnabled: capabilityData.enabled,
       capabilityReason: capabilityData.reason,
       capabilityRevision: capabilityData.revision,
       capabilityLegacyAllowed: capabilityData.legacyAllowed,

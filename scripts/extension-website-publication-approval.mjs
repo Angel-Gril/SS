@@ -344,6 +344,11 @@ function validateRestrictedPilotEvidence(value, rollout, candidateRegion) {
   if (binding.policySha256 !== sha256(Buffer.from(`${JSON.stringify(policy, null, 2)}\n`, 'utf8'))) {
     fail('REL-04 restricted pilot policy digest is invalid');
   }
+  return {
+    region: candidateRegion,
+    listingStage: explicitListingStage ? policy.listingStage : null,
+    sourcePolicyRevision: policy.sourcePolicyRevision,
+  };
 }
 
 function validateReconciliationBinding(value) {
@@ -373,7 +378,7 @@ function validateReconciliationBinding(value) {
   return binding;
 }
 
-function validateReconciliationEvidence(value, binding, observedAt) {
+function validateReconciliationEvidence(value, binding, observedAt, pilotContext = null) {
   if (binding.mode === 'LIVE_ATTEMPT') {
     const evidence = exactKeys(value, [
       'attemptIdHash', 'completedAt', 'lastReconciledAt', 'mode', 'notBefore',
@@ -409,10 +414,16 @@ function validateReconciliationEvidence(value, binding, observedAt) {
     'capabilityRevision', 'liveAttemptRead', 'mode', 'ozonMutationRequestSentByCanary',
     'regressionEvidenceSha256',
   ], 'REL-04 regression reconciliation evidence');
+  const allowComV2EnabledCapability = pilotContext?.region === 'COM'
+    && pilotContext?.listingStage === 'v2_only'
+    && evidence.capabilityEnabled === true
+    && evidence.capabilityReason === 'pilot_match'
+    && evidence.capabilityRevision === pilotContext.sourcePolicyRevision
+    && evidence.capabilityLegacyAllowed === false;
   if (evidence.mode !== binding.mode
     || evidence.liveAttemptRead !== false
     || evidence.regressionEvidenceSha256 !== binding.regressionEvidenceSha256
-    || evidence.capabilityEnabled !== false
+    || (evidence.capabilityEnabled !== false && !allowComV2EnabledCapability)
     || typeof evidence.capabilityReason !== 'string'
     || evidence.capabilityReason.length < 1
     || evidence.capabilityReason.length > 200
@@ -532,8 +543,9 @@ export function validateRel04DarkCanarySummary(summary, input) {
     fail('REL-04 deployment isolation evidence is invalid');
   }
   validateExistingPublication(deployment.existingPublication);
+  let pilotContext = null;
   if (restrictedPilot) {
-    validateRestrictedPilotEvidence(evidence['restricted-pilot-policy'], bindings.rollout, bindings.release?.candidate?.region);
+    pilotContext = validateRestrictedPilotEvidence(evidence['restricted-pilot-policy'], bindings.rollout, bindings.release?.candidate?.region);
     const hosted = exactKeys(evidence['hosted-route-readiness'], [
       'providerDispatchMethodUsed', 'ready', 'reasonCode', 'routeReachable',
       'suiteEnabled', 'webMediaEnabled', 'workflowEnabled',
@@ -559,7 +571,7 @@ export function validateRel04DarkCanarySummary(summary, input) {
   if (noShopDarkCanary) {
     validateNoShopDarkReconciliationEvidence(evidence['publish-reconciliation-read'], reconciliation);
   } else {
-    validateReconciliationEvidence(evidence['publish-reconciliation-read'], reconciliation, observedAt);
+    validateReconciliationEvidence(evidence['publish-reconciliation-read'], reconciliation, observedAt, pilotContext);
   }
 
   if (!noShopDarkCanary) {
