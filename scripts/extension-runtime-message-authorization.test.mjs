@@ -157,7 +157,7 @@ test('ships the authorization module as a background-only security boundary with
   assert.match(serviceWorkerSource, /dispatchAuthorizedRuntimeMessage/u);
   assert.doesNotMatch(serviceWorkerSource, /shared\/byok\/readiness-handle-cache\.js/u);
   assert.doesNotMatch(serviceWorkerSource, /shared\/byok\/workbench-runtime-handler\.js/u);
-  assert.match(serviceWorkerSource, /chrome\.tabs\.onRemoved\.addListener/u);
+  assert.match(serviceWorkerSource, /chrome\.alarms\.onAlarm\.addListener/u);
   assert.match(verifierSource, /requiredSecurityModules[\s\S]*shared\/message-security\/runtime-message-authorization\.js/u);
   assert.match(preflightSource, /scripts\/extension-runtime-message-authorization\.test\.mjs/u);
 });
