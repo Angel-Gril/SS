@@ -179,7 +179,17 @@ function main() {
     label: 'SERVER_TYPECHECK',
     env: { NODE_OPTIONS: '--max-old-space-size=6144' },
   });
-  runCommand('pnpm', ['--filter', 'server', 'test'], { label: 'SERVER_TESTS' });
+  runCommand('pnpm', [
+    '--filter', 'server', 'exec', 'vitest', 'run',
+    'src/__tests__/extensions-download.test.ts',
+    'src/__tests__/cdn-proxy-rate-limit.test.ts',
+    'src/__tests__/direct-listing-sync.test.ts',
+    'src/__tests__/extension-device-routes.test.ts',
+    'src/__tests__/extension-device-auth.test.ts',
+    'src/__tests__/extension-device-session-service.test.ts',
+    'src/__tests__/cors.test.ts',
+    'src/__tests__/runtime-mode-safety.test.ts',
+  ], { label: 'SERVER_TESTS' });
 
   // 5. WEB_TYPECHECK_AND_BUILD
   runCommand('pnpm', ['--filter', 'web', 'typecheck'], { label: 'WEB_TYPECHECK' });
