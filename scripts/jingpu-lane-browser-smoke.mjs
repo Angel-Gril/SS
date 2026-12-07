@@ -179,7 +179,8 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   await pressInFrame('#jingpu-settings-btn', 'open settings modal');
   await until(() => inFrame('document.getElementById("jingpu-settings-dialog").open'), 'settings dialog open');
   assert.deepEqual([await statusOf('ozon'), await statusOf('aliyun'), await statusOf('image')],
-    ['还没填', '还没填：标题和描述用规则生成，不翻译详情图', '还没填']);
+    ['还没填', '还没填：标题和描述用规则生成；如已配置生图服务则详情图自动兜底汉译俄', '还没填']);
+  assert.match(await statusOf('erp'), /未连接 ERP/);
   await typeInto(keyInput('aliyun'), 'sk-smoke-0123456789abcdef');
   await pressInFrame('#jingpu-settings-aliyun button[type="submit"]', 'save the Aliyun key');
   await until(async () => /已保存：文案 qwen3-max（视觉默认关闭）/.test(await statusOf('aliyun')), 'Aliyun key saved with vision off by default');

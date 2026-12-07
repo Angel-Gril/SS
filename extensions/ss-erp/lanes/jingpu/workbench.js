@@ -73,7 +73,8 @@ const ui = {
     confirm: $('jingpu-review-confirm'),
   },
   settings: {
-    section: $('jingpu-settings'), ozon: $('jingpu-settings-ozon'), aliyun: $('jingpu-settings-aliyun'),
+    section: $('jingpu-settings'), erp: $('jingpu-settings-erp'), erpLink: $('jingpu-erp-connect-link'),
+    erpRefresh: $('jingpu-erp-refresh'), ozon: $('jingpu-settings-ozon'), aliyun: $('jingpu-settings-aliyun'),
     image: $('jingpu-settings-image'), pricing: $('jingpu-settings-pricing'), badge: $('jingpu-settings-badge'),
     storePicker: $('jingpu-store-picker'), storeList: $('jingpu-store-list'),
   },
@@ -371,9 +372,13 @@ function render(record) {
 }
 
 async function main() {
+  let settingsView = null;
   ui.processBtn.addEventListener('click', () => ui.processDialog.showModal());
   ui.processClose.addEventListener('click', () => ui.processDialog.close());
-  ui.settingsBtn.addEventListener('click', () => ui.settingsDialog.showModal());
+  ui.settingsBtn.addEventListener('click', () => {
+    settingsView?.refreshErp?.();
+    ui.settingsDialog.showModal();
+  });
   ui.settingsClose.addEventListener('click', () => ui.settingsDialog.close());
 
   const embedded = window.parent !== window && location.ancestorOrigins?.[0] === PARENT_ORIGIN;
@@ -420,13 +425,14 @@ async function main() {
 
   const store = createStore();
   const { send } = createMessenger({ sendMessage: (message) => chrome.runtime.sendMessage(message) });
-  createSettingsView({
+  settingsView = createSettingsView({
     ui: ui.settings,
     send,
     storage: localArea,
     onStoreChange: (active) => setNotice(`已切换到店铺：${active.label}（${active.clientId}）`),
-    onOpenSettings: () => ui.settingsDialog.showModal(),
-  }).load().catch((error) => setNotice(errorText(error)));
+    onOpenSettings: () => { settingsView?.refreshErp?.(); ui.settingsDialog.showModal(); },
+  });
+  settingsView.load().catch((error) => setNotice(errorText(error)));
 
   const handlers = createHandlers({
     requestCapture: async () => (await askPage(CAPTURE_MESSAGE)).capture, send, storage: localArea, fastHandoff: true,

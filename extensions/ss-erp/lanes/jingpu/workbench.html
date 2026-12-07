@@ -213,6 +213,18 @@
       <button id="jingpu-settings-close" class="jingpu-ghost" type="button">关闭</button>
     </div>
     <div id="jingpu-settings" class="jingpu-settings-body">
+      <section id="jingpu-settings-erp" class="jingpu-settings-form" aria-label="ERP 图床与同步连接">
+        <div class="jingpu-erp-row">
+          <div>
+            <h3>ERP 连接（图床转存与上架同步）</h3>
+            <p class="jingpu-hint" data-status role="status">检测中…</p>
+          </div>
+          <div class="jingpu-head-actions">
+            <button id="jingpu-erp-refresh" class="jingpu-ghost" type="button">刷新状态</button>
+            <button id="jingpu-erp-connect-link" class="jingpu-link-btn" type="button">打开 ERP 一键连接</button>
+          </div>
+        </div>
+      </section>
       <form id="jingpu-settings-ozon" class="jingpu-settings-form" autocomplete="off">
         <h3>Ozon 店铺（支持多店切换）</h3>
         <div id="jingpu-store-list" class="jingpu-store-list" aria-label="已保存的 Ozon 店铺"></div>
@@ -227,14 +239,15 @@
       </form>
       <form id="jingpu-settings-aliyun" class="jingpu-settings-form" autocomplete="off">
         <h3>阿里云 API Key（文案与图片翻译）</h3>
-        <p class="jingpu-hint">请填阿里云百炼按量计费 Key（sk- 开头）；套餐 Key（sk-sp-）不支持图片翻译。视觉分析默认关闭以提速降费。</p>
+        <p class="jingpu-hint">文案与视觉共用此 Key；若填套餐 Key（sk-sp-），图片翻译会自动改用下方生图服务原地汉译俄兜底，也可在「高级」单独填按量翻译 Key（¥0.003/张）。</p>
         <label>Key <input name="apiKey" type="password" maxlength="200"></label>
         <label class="jingpu-check-row"><input name="visionEnabled" type="checkbox"> 启用第 4 步视觉分析（可选增强，默认关闭）</label>
         <details class="jingpu-settings-more">
-          <summary>高级（地址与模型名，留空用默认值）</summary>
+          <summary>高级（地址、模型名与独立图片翻译 Key，留空用默认值）</summary>
           <label>地址 <input name="baseUrl" type="url" maxlength="200"></label>
           <label>视觉模型 <input name="visionModel" maxlength="100"></label>
           <label>文案模型 <input name="textModel" maxlength="100"></label>
+          <label>图片翻译专用按量 Key（可选，走 qwen-mt-image） <input name="translateApiKey" type="password" maxlength="200" placeholder="留空则沿用主 Key；套餐 Key 自动用生图服务兜底"></label>
         </details>
         <button type="submit">保存</button>
         <p class="jingpu-hint" data-status role="status"></p>

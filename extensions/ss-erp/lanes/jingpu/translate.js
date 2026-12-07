@@ -18,7 +18,9 @@
 import { hostImage } from './image-host.js';
 import { IMAGE_MODES, readImageMode, sourceImagesOf } from './image-mode.js';
 import { UNKNOWN_OUTCOME } from './messages.js';
-import { MODEL_DEFAULTS, aliyunApiBase, readAliyunConfig } from './models.js';
+import {
+  MODEL_DEFAULTS, aliyunApiBase, isPlanKey, readAliyunConfig, translateBaseUrlOf, translateKeyOf,
+} from './models.js';
 import { activeErpShopId } from './stores.js';
 import { isRunLost } from './workflow.js';
 
@@ -28,12 +30,20 @@ const MAX_CANDIDATES = 40;
 const LISTED = 5;
 const SOURCE_LANG = 'zh';
 const TARGET_LANG = 'ru';
+const IMAGE_PROVIDER_KEY = 'ss-erp:image-provider:v1';
+const MODEL_UNSUPPORTED = /HTTP 404|ModelNotExist|Model\s+not\s+exist|InvalidParameter.*model/iu;
 // 精铺 dashscope-client.js 给俄文用的领域提示，照抄（接口只收英文）
 export const DOMAIN_HINT = [
   'These images are product banners and ecommerce listing images from a Chinese B2C marketplace.',
   'Translate only the Chinese marketing copy into concise, natural Russian.',
   'Preserve standalone English brand names, model codes, OEM, ODM, ABS, PP, and numbers.',
   'Keep the visual layout readable and close to the original banner style.',
+].join(' ');
+export const IMAGE_TRANSLATE_PROMPT = [
+  'Edit this e-commerce product detail image by translating all visible Chinese text into concise, natural Russian.',
+  'Keep the exact product photo, shape, colors, background, tables, badges, icons, and visual layout unchanged.',
+  'Preserve numbers, dimensions, units, and standalone English brand/model codes.',
+  'Render crisp, legible Russian typography with zero Chinese characters remaining anywhere in the image.',
 ].join(' ');
 const RATE_LIMITED = /HTTP 429|Throttling|RateQuota/iu;
 // 阿里云明确拒绝的查询（Key、地址、任务号不对）：再查也一样，这张不用了
@@ -157,6 +167,96 @@ export function createTranslateStage({ send, storage }) {
     }
   }
 
+  async function readConfiguredImageProvider() {
+    try {
+      const raw = await storage.get(IMAGE_PROVIDER_KEY);
+      if (!raw || typeof raw !== 'object') return null;
+      const baseUrl = text(raw.baseUrl);
+      const apiKey = text(raw.apiKey);
+      if (!baseUrl || !apiKey) return null;
+      return { baseUrl, model: text(raw.model) || MODEL_DEFAULTS.image };
+    } catch {
+      return null;
+    }
+  }
+
+  async function runImageProviderFallback({ ctx, picks, shopId, provider, reasonNote }) {
+    const model = provider.model || MODEL_DEFAULTS.image;
+    const progress = structuredClone(ctx.progress?.engine === 'image-provider'
+      ? ctx.progress
+      : { engine: 'image-provider', items: picks.map((source) => ({ source, state: 'new', url: '', hosted: '', error: '', hostError: '' })) });
+    const { items } = progress;
+    const save = () => ctx.save(progress);
+    for (const [index, item] of items.entries()) {
+      if (item.state === 'done' && item.hosted) continue;
+      if (item.state === 'failed') continue;
+      let generated = item.url ? { url: item.url } : null;
+      if (!generated) {
+        Object.assign(item, { state: 'sending', error: '', hostError: '' });
+        await save();
+        try {
+          const result = await send('ss-erp:direct-image-generate', {
+            prompt: IMAGE_TRANSLATE_PROMPT,
+            inputImageUrls: [item.source],
+            preserveText: true,
+          });
+          const url = httpsOf(result?.url);
+          const b64 = text(result?.b64);
+          if (!url && !b64) throw new Error('生图服务没有返回翻译后的图片');
+          if (url) {
+            Object.assign(item, { state: 'done', url, error: '' });
+            await save();
+            generated = { url };
+          } else {
+            generated = { b64 };
+          }
+        } catch (error) {
+          if (isRunLost(error)) throw error;
+          const message = errorText(error);
+          if (error?.outcome === UNKNOWN_OUTCOME) {
+            item.error = message;
+            await save();
+            break;
+          }
+          if (RATE_LIMITED.test(message)) {
+            Object.assign(item, { state: 'new', error: message });
+            await save();
+            break;
+          }
+          Object.assign(item, { state: 'failed', error: message });
+          await save();
+          continue;
+        }
+      }
+      const outcome = await hostImage(send, generated, `${text(ctx.productId)}-translate-${index + 1}`, shopId);
+      if (outcome.url) {
+        Object.assign(item, { state: 'done', hosted: outcome.url, hostError: '', taskId: `gen-${index + 1}` });
+        await save();
+      } else if (outcome.sourceLost || !generated.url) {
+        Object.assign(item, { state: 'new', url: '', hosted: '', hostError: outcome.reason });
+        await save();
+        break;
+      } else {
+        Object.assign(item, { state: 'done', hostError: outcome.reason });
+        await save();
+        break;
+      }
+    }
+    if (items.some((item) => OPEN.has(item.state) || unhosted(item))) throw new Error(summary(items, ''));
+    const done = items.filter((item) => item.state === 'done');
+    const failed = items.filter((item) => item.state === 'failed');
+    const listed = failed.slice(0, LISTED).map((item) => item.error).join('；') + (failed.length > LISTED ? ' 等' : '');
+    return {
+      model,
+      images: done.map(({ source, hosted, taskId }) => ({ source, url: hosted, taskId: taskId || '' })),
+      failed: failed.map(({ source, error }) => ({ source, error })),
+      notes: [
+        done.length ? `翻译图 ${done.length} 张（由 ${model} 原地汉译俄兜底，${reasonNote}；如需 ¥0.003/张 阿里云原生翻译可在设置里填按量计费翻译 Key）` : '',
+        failed.length ? `没翻译成、不上传的详情图 ${failed.length} 张：${listed}` : '',
+      ].filter(Boolean),
+    };
+  }
+
   return Object.freeze({
     run: async (ctx) => {
       const mode = await readImageMode(storage);
@@ -170,14 +270,31 @@ export function createTranslateStage({ send, storage }) {
             ? sourceImagesOf(ctx.outputs.collect, { includeMain: true }).slice(0, MAX_TRANSLATE)
             : [];
       if (!picks.length) return finished([], '');
+      const shopId = await activeErpShopId(storage);
+      const imageProvider = await readConfiguredImageProvider();
+      if (ctx.progress?.engine === 'image-provider' && imageProvider) {
+        return runImageProviderFallback({ ctx, picks, shopId, provider: imageProvider, reasonNote: '续跑原地汉译俄' });
+      }
       const config = await readAliyunConfig(storage);
-      if (!config) return finished([], '', [`没填阿里云 Key：${picks.length} 张待翻译图没有翻译，不上传（在「设置 → 直连密钥」里填）`]);
-      const baseUrl = aliyunApiBase(config.baseUrl);
-      if (!baseUrl) {
+      const apiKey = translateKeyOf(config);
+      const baseUrl = config ? translateBaseUrlOf(config) : '';
+      const planKeyBlocked = Boolean(apiKey && isPlanKey(apiKey));
+      if (!config || !apiKey || !baseUrl || planKeyBlocked) {
+        if (imageProvider) {
+          const reasonNote = planKeyBlocked
+            ? '当前阿里云 Key 为套餐 Key（sk-sp-）不支持 qwen-mt-image'
+            : !config
+              ? '未填阿里云 Key'
+              : '当前阿里云地址不支持 qwen-mt-image';
+          return runImageProviderFallback({ ctx, picks, shopId, provider: imageProvider, reasonNote });
+        }
+        if (!config) return finished([], '', [`没填阿里云 Key：${picks.length} 张待翻译图没有翻译，不上传（在「设置 → 直连密钥」里填）`]);
+        if (planKeyBlocked) {
+          return finished([], '', [`当前为阿里云套餐 Key（sk-sp-）不支持 qwen-mt-image，且未配置生图服务兜底：${picks.length} 张待翻译图没有翻译，不上传`]);
+        }
         return finished([], '', [`阿里云地址 ${config.baseUrl.slice(0, 80)} 不是「…/compatible-mode/v1」，推不出图片翻译的接口地址：${picks.length} 张待翻译图没有翻译，不上传`]);
       }
-      const shopId = await activeErpShopId(storage);
-      const request = { baseUrl, apiKey: config.apiKey };
+      const request = { baseUrl, apiKey };
       const progress = structuredClone(ctx.progress || { items: picks.map((source) => ({ source, state: 'new', taskId: '', url: '', error: '' })) });
       const { items } = progress;
       const save = () => ctx.save(progress);
@@ -202,6 +319,9 @@ export function createTranslateStage({ send, storage }) {
         } catch (error) {
           if (isRunLost(error)) throw error;
           const message = errorText(error);
+          if (imageProvider && MODEL_UNSUPPORTED.test(message) && items.every((one) => !one.taskId)) {
+            return runImageProviderFallback({ ctx, picks, shopId, provider: imageProvider, reasonNote: 'qwen-mt-image 接口不可用' });
+          }
           if (error?.outcome === UNKNOWN_OUTCOME) {
             item.error = message;
             await save();

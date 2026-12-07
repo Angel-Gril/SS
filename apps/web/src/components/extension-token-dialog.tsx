@@ -393,10 +393,12 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('extensionAuth') !== 'publish') return;
-    requestedScopesRef.current = PUBLISH_DEVICE_SCOPES.slice();
+    const mode = params.get('extensionAuth');
+    if (mode !== 'publish' && mode !== 'connect') return;
+    const scopes = mode === 'publish' ? PUBLISH_DEVICE_SCOPES.slice() : DEFAULT_DEVICE_SCOPES.slice();
+    requestedScopesRef.current = scopes;
     setView('pairing');
-    setSelectedScopes(PUBLISH_DEVICE_SCOPES.slice());
+    setSelectedScopes(scopes);
     handleOpenChange(true);
     const nextUrl = new URL(window.location.href);
     nextUrl.searchParams.delete('extensionAuth');

@@ -469,3 +469,38 @@ test('silent auto-connect deletes an issued code when the page is disposed befor
 
   assert.deepEqual(calls, { claim: 0, delete: 1, post: 1 });
 });
+
+test('silent auto-connect recovers a dropped session for the same owner and ExtensionTokenDialog handles ?extensionAuth=connect', async () => {
+  assert.match(source, /mode !== 'publish' && mode !== 'connect'/);
+  const calls = { claim: 0, delete: 0, post: 0, status: 0 };
+  const runtime = loadAutoConnectRuntime({
+    api: {
+      delete: async () => { calls.delete += 1; return { code: 1 }; },
+      get: async (path) => {
+        if (path === '/api/shops') return { code: 1, data: [{ id: 'shop-1', platform: 'OZON', status: 'ACTIVE' }] };
+        if (path === '/api/user/me') return { code: 1, data: { id: 'owner-1' } };
+        if (path === '/api/extension-device/sessions') {
+          return { code: 1, data: [{ id: 'session-2', scopes: ['capture:write'], shopIds: ['shop-1'], status: 'ACTIVE' }] };
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      },
+      post: async () => {
+        calls.post += 1;
+        return { code: 1, data: { code: 'one-time-code', deploymentId: 'deployment-1', id: 'pairing-2' } };
+      },
+    },
+    sendToExtension: async (message) => {
+      if (message.type === 'ss-erp:extension-device-claim') {
+        calls.claim += 1;
+        return { ok: true, data: { state: 'paired' } };
+      }
+      calls.status += 1;
+      return calls.status === 1
+        ? { ok: true, data: { state: 'authorization_required', ownerUserId: 'owner-1' } }
+        : { ok: true, data: { ownerUserId: 'owner-1', sessionId: 'session-2', state: 'paired' } };
+    },
+  });
+  await runtime.exports.runAutoConnect(() => false);
+  assert.deepEqual(calls, { claim: 1, delete: 1, post: 1, status: 2 });
+  assert.deepEqual(runtime.dispatched, ['ss-erp:extension-device-connected']);
+});

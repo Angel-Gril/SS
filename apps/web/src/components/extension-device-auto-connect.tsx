@@ -83,7 +83,8 @@ export async function runAutoConnect(cancelled: () => boolean): Promise<void> {
     try { window.localStorage.removeItem(AUTO_CONNECT_ATTEMPT_KEY); } catch { /* best effort */ }
     return runAutoConnect(cancelled);
   }
-  if (status.state !== 'authorization_required' || status.ownerUserId) return;
+  if (status.state !== 'authorization_required') return;
+  if (status.ownerUserId && status.ownerUserId !== ownerUserId) return;
 
   const shopResponse = await api.get<ShopOption[]>('/api/shops');
   if (cancelled() || shopResponse.code !== 1 || !Array.isArray(shopResponse.data)) return;

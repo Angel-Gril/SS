@@ -104,9 +104,17 @@ async function generateImage(input, options = {}) {
     "no watermark, no logo, no brand mark, no price tag, no caption.",
     "Do not copy any text from the reference image. Clean product photography only.",
   ].join(" ");
-  const prompt = [String((input && input.prompt) || "").trim(), TEXT_FREE_RULE].filter(Boolean).join("\n\n");
+  const PRESERVE_RU_RULE = [
+    "Absolutely no Chinese, Japanese, or Korean characters anywhere in the image.",
+    "Keep translated Russian text, numbers, dimensions, and units crisp and legible.",
+  ].join(" ");
+  const preserveText = Boolean(input && input.preserveText);
+  const prompt = [String((input && input.prompt) || "").trim(), preserveText ? PRESERVE_RU_RULE : TEXT_FREE_RULE]
+    .filter(Boolean).join("\n\n");
   const negativePrompt = String((input && input.negativePrompt) || "").trim()
-    || "text, letters, chinese characters, watermark, logo, label, caption, numbers";
+    || (preserveText
+      ? "chinese characters, japanese characters, korean characters, garbled text"
+      : "text, letters, chinese characters, watermark, logo, label, caption, numbers");
   if (!prompt) throw new Error('提示词为空');
   const body = {};
   const startedAt = Date.now();

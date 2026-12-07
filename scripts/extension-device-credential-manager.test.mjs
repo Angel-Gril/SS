@@ -1351,3 +1351,59 @@ test('refresh rejects an old deferred storage snapshot without sending its token
   assert.equal(storage.value('ss-erp:extension-device:credential:v1').refreshToken, 'q'.repeat(43));
   assert.equal(await manager.getAccessToken(), newAccessToken);
 });
+
+test('transient HTTP 5xx and 429 refresh errors preserve stored credentials and recover automatically on retry', async () => {
+  for (const transientStatus of [429, 500, 502, 503, 504]) {
+    const localStorage = createStorage();
+    await localStorage.set({
+      'ss-erp:extension-device:credential:v1': {
+        baseUrl: 'https://erp.example',
+        deploymentId: 'local-dev',
+        deviceId: 'device-1',
+        ownerUserId: 'owner-1',
+        sessionId: 'session-1',
+        currentJti: 'jti-1',
+        scopes: ['capture:write'],
+        expiresAt: '2026-08-11T12:00:00.000Z',
+        refreshToken: 'r'.repeat(43),
+      },
+    });
+    const sessionStorage = createStorage();
+    const rotatedAccess = deviceJwt({
+      jti: 'jti-2',
+      scopes: ['capture:write'],
+      issuedAt: Math.floor(Date.parse('2026-07-12T12:00:00.000Z') / 1000),
+      expiresAt: Math.floor(Date.parse('2026-07-12T12:15:00.000Z') / 1000),
+    });
+    let calls = 0;
+    const manager = loadManager({
+      localStorage,
+      sessionStorage,
+      fetchImpl: async () => {
+        calls += 1;
+        if (calls === 1) return response(transientStatus, { code: 0, msg: 'upstream restarting' });
+        return response(200, {
+          code: 1,
+          data: {
+            session: {
+              id: 'session-1', deploymentId: 'local-dev', deviceId: 'device-1',
+              ownerUserId: 'owner-1', scopes: ['capture:write'],
+              currentJti: 'jti-2', expiresAt: '2026-08-11T12:00:00.000Z',
+            },
+            accessToken: rotatedAccess,
+            refreshToken: 'n'.repeat(43),
+          },
+        });
+      },
+      now: () => new Date('2026-07-12T12:00:00.000Z'),
+    });
+
+    await assert.rejects(manager.getAccessToken(), new RegExp(`HTTP ${transientStatus}`));
+    assert.equal(
+      localStorage.value('ss-erp:extension-device:credential:v1')?.refreshToken,
+      'r'.repeat(43),
+      `HTTP ${transientStatus} must NOT wipe stored refresh credential`,
+    );
+    assert.equal(await manager.getAccessToken(), rotatedAccess, `HTTP ${transientStatus} must recover on next retry`);
+  }
+});

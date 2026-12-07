@@ -109,3 +109,53 @@ export async function writeStoreState(storage, state) {
 export async function activeErpShopId(storage) {
   return activeStoreOf(await readStoreState(storage))?.erpShopId || '';
 }
+
+const DEFAULT_ERP_ORIGIN = 'https://app.ss-erp.com';
+
+function originOfUrl(raw) {
+  const value = text(raw);
+  if (!value) return '';
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 读取扩展与 ERP 的设备连接状态（只读非敏感元数据，绝不读取或暴露 refreshToken）。
+ * 返回 { status: 'paired' | 'revoked' | 'unpaired', erpOrigin, connectUrl, expiresAt }。
+ */
+export async function readErpConnectionState(storage) {
+  const fallback = {
+    status: 'unpaired',
+    erpOrigin: DEFAULT_ERP_ORIGIN,
+    connectUrl: `${DEFAULT_ERP_ORIGIN}/?extensionAuth=connect`,
+    expiresAt: '',
+  };
+  if (!storage || typeof storage.get !== 'function') return fallback;
+  try {
+    const [cred, authority, conn, endpoint] = await Promise.all([
+      storage.get('ss-erp:extension-device:credential:v1'),
+      storage.get('ss-erp:extension-device-authority:v1'),
+      storage.get('ss_erp_connection'),
+      storage.get('ozon-calc:erp-endpoint'),
+    ]);
+    const erpOrigin = originOfUrl(cred?.baseUrl)
+      || originOfUrl(conn?.baseUrl)
+      || originOfUrl(endpoint)
+      || DEFAULT_ERP_ORIGIN;
+    const hasSession = Boolean(text(cred?.sessionId));
+    const status = hasSession ? 'paired' : (authority ? 'revoked' : 'unpaired');
+    return {
+      status,
+      erpOrigin,
+      connectUrl: `${erpOrigin}/?extensionAuth=connect`,
+      expiresAt: hasSession ? text(cred?.expiresAt) : '',
+    };
+  } catch {
+    return fallback;
+  }
+}

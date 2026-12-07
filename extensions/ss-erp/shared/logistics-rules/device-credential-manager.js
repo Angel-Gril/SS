@@ -585,6 +585,11 @@
         }
         var response = result.response;
         if (response.status !== 200) {
+          if (response.status === 408 || response.status === 429 || response.status >= 500) {
+            if (!await isOperationCurrent(refreshOperation)) throw supersededError();
+            await invalidateSessionAccess();
+            throw new Error('device refresh temporarily unavailable: HTTP ' + response.status);
+          }
           return requireRepair('device_refresh_http_' + response.status);
         }
         var body = result.body;

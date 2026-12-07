@@ -9,7 +9,7 @@ import { ALIYUN_KEY, MODEL_DEFAULTS, aliyunConfig, aliyunSettings, isPlanKey } f
 import { computePrice, readPricing, writePricing } from './pricing.js';
 import { createStorePicker } from './store-picker.js';
 import {
-  activeStoreOf, readStoreState, removeStore, selectStore, upsertStore, writeStoreState,
+  activeStoreOf, readErpConnectionState, readStoreState, removeStore, selectStore, upsertStore, writeStoreState,
 } from './stores.js';
 
 const errorText = (error) => String(error?.message || error || '未知错误').slice(0, 200);
@@ -125,16 +125,40 @@ export function createSettingsView({
     }
     if (ui.aliyun.elements.visionEnabled) ui.aliyun.elements.visionEnabled.checked = Boolean(config?.visionEnabled);
     ui.aliyun.elements.apiKey.placeholder = config ? '已保存；不换就留空' : 'sk- 开头';
+    if (ui.aliyun.elements.translateApiKey) {
+      ui.aliyun.elements.translateApiKey.placeholder = config?.translateApiKey
+        ? '已保存专用按量 Key；不换就留空'
+        : '留空则沿用主 Key；套餐 Key 自动用生图服务兜底';
+    }
     if (!config) {
-      setStatus(ui.aliyun, '还没填：标题和描述用规则生成，不翻译详情图');
+      setStatus(ui.aliyun, '还没填：标题和描述用规则生成；如已配置生图服务则详情图自动兜底汉译俄');
       return;
     }
     const where = stored.baseUrl ? `，地址 ${hostOf(config.baseUrl)}` : '';
     const visionText = config.visionEnabled ? `，视觉 ${config.visionModel}` : '（视觉默认关闭）';
-    if (isPlanKey(config.apiKey)) {
-      setStatus(ui.aliyun, '已保存，但这是套餐 Key（sk-sp-）：不支持图片翻译，建议换成按量计费 Key', true);
+    const transText = config.translateApiKey ? '，已配专用按量翻译 Key' : '';
+    if (isPlanKey(config.apiKey) && !config.translateApiKey) {
+      setStatus(ui.aliyun, `已保存（套餐 Key）：文案 ${config.textModel}${visionText}；图片翻译将自动使用生图服务兜底`);
     } else {
-      setStatus(ui.aliyun, `已保存：文案 ${config.textModel}${visionText}${where}`);
+      setStatus(ui.aliyun, `已保存：文案 ${config.textModel}${visionText}${transText}${where}`);
+    }
+  }
+
+  let currentErpConnectUrl = '';
+
+  function showErp(state) {
+    if (!ui.erp) return;
+    currentErpConnectUrl = state?.connectUrl || '';
+    if (state?.status === 'paired') {
+      const expireDay = state.expiresAt ? `，有效期至 ${state.expiresAt.slice(0, 10)}` : '';
+      setStatus(ui.erp, `已连接 ${hostOf(state.erpOrigin)}${expireDay}（图床转存与上架同步可用）`);
+      if (ui.erpLink) ui.erpLink.textContent = '管理 ERP 连接';
+    } else if (state?.status === 'revoked') {
+      setStatus(ui.erp, `与 ${hostOf(state.erpOrigin)} 的设备连接已失效，点右侧打开 ERP 后一键重连（无需手动复制配对码）`, true);
+      if (ui.erpLink) ui.erpLink.textContent = '打开 ERP 一键重连';
+    } else {
+      setStatus(ui.erp, '未连接 ERP：生成图转存与上架同步需先连 ERP，点右侧打开 ERP 后一键连接', true);
+      if (ui.erpLink) ui.erpLink.textContent = '打开 ERP 一键连接';
     }
   }
 
@@ -219,9 +243,11 @@ export function createSettingsView({
       baseUrl: valueOf(ui.aliyun, 'baseUrl'),
       visionModel: valueOf(ui.aliyun, 'visionModel'),
       textModel: valueOf(ui.aliyun, 'textModel'),
+      translateApiKey: valueOf(ui.aliyun, 'translateApiKey'),
       visionEnabled: ui.aliyun.elements.visionEnabled ? checkedOf(ui.aliyun, 'visionEnabled') : undefined,
     }, await storage.get(ALIYUN_KEY));
     await storage.set(ALIYUN_KEY, { ...next, savedAt: Date.now() });
+    if (ui.aliyun.elements.translateApiKey) ui.aliyun.elements.translateApiKey.value = '';
     showAliyun(next);
   }, () => [originPattern(valueOf(ui.aliyun, 'baseUrl') || MODEL_DEFAULTS.aliyunBaseUrl), 'https://*.aliyuncs.com/*']);
 
@@ -286,6 +312,18 @@ export function createSettingsView({
     }
   });
 
+  ui.erpRefresh?.addEventListener('click', () => {
+    loadOne(ui.erp, () => readErpConnectionState(storage), showErp);
+  });
+  ui.erpLink?.addEventListener('click', () => {
+    if (!currentErpConnectUrl) return;
+    if (globalThis.chrome?.tabs?.create) {
+      globalThis.chrome.tabs.create({ url: currentErpConnectUrl });
+    } else {
+      globalThis.open?.(currentErpConnectUrl, '_blank', 'noopener');
+    }
+  });
+
   async function loadOne(form, read, show) {
     try {
       show(await read());
@@ -295,6 +333,9 @@ export function createSettingsView({
   }
 
   return Object.freeze({
+    async refreshErp() {
+      if (ui.erp) await loadOne(ui.erp, () => readErpConnectionState(storage), showErp);
+    },
     async load() {
       storeState = await readStoreState(storage);
       await Promise.all([
@@ -302,6 +343,7 @@ export function createSettingsView({
         loadOne(ui.aliyun, () => storage.get(ALIYUN_KEY), showAliyun),
         loadOne(ui.image, () => send('ss-erp:direct-image-provider-read'), showImage),
         ...(ui.pricing ? [loadOne(ui.pricing, () => readPricing(storage), showPricing)] : []),
+        ...(ui.erp ? [loadOne(ui.erp, () => readErpConnectionState(storage), showErp)] : []),
       ]);
       showMissing();
     },

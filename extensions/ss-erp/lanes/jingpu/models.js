@@ -52,36 +52,55 @@ export function aliyunSettings(input, previous) {
   const apiKey = text(input?.apiKey) || text(previous?.apiKey);
   if (!apiKey) throw new Error('先填阿里云 API Key');
   if (!KEY_SHAPE.test(apiKey)) throw new Error('阿里云 API Key 的格式不对：应是一串不含空格的字母、数字和符号');
+  const translateApiKey = text(input?.translateApiKey) || text(previous?.translateApiKey);
+  if (translateApiKey && !KEY_SHAPE.test(translateApiKey)) {
+    throw new Error('图片翻译专用按量 Key 的格式不对：应是一串不含空格的字母、数字和符号');
+  }
   return {
     apiKey,
     baseUrl: httpsBase(input?.baseUrl),
     visionModel: modelName(input?.visionModel, '视觉模型'),
     textModel: modelName(input?.textModel, '文案模型'),
     visionEnabled: input?.visionEnabled === undefined ? Boolean(previous?.visionEnabled) : Boolean(input.visionEnabled),
+    ...(translateApiKey ? { translateApiKey } : {}),
   };
 }
 
-/** 存着的内容 → 各阶段实际用的 { apiKey, baseUrl, visionModel, textModel, visionEnabled }；没有 Key 时返回 null。 */
+/** 存着的内容 → 各阶段实际用的 { apiKey, baseUrl, visionModel, textModel, visionEnabled, translateApiKey? }；没有 Key 时返回 null。 */
 export function aliyunConfig(stored) {
   const apiKey = text(stored?.apiKey);
   if (!apiKey) return null;
+  const translateApiKey = text(stored?.translateApiKey);
   return {
     apiKey,
     baseUrl: text(stored.baseUrl) || MODEL_DEFAULTS.aliyunBaseUrl,
     visionModel: text(stored.visionModel) || MODEL_DEFAULTS.vision,
     textModel: text(stored.textModel) || MODEL_DEFAULTS.text,
     visionEnabled: Boolean(stored.visionEnabled),
+    ...(translateApiKey ? { translateApiKey } : {}),
   };
+}
+
+/** 阿里云图片翻译使用的 Key：优先用单独填的按量翻译 Key，留空则沿用主 Key。 */
+export function translateKeyOf(config) {
+  return text(config?.translateApiKey) || text(config?.apiKey);
 }
 
 /**
  * 图片翻译走阿里云的原生异步接口（OpenAI 兼容协议里没有图片翻译）：把设置里的地址「…/compatible-mode/v1」换成同一个主机的
  * 「…/api/v1」。官方地址和百炼业务空间的地址（{WorkspaceId}.cn-beijing.maas.aliyuncs.com）都是这个写法。
- * 留空用默认的官方地址；填的不是这种地址、推不出来时返回空串。
+ * 若单独填了按量翻译 Key 且主地址非 compatible-mode（如套餐网关），自动切回官方北京节点。
  */
 export function aliyunApiBase(baseUrl) {
   const match = /^(https:\/\/[^/?#\s]+)\/compatible-mode\/v1$/u.exec(text(baseUrl) || MODEL_DEFAULTS.aliyunBaseUrl);
   return match ? `${match[1]}/api/v1` : '';
+}
+
+export function translateBaseUrlOf(config) {
+  const derived = aliyunApiBase(config?.baseUrl);
+  if (derived) return derived;
+  if (text(config?.translateApiKey)) return aliyunApiBase(MODEL_DEFAULTS.aliyunBaseUrl);
+  return '';
 }
 
 /** storage 见 run-store.js。 */
