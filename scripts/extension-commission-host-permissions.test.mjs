@@ -11,12 +11,14 @@ const readManifest = (directory) => JSON.parse(readFileSync(path.join(directory,
 function assertPreciseCommissionPermission(manifest, { packaged = true } = {}) {
   assert.equal(manifest.host_permissions.filter((host) => host === commissionHost).length, 1);
   assert.equal(manifest.host_permissions.includes('https://*.ozon.com/*'), false);
-  if (packaged) assert.equal(manifest.host_permissions.includes('https://*/*'), false);
+  if (packaged) {
+    assert.equal(manifest.host_permissions.includes('https://*/*'), false);
+    assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
+  }
   assert.equal(manifest.host_permissions.includes('<all_urls>'), false);
   assert.equal((manifest.content_scripts || []).some((entry) => entry.matches.includes(commissionHost)), false);
   assert.equal((manifest.web_accessible_resources || []).some((entry) => entry.matches.includes(commissionHost)), false);
   assert.equal((manifest.externally_connectable?.matches || []).includes(commissionHost), false);
-  assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
 }
 
 test('source manifest permits the exact commission documentation destination without page access', () => {

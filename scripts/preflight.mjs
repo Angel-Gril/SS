@@ -398,7 +398,7 @@ const LOCAL_STEPS = [
   {
     name: 'extension runtime message authorization contract',
     command: 'node',
-    args: ['scripts/extension-runtime-message-authorization.test.mjs'],
+    args: ['--test', 'scripts/extension-runtime-message-authorization.test.mjs'],
   },
   {
     name: 'extension local ERP pages only in development builds',

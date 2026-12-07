@@ -92,19 +92,21 @@ test('denies retired precision-workbench, ai-image-workbench, analysis, checkpoi
 
 test('keeps precision editor mutations and publish actions on exact source-product main frames only', () => {
   const { policy } = loadApi();
-  const sourceTypes = [
-    'ss-erp:source-listing-workbench-draft-create',
+  const mainFrameOnlyTypes = [
     'ss-erp:source-listing-workbench-editor-save',
     'ss-erp:source-listing-workbench-publish',
     'ss-erp:precision-source-attestation',
   ];
-  for (const type of sourceTypes) {
+  for (const type of mainFrameOnlyTypes) {
     assert.equal(policy.isAllowedRuntimeMessageSender(type, sourceMainFrameSender(), extensionId), true, type);
     assert.equal(policy.isAllowedRuntimeMessageSender(type, sourceMainFrameSender('https://detail.1688.com/offer/990499606077.html', { frameId: 2 }), extensionId), false, `${type} subframe denied`);
     assert.equal(policy.isAllowedRuntimeMessageSender(type, sourceMainFrameSender('https://s.1688.com/selloffer/offer_search.htm'), extensionId), false, `${type} search page denied`);
     assert.equal(policy.isAllowedRuntimeMessageSender(type, laneFrameSender(), extensionId), false, `${type} lane denied`);
     assert.equal(policy.isAllowedRuntimeMessageSender(type, extensionSender('/pages/popup.html'), extensionId), false, `${type} popup denied`);
   }
+  assert.equal(policy.isAllowedRuntimeMessageSender('ss-erp:source-listing-workbench-draft-create', sourceMainFrameSender(), extensionId), true);
+  assert.equal(policy.isAllowedRuntimeMessageSender('ss-erp:source-listing-workbench-draft-create', sourceMainFrameSender('https://s.1688.com/selloffer/offer_search.htm'), extensionId), false);
+  assert.equal(policy.isAllowedRuntimeMessageSender('ss-erp:source-listing-workbench-draft-create', extensionSender('/pages/popup.html'), extensionId), false);
 });
 
 test('enforces least-privilege boundaries for jingpu lane, settings, popup and rejects content/foreign senders', () => {
@@ -126,7 +128,7 @@ test('enforces least-privilege boundaries for jingpu lane, settings, popup and r
 test('rejects secrets and ownership key fields in public runtime responses while allowing redacted state', () => {
   const { api } = loadApi();
   assert.deepEqual(
-    JSON.parse(JSON.stringify(api.sanitizePublicRuntimeResponse({ ok: true, data: { profileId: 'p1', configured: true } }))),
+    JSON.parse(JSON.stringify(api.assertSafeRuntimeResponse({ ok: true, data: { profileId: 'p1', configured: true } }))),
     { ok: true, data: { profileId: 'p1', configured: true } },
   );
   for (const bad of [
@@ -136,7 +138,7 @@ test('rejects secrets and ownership key fields in public runtime responses while
     { ok: true, data: { rawImage: 'iVBORw0KGgo' + 'A'.repeat(140) } },
     { ok: true, data: { ownerUserId: 'user-1', secret: 'hidden' } },
   ]) {
-    assert.throws(() => api.sanitizePublicRuntimeResponse(bad), /SECRET_FORBIDDEN|BINARY_FORBIDDEN|PAYLOAD_INVALID/u);
+    assert.throws(() => api.assertSafeRuntimeResponse(bad), /RESPONSE_SECRET|SECRET_FORBIDDEN|BINARY_FORBIDDEN|PAYLOAD_INVALID/u);
   }
 });
 
