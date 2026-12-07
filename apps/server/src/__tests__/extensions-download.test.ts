@@ -839,6 +839,65 @@ describe('extensionDownloadRoutes', () => {
       expectedRegion: 'COM', trustedOwnerUid: null })).rejects.toThrow(/digest/u);
   });
 
+  it('serves COM six-operation configuration with explicit listingStage v2_only and sorted per-device deviceScopes', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const value = await fixture();
+    const published = await publishedFixture({
+      ...value,
+      canaryVersion: 3,
+      pilotOperations: approvedComPilotOperations,
+      mutateDarkCanary(canary) {
+        const policy = (canary.checks as any[]).find(check => check.id === 'restricted-pilot-policy').evidence;
+        policy.deviceScopes = {
+          'device-session-01': ['capture:write', 'listing:review', 'listing:write', 'media:execute'],
+          'device-session-02': ['capture:write'],
+        };
+        policy.listingStage = 'v2_only';
+        (canary.bindings as any).rollout.policySha256 = sha256(Buffer.from(canonical(policy)));
+      },
+    });
+    await expect(loadPublishedExtensionRelease({
+      publicationRoot: published.publicationRoot,
+      keyringPath: published.keyringPath,
+      expectedDistributionOrigin: 'https://api.example.com',
+      expectedRegion: 'COM',
+      trustedOwnerUid: null,
+    })).resolves.toMatchObject({ approvalSha256: published.approvalSha256 });
+  });
+
+  it.each([
+    ['forbidden listing:publish scope', (policy: any) => { policy.deviceScopes['device-session-01'] = ['capture:write', 'listing:publish']; }],
+    ['forbidden byok:media:ingest scope', (policy: any) => { policy.deviceScopes['device-session-01'] = ['byok:media:ingest', 'capture:write']; }],
+    ['unsorted deviceScopes', (policy: any) => { policy.deviceScopes['device-session-01'] = ['media:execute', 'capture:write']; }],
+    ['invalid listingStage', (policy: any) => { policy.listingStage = 'v3_beta'; }],
+    ['v2_only without full COM operations', (policy: any) => { policy.allowedOperations = ['IMAGE_TO_IMAGE', 'SUITE']; policy.listingStage = 'v2_only'; }],
+  ] as const)('rejects explicit deviceScopes/listingStage with %s', async (_label, mutate) => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const value = await fixture();
+    const published = await publishedFixture({
+      ...value,
+      canaryVersion: 3,
+      pilotOperations: approvedComPilotOperations,
+      mutateDarkCanary(canary) {
+        const policy = (canary.checks as any[]).find(check => check.id === 'restricted-pilot-policy').evidence;
+        policy.deviceScopes = {
+          'device-session-01': ['capture:write', 'listing:review', 'listing:write', 'media:execute'],
+          'device-session-02': ['capture:write'],
+        };
+        policy.listingStage = 'v2_only';
+        mutate(policy);
+        (canary.bindings as any).rollout.policySha256 = sha256(Buffer.from(canonical(policy)));
+      },
+    });
+    await expect(loadPublishedExtensionRelease({
+      publicationRoot: published.publicationRoot,
+      keyringPath: published.keyringPath,
+      expectedDistributionOrigin: 'https://api.example.com',
+      expectedRegion: 'COM',
+      trustedOwnerUid: null,
+    })).rejects.toThrow(/pilot|listingStage|scope/u);
+  });
+
   it('serves both signed downloads for the exact approved COM six-operation configuration', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     const value = await fixture();

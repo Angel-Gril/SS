@@ -475,12 +475,27 @@ function identifierList(value: unknown, label: string) {
   return result;
 }
 
+const ALLOWED_PILOT_DEVICE_SCOPES = new Set([
+  'capture:write',
+  'listing:review',
+  'listing:write',
+  'media:execute',
+]);
+const ALLOWED_LISTING_STAGES = new Set(['dual_read', 'v2_only']);
+const FULL_COM_PILOT_OPERATIONS = [
+  'IMAGE_TO_IMAGE', 'FULL_EDIT', 'INPAINT', 'SUITE', 'IMAGE_TRANSLATE', 'OZON_PUBLISH',
+] as const;
+
 function validateRestrictedPilotPolicy(value: unknown, rollout: unknown, region: WebsitePublicationApproval['region']) {
   const explicitDeviceShops = value !== null && typeof value === 'object' && Object.hasOwn(value, 'deviceShopIds');
+  const explicitDeviceScopes = value !== null && typeof value === 'object' && Object.hasOwn(value, 'deviceScopes');
+  const explicitListingStage = value !== null && typeof value === 'object' && Object.hasOwn(value, 'listingStage');
   const policy = exactObject(value, [
     'allowedOperations', 'deviceSessionIds', 'expectation', 'ownerUserIds',
     'rolloutRevision', 'shopIds', 'sourcePolicyRevision',
     ...(explicitDeviceShops ? ['deviceShopIds'] : []),
+    ...(explicitDeviceScopes ? ['deviceScopes'] : []),
+    ...(explicitListingStage ? ['listingStage'] : []),
   ], 'REL-04 restricted pilot policy evidence');
   const ownerUserIds = identifierList(policy.ownerUserIds, 'REL-04 pilot ownerUserIds');
   const shopIds = identifierList(policy.shopIds, 'REL-04 pilot shopIds');
@@ -494,14 +509,27 @@ function validateRestrictedPilotPolicy(value: unknown, rollout: unknown, region:
     }
     return [sessionId, grants];
   })) : null;
+  const deviceScopes = explicitDeviceScopes ? Object.fromEntries(Object.entries(
+    exactObject(policy.deviceScopes, deviceSessionIds, 'REL-04 pilot deviceScopes'),
+  ).map(([sessionId, scopes]) => {
+    const grants = identifierList(scopes, `REL-04 pilot deviceScopes.${sessionId}`);
+    if (grants.some((scope) => !ALLOWED_PILOT_DEVICE_SCOPES.has(scope))) {
+      fail('REL-04 pilot device scope is outside the allowed hosted pilot scopes');
+    }
+    const sorted = [...grants].sort();
+    if (grants.some((scope, index) => scope !== sorted[index])) {
+      fail(`REL-04 pilot deviceScopes.${sessionId} must be sorted`);
+    }
+    return [sessionId, grants];
+  })) : null;
   const allowedOperations = policy.allowedOperations;
   // Verify the already approved COM configuration, never grant publish capability.
+  const fullComDeployment = Array.isArray(allowedOperations)
+    && JSON.stringify(allowedOperations) === JSON.stringify(FULL_COM_PILOT_OPERATIONS);
   const operationContracts = [
     ['IMAGE_TO_IMAGE', 'SUITE'],
     ['IMAGE_TO_IMAGE', 'SUITE', 'IMAGE_TRANSLATE'],
-    ...(region === 'COM' ? [[
-      'IMAGE_TO_IMAGE', 'FULL_EDIT', 'INPAINT', 'SUITE', 'IMAGE_TRANSLATE', 'OZON_PUBLISH',
-    ]] : []),
+    ...(region === 'COM' ? [[...FULL_COM_PILOT_OPERATIONS]] : []),
   ].map(operations => JSON.stringify(operations));
   if (policy.expectation !== 'hosted-pilot'
     || !Array.isArray(allowedOperations)
@@ -513,6 +541,16 @@ function validateRestrictedPilotPolicy(value: unknown, rollout: unknown, region:
     || policy.sourcePolicyRevision.length < 1
     || policy.sourcePolicyRevision.length > 200) {
     fail('REL-04 restricted pilot scope is invalid');
+  }
+  let listingStage: string | null = null;
+  if (explicitListingStage) {
+    if (typeof policy.listingStage !== 'string' || !ALLOWED_LISTING_STAGES.has(policy.listingStage)) {
+      fail('REL-04 pilot listingStage is invalid');
+    }
+    if (policy.listingStage === 'v2_only' && (!fullComDeployment || region !== 'COM')) {
+      fail('REL-04 pilot listingStage v2_only requires the exact approved COM deployment operation contract');
+    }
+    listingStage = policy.listingStage;
   }
   const binding = exactObject(rollout, ['expectation', 'policySha256'], 'REL-04 rollout binding');
   if (binding.expectation !== 'hosted-pilot') fail('REL-04 rollout expectation is invalid');
@@ -526,6 +564,8 @@ function validateRestrictedPilotPolicy(value: unknown, rollout: unknown, region:
     sourcePolicyRevision: policy.sourcePolicyRevision,
     allowedOperations,
     ...(explicitDeviceShops ? { deviceShopIds } : {}),
+    ...(explicitDeviceScopes ? { deviceScopes } : {}),
+    ...(explicitListingStage ? { listingStage } : {}),
   }, null, 2)}\n`, 'utf8');
   if (binding.policySha256 !== sha256(policyBytes)) {
     fail('REL-04 restricted pilot policy digest is invalid');
