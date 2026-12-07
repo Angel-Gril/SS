@@ -26,6 +26,7 @@ import {
 } from './verify-ai-media-pilot-policy.mjs';
 import { verifyExtensionReleaseSignature } from './verify-extension-release-signature.mjs';
 import { readStablePublicationFile } from './extension-website-publication-approval.mjs';
+import { parseJingpuReleaseAcceptance } from './jingpu-release-acceptance.mjs';
 import {
   canonicalExtensionReleaseEvidenceJson,
   parseExtensionReleaseEvidence,
@@ -360,6 +361,18 @@ function readQa04Acceptance(file, expectedSha256, repositoryRoot, expectedGitCom
     }
     const canonical = Buffer.from(canonicalJson(value), 'utf8');
     if (!canonical.equals(bytes)) fail('QA04_ACCEPTANCE_NOT_CANONICAL');
+    if (value?.kind === 'JINGPU_RELEASE_ACCEPTANCE') {
+      try {
+        parseJingpuReleaseAcceptance(value, expectedGitCommit);
+      } catch {
+        fail('QA04_ACCEPTANCE_INVALID');
+      }
+      return {
+        completedAt: value.completedAt,
+        durationSeconds: value.durationSeconds,
+        sha256: expectedSha256,
+      };
+    }
     const verification = value?.extensionVerification;
     const externalEffects = value?.externalEffects;
     if (value?.schemaVersion !== 1

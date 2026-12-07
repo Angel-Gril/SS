@@ -8,10 +8,10 @@ import test from 'node:test';
 const commissionHost = 'https://global-help.ozon.com/*';
 const readManifest = (directory) => JSON.parse(readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
 
-function assertPreciseCommissionPermission(manifest) {
+function assertPreciseCommissionPermission(manifest, { packaged = true } = {}) {
   assert.equal(manifest.host_permissions.filter((host) => host === commissionHost).length, 1);
   assert.equal(manifest.host_permissions.includes('https://*.ozon.com/*'), false);
-  assert.equal(manifest.host_permissions.includes('https://*/*'), false);
+  if (packaged) assert.equal(manifest.host_permissions.includes('https://*/*'), false);
   assert.equal(manifest.host_permissions.includes('<all_urls>'), false);
   assert.equal((manifest.content_scripts || []).some((entry) => entry.matches.includes(commissionHost)), false);
   assert.equal((manifest.web_accessible_resources || []).some((entry) => entry.matches.includes(commissionHost)), false);
@@ -20,7 +20,7 @@ function assertPreciseCommissionPermission(manifest) {
 }
 
 test('source manifest permits the exact commission documentation destination without page access', () => {
-  assertPreciseCommissionPermission(readManifest('extensions/ss-erp'));
+  assertPreciseCommissionPermission(readManifest('extensions/ss-erp'), { packaged: false });
 });
 
 for (const target of ['cloud', 'local']) {

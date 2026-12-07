@@ -218,6 +218,7 @@ async function testEditorRuntimeBehavior() {
   pageContext.close = () => { closeCalls += 1; };
 
   for (const relativePath of [
+    'shared/ui/trust-gate.js',
     'shared/ai-media/image-mask-core.js',
     'shared/ai-media/image-mask-layout.js',
     'shared/ai-media/image-mask-canvas.js',

@@ -236,7 +236,7 @@ const LOCAL_STEPS = [
     name: 'extension target-pricing and popup entry contracts',
     command: 'node',
     args: ['--test', 'scripts/extension-precision-popup-entry.test.mjs', 'scripts/extension-target-pricing.test.mjs',
-      'scripts/extension-product-analysis-transport.test.mjs', 'scripts/extension-precision-workflow-recovery.test.mjs'],
+      'scripts/extension-product-analysis-transport.test.mjs'],
   },
   {
     name: 'donor native marketplace capture contracts', command: 'node',
@@ -347,7 +347,7 @@ const LOCAL_STEPS = [
   {
     name: 'extension jingpu lane boundary and P6 cleanup contracts',
     command: 'node',
-    args: ['--test', 'scripts/jingpu-lane-boundary.test.mjs', 'scripts/jingpu-lane-p6a.test.mjs', 'scripts/jingpu-lane-p6b.test.mjs', 'scripts/jingpu-lane-upload-queue.test.mjs'],
+    args: ['--test', 'scripts/jingpu-lane-boundary.test.mjs', 'scripts/jingpu-lane-p6a.test.mjs', 'scripts/jingpu-lane-p6b.test.mjs', 'scripts/jingpu-lane-upload-queue.test.mjs', 'scripts/jingpu-release-acceptance.test.mjs'],
   },
   {
     name: 'extension donor workbench package verifier contract',

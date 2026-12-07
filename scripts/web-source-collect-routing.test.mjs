@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const sidebar = fs.readFileSync('apps/web/src/components/layout/sidebar.tsx', 'utf8');
+const sidebar = fs.readFileSync('apps/web/src/components/layout/sidebar.tsx', 'utf8').replace(/\r\n/g, '\n');
 const pagePath = 'apps/web/src/app/(dashboard)/collect/source/page.tsx';
-const page = fs.existsSync(pagePath) ? fs.readFileSync(pagePath, 'utf8') : '';
+const page = fs.existsSync(pagePath) ? fs.readFileSync(pagePath, 'utf8').replace(/\r\n/g, '\n') : '';
 const attributeEditorPath = 'apps/web/src/components/source-listing/ozon-attribute-editor.tsx';
-const attributeEditor = fs.existsSync(attributeEditorPath) ? fs.readFileSync(attributeEditorPath, 'utf8') : '';
+const attributeEditor = fs.existsSync(attributeEditorPath) ? fs.readFileSync(attributeEditorPath, 'utf8').replace(/\r\n/g, '\n') : '';
 
 assert.match(
   sidebar,

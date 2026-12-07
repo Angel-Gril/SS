@@ -24,7 +24,7 @@ function harness({ url = 'https://detail.1688.com/offer/845581683597.html', curr
 
 test('popup opens the current source-page workbench without collection, drafts, or a new tab', () => {
   const { requests, statuses } = harness();
-  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [{ id: 7, message: { type: 'ss-erp:precision-workbench-open' }, options: { frameId: 0 } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [{ id: 7, message: { type: 'ss-erp:jingpu-open' }, options: { frameId: 0 } }]);
   assert.match(statuses.at(-1).text, /当前商品页/);
   assert.equal(statuses.at(-1).kind, 'ok');
 });

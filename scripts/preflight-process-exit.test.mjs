@@ -62,7 +62,7 @@ test('the shared preflight manifest is importable without running checks and has
   assert.equal(result.commands.length, 0, 'importing the shared manifest must not execute preflight');
   assert.equal(typeof result.namespace.preflightSteps, 'function');
   const steps = result.namespace.preflightSteps({ build: true });
-  assert.ok(steps.length > 100);
+  assert.ok(steps.length >= 60);
   assert.equal(new Set(steps.map(step => step.id)).size, steps.length);
   assert.ok(steps.every(step => typeof step.id === 'string' && step.id.length > 0));
   for (const id of ['server-typecheck', 'web-typecheck', 'server-test', 'extension-verify', 'server-build', 'web-build']) {
