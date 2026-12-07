@@ -306,10 +306,14 @@ function validateDarkPolicyEvidence(value) {
 
 function validateRestrictedPilotEvidence(value, rollout, candidateRegion) {
   const explicitDeviceShops = value && typeof value === 'object' && Object.hasOwn(value, 'deviceShopIds');
+  const explicitDeviceScopes = value && typeof value === 'object' && Object.hasOwn(value, 'deviceScopes');
+  const explicitListingStage = value && typeof value === 'object' && Object.hasOwn(value, 'listingStage');
   const policy = exactKeys(value, [
     'allowedOperations', 'deviceSessionIds', 'expectation', 'ownerUserIds',
     'rolloutRevision', 'shopIds', 'sourcePolicyRevision',
     ...(explicitDeviceShops ? ['deviceShopIds'] : []),
+    ...(explicitDeviceScopes ? ['deviceScopes'] : []),
+    ...(explicitListingStage ? ['listingStage'] : []),
   ], 'REL-04 restricted pilot policy evidence');
   let normalized;
   try {
@@ -321,6 +325,8 @@ function validateRestrictedPilotEvidence(value, rollout, candidateRegion) {
       sourcePolicyRevision: policy.sourcePolicyRevision,
       allowedOperations: policy.allowedOperations,
       ...(explicitDeviceShops ? { deviceShopIds: policy.deviceShopIds } : {}),
+      ...(explicitDeviceScopes ? { deviceScopes: policy.deviceScopes } : {}),
+      ...(explicitListingStage ? { listingStage: policy.listingStage } : {}),
     });
   } catch {
     fail('REL-04 restricted pilot policy evidence is invalid');

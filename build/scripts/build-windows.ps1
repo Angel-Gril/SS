@@ -307,10 +307,17 @@ if (-not (Test-Path "$runtimeSrc/node/node.exe")) { throw "缺少 runtime/node/n
 if (-not (Test-Path "$runtimeSrc/pgsql/bin/postgres.exe")) { throw "缺少 runtime/pgsql/bin/postgres.exe" }
 Copy-Item -Recurse -Force $runtimeSrc (Join-Path $out "runtime")
 
-# 扩展
+# 扩展（构建本地离线 target 并校验，确保默认连接 http://127.0.0.1:3401）
 $extOut = Join-Path $out "extension"
 New-Item -ItemType Directory -Path $extOut -Force | Out-Null
-Copy-Item -Recurse -Force (Join-Path $root "extensions/ss-erp/*") $extOut
+Push-Location $root
+$env:EXTENSION_LOCAL_BASE_URL = "http://127.0.0.1:3401"
+& node (Join-Path $root "scripts/build-extension-package.mjs") local
+if ($LASTEXITCODE -ne 0) { Pop-Location; throw "本地扩展构建失败" }
+& node (Join-Path $root "scripts/verify-extension-package.mjs") --dir (Join-Path $root "build/extensions/ss-erp-local") --target local
+if ($LASTEXITCODE -ne 0) { Pop-Location; throw "本地扩展包校验失败" }
+Pop-Location
+Copy-Item -Recurse -Force (Join-Path $root "build/extensions/ss-erp-local/*") $extOut
 
 # Launcher scripts (force CRLF — without it cmd loses first char of each line)
 foreach ($bat in @("start.bat","stop.bat","backup.bat","restore.bat")) {
@@ -323,9 +330,12 @@ foreach ($bat in @("start.bat","stop.bat","backup.bat","restore.bat")) {
 # fix-links.js（首次启动修复 junction）
 Copy-Item -Force (Join-Path $buildDir "scripts/fix-links.js") (Join-Path $out "fix-links.js")
 
-# config.json 模板
+# config.json 模板（默认启用扩展设备认证并生成独立密钥，兼容精铺通道图床转存与上架同步）
 $jwtSecret = -join ((1..48) | ForEach-Object { '{0:x2}' -f (Get-Random -Max 256) })
 $encryptionKey = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Max 256) })
+$deploymentId = "local-win-" + (-join ((1..6) | ForEach-Object { '{0:x2}' -f (Get-Random -Max 256) }))
+$extensionDeviceJwtSecret = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Max 256) })
+$extensionCommandGrantSecret = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Max 256) })
 $configContent = @"
 {
   "webPort": 3400,
@@ -334,6 +344,11 @@ $configContent = @"
   "databaseUrl": "postgresql://postgres@127.0.0.1:5433/ss_erp",
   "jwtSecret": "$jwtSecret",
   "encryptionKey": "$encryptionKey",
+  "extensionDeviceAuthEnabled": true,
+  "deploymentId": "$deploymentId",
+  "authJwtIssuer": "ss-erp-local-win",
+  "extensionDeviceJwtSecret": "$extensionDeviceJwtSecret",
+  "extensionCommandGrantSecret": "$extensionCommandGrantSecret",
   "corsOrigin": "http://127.0.0.1:3400",
   "redisDisabled": true,
   "uploadDir": "./data/uploads",

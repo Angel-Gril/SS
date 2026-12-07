@@ -679,6 +679,29 @@ test('signs, probes, and verifies the exact approved COM operation configuration
   assert.equal(verified.darkCanarySha256, sha256(value.darkCanaryBytes));
 });
 
+test('website approval accepts explicit v2_only listingStage and per-device narrow scopes for approved COM', () => {
+  const value = signedFixture({ approvedCom: true });
+  bindRestrictedPilotCandidate(value);
+  const policy = value.darkCanary.checks.find(check => check.id === 'restricted-pilot-policy').evidence;
+  policy.listingStage = 'v2_only';
+  policy.deviceScopes = {
+    'device-session-01': ['capture:write', 'listing:review', 'listing:write', 'media:execute'],
+    'device-session-02': ['capture:write'],
+  };
+  value.darkCanary.bindings.rollout.policySha256 = sha256(Buffer.from(`${JSON.stringify(policy, null, 2)}\n`));
+  assert.doesNotThrow(() => validateRel04DarkCanarySummary(value.darkCanary, {
+    expectedGitCommit: value.gitCommit, expectedApiOrigin: origin, now: approvedAt,
+    expectedCandidate: value.darkCanary.bindings.release.candidate, expectedReleaseSignedAt: value.signature.signedAt,
+  }));
+
+  policy.deviceScopes['device-session-02'] = ['capture:write', 'listing:publish'];
+  value.darkCanary.bindings.rollout.policySha256 = sha256(Buffer.from(`${JSON.stringify(policy, null, 2)}\n`));
+  assert.throws(() => validateRel04DarkCanarySummary(value.darkCanary, {
+    expectedGitCommit: value.gitCommit, expectedApiOrigin: origin, now: approvedAt,
+    expectedCandidate: value.darkCanary.bindings.release.candidate, expectedReleaseSignedAt: value.signature.signedAt,
+  }), /restricted pilot/u);
+});
+
 test('rejects a REL-04 observation that predates its release signature at every publication stage', async () => {
   const lateSignedAt = '2030-01-01T00:01:30.000Z';
   const signing = fixture();

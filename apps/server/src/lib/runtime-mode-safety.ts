@@ -4,7 +4,14 @@ function isEnabled(value: string | undefined): boolean {
   return value === '1' || value === 'true';
 }
 
+function isLocalOfflinePackage(environment: RuntimeEnvironment): boolean {
+  return environment.RUNTIME_MODE === 'local'
+    && isEnabled(environment.SS_ERP_LOCAL_OFFLINE);
+}
+
 export function assertRuntimeModeSafety(environment: RuntimeEnvironment): void {
+  if (isLocalOfflinePackage(environment)) return;
+
   const productionOrCloud = environment.NODE_ENV === 'production'
     || environment.RUNTIME_MODE === 'cloud';
   if (!productionOrCloud) return;

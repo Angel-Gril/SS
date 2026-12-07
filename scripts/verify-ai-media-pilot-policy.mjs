@@ -29,6 +29,8 @@ const REQUIRED_SCOPES = Object.freeze([
   'listing:write',
   'media:execute',
 ]);
+const ALLOWED_PILOT_DEVICE_SCOPES = new Set(REQUIRED_SCOPES);
+const ALLOWED_LISTING_STAGES = new Set(['dual_read', 'v2_only']);
 const OPERATIONS = new Set(['TEXT_TO_IMAGE', 'IMAGE_TO_IMAGE', 'FULL_EDIT', 'INPAINT', 'SUITE', 'IMAGE_TRANSLATE', 'OZON_PUBLISH']);
 const TRANSLATION_PILOT_OPERATIONS = ['IMAGE_TO_IMAGE', 'SUITE', 'IMAGE_TRANSLATE'];
 // This exact approved COM configuration grants no publish permission. Website
@@ -93,6 +95,8 @@ function parsePolicy(rows, key) {
 
 export function normalizeAiMediaHostedPilotExpectation(expected) {
   const explicitDeviceShops = expected && typeof expected === 'object' && Object.hasOwn(expected, 'deviceShopIds');
+  const explicitDeviceScopes = expected && typeof expected === 'object' && Object.hasOwn(expected, 'deviceScopes');
+  const explicitListingStage = expected && typeof expected === 'object' && Object.hasOwn(expected, 'listingStage');
   exactObject(expected, [
     'ownerUserIds',
     'shopIds',
@@ -101,6 +105,8 @@ export function normalizeAiMediaHostedPilotExpectation(expected) {
     'sourcePolicyRevision',
     'allowedOperations',
     ...(explicitDeviceShops ? ['deviceShopIds'] : []),
+    ...(explicitDeviceScopes ? ['deviceScopes'] : []),
+    ...(explicitListingStage ? ['listingStage'] : []),
   ], 'pilot expectation');
   const operations = expected.allowedOperations;
   if (!Array.isArray(operations) || operations.length < 1 || operations.length > OPERATIONS.size
@@ -115,6 +121,16 @@ export function normalizeAiMediaHostedPilotExpectation(expected) {
   if (!fullComDeployment && operations.includes('IMAGE_TRANSLATE') && (operations.length !== TRANSLATION_PILOT_OPERATIONS.length
     || TRANSLATION_PILOT_OPERATIONS.some(operation => !operations.includes(operation)))) {
     fail('translation pilot operations must retain IMAGE_TO_IMAGE and SUITE without adding other operations');
+  }
+  let listingStage = null;
+  if (explicitListingStage) {
+    if (typeof expected.listingStage !== 'string' || !ALLOWED_LISTING_STAGES.has(expected.listingStage)) {
+      fail('pilot expectation.listingStage is invalid');
+    }
+    if (expected.listingStage === 'v2_only' && !fullComDeployment) {
+      fail('listingStage v2_only requires the exact approved COM deployment operation contract');
+    }
+    listingStage = expected.listingStage;
   }
   if (!Number.isSafeInteger(expected.rolloutRevision) || expected.rolloutRevision < 0) {
     fail('pilot expectation.rolloutRevision is invalid');
@@ -134,6 +150,20 @@ export function normalizeAiMediaHostedPilotExpectation(expected) {
         return [id, grants];
       }),
   ) : null;
+  const deviceScopes = explicitDeviceScopes ? Object.fromEntries(
+    Object.entries(exactObject(expected.deviceScopes, deviceSessionIds, 'pilot expectation.deviceScopes'))
+      .map(([id, scopes]) => {
+        const grants = identifierList(scopes, `pilot expectation.deviceScopes.${id}`);
+        if (grants.some((scope) => !ALLOWED_PILOT_DEVICE_SCOPES.has(scope))) {
+          fail('device scope expectation is outside the allowed hosted pilot scopes');
+        }
+        const sorted = [...grants].sort();
+        if (grants.some((scope, index) => scope !== sorted[index])) {
+          fail(`pilot expectation.deviceScopes.${id} must be sorted`);
+        }
+        return [id, grants];
+      }),
+  ) : null;
   return {
     ownerUserIds: identifierList(expected.ownerUserIds, 'pilot expectation.ownerUserIds'),
     shopIds,
@@ -142,6 +172,8 @@ export function normalizeAiMediaHostedPilotExpectation(expected) {
     sourcePolicyRevision: expected.sourcePolicyRevision,
     allowedOperations: [...operations],
     ...(explicitDeviceShops ? { deviceShopIds } : {}),
+    ...(explicitDeviceScopes ? { deviceScopes } : {}),
+    ...(explicitListingStage ? { listingStage } : {}),
   };
 }
 
@@ -225,8 +257,9 @@ export function verifyAiMediaHostedPilotPolicy(snapshot, rawExpected) {
     if (requireShop) sameList(identifierList(policy.shopIds, `${feature}.shopIds`), expected.shopIds, `${feature}.shopIds`);
   }
   const listing = sourcePolicy.features.SOURCE_LISTING_WORKFLOW;
-  if (listing.listingStage !== 'dual_read' || JSON.stringify(listing.platforms) !== JSON.stringify(['OZON'])) {
-    fail('SOURCE_LISTING_WORKFLOW must remain dual_read and OZON-only');
+  const expectedListingStage = expected.listingStage ?? 'dual_read';
+  if (listing.listingStage !== expectedListingStage || JSON.stringify(listing.platforms) !== JSON.stringify(['OZON'])) {
+    fail(`SOURCE_LISTING_WORKFLOW must remain ${expectedListingStage} and OZON-only`);
   }
 
   const sessions = snapshot.deviceSessions;
@@ -237,7 +270,8 @@ export function verifyAiMediaHostedPilotPolicy(snapshot, rawExpected) {
       || !expected.ownerUserIds.includes(session.ownerUserId)) {
       fail('pilot device session is not an active owner session');
     }
-    sameList(identifierList(session.scopes, `device session ${session.id}.scopes`), REQUIRED_SCOPES,
+    sameList(identifierList(session.scopes, `device session ${session.id}.scopes`),
+      expected.deviceScopes?.[session.id] ?? REQUIRED_SCOPES,
       `device session ${session.id}.scopes`);
     sameList(identifierList(session.shopIds, `device session ${session.id}.shopIds`),
       expected.deviceShopIds?.[session.id] ?? expected.shopIds,
@@ -252,6 +286,8 @@ export function verifyAiMediaHostedPilotPolicy(snapshot, rawExpected) {
     sourcePolicyRevision: expected.sourcePolicyRevision,
     allowedOperations: expected.allowedOperations,
     ...(expected.deviceShopIds ? { deviceShopIds: expected.deviceShopIds } : {}),
+    ...(expected.deviceScopes ? { deviceScopes: expected.deviceScopes } : {}),
+    ...(expected.listingStage ? { listingStage: expected.listingStage } : {}),
   };
 }
 

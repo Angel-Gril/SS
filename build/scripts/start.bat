@@ -68,6 +68,8 @@ for /f "usebackq delims=" %%i in (`node -e "const c=require('./config.json');pro
 for /f "usebackq delims=" %%i in (`node -e "const c=require('./config.json');process.stdout.write(c.uploadDir||'')"`) do set "UPLOAD_DIR=%%i"
 REM 旧测试包可能没有 encryptionKey；这里自动生成、写回 config.json，并传给 server
 for /f "usebackq delims=" %%i in (`"%NODE_DIR%\node.exe" -e "const fs=require('fs'),crypto=require('crypto'),p='./config.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));const k=String(c.encryptionKey?c.encryptionKey:'');if(/^[0-9a-f]{64}$/i.test(k)===false){c.encryptionKey=crypto.randomBytes(32).toString('hex');fs.writeFileSync(p,JSON.stringify(c,null,2)+'\n');}process.stdout.write(String(c.encryptionKey));"`) do set "ENCRYPTION_KEY=%%i"
+REM 自动补齐本地离线包扩展设备认证配置（兼容精铺通道图片转存与上架同步，不覆盖已有合法值）
+"%NODE_DIR%\node.exe" -e "const fs=require('fs'),crypto=require('crypto'),p='./config.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));let dirty=false;if(c.extensionDeviceAuthEnabled===undefined){c.extensionDeviceAuthEnabled=true;dirty=true;}const dep=String(c.deploymentId||'').trim();if(dep===''||dep==='local-dev'){c.deploymentId='local-win-'+crypto.randomBytes(6).toString('hex');dirty=true;}const iss=String(c.authJwtIssuer||'').trim();if(iss===''||iss==='ss-erp-local'){c.authJwtIssuer='ss-erp-local-win';dirty=true;}const jwtS=String(c.jwtSecret||'').trim();let devS=String(c.extensionDeviceJwtSecret||'').trim();if(devS.length<32||devS===jwtS){do{devS=crypto.randomBytes(32).toString('hex');}while(devS===jwtS);c.extensionDeviceJwtSecret=devS;dirty=true;}let cmdS=String(c.extensionCommandGrantSecret||'').trim();if(cmdS.length<32||cmdS===jwtS||cmdS===devS){do{cmdS=crypto.randomBytes(32).toString('hex');}while(cmdS===jwtS||cmdS===devS);c.extensionCommandGrantSecret=cmdS;dirty=true;}if(dirty){fs.writeFileSync(p,JSON.stringify(c,null,2)+'\n');}"
 echo  端口: web=!WEB_PORT! server=!SERVER_PORT! pg=!PG_PORT!
 
 REM ---------- 2. 首次运行: initdb ----------
@@ -140,6 +142,7 @@ REM ---------- 5. 启动 server + web ----------
 echo  [5/5] 启动服务...
 set "NODE_ENV=production"
 set "RUNTIME_MODE=local"
+set "SS_ERP_LOCAL_OFFLINE=1"
 set "SS_ERP_CONFIG=%ROOT%\config.json"
 set "SERVER_PORT=!SERVER_PORT!"
 set "PORT=!WEB_PORT!"

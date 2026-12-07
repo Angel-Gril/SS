@@ -197,3 +197,64 @@ test('keeps source owner, shop and device scope checks active for a translation 
     value => { value.deviceSessions[0].id = 'another-device'; },
   ]) { const value = translationSnapshot(); mutate(value); assert.throws(() => verifyAiMediaHostedPilotPolicy(value, translationExpected)); }
 });
+
+test('accepts explicit v2_only listingStage and per-device narrow scopes for approved COM deployment', () => {
+  const value = snapshot();
+  value.configRows.find(row => row.key === 'feature_source_ozon_publisher_v2').value = 'true';
+  value.configRows.push(
+    { key: 'feature_image_translate', value: 'true' },
+    { key: 'ai_image_translation_provider', value: 'dashscope-qwen-mt-image' },
+    { key: 'ai_image_translation_model', value: 'qwen-mt-image' },
+  );
+  const sourceRow = value.configRows.find(row => row.key === 'source_workflow_rollout_policy');
+  const source = JSON.parse(sourceRow.value);
+  source.features.SOURCE_LISTING_WORKFLOW.listingStage = 'v2_only';
+  sourceRow.value = JSON.stringify(source);
+  value.deviceSessions[1].scopes = ['capture:write'];
+
+  const aligned = {
+    ...expected,
+    allowedOperations: ['IMAGE_TO_IMAGE', 'FULL_EDIT', 'INPAINT', 'SUITE', 'IMAGE_TRANSLATE', 'OZON_PUBLISH'],
+    listingStage: 'v2_only',
+    deviceScopes: {
+      'device-1': ['capture:write', 'listing:review', 'listing:write', 'media:execute'],
+      'device-2': ['capture:write'],
+    },
+  };
+  assert.deepEqual(verifyAiMediaHostedPilotPolicy(value, aligned), {
+    expectation: 'hosted-pilot',
+    ...aligned,
+  });
+
+  // Without explicit listingStage/deviceScopes, the strict legacy defaults still reject v2_only and narrowed scopes.
+  const withoutListingStage = { ...aligned };
+  delete withoutListingStage.listingStage;
+  assert.throws(() => verifyAiMediaHostedPilotPolicy(value, withoutListingStage), /dual_read/u);
+
+  const withoutDeviceScopes = { ...aligned };
+  delete withoutDeviceScopes.deviceScopes;
+  assert.throws(() => verifyAiMediaHostedPilotPolicy(value, withoutDeviceScopes), /scopes/u);
+
+  // v2_only cannot be claimed outside the approved full COM deployment operations.
+  assert.throws(() => normalizeAiMediaHostedPilotExpectation({
+    ...expected,
+    listingStage: 'v2_only',
+  }), /listingStage|v2_only|OZON_PUBLISH/iu);
+
+  // Forbidden or unsorted or mismatched deviceScopes must still be rejected.
+  for (const badScopes of [
+    { 'device-1': ['capture:write'] },
+    { ...aligned.deviceScopes, foreign: ['capture:write'] },
+    { ...aligned.deviceScopes, 'device-2': [] },
+    { ...aligned.deviceScopes, 'device-2': ['capture:write', 'listing:publish'] },
+    { ...aligned.deviceScopes, 'device-2': ['capture:write', 'byok:media:ingest'] },
+    { ...aligned.deviceScopes, 'device-2': ['listing:write', 'capture:write'] },
+  ]) {
+    assert.throws(() => verifyAiMediaHostedPilotPolicy(value, { ...aligned, deviceScopes: badScopes }));
+  }
+
+  // Runtime scope drift against declared deviceScopes must fail.
+  const drifted = structuredClone(value);
+  drifted.deviceSessions[1].scopes.push('media:execute');
+  assert.throws(() => verifyAiMediaHostedPilotPolicy(drifted, aligned), /scopes/u);
+});
