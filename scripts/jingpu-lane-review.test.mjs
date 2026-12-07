@@ -23,7 +23,7 @@ test('the skirt draft: 16 offers on one card, priced at cost x 3, each colour le
   const heroes = Object.fromEntries(outputs.images.groups.map((group) => [group.key, outputs.images.slots.find((slot) => slot.id === group.key).url]));
   for (const item of items) {
     assert.equal(item.images[0], heroes[`colour:${item.colour}`], `${item.offerId} 的首图是自己颜色的封面`);
-    assert.equal(item.images.length, 6, '封面 + 主图 + 默认 4 张详情图');
+    assert.equal(item.images.length, 5, '封面 + 主图 + 默认 3 张详情图');
     assert.ok(item.images.every((url) => url.startsWith('https://erp.example.test/hosted/')), '只有转存到 ERP 图床的生成图');
   }
   assert.deepEqual([items[0].weight, items[0].width, items[0].height, items[0].depth], [250, 200, 40, 300]);
@@ -126,14 +126,14 @@ test('translated detail images follow the shared generated images on every offer
   };
   const { prepared, outputs } = await reviewed('skirt', { translate });
   for (const item of allItems(prepared)) {
-    assert.equal(item.images.length, 12, `${item.offerId}：封面 + 主图 + 默认 4 张详情图 + 6 张翻译图，共 12 张`);
-    assert.deepEqual(item.images.slice(6), urls, `${item.offerId}：翻译图排在生成图后面`);
+    assert.equal(item.images.length, 11, `${item.offerId}：封面 + 主图 + 默认 3 张详情图 + 6 张翻译图，共 11 张`);
+    assert.deepEqual(item.images.slice(5), urls, `${item.offerId}：翻译图排在生成图后面`);
   }
   const textNotes = outputs.copy.textNotes;
   assert.deepEqual(prepared.notes.slice(0, textNotes.length + 1), [...textNotes, translate.notes[0]], '图片翻译的说明接在文案说明后面');
   const allowed = allowedImagesOf(outputs);
   assert.deepEqual([urls.every((url) => allowed.has(url)), allowed.has('http://img.example.test/translated-7.jpg')], [true, false]);
-  assert.deepEqual(acceptReview(confirmed(prepared), prepared, allowed).cards[0].items[0].images.slice(6), urls, '上传硬校验认翻译图');
+  assert.deepEqual(acceptReview(confirmed(prepared), prepared, allowed).cards[0].items[0].images.slice(5), urls, '上传硬校验认翻译图');
   // 拆卡的袜子：每张卡都带翻译图，排在自己的封面和两张共用的生成图后面
   const socks = await reviewed('socks', { translate: { ...translate, images: translate.images.slice(0, 1) } });
   assert.deepEqual(allItems(socks.prepared).map((item) => [item.images.length, item.images.at(-1)]), Array(3).fill([4, urls[0]]));

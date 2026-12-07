@@ -204,9 +204,9 @@ test('P5-fix-3: T-shirt mixed token ranks #1 and Ozon category tree persists in 
   assert.equal(ozonCalls, 4, '显式 refresh() 应重新拉取最新 Ozon 类目树');
 });
 
-test('P5-fix-4: default sharedCount=4, concurrency=4, and verified host skips solo probe while failures re-enable solo probe', async () => {
-  assert.equal(DEFAULT_SHARED_COUNT, 4);
-  assert.equal(PRODUCTION_CONCURRENCY, 4);
+test('P5-fix-4: default sharedCount=3, concurrency=6, and verified host skips solo probe while failures re-enable solo probe', async () => {
+  assert.equal(DEFAULT_SHARED_COUNT, 3);
+  assert.equal(PRODUCTION_CONCURRENCY, 6);
 
   const outputs = {
     collect: { product: { global_data: { product_name: '纯棉短袖T恤', media_gallery: { main_images: ['https://img.example/1.jpg'] } } } },
@@ -235,7 +235,7 @@ test('P5-fix-4: default sharedCount=4, concurrency=4, and verified host skips so
   const out = await createImagesStage({ send: fastSend, storage, concurrency: PRODUCTION_CONCURRENCY }).run({
     productId: '925390227078', outputs, progress: null, save: async () => {},
   });
-  assert.equal(out.slots.length, 5, '默认 4 张共享图 + 1 主图 = 5 张');
+  assert.equal(out.slots.length, 4, '默认 3 张共享图 + 1 主图 = 4 张');
   assert.ok(maxInFlight >= 3, `已验证 ERP 转存时开局应直接多路并发，实际最大并发 ${maxInFlight}`);
 
   // 转存失败时：清除已验证标记，下次仍会恢复单张探路，不浪费并发费用

@@ -37,6 +37,21 @@ export function titleProblem(title, typeName) {
   return '';
 }
 
+const SINGLE_COLOR_RU = /(?:^|[\s,])(?:ч[её]рн(?:ый|ая|ое|ые|ого|ому|ым|ом)|бел(?:ый|ая|ое|ые)|красн(?:ый|ая|ое|ые)|син(?:ий|яя|ее|ие)|голуб(?:ой|ая|ое|ые)|зел[её]н(?:ый|ая|ое|ые)|ж[её]лт(?:ый|ая|ое|ые)|розов(?:ый|ая|ое|ые)|фиолетов(?:ый|ая|ое|ые)|сер(?:ый|ая|ое|ые)|коричнев(?:ый|ая|ое|ые)|бежев(?:ый|ая|ое|ые)|оранжев(?:ый|ая|ое|ые)|бордов(?:ый|ая|ое|ые)|бирюзов(?:ый|ая|ое|ые)|золотист(?:ый|ая|ое|ые)|серебрист(?:ый|ая|ое|ые)|хаки)(?=$|[\s,;.)])/giu;
+
+/** 清理多颜色共享标题里残留的俄文单一颜色词，避免 1688 原标题写「黑色」污染咖色/白色 SKU。 */
+export function stripSingleColorWordsRu(title) {
+  const cleaned = text(title)
+    .replace(SINGLE_COLOR_RU, ' ')
+    .replace(/\s*,\s*,+/gu, ', ')
+    .replace(/\s+,/gu, ',')
+    .replace(/,\s*$/gu, '')
+    .replace(/^\s*,\s*/gu, '')
+    .replace(/\s{2,}/gu, ' ')
+    .trim();
+  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : '';
+}
+
 function distinctColoursOf(rows) {
   return new Set(
     (rows || [])
@@ -91,11 +106,15 @@ export function createCopyWriter({ send, config, vision }) {
       notes.push('按款式拆卡：每张卡用规则标题');
     } else {
       try {
-        const written = await generateTitleWithAi({ ...ai, sourceTitle, typeName, attributes: titlePairs({ fields, rows, report }) }, send);
-        const problem = titleProblem(written.title, typeName);
+        const multiColor = distinctColoursOf(rows).size > 1;
+        const written = await generateTitleWithAi({
+          ...ai, sourceTitle, typeName, multiColor, attributes: titlePairs({ fields, rows, report }),
+        }, send);
+        const candidateTitle = multiColor ? stripSingleColorWordsRu(written.title) : text(written.title);
+        const problem = titleProblem(candidateTitle, typeName);
         if (problem) notes.push(`标题用规则生成：${problem}（AI 写的是「${text(written.title).slice(0, 80)}」）`);
         else {
-          title = text(written.title);
+          title = candidateTitle;
           notes.push(`标题是 AI（${config.textModel}）写的，请核对它和属性有没有矛盾`);
         }
       } catch (error) {

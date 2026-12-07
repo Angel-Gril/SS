@@ -17,6 +17,7 @@ import { pickUsableWarehouse } from '../../shared/ozon/publish-flow.js';
 import { offerIdFor, planDirectItems } from '../../shared/publish/direct-lane.js';
 import { skuLabelOf } from './attribute-plan.js';
 import { createLedger, legacyConflict } from './ledger.js';
+import { DEFAULT_PRICING, computePrice, readPricing } from './pricing.js';
 import { useCardBaseAsOffer } from './style-split.js';
 import { colourOf, imageEntries, imageProblems, MAX_IMAGES } from './variant-images.js';
 
@@ -82,12 +83,9 @@ const textsOf = (list) => (Array.isArray(list) ? list : []).map(text).filter(Boo
 // 第 6b 阶段的产出里翻译好的图（没翻译、跳过时为空）
 const translatedOf = (translate) => httpsUrls((Array.isArray(translate?.images) ? translate.images : []).map((image) => image?.url));
 
-/** 旧面板 priceFor 的默认倍率：售价 = 进价 × 3.0，折扣前价格 = 售价 × 1.5。 */
-export function priceFor(cost) {
-  const base = Number(cost);
-  if (!Number.isFinite(base) || base <= 0) return null;
-  const price = base * REVIEW_DEFAULTS.multiplier;
-  return { price: money(price), oldPrice: money(price * REVIEW_DEFAULTS.oldPriceRatio) };
+/** 进价按设置倍率换算售价与划线原价（默认 300% = 进价 × 3.0，原价 150% = 售价 × 1.5）。 */
+export function priceFor(cost, pricing = DEFAULT_PRICING) {
+  return computePrice(cost, pricing);
 }
 
 // 规格名 → 货号：基础货号 + 尺码后缀，撞号时依次加 -2、-3（旧面板 buildPlan 里查重用的规则）
@@ -111,7 +109,9 @@ function cardsOf(copy) {
  * 拼审核草稿（不发请求）。outputs 是各阶段的产出；offerBase 是货号前缀；existing 是已经在 Ozon 上的货号；
  * ledger 是 ledger.js 读出的台账；warehouses 是 Ozon 仓库列表。
  */
-export function prepareReview({ outputs, offerBase, existing = new Set(), ledger = { offers: {}, legacy: null }, warehouses = [] }) {
+export function prepareReview({
+  outputs, offerBase, existing = new Set(), ledger = { offers: {}, legacy: null }, warehouses = [], pricing = DEFAULT_PRICING,
+}) {
   const { copy, category, images, translate } = outputs;
   if (!copy?.skuKeys?.length) throw new Error('还没有文案和属性');
   const translated = translatedOf(translate);
@@ -127,7 +127,7 @@ export function prepareReview({ outputs, offerBase, existing = new Set(), ledger
         category: { categoryId: category.categoryId, typeId: category.typeId },
         selectedSkuKeys: card.skuKeys,
         copy: { titleRu: card.title, descriptionRu: card.description },
-        pricing: { items: skus.map((sku) => ({ skuKey: String(sku.key), ...priceFor(sku.priceCny), currencyCode: 'CNY', vat: '0' })) },
+        pricing: { items: skus.map((sku) => ({ skuKey: String(sku.key), ...priceFor(sku.priceCny, pricing), currencyCode: 'CNY', vat: '0' })) },
         packaging: skus.map((sku) => ({
           skuKey: String(sku.key), weightG: REVIEW_DEFAULTS.weightG, widthMm: REVIEW_DEFAULTS.widthMm,
           heightMm: REVIEW_DEFAULTS.heightMm, depthMm: REVIEW_DEFAULTS.depthMm,
@@ -261,13 +261,14 @@ export function createReviewStage({ send, storage }) {
   return Object.freeze({
     run: async (ctx) => {
       const offerBase = ctx.productId;
-      const draft = prepareReview({ outputs: ctx.outputs, offerBase });
+      const pricing = await readPricing(storage);
+      const draft = prepareReview({ outputs: ctx.outputs, offerBase, pricing });
       const offers = draft.cards.flatMap((card) => card.items.map((item) => item.offerId));
       const products = await send('ss-erp:direct-publish-step', { action: 'products', offers });
       const warehouses = warehouseList(await send('ss-erp:direct-ozon-post', { path: '/v2/warehouse/list', body: {} }));
       return prepareReview({
         outputs: ctx.outputs, offerBase, existing: new Set(products?.ready || []),
-        ledger: await ledger.read(ctx.platform, ctx.productId), warehouses,
+        ledger: await ledger.read(ctx.platform, ctx.productId), warehouses, pricing,
       });
     },
     accept: async (value, ctx) => acceptReview(value, ctx.prepared, allowedImagesOf(ctx.outputs)),

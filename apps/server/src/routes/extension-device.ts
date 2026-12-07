@@ -80,6 +80,7 @@ export interface ExtensionDeviceShopRepository {
     cookie?: string;
     companyId?: string;
     clearCookie?: true;
+    sellerSite?: 'ozon' | 'lotmi';
   }): Promise<ExtensionDeviceOzonCdnAuthStatus | null>;
 }
 
@@ -197,6 +198,7 @@ const ozonCdnAuthSchema = z.object({
     .optional(),
   companyId: ozonCdnCompanyIdSchema.optional(),
   clearCookie: z.literal(true).optional(),
+  sellerSite: z.enum(['ozon', 'lotmi']).optional(),
 }).strict()
   .refine((value) => value.cookie !== undefined || value.companyId !== undefined || value.clearCookie)
   .refine((value) => !(value.cookie !== undefined && value.clearCookie));

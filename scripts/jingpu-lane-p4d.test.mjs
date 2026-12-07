@@ -84,7 +84,7 @@ test('P4d-2: brand attribute 31 (fullScan:false with fallback Нет бренд�
 });
 
 test('P4d-3: images stage probes slot #1 first, then fans out to concurrent workers and respects sharedCount', async () => {
-  assert.equal(PRODUCTION_CONCURRENCY, 4);
+  assert.equal(PRODUCTION_CONCURRENCY, 6);
   const storage = memoryStorage();
   await writeImagePreferences(storage, { mode: 'ai-suite', sharedCount: 4 });
   assert.deepEqual(await readImagePreferences(storage), { mode: 'ai-suite', sharedCount: 4 });

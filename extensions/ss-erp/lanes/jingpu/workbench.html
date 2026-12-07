@@ -51,7 +51,7 @@
         </div>
         <div id="jingpu-image-mode" class="jingpu-mode-group" role="radiogroup" aria-label="图片处理模式"></div>
         <div id="jingpu-shared-count-wrap" class="jingpu-shared-row">
-          <span class="jingpu-hint">AI 套图共享详情图张数（默认 4 张更省时省费）：</span>
+          <span class="jingpu-hint">AI 套图共享详情图张数（默认 3 张 6 路并发 1 波出完最快）：</span>
           <div id="jingpu-shared-count" class="jingpu-pill-group" role="radiogroup" aria-label="共享详情图张数"></div>
         </div>
         <label class="jingpu-intro-opt">
@@ -66,7 +66,13 @@
             <h2 id="jingpu-sku-title">确认要上架的 SKU</h2>
             <p class="jingpu-hint">勾选本次要上架的规格；没读到进价的请补填进价，无货规格默认不勾。图片处理在下方模式里统一控制，不用这里逐张盲勾。</p>
           </div>
-          <button id="jingpu-sku-confirm" class="jingpu-primary" type="button">确认</button>
+          <div class="jingpu-head-actions">
+            <div class="jingpu-bulk-price" id="jingpu-sku-bulk-wrap">
+              <input id="jingpu-sku-bulk-price" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="统一进价(元)" aria-label="统一进价（元）">
+              <button id="jingpu-sku-bulk-apply" class="jingpu-ghost" type="button">批量填充</button>
+            </div>
+            <button id="jingpu-sku-confirm" class="jingpu-primary" type="button">确认</button>
+          </div>
         </div>
         <div class="jingpu-table-wrap">
           <table class="jingpu-table">
@@ -240,6 +246,16 @@
         <label>Key <input name="apiKey" type="password" maxlength="200" required></label>
         <label>模型 <input name="model" maxlength="100"></label>
         <button type="submit">保存</button>
+        <p class="jingpu-hint" data-status role="status"></p>
+      </form>
+      <form id="jingpu-settings-pricing" class="jingpu-settings-form" autocomplete="off">
+        <h3>默认定价倍率（按 1688 采集进价自动算价）</h3>
+        <p class="jingpu-hint">默认售价 = 1688 进价 × 售价倍率%；默认划线原价 = 售价 × 原价倍率%（仍可在审核表按 SKU 微调）。</p>
+        <div class="jingpu-field-grid">
+          <label>售价倍率（%，默认 300 = 3 倍） <input name="sellPercent" type="number" min="50" max="2000" step="1" value="300" required></label>
+          <label>划线原价倍率（%，默认 150） <input name="oldPricePercent" type="number" min="100" max="300" step="1" value="150" required></label>
+        </div>
+        <button type="submit">保存定价倍率</button>
         <p class="jingpu-hint" data-status role="status"></p>
       </form>
     </div>

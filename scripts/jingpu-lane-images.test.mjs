@@ -90,20 +90,20 @@ test('every image is saved as soon as it is generated; a retry only generates th
   const failing = fakeImageService({ fail: (_payload, n) => (n === 3 || n === 7 ? new Error('生图返回 400：内容审核未通过') : undefined) });
   const saved = [];
   await assert.rejects(createImagesStage({ send: failing.send }).run(imagesCtx(outputs, null, saved)),
-    /已生成 7\/9 张，没生成出来：colour:черный：生图返回 400.*；shared_gallery_2：生图返回 400/);
-  assert.equal(saved.length, 14, '每张生成完马上保存，转存完再存一次');
+    /已生成 6\/8 张，没生成出来：colour:черный：生图返回 400.*；shared_gallery_2：生图返回 400/);
+  assert.equal(saved.length, 12, '每张生成完马上保存，转存完再存一次');
   assert.deepEqual([Object.keys(saved[0].results).length, Object.keys(saved[0].hosted).length], [1, 0], '生成完先存下生图服务给的地址');
   const retry = fakeImageService();
   const output = await createImagesStage({ send: retry.send }).run(imagesCtx(outputs, saved.at(-1)));
   assert.equal(retry.calls.length, 2, '只补没生成的两张');
-  assert.deepEqual(output.slots.map((slot) => Boolean(slot.url)), Array(9).fill(true));
+  assert.deepEqual(output.slots.map((slot) => Boolean(slot.url)), Array(8).fill(true));
   assert.deepEqual(output.groups.map((group) => group.key), ['colour:бежевый', 'colour:темно-серый', 'colour:черный', 'colour:коричневый']);
 });
 
 test('an image request with an unknown outcome stops the batch instead of sending more', async () => {
   const { outputs } = await outputsOf('skirt');
   const service = fakeImageService({ fail: (_payload, n) => (n === 2 ? Object.assign(new Error('生图超时（240s）'), { outcome: UNKNOWN_OUTCOME }) : undefined) });
-  await assert.rejects(createImagesStage({ send: service.send }).run(imagesCtx(outputs)), /已生成 1\/9 张/);
+  await assert.rejects(createImagesStage({ send: service.send }).run(imagesCtx(outputs)), /已生成 1\/8 张/);
   assert.equal(service.calls.length, 2);
 });
 
@@ -116,9 +116,9 @@ test('each image is hosted on ERP right after it is generated, and the output on
     return service.send(type, payload);
   };
   const output = await createImagesStage({ send }).run({ ...imagesCtx(outputs), productId: offerId });
-  assert.deepEqual(order, Array(9).fill(['generate', 'host']).flat(), '生成一张、转存一张');
+  assert.deepEqual(order, Array(8).fill(['generate', 'host']).flat(), '生成一张、转存一张');
   assert.deepEqual(service.hosts[0], { url: 'https://img.example.test/generated/1.png', jobId: `${offerId}-colour:бежевый` });
-  assert.deepEqual(output.slots.map((slot) => slot.url), Array.from({ length: 9 }, (_, index) => hostedUrl(index + 1)));
+  assert.deepEqual(output.slots.map((slot) => slot.url), Array.from({ length: 8 }, (_, index) => hostedUrl(index + 1)));
 });
 
 test('when hosting fails the stage stops at once; the next run hosts the kept image without generating it again', async () => {
@@ -126,13 +126,13 @@ test('when hosting fails the stage stops at once; the next run hosts the kept im
   const saved = [];
   const unpaired = fakeImageService({ host: (_payload, n) => (n === 3 ? { url: '', hosted: false, reason: '设备未配对' } : undefined) });
   await assert.rejects(createImagesStage({ send: unpaired.send }).run(imagesCtx(outputs, null, saved)), {
-    message: '已生成 3/9 张，转存 2 张；colour:черный 转存到 ERP 图床失败（设备未配对），后面的图先不生成。点「继续」先补转存，已生成的不重新生成',
+    message: '已生成 3/8 张，转存 2 张；colour:черный 转存到 ERP 图床失败（设备未配对），后面的图先不生成。点「继续」先补转存，已生成的不重新生成',
   });
   assert.equal(unpaired.calls.length, 3, '转存失败后不再生成');
   const retry = fakeImageService();
   const output = await createImagesStage({ send: retry.send }).run(imagesCtx(outputs, saved.at(-1)));
   assert.equal(retry.hosts[0].url, 'https://img.example.test/generated/3.png', '先补转存上次生成的那一张');
-  assert.equal(retry.calls.length, 6, '只生成没生成过的 6 张');
+  assert.equal(retry.calls.length, 5, '只生成没生成过的 5 张');
   assert.ok(output.slots.every((slot) => slot.url.startsWith('https://erp.example.test/hosted/')));
 });
 
@@ -141,12 +141,12 @@ test('a provider address that expired before it was hosted is dropped, and that 
   const saved = [];
   const expired = fakeImageService({ host: () => ({ url: '', hosted: false, reason: '下载图片失败：HTTP 403', sourceStatus: 403 }) });
   await assert.rejects(createImagesStage({ send: expired.send }).run(imagesCtx(outputs, null, saved)), {
-    message: '已生成 0/9 张，转存 0 张；colour:бежевый 转存到 ERP 图床失败（下载图片失败：HTTP 403），生图服务给的临时地址已经失效。点「继续」会重新生成这一张（再扣一次费）',
+    message: '已生成 0/8 张，转存 0 张；colour:бежевый 转存到 ERP 图床失败（下载图片失败：HTTP 403），生图服务给的临时地址已经失效。点「继续」会重新生成这一张（再扣一次费）',
   });
   assert.deepEqual(saved.at(-1), { results: {}, hosted: {} }, '过期的地址不留在进度里');
   const retry = fakeImageService();
   await createImagesStage({ send: retry.send }).run(imagesCtx(outputs, saved.at(-1)));
-  assert.equal(retry.calls.length, 9);
+  assert.equal(retry.calls.length, 8);
 });
 
 test('a result with only image data is hosted at once; when that fails the image is generated again next time', async () => {
@@ -158,7 +158,7 @@ test('a result with only image data is hosted at once; when that fails the image
     host: (_payload, n) => (n === 2 ? { url: '', hosted: false, reason: 'ERP 图片托管失败' } : undefined),
   });
   await assert.rejects(createImagesStage({ send: dataOnly.send }).run(imagesCtx(outputs, null, saved)), {
-    message: '已生成 1/9 张，转存 1 张；colour:темно-серый 转存到 ERP 图床失败（ERP 图片托管失败），生图服务只回了图片数据、没给地址，存不下来。点「继续」会重新生成这一张（再扣一次费）',
+    message: '已生成 1/8 张，转存 1 张；colour:темно-серый 转存到 ERP 图床失败（ERP 图片托管失败），生图服务只回了图片数据、没给地址，存不下来。点「继续」会重新生成这一张（再扣一次费）',
   });
   assert.deepEqual(dataOnly.hosts.map((one) => one.b64), [png, png], '图片数据直接交给后台转存');
   assert.deepEqual(saved.at(-1), { results: {}, hosted: { 'colour:бежевый': hostedUrl(1) } }, '图片数据不进状态记录');

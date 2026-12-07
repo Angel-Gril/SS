@@ -6,6 +6,7 @@
 //   - 云端构建包把 https://*/* 放进 optional_host_permissions，保存阿里云和生图服务时在提交事件首个 await 前同步申请权限。
 import { element } from './dom.js';
 import { ALIYUN_KEY, MODEL_DEFAULTS, aliyunConfig, aliyunSettings, isPlanKey } from './models.js';
+import { computePrice, readPricing, writePricing } from './pricing.js';
 import { createStorePicker } from './store-picker.js';
 import {
   activeStoreOf, readStoreState, removeStore, selectStore, upsertStore, writeStoreState,
@@ -224,11 +225,38 @@ export function createSettingsView({
     showAliyun(next);
   }, () => [originPattern(valueOf(ui.aliyun, 'baseUrl') || MODEL_DEFAULTS.aliyunBaseUrl), 'https://*.aliyuncs.com/*']);
 
+  function showPricing(pricing) {
+    if (!ui.pricing) return;
+    if (ui.pricing.elements.sellPercent) ui.pricing.elements.sellPercent.value = String(pricing.sellPercent);
+    if (ui.pricing.elements.oldPricePercent) ui.pricing.elements.oldPricePercent.value = String(pricing.oldPricePercent);
+    const sample = computePrice(20, pricing);
+    setStatus(ui.pricing, `已生效：进价 ¥20 → 售价 ¥${sample.price.toFixed(2)} / 原价 ¥${sample.oldPrice.toFixed(2)}（${pricing.sellPercent}% / ${pricing.oldPricePercent}%）`);
+  }
+
   onSave(ui.image, async () => {
     showImage(await send('ss-erp:direct-image-provider-write', {
       baseUrl: valueOf(ui.image, 'baseUrl'), apiKey: valueOf(ui.image, 'apiKey'), model: valueOf(ui.image, 'model') || MODEL_DEFAULTS.image,
     }));
   }, () => [originPattern(valueOf(ui.image, 'baseUrl')), 'https://*.alicdn.com/*', 'https://*/*']);
+
+  if (ui.pricing) {
+    ui.pricing.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const button = ui.pricing.querySelector('button[type="submit"]');
+      if (button) button.disabled = true;
+      try {
+        const saved = await writePricing(storage, {
+          sellPercent: valueOf(ui.pricing, 'sellPercent'),
+          oldPricePercent: valueOf(ui.pricing, 'oldPricePercent'),
+        });
+        showPricing(saved);
+      } catch (error) {
+        setStatus(ui.pricing, `没保存：${errorText(error)}`, true);
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
+  }
 
   ui.storeSelect?.addEventListener('change', () => {
     const chosen = String(ui.storeSelect.value || '').trim();
@@ -273,6 +301,7 @@ export function createSettingsView({
         loadOne(ui.ozon, () => send('ss-erp:direct-ozon-credentials-read'), showOzon),
         loadOne(ui.aliyun, () => storage.get(ALIYUN_KEY), showAliyun),
         loadOne(ui.image, () => send('ss-erp:direct-image-provider-read'), showImage),
+        ...(ui.pricing ? [loadOne(ui.pricing, () => readPricing(storage), showPricing)] : []),
       ]);
       showMissing();
     },

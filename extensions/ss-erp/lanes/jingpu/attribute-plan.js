@@ -34,7 +34,10 @@ const POOL_LIMIT = 200;
 
 export const fieldId = (field) => Number(field?.attributeId || field?.id);
 const skuOwned = (field) => String(field?.ownership || '').toUpperCase() === 'SKU';
-const collection = (field) => String(field?.ownership || (field?.isCollection ? 'SKU' : '')).toUpperCase() === 'SKU';
+// 优先认直连客户端透出的真实 isCollection；老测试夹具未提供 isCollection 时才回退 ownership:'SKU'。
+const collection = (field) => (typeof field?.isCollection === 'boolean'
+  ? field.isCollection
+  : String(field?.ownership || '').toUpperCase() === 'SKU');
 const text = (value) => String(value ?? '').trim();
 const hasValue = (row) => row.dictionaryValueIds.length > 0 || text(row.value) !== '';
 const dictionaryRow = (attributeId, skuKey, chosen) => ({
@@ -256,8 +259,12 @@ export function pruneForVariants({ fields, rows, skuCount }) {
   const variant = { supported: info.supported, reason: info.reason };
   if (blockers.length) return { rows, variant, blockers, singleCard: false };
   const collectionIds = new Set(fields.filter(collection).map(fieldId));
+  const required = new Set(fields.filter((field) => field?.required).map(fieldId));
   const singleCard = skuCount === 1 && !info.supported;
-  let kept = singleCard ? rows.filter((row) => !collectionIds.has(row.attributeId)) : rows;
+  // singleCard 仅裁剪非必填集合属性，绝不删除必填属性（如非服装类目的 类型 8229、品牌 85/31）或合并属性。
+  let kept = singleCard
+    ? rows.filter((row) => !collectionIds.has(row.attributeId) || required.has(row.attributeId) || MERGE_ATTR_IDS.has(row.attributeId))
+    : rows;
   const seen = new Map();
   for (const row of kept) {
     if (!collectionIds.has(row.attributeId)) continue;
@@ -265,7 +272,6 @@ export function pruneForVariants({ fields, rows, skuCount }) {
     if (!seen.has(row.attributeId)) seen.set(row.attributeId, new Set());
     if (key) seen.get(row.attributeId).add(key);
   }
-  const required = new Set(fields.filter((field) => field?.required).map(fieldId));
   const single = new Set(
     [...seen]
       .filter(([id, values]) => values.size === 1 && !required.has(id) && !MERGE_ATTR_IDS.has(id))

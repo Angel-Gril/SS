@@ -162,4 +162,40 @@ describe('extension device shop Prisma repository', () => {
     expect(findFirst).toHaveBeenCalledTimes(3);
     expect(updateMany).toHaveBeenCalledTimes(3);
   });
+
+  it('persists optional ozonSellerSite for Lotmi and removes it when clearing the cookie', async () => {
+    const updatedAt = new Date('2026-08-11T05:00:00.000Z');
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    let storedConfig: Record<string, unknown> = { notificationMode: 'keep' };
+    const repository = createPrismaExtensionDeviceShopRepository({
+      shop: {
+        findFirst: vi.fn(async () => ({ config: storedConfig, updatedAt })),
+        updateMany: vi.fn(async (args: any) => {
+          storedConfig = args.data.config;
+          return updateMany(args);
+        }),
+      },
+    } as never);
+
+    await repository.updateOzonCdnAuth({
+      ownerUserId: 'owner-1',
+      shopId: 'shop-1',
+      cookie: '__Secure-refresh-token=lotmi',
+      companyId: '4494016',
+      sellerSite: 'lotmi',
+    });
+    expect(storedConfig).toMatchObject({
+      ozonCdnCookie: '__Secure-refresh-token=lotmi',
+      ozonCompanyId: '4494016',
+      ozonSellerSite: 'lotmi',
+    });
+
+    await repository.updateOzonCdnAuth({
+      ownerUserId: 'owner-1',
+      shopId: 'shop-1',
+      clearCookie: true,
+    });
+    expect(storedConfig).not.toHaveProperty('ozonCdnCookie');
+    expect(storedConfig).not.toHaveProperty('ozonSellerSite');
+  });
 });

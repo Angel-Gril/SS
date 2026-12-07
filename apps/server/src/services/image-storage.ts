@@ -72,10 +72,13 @@ export interface OwnedImageStorageBackend extends ImageStorageBackend {
 
 // ─── OZON CDN 上传（利用 seller 登录态） ───
 
+export type OzonSellerSite = 'ozon' | 'lotmi';
+
 interface OzonCdnConfig {
   cookie: string;
   companyId: string;
   relayUrl?: string;
+  sellerSite?: OzonSellerSite;
 }
 
 export class OzonCdnBackend implements ImageStorageBackend {
@@ -87,11 +90,27 @@ export class OzonCdnBackend implements ImageStorageBackend {
     this.config = config;
   }
 
+  private getSellerSite(): OzonSellerSite {
+    return this.config.sellerSite === 'lotmi' ? 'lotmi' : 'ozon';
+  }
+
+  private getSellerOrigin(): string {
+    return this.getSellerSite() === 'lotmi' ? 'https://seller.lotmi.cn' : 'https://seller.ozon.ru';
+  }
+
   private getUploadBaseUrl(): string {
     if (this.config.relayUrl) {
       return this.config.relayUrl.replace(/\/+$/, '');
     }
-    return 'https://upload.seller.ozon.ru';
+    return this.getSellerSite() === 'lotmi'
+      ? 'https://api.seller.lotmi.cn'
+      : 'https://upload.seller.ozon.ru';
+  }
+
+  private getMediaStorageBaseUrl(): string {
+    return this.getSellerSite() === 'lotmi'
+      ? 'https://api.seller.lotmi.cn'
+      : 'https://api.seller.ozon.ru';
   }
 
   async upload(filePath: string): Promise<ImageUploadResult> {
@@ -178,8 +197,8 @@ export class OzonCdnBackend implements ImageStorageBackend {
             'cookie': fullCookie,
             'x-o3-app-name': 'seller-ui',
             'x-o3-company-id': this.config.companyId,
-            'origin': 'https://seller.ozon.ru',
-            'referer': 'https://seller.ozon.ru/',
+            'origin': this.getSellerOrigin(),
+            'referer': `${this.getSellerOrigin()}/`,
             'user-agent': 'Mozilla/5.0',
           },
           body,
@@ -263,11 +282,11 @@ export class OzonCdnBackend implements ImageStorageBackend {
         'x-o3-company-id': this.config.companyId,
         'x-o3-language': 'zh-Hans',
         'x-o3-page-type': 'products-other',
-        'origin': 'https://seller.ozon.ru',
-        'referer': 'https://seller.ozon.ru/',
+        'origin': this.getSellerOrigin(),
+        'referer': `${this.getSellerOrigin()}/`,
         'user-agent': 'Mozilla/5.0',
       };
-      res = await httpFetch('https://api.seller.ozon.ru/api/media-storage/upload-file', {
+      res = await httpFetch(`${this.getMediaStorageBaseUrl()}/api/media-storage/upload-file`, {
         method: 'POST',
         redirect: 'manual',
         headers,
@@ -621,6 +640,7 @@ export type StorageBackendType = 'ozon-cdn' | 'oss' | 'local';
 interface ShopOzonAuth {
   cookie: string;
   companyId: string;
+  sellerSite?: OzonSellerSite;
 }
 
 async function getShopOzonAuth(shopId: string): Promise<ShopOzonAuth | null> {
@@ -628,7 +648,11 @@ async function getShopOzonAuth(shopId: string): Promise<ShopOzonAuth | null> {
   if (!shop) return null;
   const config = (shop.config as any) || {};
   if (!config.ozonCdnCookie || !config.ozonCompanyId) return null;
-  return { cookie: config.ozonCdnCookie, companyId: String(config.ozonCompanyId) };
+  return {
+    cookie: config.ozonCdnCookie,
+    companyId: String(config.ozonCompanyId),
+    sellerSite: config.ozonSellerSite === 'lotmi' ? 'lotmi' : 'ozon',
+  };
 }
 
 async function buildOzonCdnBackend(shopId: string): Promise<OzonCdnBackend> {

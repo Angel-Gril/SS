@@ -15,6 +15,7 @@ const syncCookieSchema = z.object({
   shopId: z.string().min(1),
   cookie: z.string().min(1),
   companyId: z.union([z.string(), z.number()]).optional(),
+  sellerSite: z.enum(['ozon', 'lotmi']).optional(),
 });
 
 const productSelectionPoolItemSchema = z.object({
@@ -511,7 +512,7 @@ export async function extensionConfigRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
     }
 
-    const { shopId, cookie, companyId } = parsed.data;
+    const { shopId, cookie, companyId, sellerSite } = parsed.data;
     const { userId } = (request as any).user;
 
     // 本地模式：只允许同步当前账号名下店铺，存到现有 OZON CDN 配置字段。
@@ -525,6 +526,7 @@ export async function extensionConfigRoutes(app: FastifyInstance) {
       ...existingConfig,
       ozonCdnCookie: cookie,
       ...(companyId != null ? { ozonCompanyId: String(companyId) } : {}),
+      ...(sellerSite ? { ozonSellerSite: sellerSite } : {}),
       ozonCdnUpdatedAt: updatedAt,
     };
     await prisma.shop.update({

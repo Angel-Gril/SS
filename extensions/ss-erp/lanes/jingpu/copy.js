@@ -101,8 +101,32 @@ export async function planCopy({ fields, skus, sourceTitle, offerId, category, d
 }
 
 // 后面的阶段（审核、上传）要用的属性信息：只留 direct-lane.js 的 planDirectItems 和审核表用到的几项
-const FIELD_KEYS = ['attributeId', 'name', 'required', 'ownership', 'editorMode', 'dictionaryId', 'valuePolicy', 'cardinality'];
+const FIELD_KEYS = [
+  'attributeId', 'name', 'required', 'ownership', 'isCollection', 'isAspect',
+  'editorMode', 'dictionaryId', 'valuePolicy', 'cardinality',
+];
 export const compactFields = (fields) => fields.map((field) => Object.fromEntries(FIELD_KEYS.map((key) => [key, field[key] ?? null])));
+
+/**
+ * 检查第 5 阶段规划结果是否仍缺 Ozon 必填属性（不含 4191 描述）。
+ * 缺项在进入第 6a 阶段生图前立刻暴露，避免先白烧几十秒生图费再在审核页卡死。
+ */
+export function missingRequiredForCards({ fields, whole, cards }) {
+  const requiredFields = (fields || []).filter((field) => field?.required === true && fieldId(field) !== DESCRIPTION_ID);
+  if (!requiredFields.length) return [];
+  const scopes = Array.isArray(cards) && cards.length ? cards : [whole];
+  const missing = new Set();
+  for (const scope of scopes) {
+    const rows = Array.isArray(scope?.rows) ? scope.rows : [];
+    for (const field of requiredFields) {
+      const id = fieldId(field);
+      const filled = rows.some((row) => row.attributeId === id && !row.unresolved
+        && ((Array.isArray(row.dictionaryValueIds) && row.dictionaryValueIds.length > 0) || text(row.value) !== ''));
+      if (!filled) missing.add(text(field.name) || String(id));
+    }
+  }
+  return [...missing];
+}
 
 /**
  * planCopy 之后按 style-split.js 判断要不要按款式拆卡；要拆时每张卡按卡号（offerId + 款式序号）再规划一遍属性、标题、描述，
@@ -159,7 +183,7 @@ export function createCopyStage({ send, storage }) {
       const fields = Array.isArray(schema?.fields) ? schema.fields : [];
       if (!fields.length) throw new Error(`读不到类目 ${categoryId}/${typeId} 的属性（多半是 Ozon 限流），稍后从这一步重试`);
       const vision = ctx.outputs.vision || null;
-      return planCopyWithSplit({
+      const planned = await planCopyWithSplit({
         fields,
         skus,
         sourceTitle: ctx.outputs.collect?.product?.global_data?.product_name,
@@ -168,6 +192,8 @@ export function createCopyStage({ send, storage }) {
         dictionary: async (attributeId) => (await dictionaryFor(category, attributeId)).values,
         vision,
       }, createCopyWriter({ send, config: await readAliyunConfig(storage), vision }));
+      const missingRequired = missingRequiredForCards({ fields, whole: planned, cards: planned.split?.enabled ? planned.split.cards : [] });
+      return { ...planned, missingRequired };
     },
   });
 }

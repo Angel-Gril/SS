@@ -103,6 +103,7 @@ export function createPrismaExtensionDeviceShopRepository(client: ShopClient) {
       cookie?: string;
       companyId?: string;
       clearCookie?: true;
+      sellerSite?: 'ozon' | 'lotmi';
     }) {
       for (let attempt = 0; attempt < MAX_CONFIG_UPDATE_ATTEMPTS; attempt += 1) {
         const shop = await client.shop.findFirst({
@@ -119,11 +120,15 @@ export function createPrismaExtensionDeviceShopRepository(client: ShopClient) {
         const nextRowUpdatedAt = new Date(Math.max(Date.now(), shop.updatedAt.getTime() + 1));
         const updatedAt = nextRowUpdatedAt.toISOString();
         const currentConfig = { ...configRecord(shop.config) };
-        if (input.clearCookie) delete currentConfig.ozonCdnCookie;
+        if (input.clearCookie) {
+          delete currentConfig.ozonCdnCookie;
+          delete currentConfig.ozonSellerSite;
+        }
         const config = {
           ...currentConfig,
           ...(input.cookie !== undefined ? { ozonCdnCookie: input.cookie } : {}),
           ...(input.companyId !== undefined ? { ozonCompanyId: input.companyId } : {}),
+          ...(input.sellerSite !== undefined ? { ozonSellerSite: input.sellerSite } : {}),
           ozonCdnUpdatedAt: updatedAt,
         } satisfies Prisma.InputJsonObject;
         const updated = await client.shop.updateMany({

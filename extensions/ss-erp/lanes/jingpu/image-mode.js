@@ -31,8 +31,8 @@ const PREFERRED_MAX_RATIO = 0.95;
 
 const text = (value) => String(value ?? '').trim();
 
-export const DEFAULT_SHARED_COUNT = 4;
-export const SHARED_COUNT_OPTIONS = Object.freeze([4, 5, 7]);
+export const DEFAULT_SHARED_COUNT = 3;
+export const SHARED_COUNT_OPTIONS = Object.freeze([3, 4, 5, 7]);
 const MIN_SHARED_COUNT = 1;
 const MAX_SHARED_COUNT = 7;
 

@@ -47,6 +47,7 @@ const ui = {
   intro: $('jingpu-intro'), imageMode: $('jingpu-image-mode'), autoPublish: $('jingpu-auto-publish'),
   sharedCountWrap: $('jingpu-shared-count-wrap'), sharedCount: $('jingpu-shared-count'),
   sku: $('jingpu-sku'), skuAll: $('jingpu-sku-all'), skuRows: $('jingpu-sku-rows'), skuConfirm: $('jingpu-sku-confirm'),
+  skuBulkWrap: $('jingpu-sku-bulk-wrap'), skuBulkPrice: $('jingpu-sku-bulk-price'), skuBulkApply: $('jingpu-sku-bulk-apply'),
   progress: $('jingpu-progress'), progressTitle: $('jingpu-progress-title'), progressDetail: $('jingpu-progress-detail'),
   progressMore: $('jingpu-progress-more'), progressMoreText: $('jingpu-progress-more-text'),
   progressThumbs: $('jingpu-progress-thumbs'),
@@ -73,7 +74,7 @@ const ui = {
   },
   settings: {
     section: $('jingpu-settings'), ozon: $('jingpu-settings-ozon'), aliyun: $('jingpu-settings-aliyun'),
-    image: $('jingpu-settings-image'), badge: $('jingpu-settings-badge'),
+    image: $('jingpu-settings-image'), pricing: $('jingpu-settings-pricing'), badge: $('jingpu-settings-badge'),
     storePicker: $('jingpu-store-picker'), storeList: $('jingpu-store-list'),
   },
 };
@@ -185,7 +186,7 @@ function renderImageMode(selectedMode, sharedCount, disabled) {
     const radio = element('input', {
       type: 'radio', name: 'jingpu-shared-count', value: String(count), checked: count === sharedCount, disabled,
     });
-    const suffix = count === 4 ? ' 张（快省）' : count === 7 ? ' 张（全套）' : ' 张';
+    const suffix = count === 3 ? ' 张（极速）' : count === 7 ? ' 张（全套）' : ' 张';
     return element('label', { className: 'jingpu-pill-opt' }, [radio, `${count}${suffix}`]);
   }));
 }
@@ -308,6 +309,9 @@ function renderSku(record, rebuilt) {
   ui.sku.hidden = !sku.drafts.length;
   if (rebuilt) ui.skuRows.replaceChildren(...sku.drafts.map(skuRow));
   ui.skuConfirm.disabled = Boolean(record?.lock);
+  if (ui.skuBulkWrap) {
+    ui.skuBulkWrap.hidden = !sku.drafts.some((draft) => draft.sourcePriceCny === null);
+  }
   renderSkuCount();
 }
 
@@ -322,6 +326,18 @@ function bindSkuTable() {
   ui.skuRows.addEventListener('input', (event) => {
     const draft = draftOf(event.target.dataset.key);
     if (draft && event.target.type === 'number') draft.priceCny = priceOf(event.target.value);
+  });
+  ui.skuBulkApply?.addEventListener('click', () => {
+    const value = priceOf(ui.skuBulkPrice?.value);
+    if (value === null) { setNotice('请先填一个大于 0 的统一进价（元）。'); return; }
+    let count = 0;
+    for (const draft of sku.drafts) {
+      if (draft.sourcePriceCny !== null) continue;
+      draft.priceCny = value;
+      count += 1;
+    }
+    for (const input of ui.skuRows.querySelectorAll('input.jingpu-price')) input.value = String(value);
+    setNotice(count ? `已为 ${count} 个缺进价 SKU 统一填入 ¥${value.toFixed(2)}。` : '当前所有 SKU 均已读到进价。');
   });
   ui.skuAll.addEventListener('change', () => {
     for (const draft of sku.drafts) setDraftUploadEnabled(draft, ui.skuAll.checked);

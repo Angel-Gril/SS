@@ -1516,7 +1516,7 @@ export async function shopRoutes(app: FastifyInstance) {
   app.put('/:id/ozon-cdn-auth', async (request, reply) => {
     const { userId } = (request as any).user;
     const { id } = request.params as { id: string };
-    const body = request.body as { cookie?: string; companyId?: string | number };
+    const body = request.body as { cookie?: string; companyId?: string | number; sellerSite?: 'ozon' | 'lotmi' };
 
     if (!body?.cookie && body?.companyId == null) {
       return reply.status(400).send({ code: 0, msg: '缺少 cookie 或 companyId' });
@@ -1529,6 +1529,9 @@ export async function shopRoutes(app: FastifyInstance) {
     const newConfig: any = { ...existingConfig };
     if (body.cookie) newConfig.ozonCdnCookie = body.cookie;
     if (body.companyId != null) newConfig.ozonCompanyId = String(body.companyId);
+    if (body.sellerSite === 'lotmi' || body.sellerSite === 'ozon') {
+      newConfig.ozonSellerSite = body.sellerSite;
+    }
     newConfig.ozonCdnUpdatedAt = new Date().toISOString();
 
     await prisma.shop.update({ where: { id }, data: { config: newConfig } });

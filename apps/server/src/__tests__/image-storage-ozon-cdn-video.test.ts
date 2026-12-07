@@ -54,6 +54,46 @@ describe('Ozon CDN video upload', () => {
     expect(bodyText).toContain('mp4-bytes');
   });
 
+  it('routes image and video uploads to api.seller.lotmi.cn with seller.lotmi.cn Origin/Referer when sellerSite is lotmi', async () => {
+    for (const name of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) {
+      vi.stubEnv(name, '');
+    }
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/api/images/synchronous/validate_raw') && !url.includes('__rr=1')) {
+        return new Response('', {
+          status: 307,
+          headers: { 'set-cookie': '__Secure-ETC=lotmi-etc-token; Path=/; Secure' },
+        });
+      }
+      return new Response(JSON.stringify({
+        url: 'https://cdn1.ozone.ru/s3/multimedia-1/demo-lotmi.jpg',
+      }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { OzonCdnBackend } = await import('../services/image-storage.js');
+    const backend = new OzonCdnBackend({ cookie: 'sid=lotmi-demo', companyId: '4494016', sellerSite: 'lotmi' });
+
+    const imgRes = await backend.uploadBuffer(Buffer.from('jpg-bytes'), 'demo.jpg', 'image/jpeg');
+    expect(imgRes.url).toBe('https://cdn1.ozone.ru/s3/multimedia-1/demo-lotmi.jpg');
+    const [probeUrl] = fetchMock.mock.calls[0] as unknown as [string];
+    const [uploadUrl, uploadInit] = fetchMock.mock.calls[1] as unknown as [string, { headers: Record<string, string> }];
+    expect(probeUrl).toBe('https://api.seller.lotmi.cn/api/images/synchronous/validate_raw');
+    expect(uploadUrl).toBe('https://api.seller.lotmi.cn/api/images/synchronous/validate_raw?__rr=1');
+    expect(uploadInit.headers.origin).toBe('https://seller.lotmi.cn');
+    expect(uploadInit.headers.referer).toBe('https://seller.lotmi.cn/');
+
+    const vidRes = await backend.uploadBuffer(Buffer.from('mp4-bytes'), 'demo.mp4', 'video/mp4', { category: 'video' });
+    expect(vidRes.url).toBe('https://cdn1.ozone.ru/s3/multimedia-1/demo-lotmi.jpg');
+    const [videoUrl, videoInit] = fetchMock.mock.calls[2] as unknown as [string, { headers: Record<string, string> }];
+    expect(videoUrl).toBe('https://api.seller.lotmi.cn/api/media-storage/upload-file');
+    expect(videoInit.headers.origin).toBe('https://seller.lotmi.cn');
+    expect(videoInit.headers.referer).toBe('https://seller.lotmi.cn/');
+  });
+
   it('replays video uploads with Ozon ETC cookie after media-storage redirects', async () => {
     for (const name of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) {
       vi.stubEnv(name, '');

@@ -4608,12 +4608,30 @@ async function syncOzonCookieToShopForSync(shopId, options) {
     body.companyId = companyId;
     rememberRuntimeOzonCompanyIdForSync(companyId);
   }
+  if (!clearCookie && (activeSite === 'lotmi' || activeSite === 'ozon')) {
+    body.sellerSite = activeSite;
+  }
 
-  const writeResult = await writeOzonCdnAuthForSync(
-    normalizedShopId,
-    body,
-    { automatic },
-  );
+  let writeResult;
+  try {
+    writeResult = await writeOzonCdnAuthForSync(
+      normalizedShopId,
+      body,
+      { automatic },
+    );
+  } catch (error) {
+    if (body.sellerSite && error && error.errorCode === 'invalid_ozon_cdn_auth_payload') {
+      const legacyBody = { ...body };
+      delete legacyBody.sellerSite;
+      writeResult = await writeOzonCdnAuthForSync(
+        normalizedShopId,
+        legacyBody,
+        { automatic },
+      );
+    } else {
+      throw error;
+    }
+  }
   const now = new Date().toISOString();
   await updateOzonSyncTimes({ cookie: now }).catch(() => false);
   return {

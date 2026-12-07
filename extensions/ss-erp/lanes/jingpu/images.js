@@ -18,7 +18,7 @@ import { activeErpShopId } from './stores.js';
 import { heroGroups, imageSlots } from './variant-images.js';
 import { isRunLost } from './workflow.js';
 
-export const PRODUCTION_CONCURRENCY = 4;
+export const PRODUCTION_CONCURRENCY = 6;
 export const HOST_VERIFIED_KEY = 'ss-erp:jingpu:host-verified:v1';
 const HOST_VERIFIED_TTL_MS = 24 * 60 * 60 * 1000;
 const TIMEOUT_MS = 240000;
@@ -79,6 +79,11 @@ export function createImagesStage({ send, storage = null, concurrency = 1 }) {
 
   return Object.freeze({
     run: async (ctx) => {
+      const missingRequired = Array.isArray(ctx.outputs?.copy?.missingRequired) ? ctx.outputs.copy.missingRequired : [];
+      if (missingRequired.length) {
+        const catName = text(ctx.outputs?.category?.zhName) || text(ctx.outputs?.category?.ruName) || text(ctx.outputs?.category?.typeId) || '当前类目';
+        throw new Error(`类目「${catName}」缺必填属性：${missingRequired.join('、')}（已提前拦截，未调用生图服务；请换更匹配的类目或开启视觉分析后重试）`);
+      }
       const { mode, sharedCount } = await readImagePreferences(storage);
       if (mode === IMAGE_MODES.TRANSLATE_ONLY) return { groups: [], slots: [], mode };
       const planned = planImages(ctx.outputs, { sharedCount });

@@ -355,6 +355,22 @@
   flex-shrink: 0;
 }
 
+.jingpu-bulk-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jingpu-bulk-price input {
+  width: 118px;
+  padding: 5px 8px;
+  border: 1px solid var(--ss-line-strong);
+  border-radius: 7px;
+  background: var(--ss-glass-card);
+  font: inherit;
+  font-size: 12px;
+}
+
 /* Service Worker 后台异步上架队列弹窗列表 */
 .jingpu-queue-list {
   display: grid;
