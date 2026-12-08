@@ -18,7 +18,23 @@ import {
   User,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { api } from '@/lib/api';
 import { useEffect, useRef, useState } from 'react';
+
+const PREFETCH_API_BY_HREF: Record<string, string[]> = {
+  '/orders': ['/api/shops', '/api/orders/service-tags'],
+  '/products': ['/api/shops'],
+  '/collect': ['/api/shops'],
+  '/shops/ozon': ['/api/shops'],
+  '/shops/ozon/sync-center': ['/api/ozon-sync/shops'],
+  '/supply/goods': ['/api/supply?offset=0&limit=20'],
+};
+
+function prefetchRouteData(href: string) {
+  const endpoints = PREFETCH_API_BY_HREF[href];
+  if (!endpoints) return;
+  for (const endpoint of endpoints) api.prefetch(endpoint);
+}
 
 type UserRole = 'ADMIN' | 'USER' | 'STAFF';
 
@@ -360,6 +376,7 @@ function NavGroup({
               <Link
                 key={child.href}
                 href={child.href}
+                onMouseEnter={() => prefetchRouteData(child.href)}
                 onClick={onMobileClose}
                 className={cn(
                   'dock-item block px-3 py-2.5 rounded-lg text-sm font-medium transition-all',

@@ -95,6 +95,8 @@ export const API_GET_TIMEOUT_MS = 30_000;
 export interface ApiRequestOptions extends RequestInit {
   /** Covers both response headers and JSON decoding; writes have no default deadline. */
   timeoutMs?: number;
+  /** Bypass the in-memory GET read cache and always hit the network. */
+  noCache?: boolean;
 }
 
 export class ApiRequestTimeoutError extends Error {
@@ -141,6 +143,59 @@ async function withApiRequestDeadline<T>(
 }
 
 const TOKEN_KEY = 'sserp.token';
+const MAX_READ_CACHE_ENTRIES = 120;
+const METADATA_CACHE_TTL_MS = 30_000;
+const LIST_CACHE_TTL_MS = 8_000;
+
+const METADATA_CACHE_PREFIXES = [
+  '/api/shops',
+  '/api/warehouses',
+  '/api/orders/service-tags',
+  '/api/user-color-tags',
+  '/api/admin/service-tags',
+  '/api/ozon-sync/shops',
+  '/api/extensions/latest',
+];
+
+const LIST_CACHE_PREFIXES = [
+  '/api/orders',
+  '/api/products',
+  '/api/dashboard',
+  '/api/collect',
+  '/api/supply',
+  '/api/finance',
+  '/api/inventory',
+  '/api/selection-pool',
+  '/api/ozon-sync/runs',
+];
+
+const NO_CACHE_FRAGMENTS = ['/api/auth/', '/unread-count', '/status', '/progress', '/jobs/', '/ready'];
+
+const readCache = new Map<string, { expiresAt: number; value: ApiResponse<unknown> }>();
+const inFlightGets = new Map<string, Promise<ApiResponse<unknown>>>();
+
+function getReadCacheTtlMs(path: string): number {
+  if (typeof window === 'undefined') return 0;
+  if (NO_CACHE_FRAGMENTS.some((frag) => path.includes(frag))) return 0;
+  const pathname = path.split('?')[0] || '';
+  if (METADATA_CACHE_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    return METADATA_CACHE_TTL_MS;
+  }
+  if (LIST_CACHE_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    return LIST_CACHE_TTL_MS;
+  }
+  return 0;
+}
+
+export function invalidateApiCache(prefix?: string) {
+  if (!prefix) {
+    readCache.clear();
+    return;
+  }
+  for (const key of readCache.keys()) {
+    if (key.startsWith(prefix)) readCache.delete(key);
+  }
+}
 
 export const tokenStore = {
   get(): string | null {
@@ -151,6 +206,7 @@ export const tokenStore = {
     localStorage.setItem(TOKEN_KEY, token);
   },
   clear() {
+    invalidateApiCache();
     localStorage.removeItem(TOKEN_KEY);
   },
 };
@@ -177,11 +233,29 @@ export async function apiFetch<T = unknown>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<ApiResponse<T>> {
-  const { timeoutMs: _timeoutMs, ...requestOptions } = options;
+  const { timeoutMs: _timeoutMs, noCache, ...requestOptions } = options;
+  const method = (options.method || 'GET').toUpperCase();
+  const isGet = method === 'GET';
+  const cacheTtlMs = isGet && !noCache && options.cache !== 'no-store' && !options.signal
+    ? getReadCacheTtlMs(path)
+    : 0;
+
+  if (!isGet) {
+    invalidateApiCache();
+  } else if (cacheTtlMs > 0) {
+    const hit = readCache.get(path);
+    if (hit && hit.expiresAt > Date.now()) {
+      return hit.value as ApiResponse<T>;
+    }
+    if (hit) readCache.delete(path);
+    const pending = inFlightGets.get(path);
+    if (pending) return pending as Promise<ApiResponse<T>>;
+  }
+
   const headers = new Headers(options.headers);
   if (options.body) headers.set('Content-Type', 'application/json');
 
-  return withApiRequestDeadline(options, async (signal) => {
+  const execute = withApiRequestDeadline(options, async (signal) => {
     const res = await fetch(apiRequestUrl(path), {
       ...requestOptions,
       signal,
@@ -215,12 +289,30 @@ export async function apiFetch<T = unknown>(
     }
 
     try {
-      return await res.json();
+      const parsed = await res.json();
+      if (cacheTtlMs > 0 && res.status >= 200 && res.status < 300 && parsed?.code === 1) {
+        if (readCache.size >= MAX_READ_CACHE_ENTRIES) {
+          const oldestKey = readCache.keys().next().value;
+          if (oldestKey) readCache.delete(oldestKey);
+        }
+        readCache.set(path, { expiresAt: Date.now() + cacheTtlMs, value: parsed });
+      }
+      return parsed;
     } catch {
       if (signal?.aborted) throw signal.reason;
       return { code: 0, msg: `服务器错误 (${res.status})` } as ApiResponse<T>;
     }
   });
+
+  if (cacheTtlMs > 0) {
+    inFlightGets.set(path, execute as Promise<ApiResponse<unknown>>);
+    try {
+      return await execute;
+    } finally {
+      inFlightGets.delete(path);
+    }
+  }
+  return execute;
 }
 
 export async function apiDownload(
@@ -272,6 +364,12 @@ export const api = {
   delete: <T = unknown>(path: string, options: ApiRequestOptions = {}) =>
     apiFetch<T>(path, { ...options, method: 'DELETE' }),
   download: apiDownload,
+  invalidateCache: invalidateApiCache,
+  prefetch: (path: string) => {
+    if (typeof window !== 'undefined' && getReadCacheTtlMs(path) > 0) {
+      void apiFetch(path, { method: 'GET' }).catch(() => {});
+    }
+  },
 };
 
 export interface DirectUploadResult {

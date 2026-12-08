@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BellRing, Copy, Loader2, RefreshCw, RotateCw, Search, Settings2 } from 'lucide-react';
+import { BellRing, CheckCircle2, Copy, Loader2, RefreshCw, RotateCw, Search, Settings2, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -75,6 +75,8 @@ export default function OzonSyncCenterPage() {
   const [runs, setRuns] = useState<SyncRun[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [triggeringAll, setTriggeringAll] = useState(false);
+  const [testingShopId, setTestingShopId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [shopId, setShopId] = useState('');
   const [type, setType] = useState('');
@@ -120,6 +122,56 @@ export default function OzonSyncCenterPage() {
     return { running, failed, notifyReady };
   }, [runs, shops]);
 
+  // 仅当存在进行中的同步任务且页面在前台时每 5 秒自动刷新，空闲零轮询
+  useEffect(() => {
+    if (health.running <= 0) return;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      api.invalidateCache('/api/ozon-sync');
+      void loadRuns();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [health.running, loadRuns]);
+
+  async function triggerAllShopsIncremental() {
+    const activeIds = shops.filter((s) => s.status === 'ACTIVE').map((s) => s.id);
+    if (!activeIds.length) {
+      toast({ title: '暂无处于激活状态的 Ozon 店铺', variant: 'destructive' });
+      return;
+    }
+    setTriggeringAll(true);
+    try {
+      const res = await api.post('/api/ozon-sync/trigger', {
+        shopIds: activeIds,
+        syncTypes: ['ORDER_PULL', 'PRODUCT_PULL'],
+      });
+      if (res.code === 1) {
+        toast({ title: `已为 ${activeIds.length} 个店铺触发增量订单与商品同步` });
+        api.invalidateCache('/api/ozon-sync');
+        await Promise.all([loadShops(), loadRuns()]);
+      } else {
+        toast({ title: res.msg || '触发全店同步失败', variant: 'destructive' });
+      }
+    } finally {
+      setTriggeringAll(false);
+    }
+  }
+
+  async function testWebhook(shop: SyncShop) {
+    if (!shop.notifyPath) return;
+    setTestingShopId(shop.id);
+    try {
+      const res = await api.get<{ notificationReady?: boolean; status?: string }>(shop.notifyPath, { noCache: true });
+      if (res.code === 1 && res.data?.notificationReady) {
+        toast({ title: `${shop.name} Webhook 连通正常（可接收 Ozon 实时推送）` });
+      } else {
+        toast({ title: res.msg || `${shop.name} Webhook 校验未通过`, variant: 'destructive' });
+      }
+    } finally {
+      setTestingShopId(null);
+    }
+  }
+
   async function rotateToken(shop: SyncShop) {
     const res = await api.post<{ token: string; notifyPath: string }>(`/api/ozon-sync/shops/${shop.id}/notification-token`);
     if (res.code !== 1 || !res.data) {
@@ -139,17 +191,21 @@ export default function OzonSyncCenterPage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Ozon 同步中心</h1>
-          <p className="mt-1 text-sm text-muted-foreground">统一查看商品、订单、上品和库存同步记录，配置 Ozon 通知触发。</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Ozon 同步与自动化中心</h1>
+          <p className="mt-1 text-sm text-muted-foreground">增量订单/商品高速同步、Webhook 单笔实时推送自检与全店同步任务监控。</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={() => { loadShops(); loadRuns(); }} disabled={loading}>
+          <Button variant="outline" onClick={() => { api.invalidateCache('/api/ozon-sync'); void loadShops(); void loadRuns(); }} disabled={loading}>
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             刷新
           </Button>
+          <Button variant="outline" onClick={triggerAllShopsIncremental} disabled={triggeringAll || shops.length === 0}>
+            {triggeringAll ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
+            一键全店增量同步
+          </Button>
           <Button onClick={() => setDialogOpen(true)}>
             <RotateCw className="h-4 w-4" />
-            一键同步
+            自定义同步
           </Button>
         </div>
       </div>
@@ -191,6 +247,16 @@ export default function OzonSyncCenterPage() {
               {shop.notifyPath && (
                 <div className="mt-3 flex items-center gap-2 rounded-md bg-muted/50 px-2 py-1.5">
                   <code className="min-w-0 flex-1 truncate text-xs">{apiUrl(shop.notifyPath)}</code>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    disabled={testingShopId === shop.id}
+                    onClick={() => testWebhook(shop)}
+                  >
+                    {testingShopId === shop.id ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <CheckCircle2 className="h-3.5 w-3.5 mr-1" />}
+                    测试连通
+                  </Button>
                   <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => copyUrl(shop.notifyPath!)}>
                     <Copy className="h-3.5 w-3.5" />
                   </Button>
@@ -223,6 +289,7 @@ export default function OzonSyncCenterPage() {
             <select value={trigger} onChange={(event) => setTrigger(event.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-sm">
               <option value="">全部来源</option>
               <option value="manual">手动</option>
+              <option value="scheduled">定时自动</option>
               <option value="ozon_notification">Ozon 通知</option>
             </select>
             <Button size="sm" variant="outline" onClick={loadRuns}>

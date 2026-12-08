@@ -40,13 +40,21 @@ export function Topbar({ user, onToggle }: TopbarProps) {
   const stableAccountLabel = user.accountCode || `ID ${user.id.slice(0, 8)}`;
 
   useEffect(() => {
-    loadUnreadCount();
-    loadAnnouncementUnread();
-    const interval = setInterval(() => {
-      loadUnreadCount();
-      loadAnnouncementUnread();
-    }, 30000);
-    return () => clearInterval(interval);
+    const refreshBadges = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void loadUnreadCount();
+      void loadAnnouncementUnread();
+    };
+    refreshBadges();
+    const interval = setInterval(refreshBadges, 30000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshBadges();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
 
   useEffect(() => {
