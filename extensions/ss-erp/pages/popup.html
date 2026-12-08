@@ -490,6 +490,19 @@
       </div>
     </section>
 
+    <details class="maintenance" id="batchCollectDetails">
+      <summary>1688 多链接批量采入 ERP</summary>
+      <div class="maintenance-body">
+        <textarea class="field" id="batchCollectInput" rows="3" placeholder="每行粘贴一个 1688 商品链接或商品号（最多 50 条）&#10;https://detail.1688.com/offer/..." style="height:auto;padding:6px 8px;resize:vertical;font-family:inherit;"></textarea>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-primary" id="batchCollectStartBtn" type="button" style="flex:1;">开始批量采入 ERP</button>
+          <button class="btn" id="batchCollectPauseBtn" type="button" hidden>暂停</button>
+          <button class="btn" id="batchCollectClearBtn" type="button" hidden>清理</button>
+        </div>
+        <div class="help-text" id="batchCollectStatus">支持批量粘贴 1688 链接，后台逐条打开采集并入库（遇登录/验证自动暂停）。</div>
+      </div>
+    </details>
+
     <details class="maintenance">
       <summary>数据同步</summary>
       <div class="maintenance-body">

@@ -450,6 +450,25 @@
         <div id="analyticsStatus" class="status compact" style="margin-top:12px;"></div>
         <div id="marketApiResults" style="margin-top:12px;display:none;"></div>
       </article>
+      <article class="surface-panel" style="border-left:3px solid var(--brand);margin-top:16px;">
+        <div class="panel-head">
+          <div>
+            <h2>1688 多链接批量采入 ERP</h2>
+            <p class="subtitle">批量粘贴 1688 商品链接或商品号（每行一条，单批最多 50 条），或在 1688 搜索页/店铺页直接勾选卡片，由后台依次采集入库（遇登录/验证自动暂停）。</p>
+          </div>
+          <div class="actions">
+            <button id="settingsBatchCollectPauseBtn" class="btn btn-muted" type="button" hidden>暂停队列</button>
+            <button id="settingsBatchCollectClearBtn" class="btn btn-muted" type="button" hidden>清理已完成</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px;">
+          <textarea id="settingsBatchCollectInput" rows="4" placeholder="每行粘贴一个 1688 商品链接或商品号，例如：&#10;https://detail.1688.com/offer/1054095623161.html" style="width:100%;border:1px solid rgba(100,116,139,0.28);border-radius:10px;background:#fff;color:#0f172a;padding:10px 12px;font-size:13px;resize:vertical;"></textarea>
+          <div class="actions">
+            <button id="settingsBatchCollectStartBtn" class="btn btn-primary" type="button">开始批量采入 ERP</button>
+          </div>
+          <div id="settingsBatchCollectStatus" class="status compact">队列空闲：可粘贴多条 1688 链接批量采入 ERP。</div>
+        </div>
+      </article>
     </section>
 
     <details class="surface-panel diagnostic-panel advanced-section" style="margin-top:16px;">

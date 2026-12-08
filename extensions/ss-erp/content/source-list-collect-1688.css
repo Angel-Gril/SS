@@ -1,0 +1,123 @@
+/* 1688 搜索页/列表页/店铺页批量勾选采入 ERP 悬浮条与卡片复选框（淡紫磨砂，复用 shared/ui/tokens.css） */
+.ss-batch-card-host {
+  position: relative !important;
+}
+
+.ss-batch-check-wrap {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--ss-brand-line, #d9d2fb);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 3px 10px rgba(46, 32, 120, 0.14);
+  font-family: var(--ss-font, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ss-brand-strong, #5443d6);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ss-batch-check-wrap.is-checked {
+  background: var(--ss-brand, #6654f5);
+  border-color: var(--ss-brand-strong, #5443d6);
+  color: #ffffff;
+}
+
+.ss-batch-check-wrap input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--ss-brand, #6654f5);
+  cursor: pointer;
+}
+
+.ss-batch-quick-btn {
+  margin-left: 2px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ss-brand-soft, #f1eeff);
+  color: var(--ss-brand-strong, #5443d6);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ss-batch-check-wrap.is-checked .ss-batch-quick-btn {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+#ss-erp-1688-batch-bar {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2147483640;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border: 1px solid var(--ss-brand-line, #d9d2fb);
+  border-radius: 14px;
+  background: rgba(250, 248, 255, 0.94);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(46, 32, 120, 0.18);
+  font-family: var(--ss-font, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  font-size: 12px;
+  color: var(--ss-text, #1b1a2e);
+}
+
+#ss-erp-1688-batch-bar .ss-bar-title {
+  font-weight: 800;
+  color: var(--ss-brand-strong, #5443d6);
+}
+
+#ss-erp-1688-batch-bar .ss-bar-stat {
+  color: var(--ss-muted, #6b6a85);
+  font-variant-numeric: tabular-nums;
+}
+
+#ss-erp-1688-batch-bar button {
+  padding: 5px 10px;
+  border: 1px solid var(--ss-brand-line, #d9d2fb);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--ss-text, #1b1a2e);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#ss-erp-1688-batch-bar button.ss-bar-primary {
+  border-color: var(--ss-brand, #6654f5);
+  background: var(--ss-brand, #6654f5);
+  color: #ffffff;
+}
+
+#ss-erp-1688-batch-bar button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+#ss-erp-1688-batch-bar .ss-bar-msg {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--ss-muted, #6b6a85);
+}
+
+#ss-erp-1688-batch-bar .ss-bar-msg.is-warn {
+  color: var(--ss-warn, #b7791f);
+  font-weight: 650;
+}

@@ -1006,8 +1006,89 @@
       if (area === 'local' && changes && changes['ss-erp:jingpu:upload-queue:v1']) {
         loadUploadQueueStatus();
       }
+      if (area === 'local' && changes && changes['ss-erp:source-batch-collect:v1']) {
+        loadBatchCollectStatus();
+      }
     });
   }
+
+  var batchCollectInput = document.getElementById('batchCollectInput');
+  var batchCollectStartBtn = document.getElementById('batchCollectStartBtn');
+  var batchCollectPauseBtn = document.getElementById('batchCollectPauseBtn');
+  var batchCollectClearBtn = document.getElementById('batchCollectClearBtn');
+  var batchCollectStatus = document.getElementById('batchCollectStatus');
+  var latestBatchCollect = null;
+
+  function renderBatchCollect(snap) {
+    latestBatchCollect = snap || null;
+    if (!batchCollectStatus) return;
+    var c = snap && snap.counts ? snap.counts : { total: 0, queued: 0, running: 0, done: 0, failed: 0 };
+    var active = c.queued + c.running;
+    if (batchCollectPauseBtn) {
+      batchCollectPauseBtn.hidden = active === 0 && !snap.paused;
+      batchCollectPauseBtn.textContent = snap && snap.paused ? '继续' : '暂停';
+    }
+    if (batchCollectClearBtn) {
+      batchCollectClearBtn.hidden = (c.done + c.failed) === 0;
+    }
+    if (!c.total) {
+      batchCollectStatus.textContent = '支持批量粘贴 1688 链接，后台逐条打开采集并入库（遇登录/验证自动暂停）。';
+      return;
+    }
+    var summary = '已完成 ' + c.done + '/' + c.total
+      + (c.running ? ' · 采集中 1' : '')
+      + (c.queued ? ' · 待采 ' + c.queued : '')
+      + (c.failed ? ' · 失败 ' + c.failed : '');
+    batchCollectStatus.textContent = snap.paused && snap.pauseReason
+      ? ('已暂停：' + snap.pauseReason + '（' + summary + '）')
+      : ('批量队列：' + summary);
+  }
+
+  function loadBatchCollectStatus() {
+    if (!batchCollectStatus) return;
+    sendRuntimeMessage({ type: 'ss-erp:source-batch-collect-status', payload: {} }, function (res) {
+      if (res && res.ok && res.data) renderBatchCollect(res.data);
+    });
+  }
+
+  if (batchCollectStartBtn && batchCollectInput) {
+    batchCollectStartBtn.addEventListener('click', function () {
+      var text = String(batchCollectInput.value || '').trim();
+      if (!text) {
+        if (batchCollectStatus) batchCollectStatus.textContent = '请先粘贴 1688 商品链接或商品号。';
+        return;
+      }
+      batchCollectStartBtn.disabled = true;
+      sendRuntimeMessage({ type: 'ss-erp:source-batch-collect-enqueue', payload: { text: text } }, function (res) {
+        batchCollectStartBtn.disabled = false;
+        if (!res || !res.ok) {
+          if (batchCollectStatus) batchCollectStatus.textContent = '入队失败：' + ((res && res.error) || '请检查链接格式');
+          return;
+        }
+        batchCollectInput.value = '';
+        renderBatchCollect(res.data);
+      });
+    });
+  }
+
+  if (batchCollectPauseBtn) {
+    batchCollectPauseBtn.addEventListener('click', function () {
+      var act = latestBatchCollect && latestBatchCollect.paused ? 'resume' : 'pause';
+      sendRuntimeMessage({ type: 'ss-erp:source-batch-collect-action', payload: { action: act } }, function (res) {
+        if (res && res.ok && res.data) renderBatchCollect(res.data);
+      });
+    });
+  }
+
+  if (batchCollectClearBtn) {
+    batchCollectClearBtn.addEventListener('click', function () {
+      sendRuntimeMessage({ type: 'ss-erp:source-batch-collect-action', payload: { action: 'clear-done' } }, function (res) {
+        if (res && res.ok && res.data) renderBatchCollect(res.data);
+      });
+    });
+  }
+
+  loadBatchCollectStatus();
 
   // Load sync times
   function loadSyncTimes() {

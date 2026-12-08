@@ -3783,6 +3783,12 @@ try {
 } catch (error) {
   console.warn('[SS ERP] jingpu upload queue worker load failed', error);
 }
+// 2026-12：1688 搜索页/列表页批量勾选与多链接批量采入 ERP 后台持久队列（严格串行，遇登录/验证/429/502 自动暂停）。
+try {
+  importScripts('../shared/source-batch/batch-collect-queue.js');
+} catch (error) {
+  console.warn('[SS ERP] source batch collect queue load failed', error);
+}
 
 let jingpuUploadQueueWorkerInstance = null;
 function getJingpuUploadQueueWorker() {
@@ -3821,6 +3827,106 @@ chrome.runtime.onInstalled.addListener(() => {
   ensureLogisticsRuleSyncAlarm();
   ensureLogisticsCaptureAlarm();
 });
+
+let sourceBatchCollectQueueInstance = null;
+
+function waitForTabCompleteEvent(tabId, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const signal = AbortSignal.timeout(timeoutMs || 25000);
+    let settled = false;
+    function finish(err, tab) {
+      if (settled) return;
+      settled = true;
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.tabs.onRemoved.removeListener(onRemoved);
+      signal.removeEventListener('abort', onAbort);
+      if (err) reject(err);
+      else resolve(tab);
+    }
+    function onAbort() {
+      finish(new Error('1688 商品页加载超时（25s）'));
+    }
+    function onRemoved(removedId) {
+      if (removedId === tabId) finish(new Error('后台采集标签页被关闭'));
+    }
+    function onUpdated(updatedId, info, tab) {
+      if (updatedId !== tabId) return;
+      if (info.status === 'complete') finish(null, tab);
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved.addListener(onRemoved);
+  });
+}
+
+async function collect1688OfferInBackgroundTab(url) {
+  const tab = await chrome.tabs.create({ url, active: false });
+  const tabId = tab && tab.id;
+  if (typeof tabId !== 'number') throw new Error('无法打开后台采集标签页');
+  try {
+    const loaded = await waitForTabCompleteEvent(tabId, 25000);
+    const finalUrl = String((loaded && loaded.url) || url);
+    if (/login\.1688|sec\.1688|punish|verify|captcha/i.test(finalUrl)) {
+      const err = new Error('1688 需要登录或安全验证，请先完成登录后点「继续」');
+      err.pauseQueue = true;
+      throw err;
+    }
+    const resp = await chrome.tabs.sendMessage(tabId, { type: 'spb-self-hosted:collect-product' });
+    if (!resp || resp.ok !== true || !resp.data) {
+      throw new Error((resp && resp.error) || '商品页采集失败');
+    }
+    return resp.data;
+  } finally {
+    await chrome.tabs.remove(tabId).catch(() => {});
+  }
+}
+
+async function submitBatchCollectedSourceToErp(product) {
+  if (product && product.captureV2 && product.captureV2.provenanceMode === 'native_v2') {
+    const submitter = getSourceCaptureSubmitter();
+    const outcome = await submitter.submit(product.captureV2);
+    if (outcome && outcome.state === 'submitted') {
+      notifyErpCollectCompleted(1, 0);
+      return outcome.data;
+    }
+    if (!outcome || outcome.state !== 'legacy_compatible') {
+      throw new Error('来源采集 V2 返回异常状态');
+    }
+  }
+  const items = [normalizeSourceProductForErpCollect(product)];
+  const legacyPayload = { items };
+  const deviceCollect = globalThis.SS_ERP_EXTENSION_DEVICE_COLLECT;
+  const deviceStatus = deviceCollect && typeof deviceCollect.status === 'function'
+    ? await deviceCollect.status()
+    : { ok: false, state: 'unpaired', legacyFallbackAllowed: true };
+  if (deviceStatus.ok === true) {
+    const deviceResult = await deviceCollect.submit(legacyPayload);
+    if (!deviceResult || deviceResult.ok !== true) {
+      throw new Error((deviceResult && deviceResult.error) || '设备来源采集失败');
+    }
+    notifyErpCollectCompleted(1, 0);
+    return deviceResult.body;
+  }
+  if (deviceStatus.legacyFallbackAllowed !== true) {
+    throw new Error(deviceStatus.error || '请先连接 ERP 后再批量采集');
+  }
+  const data = await self.SS_ERP_CLIENT.submitCollect(legacyPayload);
+  if (!data || data.code !== 1) throw new Error((data && data.msg) || 'ERP 采集失败');
+  notifyErpCollectCompleted(1, 0);
+  return data;
+}
+
+function getSourceBatchCollectQueue() {
+  if (sourceBatchCollectQueueInstance) return sourceBatchCollectQueueInstance;
+  const api = globalThis.SS_ERP_SOURCE_BATCH_COLLECT;
+  if (!api || typeof api.createQueue !== 'function') return null;
+  sourceBatchCollectQueueInstance = api.createQueue({
+    storage: chrome.storage.local,
+    collectOfferUrl: collect1688OfferInBackgroundTab,
+    submitToErp: submitBatchCollectedSourceToErp,
+  });
+  return sourceBatchCollectQueueInstance;
+}
 
 ensureOzonAutoSyncAlarm();
 {
@@ -7183,6 +7289,37 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const errors = data.data && Array.isArray(data.data.errors) ? data.data.errors : [];
       notifyErpCollectCompleted(saved, errors.length);
       sendResponse({ ok: true, data, saved, errorCount: errors.length });
+    }).catch((error) => {
+      sendResponse({ ok: false, error: error && error.message ? error.message : String(error) });
+    });
+    return true;
+  }
+
+  if (message.type === 'ss-erp:source-batch-collect-enqueue'
+    || message.type === 'ss-erp:source-batch-collect-status'
+    || message.type === 'ss-erp:source-batch-collect-action') {
+    Promise.resolve().then(async () => {
+      const queue = getSourceBatchCollectQueue();
+      if (!queue) throw new Error('批量采集队列模块未加载');
+      const payload = message.payload && typeof message.payload === 'object' ? message.payload : {};
+      if (message.type === 'ss-erp:source-batch-collect-status') {
+        sendResponse({ ok: true, data: await queue.getSnapshot() });
+        return;
+      }
+      if (message.type === 'ss-erp:source-batch-collect-action') {
+        const act = String(payload.action || '').trim();
+        const snap = await queue.action(act);
+        if (act === 'resume') void queue.drain();
+        sendResponse({ ok: true, data: snap });
+        return;
+      }
+      const rawInput = Array.isArray(payload.items) ? payload.items : String(payload.text || '');
+      const snap = await queue.enqueue(rawInput);
+      if (!snap.added && snap.counts && snap.counts.queued === 0) {
+        throw new Error('未识别到有效的 1688 商品链接或商品号（请粘贴 detail.1688.com/offer/xxx.html）');
+      }
+      void queue.drain();
+      sendResponse({ ok: true, data: snap });
     }).catch((error) => {
       sendResponse({ ok: false, error: error && error.message ? error.message : String(error) });
     });

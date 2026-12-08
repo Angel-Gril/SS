@@ -241,6 +241,23 @@
     },
     {
       "matches": [
+        "https://s.1688.com/*",
+        "https://*.1688.com/*"
+      ],
+      "exclude_matches": [
+        "https://detail.1688.com/*"
+      ],
+      "js": [
+        "content/source-list-collect-1688.js"
+      ],
+      "css": [
+        "shared/ui/tokens.css",
+        "content/source-list-collect-1688.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "https://pifa.pinduoduo.com/*"
       ],
       "js": [

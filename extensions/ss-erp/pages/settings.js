@@ -2072,7 +2072,88 @@
     var topErpBadge = document.getElementById('settingsTopErpBadge');
     var tab3OneClickBtn = document.getElementById('settingsErpOneClickBtn');
     var tab3SyncCookieBtn = document.getElementById('settingsSyncCookieBtn');
+    var batchInput = document.getElementById('settingsBatchCollectInput');
+    var batchStartBtn = document.getElementById('settingsBatchCollectStartBtn');
+    var batchPauseBtn = document.getElementById('settingsBatchCollectPauseBtn');
+    var batchClearBtn = document.getElementById('settingsBatchCollectClearBtn');
+    var batchStatus = document.getElementById('settingsBatchCollectStatus');
+    var latestSettingsBatch = null;
     var PRICING_KEY = 'ss-erp:jingpu:pricing:v1';
+
+    function renderSettingsBatch(snap) {
+      latestSettingsBatch = snap || null;
+      if (!batchStatus) return;
+      var c = snap && snap.counts ? snap.counts : { total: 0, queued: 0, running: 0, done: 0, failed: 0 };
+      var active = c.queued + c.running;
+      if (batchPauseBtn) {
+        batchPauseBtn.hidden = active === 0 && !(snap && snap.paused);
+        batchPauseBtn.textContent = snap && snap.paused ? '继续队列' : '暂停队列';
+      }
+      if (batchClearBtn) batchClearBtn.hidden = (c.done + c.failed) === 0;
+      if (!c.total) {
+        setStatus(batchStatus, '队列空闲：可粘贴多条 1688 链接批量采入 ERP。', '');
+        return;
+      }
+      var line = '已完成 ' + c.done + '/' + c.total
+        + (c.running ? ' · 采集中 1' : '')
+        + (c.queued ? ' · 待采 ' + c.queued : '')
+        + (c.failed ? ' · 失败 ' + c.failed : '');
+      if (snap.paused && snap.pauseReason) {
+        setStatus(batchStatus, '队列已暂停：' + snap.pauseReason + '（' + line + '）', 'warn');
+      } else {
+        setStatus(batchStatus, '批量采集队列：' + line, c.failed ? 'warn' : (active ? '' : 'success'));
+      }
+    }
+
+    function loadSettingsBatchStatus() {
+      if (!batchStatus) return;
+      sendMessage({ type: 'ss-erp:source-batch-collect-status', payload: {} }).then(function (res) {
+        if (res && res.ok && res.data) renderSettingsBatch(res.data);
+      });
+    }
+
+    if (batchStartBtn && batchInput) {
+      batchStartBtn.addEventListener('click', function () {
+        var text = String(batchInput.value || '').trim();
+        if (!text) {
+          setStatus(batchStatus, '请先粘贴 1688 商品链接或商品号。', 'error');
+          return;
+        }
+        batchStartBtn.disabled = true;
+        sendMessage({ type: 'ss-erp:source-batch-collect-enqueue', payload: { text: text } }).then(function (res) {
+          batchStartBtn.disabled = false;
+          if (!res || !res.ok) {
+            setStatus(batchStatus, '入队失败：' + ((res && res.error) || '请检查链接格式'), 'error');
+            return;
+          }
+          batchInput.value = '';
+          renderSettingsBatch(res.data);
+        });
+      });
+    }
+    if (batchPauseBtn) {
+      batchPauseBtn.addEventListener('click', function () {
+        var act = latestSettingsBatch && latestSettingsBatch.paused ? 'resume' : 'pause';
+        sendMessage({ type: 'ss-erp:source-batch-collect-action', payload: { action: act } }).then(function (res) {
+          if (res && res.ok && res.data) renderSettingsBatch(res.data);
+        });
+      });
+    }
+    if (batchClearBtn) {
+      batchClearBtn.addEventListener('click', function () {
+        sendMessage({ type: 'ss-erp:source-batch-collect-action', payload: { action: 'clear-done' } }).then(function (res) {
+          if (res && res.ok && res.data) renderSettingsBatch(res.data);
+        });
+      });
+    }
+    if (chrome.storage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener(function (changes, area) {
+        if (area === 'local' && changes && changes['ss-erp:source-batch-collect:v1']) {
+          loadSettingsBatchStatus();
+        }
+      });
+    }
+    loadSettingsBatchStatus();
 
     function resolveErpConnectOrigin(stored) {
       var defaults = globalThis.SS_ERP_DEPLOYMENT_DEFAULTS || {};
