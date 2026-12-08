@@ -130,13 +130,9 @@ import {
   extensionCommandGrantRoutes,
   type ExtensionCommandGrantRoutesOptions,
 } from './routes/extension-command-grants.js';
-import { extensionByokMediaRoutes } from './routes/extension-byok-media.js';
-import { extensionByokPublishRoutes } from './routes/extension-byok-publish.js';
-import { extensionWorkbenchPublishRoutes } from './routes/extension-workbench-publish.js';
 import { extensionByokReadinessRoutes } from './routes/extension-byok-readiness.js';
 import { extensionByokExecutionIntentRoutes } from './routes/extension-byok-execution-intent.js';
 import { extensionByokExecutionBatchRoutes } from './routes/extension-byok-execution-batch.js';
-import { extensionByokMediaBatchRoutes } from './routes/extension-byok-media-batch.js';
 import { extensionSourceCaptureRoutes } from './routes/extension-source-captures.js';
 import { extensionSourceWorkbenchRoutes } from './routes/extension-source-workbench.js';
 import { extensionListingEditorRoutes } from './routes/extension-listing-editor.js';
@@ -151,11 +147,6 @@ import { createProductVisionTransport } from './services/product-vision-transpor
 import { createProductVisionWorkbenchService } from './services/product-vision-workbench.js';
 import { createPrismaProductVisionOperationStore } from './services/product-vision-operation-store.js';
 import { extensionProductVisionRoutes } from './routes/extension-product-vision.js';
-import { extensionProductPreparationRoutes } from './routes/extension-product-preparation.js';
-import { createProductPreparationWorkbenchService } from './services/product-preparation-workbench.js';
-import { createPrismaProductPreparationOperationStore } from './services/product-preparation-operation-store.js';
-import { preparationAttributeEligible } from './services/product-preparation-report.js';
-import { extensionByokProductAnalysisReadinessRoutes } from './routes/extension-byok-product-analysis-readiness.js';
 import { createExtensionListingLogisticsPricingService } from './services/extension-listing-logistics-pricing.js';
 import { extensionListingLogisticsPricingRoutes } from './routes/extension-listing-logistics-pricing.js';
 import { createSourceListingAttributeEditorService } from './services/source-listing-attribute-editor.js';
@@ -166,16 +157,10 @@ import {
 } from './routes/extension-media-launch.js';
 import { extensionMediaEditRoutes } from './routes/extension-media-edit.js';
 import { extensionAiImageSuiteRoutes } from './routes/extension-ai-image-suite.js';
-import {
-  extensionHostedAiImageModeLockRoutes,
-} from './routes/extension-hosted-ai-image-mode-lock.js';
 import { extensionHostedAiImagePlanRoutes } from './routes/extension-hosted-ai-image-plan.js';
 import {
   extensionHostedCandidatePreviewRoutes,
 } from './routes/extension-hosted-ai-image-suite-candidate-preview.js';
-import {
-  extensionHostedAiImageListingAssignmentRoutes,
-} from './routes/extension-hosted-ai-image-listing-assignment.js';
 import { projectExtensionAiImageSuite } from './services/extension-ai-image-suite-projection.js';
 import { isSourceListingAiMediaTarget, type SourceListingAiMediaTarget } from 'shared/ozon-listing-draft';
 import {
@@ -199,12 +184,6 @@ import {
   createExtensionHostedCandidatePreviewService,
 } from './services/extension-hosted-ai-image-suite-candidate-preview.js';
 import {
-  createHostedSuiteListingDraftAssignmentService,
-} from './services/hosted-suite-listing-draft-assignment.js';
-import {
-  createPrismaHostedSuiteListingDraftAssignmentRepository,
-} from './services/hosted-suite-listing-draft-assignment-prisma.js';
-import {
   createExtensionHostedAiImagePolicyEvaluator,
 } from './services/extension-hosted-ai-image-policy.js';
 import { sourceWorkflowFeatureFlags } from './services/source-workflow-feature-flags.js';
@@ -226,19 +205,6 @@ import {
 import { createSourceListingMediaImportService } from './services/source-listing-media-import.js';
 import { createPrismaSourceListingMediaImportStore } from './services/source-listing-media-import-prisma.js';
 import { getOwnedImageStorageBackend, getStorageBackend } from './services/image-storage.js';
-import { createPrismaByokGeneratedAssetRepository } from './repositories/byok-generated-asset-repository.js';
-import {
-  createPrismaExtensionByokGeneratedAssetCommitter,
-} from './repositories/extension-byok-generated-asset-commit-prisma.js';
-import {
-  createPrismaExtensionByokGeneratedAssetBatchCommitter,
-} from './repositories/extension-byok-generated-asset-batch-commit-prisma.js';
-import {
-  createPrismaExtensionByokMediaIngestStatusRepository,
-} from './repositories/extension-byok-media-ingest-status-repository.js';
-import {
-  createPrismaExtensionByokMediaBatchIngestStatusRepository,
-} from './repositories/extension-byok-media-batch-ingest-status-repository.js';
 import { getRuntimeConfigForStorage } from './adapters/runtime-config.js';
 import {
   createAiImageSuiteReferenceService,
@@ -337,18 +303,6 @@ import {
 import {
   createPrismaExtensionByokPublishProvenanceReader,
 } from './repositories/extension-byok-media-provenance-repository.js';
-import {
-  createPrismaExtensionByokPublishStatusRepository,
-} from './repositories/extension-byok-publish-status-repository.js';
-import {
-  createExtensionByokListingPublishService,
-} from './services/extension-byok-listing-publish.js';
-import {
-  createExtensionWorkbenchListingPublishService,
-} from './services/extension-workbench-listing-publish.js';
-import {
-  createExtensionWorkbenchByokPublishProvenanceService,
-} from './services/extension-workbench-byok-publish-provenance.js';
 import { createPrismaOzonPublishAttemptRepository } from './services/ozon-publish-attempt-prisma.js';
 import {
   createOzonListingProductionCompileAdapter,
@@ -356,7 +310,6 @@ import {
 } from './services/ozon-listing-production-compile-adapter.js';
 import {
   createOzonListingProductionCompileCache,
-  preflightOzonListingProductionCompile,
 } from './services/ozon-listing-production-compile-cache.js';
 import { createOzonPublisherEntrypointParityObserver } from './services/ozon-publisher-entrypoint-parity-shadow.js';
 import { createPrismaOzonPublisherRolloutRecorder } from './services/ozon-publisher-rollout-recorder.js';
@@ -387,9 +340,6 @@ import {
 import {
   createPrismaExtensionCommandGrantStore,
 } from './services/extension-command-grants-prisma.js';
-import { inspectByokMediaIngestGrant } from './services/extension-byok-media-ingest-grant.js';
-import { createPrismaExtensionByokUploadStagingStore } from './services/extension-byok-upload-staging.js';
-import { createPrismaExtensionByokIngestRateLimiter } from './services/extension-byok-ingest-rate-limit.js';
 import { createExtensionByokExecutionIntentService } from './services/extension-byok-execution-intent.js';
 import { createPrismaExtensionByokExecutionIntentRepository } from './services/extension-byok-execution-intent-prisma.js';
 import { createExtensionByokExecutionBatchService } from './services/extension-byok-execution-batch.js';
@@ -1288,21 +1238,6 @@ if (isExtensionDeviceAuthEnabled()) {
         : null;
     },
   });
-  const extensionHostedListingAssignmentCore =
-    createHostedSuiteListingDraftAssignmentService(
-      createPrismaHostedSuiteListingDraftAssignmentRepository(prisma as never),
-    );
-  const extensionHostedListingAssignmentService = {
-    assign: async (input: Parameters<typeof extensionHostedListingAssignmentCore.assign>[0]) => {
-      const decision = await evaluateExtensionHostedAiImagePolicy({
-        ownerUserId: input.ownerUserId,
-        shopId: input.shopId,
-        deviceSessionId: input.deviceSessionId,
-      });
-      if (!decision.enabled) throw new Error('Hosted listing assignment policy is disabled');
-      return extensionHostedListingAssignmentCore.assign(input);
-    },
-  };
   const extensionMediaContextService = createAiMediaContextService(prisma);
   const extensionMediaJobRepository = new PrismaAiImageJobRepository(prisma);
   const loadExtensionMediaTranslationExistingWorkflow = async ({
@@ -2718,177 +2653,6 @@ if (isExtensionDeviceAuthEnabled()) {
     executeMediaApplyCommand: executeExtensionMediaOrSuiteApply,
   };
   await app.register(extensionCommandGrantRoutes, extensionCommandRoutesOptions);
-  const extensionByokPublishStatusRepository =
-    createPrismaExtensionByokPublishStatusRepository(prisma);
-  const extensionWorkbenchByokPublishProvenanceService =
-    createExtensionWorkbenchByokPublishProvenanceService(prisma);
-  const loadExtensionByokAcceptedPublishProvenance = async ({
-    provenanceId,
-    ownerUserId,
-  }: {
-    provenanceId: string;
-    ownerUserId: string;
-  }) => {
-    const row = await prisma.extensionByokMediaProvenance.findFirst({
-      where: { id: provenanceId, ownerUserId },
-      select: {
-        id: true,
-        executionMode: true,
-        ownerUserId: true,
-        actorUserId: true,
-        deviceSessionId: true,
-        shopId: true,
-        workflowId: true,
-        draftRevision: true,
-        draftVersion: true,
-        boundDraftRevision: true,
-        boundDraftVersion: true,
-        skuKey: true,
-        slotKey: true,
-        assignmentOrdinal: true,
-        assignmentSha256: true,
-        operation: true,
-        assetId: true,
-        publishIntentId: true,
-        publishReceiptId: true,
-        erpAiChargeCents: true,
-        resultSha256: true,
-        asset: { select: { sha256: true } },
-      },
-    });
-    const normalizedSha256 = row?.asset.sha256;
-    if (!row
-      || row.executionMode !== 'BYOK'
-      || !normalizedSha256
-      || normalizedSha256 !== row.resultSha256) return null;
-    return {
-      id: row.id,
-      executionMode: 'BYOK' as const,
-      ownerUserId: row.ownerUserId,
-      actorUserId: row.actorUserId,
-      deviceSessionId: row.deviceSessionId,
-      shopId: row.shopId,
-      workflowId: row.workflowId,
-      draftRevision: row.draftRevision,
-      draftVersion: row.draftVersion,
-      boundDraftRevision: row.boundDraftRevision,
-      boundDraftVersion: row.boundDraftVersion,
-      skuKey: row.skuKey,
-      slotKey: row.slotKey,
-      assignmentOrdinal: row.assignmentOrdinal,
-      assignmentSha256: row.assignmentSha256,
-      operation: String(row.operation),
-      assetId: row.assetId,
-      normalizedSha256,
-      publishIntentId: row.publishIntentId,
-      publishReceiptId: row.publishReceiptId,
-      erpAiChargeCents: row.erpAiChargeCents,
-    };
-  };
-  await app.register(extensionByokPublishRoutes, {
-    prefix: '/api/extension-device/byok-publish',
-    authenticateDevice: authenticateExtensionDevice({
-      config: extensionDeviceAuthConfig,
-      requiredScopes: ['listing:publish'],
-      loadAuthorization: (sessionId) => extensionDeviceRepository.loadAuthorization(sessionId),
-    }),
-    service: createExtensionByokListingPublishService({
-      loadDraft: async ({ workflowId, ownerUserId }) => {
-        try {
-          return await sourceListingWorkflowService.getDraft({
-            draftId: workflowId,
-            ownerUserId,
-          });
-        } catch (error) {
-          if (error instanceof SourceListingWorkflowError
-            && error.code === 'OZON_LISTING_DRAFT_NOT_FOUND') return null;
-          throw error;
-        }
-      },
-      loadAcceptedProvenance: loadExtensionByokAcceptedPublishProvenance,
-      authorizePublish: extensionByokPublishAuthorizer,
-      recordPublishIntent: (input) => sourceListingWorkflowService.recordPublishIntent(input),
-      findPublishStatus: (input) => extensionByokPublishStatusRepository.findStatus(input),
-      linkPublish: (input) => extensionWorkbenchByokPublishProvenanceService.linkStatus(input),
-    }),
-  });
-  await app.register(extensionWorkbenchPublishRoutes, {
-    prefix: '/api/extension-device/workbench-publish',
-    authenticateDevice: authenticateExtensionDevice({
-      config: extensionDeviceAuthConfig,
-      requiredScopes: ['listing:publish'],
-      loadAuthorization: (sessionId) => extensionDeviceRepository.loadAuthorization(sessionId),
-    }),
-    service: createExtensionWorkbenchListingPublishService({
-      loadDraft: async ({ workflowId, ownerUserId }) => {
-        try {
-          return await sourceListingWorkflowService.getDraft({
-            draftId: workflowId,
-            ownerUserId,
-          });
-        } catch (error) {
-          if (error instanceof SourceListingWorkflowError
-            && error.code === 'OZON_LISTING_DRAFT_NOT_FOUND') return null;
-          throw error;
-        }
-      },
-      authorizePublish: extensionByokPublishAuthorizer,
-      assertReusableByokAssets: (input) => (
-        extensionWorkbenchByokPublishProvenanceService.assertReusable(input)
-      ),
-      preflightPublishAuthority: async (input) => {
-        await preflightOzonListingProductionCompile(
-          sourceOzonListingProductionCompile,
-          input,
-        );
-      },
-      recordPublishIntent: (input) => sourceListingWorkflowService.recordPublishIntent(input),
-      findPublishStatus: (input) => extensionByokPublishStatusRepository.findStatus(input),
-      linkPublishedByokAssets: (input) => (
-        extensionWorkbenchByokPublishProvenanceService.linkStatus(input)
-      ),
-    }),
-  });
-  const byokGeneratedAssetRepository = createPrismaByokGeneratedAssetRepository(prisma);
-  const byokMediaIngestStatusRepository = createPrismaExtensionByokMediaIngestStatusRepository(prisma);
-  const byokMediaBatchIngestStatusRepository =
-    createPrismaExtensionByokMediaBatchIngestStatusRepository(prisma);
-  const byokUploadStagingStore = createPrismaExtensionByokUploadStagingStore(prisma as never);
-  const byokIngestRateLimiter = createPrismaExtensionByokIngestRateLimiter(prisma as never);
-  await app.register(extensionByokMediaRoutes, {
-    prefix: '/api/extension-device/byok-media',
-    authenticateDevice: authenticateExtensionDevice({
-      config: extensionDeviceAuthConfig,
-      requiredScopes: ['byok:media:ingest'],
-      loadAuthorization: (sessionId) => extensionDeviceRepository.loadAuthorization(sessionId),
-    }),
-    resolveCommand: extensionCommandRoutesOptions.resolveCommand,
-    digestGrantToken: (token) => digestExtensionCommandGrantToken(extensionCommandGrantSecret, token),
-    inspectGrant: (input) => inspectByokMediaIngestGrant(prisma as never, input),
-    ingestRateLimiter: byokIngestRateLimiter,
-    stagingStore: byokUploadStagingStore,
-    getStorage: getOwnedImageStorageBackend,
-    findStoredAsset: (input) => byokGeneratedAssetRepository.findById(input),
-    commit: createPrismaExtensionByokGeneratedAssetCommitter(prisma),
-    findIngestStatus: (input) => byokMediaIngestStatusRepository.findStatus(input),
-  });
-  await app.register(extensionByokMediaBatchRoutes, {
-    prefix: '/api/extension-device/byok-media',
-    authenticateDevice: authenticateExtensionDevice({
-      config: extensionDeviceAuthConfig,
-      requiredScopes: ['byok:media:ingest'],
-      loadAuthorization: (sessionId) => extensionDeviceRepository.loadAuthorization(sessionId),
-    }),
-    resolveCommand: extensionCommandRoutesOptions.resolveCommand,
-    digestGrantToken: (token) => digestExtensionCommandGrantToken(extensionCommandGrantSecret, token),
-    inspectGrant: (input) => inspectByokMediaIngestGrant(prisma as never, input),
-    ingestRateLimiter: byokIngestRateLimiter,
-    stagingStore: byokUploadStagingStore,
-    getStorage: getOwnedImageStorageBackend,
-    findStoredAsset: (input) => byokGeneratedAssetRepository.findById(input),
-    commit: createPrismaExtensionByokGeneratedAssetBatchCommitter(prisma as never),
-    findBatchStatus: (input) => byokMediaBatchIngestStatusRepository.findStatus(input),
-  });
   await app.register(extensionSourceCaptureRoutes, {
     prefix: '/api/extension-device',
     service: sourceCaptureService,
@@ -2964,54 +2728,6 @@ if (isExtensionDeviceAuthEnabled()) {
         return snapshot ? { ...snapshot, payload: snapshot.payload as unknown as SourceProductCaptureV2 } : null;
       },
     }),
-  });
-  await app.register(extensionProductPreparationRoutes, {
-    prefix: '/api/extension-device/source-workbench',
-    featureFlags: sourceWorkflowFeatureFlags,
-    authenticateDevice: authenticateExtensionDevice({ config: extensionDeviceAuthConfig,
-      requiredScopes: ['listing:review'], loadAuthorization: sessionId => extensionDeviceRepository.loadAuthorization(sessionId) }),
-    service: createProductPreparationWorkbenchService({ workflow: sourceListingWorkflowService,
-      ownership: sourceListingWorkflowContext, evaluateCapability: getProductVisionCapability,
-      usageStore: createPrismaAiUsageStore(prisma),
-      operationStore: createPrismaProductPreparationOperationStore({ client: prisma as never }),
-      analyzeTransport: createProductVisionTransport({ maxOutputTokens: 4096 }),
-      analyzeStageTransport: createProductVisionTransport({ stream: true, maxOutputTokens: 4096,
-        maxTimeoutMs: 180000, maxImages: 24, allowTextOnly: true }),
-      loadOwnedSnapshot: async ({ ownerUserId, snapshotId }) => {
-        const snapshot = await prisma.sourceCaptureSnapshot.findFirst({ where: { id: snapshotId, subject: { ownerUserId } },
-          select: { id: true, captureHash: true, payloadBytes: true, payload: true } });
-        return snapshot ? { ...snapshot, payload: snapshot.payload as unknown as SourceProductCaptureV2 } : null;
-      },
-      loadAttributeContext: async ({ ownerUserId, draft }) => {
-        if (!draft.category) throw new Error('Product analysis requires a confirmed category');
-        const context = await sourceListingWorkflowAttributeService.previewSchema({ ownerUserId, draft, category: draft.category });
-        const dictionaries: Record<string, Array<{ id: number; value: string }>> = {};
-        for (const field of context.schema.fields.filter(preparationAttributeEligible).slice(0, 40)) {
-          if (field.dictionaryId && field.valuePolicy !== 'FREE_TEXT') {
-            dictionaries[String(field.attributeId)] = (await sourceListingWorkflowAttributeService.searchDictionary({
-              ownerUserId, draft, attributeId: field.attributeId, limit: 30,
-            })).values;
-          }
-        }
-        return { ...context, dictionaries };
-      },
-      validateByokReadiness: async ({ identity, binding, providerContext }) => {
-        if (!identity.deviceSessionId) return { available: false };
-        const readiness = await extensionByokPolicyEvaluator.evaluateProductAnalysis({ ownerUserId: identity.ownerUserId,
-          shopId: binding.shopId, deviceSessionId: identity.deviceSessionId, providerOrigin: providerContext.providerOrigin, model: providerContext.model });
-        return { available: readiness.analysis.ready && readiness.policyRevision === providerContext.policyRevision };
-      },
-    }),
-  });
-  await app.register(extensionByokProductAnalysisReadinessRoutes, {
-    prefix: '/api/extension-device/byok', featureFlags: sourceWorkflowFeatureFlags,
-    authenticateDevice: authenticateExtensionDevice({ config: extensionDeviceAuthConfig,
-      requiredScopes: ['listing:review', 'media:execute'], loadAuthorization: sessionId => extensionDeviceRepository.loadAuthorization(sessionId) }),
-    loadDraft: async ({ workflowId, ownerUserId }) => {
-      try { return await sourceListingWorkflowService.getDraft({ draftId: workflowId, ownerUserId }); }
-      catch { return null; }
-    },
-    getReadiness: input => extensionByokPolicyEvaluator.evaluateProductAnalysis(input),
   });
   await app.register(extensionWorkbenchWatermarkRoutes, {
     prefix: '/api/extension-device/workbench-watermark',
@@ -3173,11 +2889,6 @@ if (isExtensionDeviceAuthEnabled()) {
     config: extensionDeviceAuthConfig,
     loadAuthorization: (sessionId) => extensionDeviceRepository.loadAuthorization(sessionId),
   });
-  await app.register(extensionHostedAiImageModeLockRoutes, {
-    prefix: '/api/extension-device/source-workbench',
-    authenticateDevice: authenticateExtensionHostedAiImageDevice,
-    service: extensionHostedAiImageModeLockService,
-  });
   await app.register(extensionHostedAiImagePlanRoutes, {
     prefix: '/api/extension-device/source-workbench',
     authenticateDevice: authenticateExtensionHostedAiImageDevice,
@@ -3187,11 +2898,6 @@ if (isExtensionDeviceAuthEnabled()) {
     prefix: '/api/extension-device/source-workbench',
     authenticateDevice: authenticateExtensionHostedAiImageDevice,
     service: extensionHostedCandidatePreviewService,
-  });
-  await app.register(extensionHostedAiImageListingAssignmentRoutes, {
-    prefix: '/api/extension-device/source-workbench',
-    authenticateDevice: authenticateExtensionHostedAiImageDevice,
-    service: extensionHostedListingAssignmentService,
   });
   await app.register(extensionMediaEditRoutes, {
     prefix: '/api/extension-device/source-workbench',

@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import Fastify from 'fastify';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { createSourceProductCaptureV2Submission, type SourceProductCaptureV2Submission, type OzonNormalizedAttributeSchema } from 'shared';
@@ -11,7 +10,6 @@ import type { ProductPreparationFailure } from '../services/product-preparation-
 import { preparationVisualMediaKeys, compilePreparationStagePrompt } from '../services/product-preparation-stages.js';
 import type { ProductPreparationOperationStore, ProductPreparationReceipt } from '../services/product-preparation-operation-store.js';
 import { createPrismaProductPreparationOperationStore, PRODUCT_PREPARATION_PROMPT_CONTRACT } from '../services/product-preparation-operation-store.js';
-import { extensionProductPreparationRoutes } from '../routes/extension-product-preparation.js';
 
 const identity = { ownerUserId: 'owner', actorUserId: 'owner', allowedShopIds: ['shop'] };
 const schemaRevision = 'a'.repeat(64);
@@ -439,16 +437,6 @@ describe('preparation report hostile output validation', () => {
     expect(() => normalizeProductPreparationReport(value, ownContext)).toThrow();
   });
 });
-it('device route requires existing scope/shop/gate contract before preparation owner', async () => {
-  const f = await setup(), app = Fastify();
-  await app.register(extensionProductPreparationRoutes, { prefix: '/api/extension-device/source-workbench', service: f.service,
-    authenticateDevice: async request => { (request as any).device = { ...identity, sessionId: 'device', scopes: ['listing:review'] }; },
-    featureFlags: { evaluate: async () => ({ enabled: true, reason: 'pilot', listingStage: 'dual_read' }) } });
-  try {
-    const response = await app.inject({ method: 'POST', url: '/api/extension-device/source-workbench/preparation/analyze', payload: f.input });
-    expect(response.statusCode).toBe(403); expect(f.options.loadOwnedSnapshot).not.toHaveBeenCalled();
-  } finally { await app.close(); }
-});
 it('isolates durable preparation claim and receipts from old vision namespaces', async () => {
   const queryUnsafe = vi.fn(async () => []);
   const client = { $queryRaw: vi.fn(async () => []), $executeRaw: vi.fn(async () => 1), $queryRawUnsafe: queryUnsafe,
@@ -462,43 +450,4 @@ it('isolates durable preparation claim and receipts from old vision namespaces',
   await store.saveReceipt(input, { clientRequestHash: input.clientRequestHash, promptContract: PRODUCT_PREPARATION_PROMPT_CONTRACT,
     result: report(), provider: 'custom', model: 'fixture', providerConfigHash: 'b'.repeat(64), usage: null });
   expect(client.$executeRaw.mock.calls.flat(3)).toContain('product-preparation-receipt');
-});
-it.each(['caller identity', 'foreign actor', 'foreign shop', 'missing session', 'legacy scope', 'old draft', 'legacy URL', 'disabled gate'])(
-  'rejects %s across the actual device preparation route before Provider dispatch', async kind => {
-    const f = await setup(), app = Fastify();
-    const device = { ...identity, sessionId: 'actual-session', scopes: ['listing:review', 'listing:write', 'media:execute'] };
-    if (kind === 'foreign actor') device.actorUserId = 'foreign';
-    if (kind === 'foreign shop') device.allowedShopIds = ['foreign'];
-    if (kind === 'missing session') device.sessionId = undefined as never;
-    if (kind === 'legacy scope') device.scopes = ['listing:review', 'media:generate'];
-    await app.register(extensionProductPreparationRoutes, { prefix: '/api/extension-device/source-workbench', service: f.service,
-      authenticateDevice: async request => { (request as any).device = device; },
-      featureFlags: { evaluate: async () => ({ enabled: kind !== 'disabled gate', reason: 'fixture', listingStage: 'dual_read' }) } });
-    try {
-      const payload = { ...f.input, ...(kind === 'caller identity' ? { ownerUserId: 'foreign', deviceSessionId: 'client-spoof' } : {}),
-        ...(kind === 'old draft' ? { binding: { ...f.input.binding, draftVersion: f.input.binding.draftVersion + 1 } } : {}),
-        ...(kind === 'legacy URL' ? { sourceMediaKeys: ['https://foreign.example/image'] } : {}) };
-      const response = await app.inject({ method: 'POST', url: '/api/extension-device/source-workbench/preparation/analyze', payload });
-      const expected = kind === 'caller identity' ? 400 : ['foreign actor', 'missing session'].includes(kind) ? 401
-        : ['foreign shop', 'legacy scope'].includes(kind) ? 403 : kind === 'legacy URL' ? 422 : 409;
-      expect(response.statusCode).toBe(expected); expect(f.options.analyzeTransport).not.toHaveBeenCalled(); expect(f.options.readImage).not.toHaveBeenCalled();
-    } finally { await app.close(); }
-  });
-it('returns raw binary image headers only from actual device analysis authorization', async () => {
-  const f = await setup(), app = Fastify(), jpeg = await sharp({ create: { width: 32, height: 24, channels: 3, background: '#aaa' } }).jpeg().toBuffer();
-  f.options.readImage.mockResolvedValueOnce({ mimeType: 'image/jpeg', buffer: jpeg });
-  const validateByokReadiness = vi.fn(async () => ({ available: true }));
-  await app.register(extensionProductPreparationRoutes, { prefix: '/api/extension-device/source-workbench',
-    service: createProductPreparationWorkbenchService({ ...f.options, validateByokReadiness }),
-    authenticateDevice: async request => { (request as any).device = { ...identity, sessionId: 'actual-session', scopes: ['listing:review', 'listing:write', 'media:execute'] }; },
-    featureFlags: { evaluate: async () => ({ enabled: true, reason: 'fixture', listingStage: 'dual_read' }) } });
-  try {
-    const { operationKey: _operationKey, ...context } = f.input;
-    const response = await app.inject({ method: 'POST', url: '/api/extension-device/source-workbench/preparation/image',
-      payload: { ...context, providerContext: { providerOrigin: 'https://provider.example', model: 'fixture', policyRevision: 2 } } });
-    expect(response.statusCode).toBe(200); expect(response.rawPayload).toEqual(jpeg);
-    expect(response.headers).toMatchObject({ 'content-type': 'image/jpeg', 'content-length': String(jpeg.length),
-      'x-ss-erp-media-width': '32', 'x-ss-erp-media-height': '24', 'x-ss-erp-media-sha256': expect.stringMatching(/^[a-f0-9]{64}$/u) });
-    expect(validateByokReadiness).toHaveBeenCalledWith(expect.objectContaining({ identity: expect.objectContaining({ deviceSessionId: 'actual-session' }) }));
-  } finally { await app.close(); }
 });
