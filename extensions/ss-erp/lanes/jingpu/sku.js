@@ -36,6 +36,27 @@ function imageOf(value) {
   }
 }
 
+function positiveInt(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+/** 从 1688 逐 SKU 采集结果提取包装毛重与长宽高（毫米）；全部为空时返回 undefined。 */
+function packagingOf(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const weightG = positiveInt(raw.weightG ?? raw.weight_g);
+  const depthMm = positiveInt(raw.depthMm ?? raw.depth_mm ?? raw.lengthMm ?? raw.length_mm);
+  const widthMm = positiveInt(raw.widthMm ?? raw.width_mm);
+  const heightMm = positiveInt(raw.heightMm ?? raw.height_mm);
+  if (!weightG && !depthMm && !widthMm && !heightMm) return undefined;
+  return {
+    ...(weightG ? { weightG } : {}),
+    ...(depthMm ? { depthMm } : {}),
+    ...(widthMm ? { widthMm } : {}),
+    ...(heightMm ? { heightMm } : {}),
+  };
+}
+
 export const skuLabel = (draft) => [draft.colour, draft.size].filter(Boolean).join(' / ') || draft.key;
 
 /**
@@ -53,9 +74,11 @@ export function prepareSkuDrafts(collected) {
     seen.add(key);
     const stock = stockOf(row.stock_quantity);
     const sourcePriceCny = priceOf(row.price?.amount);
+    const packaging = packagingOf(row.packaging);
     const draft = {
       key, colour: text(row.specs?.color_name_cn), size: text(row.specs?.size_name_cn),
       sourcePriceCny, priceCny: sourcePriceCny, stock, image: imageOf(row.sku_image_url),
+      ...(packaging ? { packaging } : {}),
     };
     return setDraftUploadEnabled(draft, stock !== 0);
   });
@@ -89,8 +112,9 @@ export function acceptSkuDrafts(value, prepared) {
   const unpriced = selected.filter((draft) => draft.priceCny === null);
   if (unpriced.length) throw new Error(`这些 SKU 没有读到进价，请填上大于 0 的进价：${listOf(unpriced)}`);
   return {
-    skus: selected.map(({ key, colour, size, priceCny, sourcePriceCny, stock, image }) => ({
+    skus: selected.map(({ key, colour, size, priceCny, sourcePriceCny, stock, image, packaging }) => ({
       key, colour, size, priceCny, priceSource: sourcePriceCny === null ? 'manual' : 'source', stock, image,
+      ...(packaging ? { packaging } : {}),
     })),
     translate: acceptPicks(value.translate, prepared.detailImages),
   };

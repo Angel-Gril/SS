@@ -24,19 +24,69 @@ import { colourOf, imageEntries, imageProblems, MAX_IMAGES } from './variant-ima
 export const REVIEW_DEFAULTS = Object.freeze({
   multiplier: 3, oldPriceRatio: 1.5, weightG: 250, widthMm: 200, heightMm: 40, depthMm: 300, stock: 10,
 });
-const BULKY_FURNITURE_CATEGORY = /(板凳|凳子|餐椅|椅子|高凳|茶几|餐桌|书桌|置物架|推车|书架|鞋架|衣架|衣柜|鞋柜|储物柜|沙发|床架|Скамья|Стул|Табурет|Стол|Стеллаж|Шкаф|Кресло|Диван)/iu;
+const MAX_SINGLE_ITEM_WEIGHT_G = 50000;
+const MIN_SINGLE_ITEM_WEIGHT_G = 10;
+const MAX_SINGLE_DIM_MM = 3000;
+const MIN_SINGLE_DIM_MM = 10;
+const MARKING_ATTR_IDS = new Set([23536, 22232]);
+const MARKING_ATTR_NAME = /标记代码|маркиров|тн\s*вэд/iu;
+const CATEGORY_PACKAGING_TIERS = [
+  [/(行李箱|拉杆箱|登机箱|чемодан)/iu, { weightG: 3200, widthMm: 380, heightMm: 550, depthMm: 240 }],
+  [/(板凳|凳子|餐椅|椅子|高凳|茶几|餐桌|书桌|置物架|推车|书架|鞋架|衣架|衣柜|鞋柜|储物柜|沙发|床架|Скамья|Стул|Табурет|Стол|Стеллаж|Шкаф|Кресло|Диван)/iu, { weightG: 2500, widthMm: 380, heightMm: 480, depthMm: 380 }],
+  [/(运动鞋|板鞋|皮鞋|男鞋|女鞋|童鞋|短靴|长靴|靴子|拖鞋|凉鞋|кроссовк|ботинк|туфл|сапог|тапочк|сандал)/iu, { weightG: 750, widthMm: 240, heightMm: 120, depthMm: 320 }],
+  [/(电饭煲|空气炸锅|咖啡机|榨汁机|吸尘器|吹风机|按摩器|筋膜枪|饭盒|便当盒|午餐盒|保温杯|水壶|炒锅|汤锅|кастрюл|сковород|ланч-бокс|термос|массажер|фен|чайник)/iu, { weightG: 650, widthMm: 220, heightMm: 120, depthMm: 240 }],
+  [/(收纳箱|收纳盒|储物盒|整理箱|泡脚桶|кофр|контейнер|ящик|ванночк)/iu, { weightG: 500, widthMm: 260, heightMm: 120, depthMm: 320 }],
+  [/(发夹|鲨鱼夹|发卡|耳环|耳钉|项链|手链|戒指|手机壳|保护膜|数据线|заколк|серьг|кольц|браслет|чехол|кабел)/iu, { weightG: 80, widthMm: 120, heightMm: 30, depthMm: 160 }],
+];
 
-/** 按类目给出更合理的默认包装毛重/尺寸（家具等大件避免默认 250g 触发 Ozon ML_INCORRECT_VOLUME_WEIGHT；其余类目保持 250g）。 */
+/** 按类目给出更合理的默认包装毛重/尺寸（家具/箱包/鞋靴/厨具家电/收纳/饰品分层兜底；服装及常规日用保持 250g）。 */
 export function defaultPackagingFor(category) {
   const label = `${category?.zhName || ''} ${category?.ruName || ''}`;
-  if (BULKY_FURNITURE_CATEGORY.test(label)) {
-    return { weightG: 2500, widthMm: 380, heightMm: 480, depthMm: 380 };
+  for (const [pattern, pkg] of CATEGORY_PACKAGING_TIERS) {
+    if (pattern.test(label)) return { ...pkg };
   }
   return {
     weightG: REVIEW_DEFAULTS.weightG,
     widthMm: REVIEW_DEFAULTS.widthMm,
     heightMm: REVIEW_DEFAULTS.heightMm,
     depthMm: REVIEW_DEFAULTS.depthMm,
+  };
+}
+
+const bounded = (value, min, max) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= min && n <= max ? Math.round(n) : null;
+};
+
+function readRawPackaging(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawWeight = Number(raw.weightG ?? raw.weight_g);
+  if (Number.isFinite(rawWeight) && rawWeight > MAX_SINGLE_ITEM_WEIGHT_G) {
+    return { weightG: null, depthMm: null, widthMm: null, heightMm: null, ignoredExtremeWeight: Math.round(rawWeight) };
+  }
+  const weightG = bounded(rawWeight, MIN_SINGLE_ITEM_WEIGHT_G, MAX_SINGLE_ITEM_WEIGHT_G);
+  const depthMm = bounded(raw.depthMm ?? raw.depth_mm ?? raw.lengthMm ?? raw.length_mm, MIN_SINGLE_DIM_MM, MAX_SINGLE_DIM_MM);
+  const widthMm = bounded(raw.widthMm ?? raw.width_mm, MIN_SINGLE_DIM_MM, MAX_SINGLE_DIM_MM);
+  const heightMm = bounded(raw.heightMm ?? raw.height_mm, MIN_SINGLE_DIM_MM, MAX_SINGLE_DIM_MM);
+  return { weightG, depthMm, widthMm, heightMm, ignoredExtremeWeight: null };
+}
+
+/** 包装回填优先级：逐 SKU 1688 实采 > 整品 1688 实采 > 商品尺寸 > 分品类默认兜底；过滤 >50kg 整箱批发重。 */
+export function resolvePackagingFor({ sku, collected, category }) {
+  const fallback = defaultPackagingFor(category);
+  const skuRaw = readRawPackaging(sku?.packaging);
+  const prodRaw = readRawPackaging(collected?.product?.global_data?.packaging?.dimensions);
+  const measRaw = readRawPackaging(collected?.product?.global_data?.measurements);
+  const pick = (key) => skuRaw?.[key] ?? prodRaw?.[key] ?? measRaw?.[key] ?? fallback[key];
+  const fromSku = Boolean(skuRaw && (skuRaw.weightG || skuRaw.depthMm || skuRaw.widthMm || skuRaw.heightMm));
+  const fromProd = Boolean(prodRaw && (prodRaw.weightG || prodRaw.depthMm || prodRaw.widthMm || prodRaw.heightMm));
+  const fromMeas = Boolean(measRaw && (measRaw.weightG || measRaw.depthMm || measRaw.widthMm || measRaw.heightMm));
+  const source = fromSku ? 'sku' : (fromProd ? 'product' : (fromMeas ? 'measurements' : 'default'));
+  const ignoredExtremeWeight = skuRaw?.ignoredExtremeWeight ?? prodRaw?.ignoredExtremeWeight ?? measRaw?.ignoredExtremeWeight ?? null;
+  return {
+    source,
+    ignoredExtremeWeight,
+    packaging: { weightG: pick('weightG'), widthMm: pick('widthMm'), heightMm: pick('heightMm'), depthMm: pick('depthMm') },
   };
 }
 const MAX_PRICE = 10000000;
@@ -135,6 +185,8 @@ export function prepareReview({
   const skuByKey = new Map((outputs.sku?.skus || []).map((sku) => [String(sku.key), sku]));
   const split = Boolean(copy.split?.enabled);
   const notes = [...textsOf(copy.textNotes), ...textsOf(translate?.notes)];
+  let usedRealPackaging = false;
+  let extremeWeightIgnored = null;
   const cards = cardsOf(copy).map((card) => {
     const cardBase = card.cardBase || offerBase;
     const skus = card.skuKeys.map((key) => skuByKey.get(key)).filter(Boolean);
@@ -144,10 +196,12 @@ export function prepareReview({
         selectedSkuKeys: card.skuKeys,
         copy: { titleRu: card.title, descriptionRu: card.description },
         pricing: { items: skus.map((sku) => ({ skuKey: String(sku.key), ...priceFor(sku.priceCny, pricing), currencyCode: 'CNY', vat: '0' })) },
-        packaging: (() => {
-          const pkg = defaultPackagingFor(category);
-          return skus.map((sku) => ({ skuKey: String(sku.key), ...pkg }));
-        })(),
+        packaging: skus.map((sku) => {
+          const resolved = resolvePackagingFor({ sku, collected: outputs.collect, category });
+          if (resolved.source !== 'default') usedRealPackaging = true;
+          if (resolved.ignoredExtremeWeight && !extremeWeightIgnored) extremeWeightIgnored = resolved.ignoredExtremeWeight;
+          return { skuKey: String(sku.key), ...resolved.packaging };
+        }),
       },
       workspace: { fields: copy.fields, values: card.rows.filter((row) => !row.unresolved) },
       offerBase: cardBase,
@@ -175,6 +229,11 @@ export function prepareReview({
     });
     return { cardBase, segment: card.segment, items };
   });
+  if (usedRealPackaging) notes.push('包装毛重/尺寸已优先采用 1688 页面实采数据，提交前可按单件实际包装核对');
+  if (extremeWeightIgnored) notes.push(`1688 页面采集到超重包装 ${extremeWeightIgnored}g（疑似整箱批发重），已自动回退为类目默认单件包装，请核对`);
+  if ((copy.fields || []).some((f) => MARKING_ATTR_IDS.has(Number(f?.attributeId ?? f?.id)) || MARKING_ATTR_NAME.test(String(f?.name || '')))) {
+    notes.push('提示：该类目支持俄罗斯诚实标签（Честный ЗНАК / ТН ВЭД）；跨境直发无需强填标记代码，若后续走俄罗斯本土仓（FBO/FBS）发货请按平台规则准备标码');
+  }
   const usable = pickUsableWarehouse(warehouses);
   return {
     offerBase, split: { enabled: split, reason: text(copy.split?.reason) }, category,

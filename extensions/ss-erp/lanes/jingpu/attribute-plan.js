@@ -20,9 +20,11 @@ import { pickDictionaryValue, planPrefill, planVariantPrefill } from '../../shar
 import { colorsFromText } from '../../shared/ozon/color-lexicon.js';
 import { variantBlockers } from '../../shared/ozon/variant-key.js';
 import { exactDictionaryValue, matchDictionaryValue } from './dictionary-match.js';
+import { detectSizeProfile, manufacturerSizeOf, mapToRussianSize } from './size-map.js';
 
 const COLOUR_ID = 10096;
 const SIZE_ID = 4295;
+const MANUFACTURER_SIZE_ID = 9533;
 const TYPE_ID = 8229;
 // 8292（合并至一张卡片）与 9048（型号名称）在多变体同卡商品上所有 SKU 必须取值完全相同，
 // 且 Ozon 真实类目里 8292 往往是 is_required:false；绝不能当成单值非必填属性剔除。
@@ -143,24 +145,59 @@ async function colourFromTitle(rows, { fields, skus, sourceTitle, visionText, di
   return [...kept, ...skus.filter((sku) => !done.has(String(sku.key))).map((sku) => dictionaryRow(id, String(sku.key), chosen))];
 }
 
-// 2b. 尺码：4295「俄罗斯尺码」优先（服装类目里还有 9533「制造商尺码」，均码不在它的字典里），均码对「универсальный」
-async function sizeFromSku(rows, { fields, skus, dictionary }) {
+// 2b. 尺码：按类目/性别档案清洗 1688 脏规格（体重斤数/腰围/身高/鞋码）并换算 Ozon 4295 俄码；
+//     男装/牛仔裤/童装/鞋靴覆盖通用女装默认换算，同时在类目含 9533（制造商尺码）时同步补齐干净原尺码（均码不填 9533）。
+const PROFILE_OVERRIDE = new Set(['men_apparel', 'jeans', 'children_apparel', 'shoes']);
+
+async function sizeFromSku(rows, { fields, skus, sourceTitle, category, dictionary }) {
+  let out = rows;
+  const profile = detectSizeProfile({ sourceTitle, category });
   const field = findField(fields, (one) => byId(SIZE_ID)(one) && hasDict(one),
     (one) => one.required && SIZE_NAME.test(String(one.name || '')) && skuOwned(one) && hasDict(one),
     (one) => SIZE_NAME.test(String(one.name || '')) && skuOwned(one) && hasDict(one));
-  if (!field) return rows;
-  const id = fieldId(field);
-  if (rows.some((row) => row.attributeId === id && row.skuKey && !row.unresolved && hasValue(row))) return rows;
-  const list = await dictionary(id);
-  if (!list.length) return rows;
-  const filled = [];
-  for (const sku of skus) {
-    const size = text(sku.size);
-    if (!size) continue;
-    const chosen = matchDictionaryValue(list, ONE_SIZE.test(size) ? ONE_SIZE_RU : size);
-    if (chosen) filled.push(dictionaryRow(id, String(sku.key), chosen));
+  if (field) {
+    const id = fieldId(field);
+    const resolvedKeys = new Set(out.filter((r) => r.attributeId === id && r.skuKey && !r.unresolved && hasValue(r)).map((r) => String(r.skuKey)));
+    const overrideAll = id === SIZE_ID && PROFILE_OVERRIDE.has(profile);
+    const missingAny = skus.some((sku) => text(sku.size) && !resolvedKeys.has(String(sku.key)));
+    if (overrideAll || missingAny) {
+      const list = await dictionary(id);
+      if (list.length) {
+        const replaced = new Map();
+        for (const sku of skus) {
+          const size = text(sku.size);
+          const key = String(sku.key);
+          if (!size || (!overrideAll && resolvedKeys.has(key))) continue;
+          const mapped = mapToRussianSize(size, profile) || (ONE_SIZE.test(size) ? ONE_SIZE_RU : size);
+          const chosen = matchDictionaryValue(list, mapped);
+          if (chosen) replaced.set(key, dictionaryRow(id, key, chosen));
+        }
+        if (replaced.size) {
+          out = [
+            ...out.filter((r) => !(r.attributeId === id && r.skuKey && replaced.has(String(r.skuKey)))),
+            ...replaced.values(),
+          ];
+        }
+      }
+    }
   }
-  return [...rows, ...filled];
+  const mfrField = fields.find(byId(MANUFACTURER_SIZE_ID));
+  if (mfrField && !out.some((r) => r.attributeId === MANUFACTURER_SIZE_ID && !r.unresolved && hasValue(r))) {
+    const mfrList = hasDict(mfrField) ? await dictionary(MANUFACTURER_SIZE_ID) : null;
+    const added = [];
+    for (const sku of skus) {
+      const mfr = manufacturerSizeOf(sku.size);
+      if (!mfr) continue;
+      if (mfrList) {
+        const chosen = matchDictionaryValue(mfrList, mfr);
+        if (chosen) added.push(dictionaryRow(MANUFACTURER_SIZE_ID, String(sku.key), chosen));
+      } else {
+        added.push({ attributeId: MANUFACTURER_SIZE_ID, skuKey: String(sku.key), value: mfr, dictionaryValueIds: [], unresolved: false });
+      }
+    }
+    if (added.length) out = [...out, ...added];
+  }
+  return out;
 }
 
 // 2c. 性别：标题里有「男」是男款，否则女款（服装标题常常一个性别字都没有）
