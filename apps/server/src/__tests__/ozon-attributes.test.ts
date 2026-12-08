@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   convertOzonRawAttrs,
   extractSourceBrandNames,
+  findBrandDictionaryEntry,
+  findNoBrandDictionaryEntry,
   isOzonVideoMediaAttributeId,
+  resolveBrandPublishPolicy,
   shouldCopySourceRichMedia,
   stripSourceBrandFromText,
 } from '../services/ozon-attributes.js';
@@ -196,5 +199,20 @@ describe('Ozon attribute conversion', () => {
     expect(shouldCopySourceRichMedia({ sourcePlatform: 'ozon', copySourceRichMedia: true })).toBe(true);
     expect(shouldCopySourceRichMedia({ sourcePlatform: '1688', copySourceRichMedia: undefined })).toBe(true);
     expect(shouldCopySourceRichMedia({ sourcePlatform: 'pinduoduo', copySourceRichMedia: undefined })).toBe(true);
+  });
+
+  it('resolves 3-way brand publish policy (none / own / source) and matches both Нет бренда and Без бренда', () => {
+    expect(resolveBrandPublishPolicy({})).toEqual({ mode: 'none', ownBrand: '', followBrand: false });
+    expect(resolveBrandPublishPolicy({ followBrand: true })).toEqual({ mode: 'source', ownBrand: '', followBrand: true });
+    expect(resolveBrandPublishPolicy({ brandMode: 'own', customBrand: '  SquirrelHome  ' })).toEqual({
+      mode: 'own', ownBrand: 'SquirrelHome', followBrand: false,
+    });
+    expect(resolveBrandPublishPolicy({ brandMode: 'own', customBrand: '' })).toEqual({
+      mode: 'none', ownBrand: '', followBrand: false,
+    });
+
+    expect(findNoBrandDictionaryEntry([{ id: 126745801, value: 'Нет бренда' }])?.id).toBe(126745801);
+    expect(findNoBrandDictionaryEntry([{ id: 5060050, value: 'Без бренда' }])?.id).toBe(5060050);
+    expect(findBrandDictionaryEntry([{ id: 126745801, value: 'Нет бренда' }, { id: 888999, value: 'SquirrelHome' }], 'squirrelhome')?.id).toBe(888999);
   });
 });

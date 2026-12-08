@@ -7,7 +7,7 @@ import {
 } from '../extensions/ss-erp/lanes/jingpu/review.js';
 import {
   detectSizeProfile, extractCleanSizeToken, manufacturerSizeOf, mapToRussianSize,
-} from '../extensions/ss-erp/lanes/jingpu/size-map.js';
+} from '../extensions/ss-erp/shared/ozon/size-map.js';
 import { acceptSkuDrafts, prepareSkuDrafts } from '../extensions/ss-erp/lanes/jingpu/sku.js';
 import { WAREHOUSE_ID, reviewed } from './jingpu-lane-publish-fixtures.mjs';
 

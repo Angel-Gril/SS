@@ -259,7 +259,8 @@ export default function CollectPage() {
   const [publishMarkup, setPublishMarkup] = useState('');
   const [publishMarkupAmount, setPublishMarkupAmount] = useState('0');
   const [publishMode, setPublishMode] = useState<'follow' | 'clone'>('clone');
-  const [publishFollowBrand, setPublishFollowBrand] = useState(false);
+  const [publishBrandMode, setPublishBrandMode] = useState<'none' | 'own' | 'source'>('none');
+  const [publishCustomBrand, setPublishCustomBrand] = useState('');
   const [brokenImgIds, setBrokenImgIds] = useState<Set<string>>(new Set());
   const [pricePreviewExpanded, setPricePreviewExpanded] = useState(false);
   const [publishDiagnosticsExpanded, setPublishDiagnosticsExpanded] = useState(false);
@@ -749,7 +750,9 @@ export default function CollectPage() {
       markupPct: parseFiniteNumberOrDefault(publishMarkup, 0),
       markupAmount: parseFiniteNumberOrDefault(publishMarkupAmount, 0),
       mode: publishMode,
-      followBrand: publishFollowBrand,
+      brandMode: publishBrandMode,
+      ...(publishBrandMode === 'own' && publishCustomBrand.trim() ? { customBrand: publishCustomBrand.trim() } : {}),
+      followBrand: publishBrandMode === 'source',
       randomOfferId: randomOfferIdEnabled,
       useItemCategory: hideManualOzonCategoryControls || publishUseItemCategory,
       source: 'collect-page',
@@ -1586,28 +1589,45 @@ export default function CollectPage() {
                 </div>
               </div>
               {publishMode === 'clone' && (
-                <label className="flex items-start gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={publishFollowBrand}
-                    onChange={(e) => setPublishFollowBrand(e.target.checked)}
-                    className="rounded mt-0.5"
-                  />
-                  <div>
-                    <div className="text-sm">复制品牌字段</div>
-                    <div className="text-[11px] text-muted-foreground">默认关闭：自动剥离品牌属性（31/85）并清洗标题/简介中的源品牌词、且不照搬竞品富内容/视频，大幅降低 Ozon 复制禁令风险</div>
+                <div className="space-y-2">
+                  <Label className="text-xs">品牌策略（按店铺类型选择）</Label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([
+                      ['none', '无品牌（推荐）', '跨境白牌默认'],
+                      ['own', '我的自有品牌', '本土/品牌店'],
+                      ['source', '保留源品牌', '需官方授权'],
+                    ] as const).map(([key, title, sub]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setPublishBrandMode(key)}
+                        className={`rounded-md border p-2 text-left transition ${publishBrandMode === key ? (key === 'source' ? 'border-destructive bg-destructive/5' : 'border-primary bg-primary/5') : 'border-input hover:bg-background'}`}
+                      >
+                        <div className="text-xs font-medium">{title}</div>
+                        <div className="text-[10px] text-muted-foreground mt-0.5">{sub}</div>
+                      </button>
+                    ))}
                   </div>
-                </label>
+                  {publishBrandMode === 'own' && (
+                    <Input
+                      value={publishCustomBrand}
+                      onChange={(e) => setPublishCustomBrand(e.target.value)}
+                      placeholder="输入你的 Ozon 店铺自有品牌名（自动清洗源品牌并替换）"
+                      className="h-8 text-xs"
+                    />
+                  )}
+                </div>
               )}
               {(() => {
                 const chosen = items.filter((i) => selectedIds.has(i.id));
                 const rawImgCount = chosen.filter((i) => !(Array.isArray(i.metadata?.watermarkedImages) && i.metadata.watermarkedImages.length > 0)).length;
                 if (!chosen.length) return null;
                 return (
-                  <div className={`rounded border px-2.5 py-2 text-[11px] space-y-1 ${publishFollowBrand || rawImgCount > 0 ? 'border-amber-300 bg-amber-50/70 text-amber-900' : 'border-emerald-300 bg-emerald-50/70 text-emerald-900'}`}>
+                  <div className={`rounded border px-2.5 py-2 text-[11px] space-y-1 ${publishBrandMode === 'source' ? 'border-destructive/50 bg-destructive/5 text-destructive' : rawImgCount > 0 ? 'border-amber-300 bg-amber-50/70 text-amber-900' : 'border-emerald-300 bg-emerald-50/70 text-emerald-900'}`}>
                     <div className="font-medium">防复制禁令风控检查</div>
-                    {publishFollowBrand && <div>• 高风险：当前已勾选「复制品牌字段」，可能触发 Ozon「违反复制禁令」停售，建议取消勾选。</div>}
-                    {!publishFollowBrand && <div>• 已开启去品牌保护：自动剥离源品牌属性及标题/简介中的源品牌词，并跳过竞品 Ozon 富内容与视频。</div>}
+                    {publishBrandMode === 'source' && <div>• 高风险警告：强行保留竞品源品牌极易触发 Ozon「违反复制禁令」或品牌方侵权投诉，仅限持有官方授权书时使用。</div>}
+                    {publishBrandMode === 'own' && <div>• 自有品牌模式：将剥离源商品品牌并替换为「{publishCustomBrand.trim() || '未填写，将回退无品牌'}」，同时跳过竞品富内容与视频。</div>}
+                    {publishBrandMode === 'none' && <div>• 已开启无品牌保护：自动剥离源品牌属性（31/85）并清洗标题/简介中的源品牌词，统一写入 Нет бренда / Без бренда，且不照搬竞品富内容与视频。</div>}
                     {rawImgCount > 0 && <div>• 提示：{rawImgCount}/{chosen.length} 件商品尚未经过水印或改图重构；对竞品采集商品建议先做「批量打水印」或用扩展精铺 AI 重绘主图再上架。</div>}
                   </div>
                 );

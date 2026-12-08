@@ -135,3 +135,49 @@ export function shouldCopySourceRichMedia(options: {
   if (!platform) return false;
   return DOMESTIC_SOURCE_PLATFORMS.has(platform);
 }
+
+export type BrandPublishMode = 'none' | 'own' | 'source';
+
+export interface BrandPublishPolicy {
+  mode: BrandPublishMode;
+  ownBrand: string;
+  followBrand: boolean;
+}
+
+/** 品牌 3 选 1 策略解析：默认 none（无品牌）；own 需提供非空自有品牌名；source 强行保留源品牌。 */
+export function resolveBrandPublishPolicy(input: {
+  brandMode?: unknown;
+  customBrand?: unknown;
+  followBrand?: unknown;
+}): BrandPublishPolicy {
+  const rawMode = String(input?.brandMode || '').trim().toLowerCase();
+  const ownBrand = String(input?.customBrand || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (rawMode === 'own') {
+    if (ownBrand) return { mode: 'own', ownBrand, followBrand: false };
+    return { mode: 'none', ownBrand: '', followBrand: false };
+  }
+  if (rawMode === 'source' || (!rawMode && input?.followBrand === true)) {
+    return { mode: 'source', ownBrand: '', followBrand: true };
+  }
+  return { mode: 'none', ownBrand: '', followBrand: false };
+}
+
+/** 同时兼容 Ozon 类目字典里的「Нет бренда」与「Без бренда」。 */
+export function findNoBrandDictionaryEntry<T extends { id: number; value?: string | null }>(
+  values: T[] | null | undefined,
+): T | null {
+  if (!Array.isArray(values)) return null;
+  return values.find((v) => /^(?:нет|без)\s*бренда$/iu.test(String(v?.value || '').trim()))
+    || values.find((v) => /(?:нет|без)\s*бренда/iu.test(String(v?.value || '')))
+    || null;
+}
+
+/** 在 Ozon 品牌字典中按名称（忽略大小写）匹配店铺自有品牌。 */
+export function findBrandDictionaryEntry<T extends { id: number; value?: string | null }>(
+  values: T[] | null | undefined,
+  brandName: string,
+): T | null {
+  const target = String(brandName || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!target || !Array.isArray(values)) return null;
+  return values.find((v) => String(v?.value || '').replace(/\s+/g, ' ').trim().toLowerCase() === target) || null;
+}

@@ -33,7 +33,10 @@ import { isLikelyNonImageMediaUrl } from '../services/ozon-image-sanitizer.js';
 import {
   convertOzonRawAttrs,
   extractSourceBrandNames,
+  findBrandDictionaryEntry,
+  findNoBrandDictionaryEntry,
   isOzonVideoMediaAttributeId,
+  resolveBrandPublishPolicy,
   shouldCopySourceRichMedia,
   shouldSkipOzonPublishAttr,
   stripSourceBrandFromText,
@@ -5317,6 +5320,8 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       currencyRate?: number;
       mode?: 'follow' | 'clone';
       followBrand?: boolean;
+      brandMode?: 'none' | 'own' | 'source';
+      customBrand?: string;
       copySourceRichMedia?: boolean;
       randomOfferId?: boolean;
       useItemCategory?: boolean;
@@ -5568,7 +5573,12 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
     const markupPct = Number.isFinite(body.markupPct) ? body.markupPct : 0;
     const markupAmount = Number(body.markupAmount) || 0;
     const mode = body.mode === 'clone' ? 'clone' : 'follow';
-    const followBrand = body.followBrand === true;
+    const brandPolicy = resolveBrandPublishPolicy({
+      brandMode: body.brandMode,
+      customBrand: body.customBrand,
+      followBrand: body.followBrand,
+    });
+    const followBrand = brandPolicy.followBrand;
     const preferItemCategory = body.useItemCategory === true || body.source === 'listing-page';
     if (withAttrs.length) {
       const missingCategoryItems = withAttrs.filter((item) => {
@@ -6377,16 +6387,22 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
 
         console.log(`[publish-ozon] category attrs ${group.categoryId}/${group.typeId}: total=${allAttrs.length}, required=${requiredAttrs.length}, brand=${brandAttrDef?.id || 'NOT_FOUND'}, manufacturer=${mfrAttrDef?.id || 'NOT_FOUND'}, rich=${richContentAttrDef?.id || 'NOT_FOUND'}, sizeChart=${sizeChartAttrDef?.id || 'NOT_FOUND'}`);
 
-        let noBrandDictId: number | null = null;
+        let targetBrandEntry: { id: number; value: string } | null = null;
         if (brandAttrDef) {
           try {
             const brandValues = await getAttributeDictValues(group.categoryId, group.typeId, brandAttrDef.id);
-            const noBrand = brandValues.find((v) => /без бренда/i.test(String(v.value || '')));
-            if (noBrand) {
-              noBrandDictId = noBrand.id;
-              console.log(`[publish-ozon] found "Без бренда" dict_id=${noBrandDictId} for attr ${brandAttrDef.id} category=${group.categoryId}/${group.typeId}`);
+            const ownHit = brandPolicy.mode === 'own'
+              ? findBrandDictionaryEntry(brandValues, brandPolicy.ownBrand)
+              : null;
+            const noBrand = findNoBrandDictionaryEntry(brandValues);
+            if (ownHit) {
+              targetBrandEntry = { id: ownHit.id, value: String(ownHit.value || brandPolicy.ownBrand) };
+              console.log(`[publish-ozon] matched own brand "${targetBrandEntry.value}" dict_id=${ownHit.id} for attr ${brandAttrDef.id}`);
+            } else if (noBrand) {
+              targetBrandEntry = { id: noBrand.id, value: String(noBrand.value || 'Нет бренда') };
+              console.log(`[publish-ozon] found "${targetBrandEntry.value}" dict_id=${noBrand.id} for attr ${brandAttrDef.id} category=${group.categoryId}/${group.typeId}`);
             } else {
-              console.warn(`[publish-ozon] "Без бренда" not found in brand dictionary (${brandValues.length} values) category=${group.categoryId}/${group.typeId}`);
+              console.warn(`[publish-ozon] no "Нет бренда / Без бренда" found in brand dictionary (${brandValues.length} values) category=${group.categoryId}/${group.typeId}`);
             }
           } catch (e: any) {
             console.warn(`[publish-ozon] failed to query brand dictionary category=${group.categoryId}/${group.typeId}:`, e.message?.slice(0, 150));
@@ -6541,9 +6557,9 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
 
           const existingIds = new Set(importItem.attributes.map((a: any) => a.id));
 
-          if (brandAttrDef && !existingIds.has(brandAttrDef.id) && noBrandDictId) {
-            importItem.attributes.push({ id: brandAttrDef.id, complex_id: 0, values: [{ value: 'Без бренда', dictionary_value_id: noBrandDictId }] });
-            console.log(`[publish-ozon] injected "Без бренда" (dict_id=${noBrandDictId}) for attr ${brandAttrDef.id} category=${group.categoryId}/${group.typeId}`);
+          if (brandAttrDef && !existingIds.has(brandAttrDef.id) && targetBrandEntry) {
+            importItem.attributes.push({ id: brandAttrDef.id, complex_id: 0, values: [{ value: targetBrandEntry.value, dictionary_value_id: targetBrandEntry.id }] });
+            console.log(`[publish-ozon] injected "${targetBrandEntry.value}" (dict_id=${targetBrandEntry.id}) for attr ${brandAttrDef.id} category=${group.categoryId}/${group.typeId}`);
           }
 
           if (mfrAttrDef && !existingIds.has(mfrAttrDef.id)) {

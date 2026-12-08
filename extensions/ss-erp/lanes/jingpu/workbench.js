@@ -5,7 +5,7 @@
 //   - 界面只负责显示状态和接收人工确认，流程仍由 workflow.js 驱动，状态存在 chrome.storage.local。
 import { isDraftUploadEnabled, setDraftUploadEnabled } from '../../pages/donor/ui/modules/sku-upload-selection.js';
 import { createCategoryView } from './category-view.js';
-import { CAPTURE_MESSAGE, PAGE_INFO_MESSAGE, offerIdOf } from './collect.js';
+import { CAPTURE_MESSAGE, PAGE_INFO_MESSAGE, isAllowedSourceOrigin, parseSourcePage } from './collect.js';
 import { element } from './dom.js';
 import { createHandlers } from './handlers.js';
 import {
@@ -26,8 +26,6 @@ import {
 } from './upload-queue.js';
 import { createWorkflow } from './workflow.js';
 
-const PARENT_ORIGIN = 'https://detail.1688.com';
-const PLATFORM = '1688';
 const AUTO_PUBLISH_KEY = 'ss-erp:jingpu:auto-publish:v1';
 const STATUS_TEXT = Object.freeze({
   [STAGE_STATUS.PENDING]: '待开始', [STAGE_STATUS.RUNNING]: '进行中', [STAGE_STATUS.WAITING]: '等你确认',
@@ -385,21 +383,23 @@ async function main() {
   });
   ui.settingsClose.addEventListener('click', () => ui.settingsDialog.close());
 
-  const embedded = window.parent !== window && location.ancestorOrigins?.[0] === PARENT_ORIGIN;
+  const parentOrigin = location.ancestorOrigins?.[0] || '';
+  const embedded = window.parent !== window && isAllowedSourceOrigin(parentOrigin);
   if (!embedded) {
     ui.close.hidden = true;
     ui.settingsBtn.hidden = true;
     if (ui.settings.storePicker) ui.settings.storePicker.hidden = true;
     ui.intro.hidden = true;
-    setNotice('请在 1688 商品页上点「精铺上架」打开本页。');
+    setNotice('请在 1688 商品页上（或淘宝/天猫/拼多多商品页）点「精铺上架」打开本页。');
     return;
   }
-  ui.close.addEventListener('click', () => { window.parent.postMessage({ type: 'ss-erp:jingpu-close' }, PARENT_ORIGIN); });
+  ui.close.addEventListener('click', () => { window.parent.postMessage({ type: 'ss-erp:jingpu-close' }, parentOrigin); });
 
-  const productId = offerIdOf((await askPage(PAGE_INFO_MESSAGE)).pageUrl);
-  if (!productId) throw new Error('这个页面不是 1688 商品页');
+  const sourceInfo = parseSourcePage((await askPage(PAGE_INFO_MESSAGE)).pageUrl);
+  if (!sourceInfo) throw new Error('这个页面不是支持的货源商品页');
+  const { platform: PLATFORM, productId } = sourceInfo;
   const product = { platform: PLATFORM, productId };
-  ui.product.textContent = `1688 #${productId}`;
+  ui.product.textContent = `${sourceInfo.label} #${productId}`;
 
   const prefs = await readImagePreferences(localArea);
   currentImageMode = prefs.mode;

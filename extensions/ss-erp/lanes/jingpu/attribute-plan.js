@@ -20,12 +20,13 @@ import { pickDictionaryValue, planPrefill, planVariantPrefill } from '../../shar
 import { colorsFromText } from '../../shared/ozon/color-lexicon.js';
 import { variantBlockers } from '../../shared/ozon/variant-key.js';
 import { exactDictionaryValue, matchDictionaryValue } from './dictionary-match.js';
-import { detectSizeProfile, manufacturerSizeOf, mapToRussianSize } from './size-map.js';
+import { detectSizeProfile, manufacturerSizeOf, mapToRussianSize } from '../../shared/ozon/size-map.js';
 
 const COLOUR_ID = 10096;
 const SIZE_ID = 4295;
 const MANUFACTURER_SIZE_ID = 9533;
 const TYPE_ID = 8229;
+const BRAND_ATTR_IDS = new Set([85, 31]);
 // 8292（合并至一张卡片）与 9048（型号名称）在多变体同卡商品上所有 SKU 必须取值完全相同，
 // 且 Ozon 真实类目里 8292 往往是 is_required:false；绝不能当成单值非必填属性剔除。
 const MERGE_ATTR_IDS = new Set([8292, 9048]);
@@ -278,10 +279,26 @@ async function visionObserved(rows, { fields, skus, observed, dictionary }) {
   return out;
 }
 
-/** 第 2 步：旧面板的四段兜底，再按视觉报告的「属性观察」补。顺序不能换（前一段补上了，后一段就不再动）。 */
+async function applyStoreBrandPolicy(rows, { fields, skus, brandPolicy, dictionary }) {
+  if (brandPolicy?.mode !== 'own' || !text(brandPolicy.brand)) return rows;
+  const brandField = fields.find((one) => BRAND_ATTR_IDS.has(fieldId(one)) && hasDict(one));
+  if (!brandField) return rows;
+  const id = fieldId(brandField);
+  const list = await dictionary(id);
+  const chosen = exactDictionaryValue(list, text(brandPolicy.brand))
+    || list.find((one) => text(one?.value).toLowerCase() === text(brandPolicy.brand).toLowerCase());
+  if (!chosen) return rows;
+  const kept = rows.filter((row) => row.attributeId !== id);
+  const targets = skuOwned(brandField) ? skus.map((sku) => String(sku.key)) : [null];
+  return [...kept, ...targets.map((skuKey) => dictionaryRow(id, skuKey, chosen))];
+}
+
+/** 第 2 步：旧面板的四段兜底，再按视觉报告的「属性观察」补，最后应用店铺自有品牌策略。 */
 export async function fillMissing(rows, input) {
   let filled = rows;
-  for (const step of [colourFromTitle, sizeFromSku, genderFromTitle, colourFromText, visionObserved]) filled = await step(filled, input);
+  for (const step of [colourFromTitle, sizeFromSku, genderFromTitle, colourFromText, visionObserved, applyStoreBrandPolicy]) {
+    filled = await step(filled, input);
+  }
   return filled;
 }
 
@@ -354,9 +371,9 @@ export async function fillDictionaryText(rows, { dictionary }) {
  * vision：第 4 阶段的产出 { report, summary }，跳过时为空。
  * 返回 { rows, variant, blockers, singleCard }。旧面板在这之后、第 4 步之前生成标题、加上描述行（4191），见 copy.js。
  */
-export async function planAttributes({ fields, skus, sourceTitle, offerId, category, dictionary, vision }) {
+export async function planAttributes({ fields, skus, sourceTitle, offerId, category, dictionary, vision, brandPolicy }) {
   const input = {
-    fields, skus, sourceTitle: text(sourceTitle), offerId, category, dictionary,
+    fields, skus, sourceTitle: text(sourceTitle), offerId, category, dictionary, brandPolicy,
     visionText: text(vision?.summary), observed: flattenObserved(vision?.report?.['属性观察']),
   };
   const filled = await fillMissing(await ruleValues(input), input);

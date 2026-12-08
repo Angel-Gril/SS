@@ -19,7 +19,23 @@
   var BRIDGE_ID = 'spb-self-hosted-page-bridge';
   var BRIDGE_REQUEST = 'spb-self-hosted:content';
   var BRIDGE_RESPONSE = 'spb-self-hosted:bridge';
-  if (location.hostname !== 'detail.1688.com' || !/^\/offer\/[^/]+\.html$/u.test(location.pathname)) return;
+
+  function detectSupportedSource() {
+    var host = location.hostname;
+    var pathname = location.pathname;
+    if (host === 'detail.1688.com' && /^\/offer\/\d{6,20}\.html$/u.test(pathname)) return '1688';
+    var params = new URLSearchParams(location.search);
+    if (host === 'item.taobao.com' && /^\/item\.htm$/iu.test(pathname) && /^\d{6,20}$/u.test(params.get('id') || '')) return 'taobao';
+    if (host === 'detail.tmall.com' && /^\/item\.htm$/iu.test(pathname) && /^\d{6,20}$/u.test(params.get('id') || '')) return 'tmall';
+    if (/^(?:(?:mobile|pifa|www)\.)?(?:yangkeduo|pinduoduo)\.com$/iu.test(host)) {
+      var gid = params.get('goods_id') || (/^\/goods\/(\d{6,20})(?:[/?#]|$)/iu.exec(pathname) || [])[1] || '';
+      if (/^\d{6,20}$/u.test(gid)) return 'pinduoduo';
+    }
+    return '';
+  }
+
+  var sourcePlatform = detectSupportedSource();
+  if (!sourcePlatform) return;
   if (document.getElementById(TAB_ID)) return;
 
   var pageUrl = chrome.runtime.getURL('lanes/jingpu/workbench.html');
@@ -98,15 +114,50 @@
     });
   }
 
-  // 返回 { pageUrl, bridgeUrl, product }，由通道页面的 collect.js 核对是不是这个商品
+  // 返回 { pageUrl, bridgeUrl, product }（1688）或 { pageUrl, bridgeUrl, rawMarketplace }（淘宝/天猫/拼多多），
+  // 由通道页面的 collect.js 核对并归一化为统一 product 契约
+  function captureMarketplaceFallback() {
+    var titleEl = document.querySelector('h1, [class*="ItemHeader--mainTitle"], [class*="goods-name"], [class*="goodsName"], .tb-main-title');
+    var title = (titleEl && titleEl.textContent || document.title || '').trim();
+    var imgs = Array.from(document.querySelectorAll('img'))
+      .map(function (el) { return el.getAttribute('src') || el.getAttribute('data-src') || ''; })
+      .filter(function (src) { return /^(?:https?:)?\/\//i.test(src) && !/avatar|icon|logo|badge/i.test(src); })
+      .map(function (src) { return src.startsWith('//') ? 'https:' + src : src.replace(/^http:\/\//i, 'https://'); });
+    return { title: title, images: imgs.slice(0, 12), variants: [] };
+  }
+
   function capture() {
-    var strategies = window.SS_ERP_DONOR_STRATEGIES;
-    var adapter = strategies && strategies.adapter1688;
-    if (!adapter || typeof adapter.scrape !== 'function') return Promise.reject(new Error('1688 采集器没有载入'));
-    return requestPageState().then(function (pageState) {
-      return adapter.scrape({ pageState: pageState }).then(function (product) {
-        return { pageUrl: location.href, bridgeUrl: pageState.location && pageState.location.href, product: product };
+    if (sourcePlatform === '1688') {
+      var strategies = window.SS_ERP_DONOR_STRATEGIES;
+      var adapter = strategies && strategies.adapter1688;
+      if (!adapter || typeof adapter.scrape !== 'function') return Promise.reject(new Error('1688 采集器没有载入'));
+      return requestPageState().then(function (pageState) {
+        return adapter.scrape({ pageState: pageState }).then(function (product) {
+          return { pageUrl: location.href, bridgeUrl: pageState.location && pageState.location.href, product: product };
+        });
       });
+    }
+    return requestPageState().then(function (pageState) {
+      var sources = [pageState && pageState.initialData, pageState && pageState.state, pageState && pageState.rawData, pageState].filter(Boolean);
+      var extracted = null;
+      if (sourcePlatform === 'pinduoduo' && globalThis.SS_ERP_PDD_PRODUCT_COLLECTOR
+        && typeof globalThis.SS_ERP_PDD_PRODUCT_COLLECTOR.extractPddProduct === 'function') {
+        extracted = globalThis.SS_ERP_PDD_PRODUCT_COLLECTOR.extractPddProduct({
+          sources: sources, url: location.href, host: location.hostname, documentTitle: document.title || '',
+        });
+      } else if (globalThis.SS_ERP_MARKETPLACE_PRODUCT_COLLECTOR
+        && typeof globalThis.SS_ERP_MARKETPLACE_PRODUCT_COLLECTOR.extractMarketplaceProduct === 'function') {
+        extracted = globalThis.SS_ERP_MARKETPLACE_PRODUCT_COLLECTOR.extractMarketplaceProduct({
+          platform: sourcePlatform, sources: sources, url: location.href, host: location.hostname, documentTitle: document.title || '',
+        });
+      }
+      var fallback = captureMarketplaceFallback();
+      var rawMarketplace = (extracted && extracted.title) ? extracted : fallback;
+      return {
+        pageUrl: location.href,
+        bridgeUrl: (pageState && pageState.location && pageState.location.href) || location.href,
+        rawMarketplace: rawMarketplace,
+      };
     });
   }
 

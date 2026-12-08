@@ -12,6 +12,7 @@ import { fieldId, finishAttributes, planAttributes, uniqueByLabel } from './attr
 import { createCopyWriter } from './copy-ai.js';
 import { createDictionaries } from './dictionary-match.js';
 import { readAliyunConfig } from './models.js';
+import { activeStoreOf, readStoreState, resolveStoreBrandPolicy } from './stores.js';
 import { splitCards, splitDecision } from './style-split.js';
 
 export const DESCRIPTION_ID = 4191;
@@ -70,10 +71,10 @@ export function fallbackDescription({ title, typeName }) {
  * 返回 { title, description, rows, variant, blockers, singleCard, skuKeys, duplicateSkus, unresolved }：
  * skuKeys 是参与规划的 SKU，duplicateSkus 是规格名和前面重复、被去掉的 SKU，unresolved 是字典里对不上的属性。
  */
-export async function planCopy({ fields, skus, sourceTitle, offerId, category, dictionary, vision }, written = {}) {
+export async function planCopy({ fields, skus, sourceTitle, offerId, category, dictionary, vision, brandPolicy }, written = {}) {
   const { kept, duplicates } = uniqueByLabel(skus);
   const typeName = text(category.ruName);
-  const plan = await planAttributes({ fields, skus: kept, sourceTitle, offerId, category, dictionary, vision });
+  const plan = await planAttributes({ fields, skus: kept, sourceTitle, offerId, category, dictionary, vision, brandPolicy });
   const title = text(written.title) || ruleTitle({ sourceTitle: text(sourceTitle), typeName, fields, rows: plan.rows });
   const description = text(written.description)
     ? stripLinks(trimToSentence(written.description))
@@ -183,6 +184,7 @@ export function createCopyStage({ send, storage }) {
       const fields = Array.isArray(schema?.fields) ? schema.fields : [];
       if (!fields.length) throw new Error(`读不到类目 ${categoryId}/${typeId} 的属性（多半是 Ozon 限流），稍后从这一步重试`);
       const vision = ctx.outputs.vision || null;
+      const brandPolicy = resolveStoreBrandPolicy(activeStoreOf(await readStoreState(storage)));
       const planned = await planCopyWithSplit({
         fields,
         skus,
@@ -191,6 +193,7 @@ export function createCopyStage({ send, storage }) {
         category,
         dictionary: async (attributeId) => (await dictionaryFor(category, attributeId)).values,
         vision,
+        brandPolicy,
       }, createCopyWriter({ send, config: await readAliyunConfig(storage), vision }));
       const missingRequired = missingRequiredForCards({ fields, whole: planned, cards: planned.split?.enabled ? planned.split.cards : [] });
       return { ...planned, missingRequired };

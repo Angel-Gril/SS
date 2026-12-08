@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES } from './extension-release-contract.mjs';
 
 const EXTENSION_ROOT = 'extensions/ss-erp';
 const LANE = 'lanes/jingpu';
@@ -120,7 +121,7 @@ test('the manifest loads the lane entry with nothing but lane files, the design 
   const entries = (manifest.content_scripts || []).filter((script) => loads(script).some((file) => file.startsWith(`${LANE}/`)));
   assert.equal(entries.length, 1, '通道只有一个入口内容脚本，不混进其它内容脚本');
   assert.deepEqual(loads(entries[0]).filter((file) => !file.startsWith(`${LANE}/`) && !ENTRY_EXTRAS.has(file)), []);
-  assert.deepEqual(entries[0].matches, ['https://detail.1688.com/*']);
+  assert.deepEqual(entries[0].matches, [...EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES]);
 });
 
 test('the guard reports each kind of violation', () => {

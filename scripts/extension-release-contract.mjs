@@ -31,11 +31,15 @@ export const EXTENSION_DONOR_WORKBENCH_WEB_RESOURCE_MATCHES = Object.freeze([
   'https://item.taobao.com/*',
   'https://detail.tmall.com/*',
 ]);
-// The jingpu lane page (dev-docs/jingpu-lane.md) is embedded only by 1688 product pages.
-// Packaging must not widen it to the ERP and marketplace origins of the other resource groups.
+// The jingpu lane page (dev-docs/jingpu-lane.md) is embedded only by approved source product pages (1688/Taobao/Tmall/PDD).
+// Packaging must not widen it to the ERP and other marketplace origins.
 export const EXTENSION_JINGPU_LANE_PAGE = 'lanes/jingpu/workbench.html';
 export const EXTENSION_JINGPU_LANE_WEB_RESOURCE_MATCHES = Object.freeze([
   'https://detail.1688.com/*',
+  'https://item.taobao.com/*',
+  'https://detail.tmall.com/*',
+  'https://*.pinduoduo.com/*',
+  'https://*.yangkeduo.com/*',
 ]);
 export const EXTENSION_MARKETPLACE_WEB_RESOURCE_MATCHES = Object.freeze([
   'https://seller.ozon.ru/*',
