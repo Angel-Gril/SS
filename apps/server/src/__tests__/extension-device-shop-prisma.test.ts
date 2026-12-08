@@ -165,7 +165,7 @@ describe('extension device shop Prisma repository', () => {
 
   it('persists optional ozonSellerSite for Lotmi and removes it when clearing the cookie', async () => {
     const updatedAt = new Date('2026-08-11T05:00:00.000Z');
-    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const updateMany = vi.fn(async (_args?: unknown) => ({ count: 1 }));
     let storedConfig: Record<string, unknown> = { notificationMode: 'keep' };
     const repository = createPrismaExtensionDeviceShopRepository({
       shop: {
