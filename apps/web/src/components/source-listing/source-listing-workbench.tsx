@@ -1907,9 +1907,9 @@ export function SourceListingWorkbench({ handoff }: SourceListingWorkbenchProps)
                 <div className="font-medium">精铺上架通道</div>
                 <div className="text-xs text-muted-foreground">旧版工作台已升级为 1688 商品页直连精铺通道；打开 1688 商品页后点击右侧淡紫「精铺上架」胶囊即可一键生图与上架。</div>
               </div>
-              {capture?.sourceIdentity?.platform === '1688' && /^\d{6,20}$/.test(capture.sourceIdentity.productId || '') ? (
+              {/(?:^|\.)1688\.com$/i.test(capture?.sourceIdentity?.host || '') && /^\d{6,20}$/.test(capture?.sourceIdentity?.productId || '') ? (
                 <a
-                  href={`https://detail.1688.com/offer/${encodeURIComponent(capture.sourceIdentity.productId)}.html`}
+                  href={`https://detail.1688.com/offer/${encodeURIComponent(capture!.sourceIdentity.productId)}.html`}
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="erp-source-open-workbench"
