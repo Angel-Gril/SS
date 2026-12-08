@@ -13,82 +13,22 @@
 //   - 标题、描述用的是 AI 还是规则（第 5 阶段的 textNotes，copy-ai.js）排在 notes 最前面给人看，接着是图片翻译的说明。
 // 和旧面板不同：字典里对不上的属性行不发（旧面板会把对不上字典的原文一起发出去），对不上的属性写进 notes 给人看；
 // 货号后缀按规格名取（旧面板查重用的 offerIdFor 规则），因为 planDirectItems 从 SKU 标识取后缀，通道的 SKU 标识是 adapter 的编码串。
+import { defaultPackagingFor, resolvePackagingFor } from '../../shared/ozon/packaging-rules.js';
 import { pickUsableWarehouse } from '../../shared/ozon/publish-flow.js';
 import { offerIdFor, planDirectItems } from '../../shared/publish/direct-lane.js';
 import { skuLabelOf } from './attribute-plan.js';
 import { createLedger, legacyConflict } from './ledger.js';
 import { DEFAULT_PRICING, computePrice, isLowPriceDiscountTooSmall, readPricing } from './pricing.js';
+import { activeStoreOf, readStoreState, rememberStoreDefaults } from './stores.js';
 import { useCardBaseAsOffer } from './style-split.js';
 import { colourOf, imageEntries, imageProblems, MAX_IMAGES } from './variant-images.js';
 
+export { defaultPackagingFor, resolvePackagingFor };
 export const REVIEW_DEFAULTS = Object.freeze({
   multiplier: 3, oldPriceRatio: 1.5, weightG: 250, widthMm: 200, heightMm: 40, depthMm: 300, stock: 10,
 });
-const MAX_SINGLE_ITEM_WEIGHT_G = 50000;
-const MIN_SINGLE_ITEM_WEIGHT_G = 10;
-const MAX_SINGLE_DIM_MM = 3000;
-const MIN_SINGLE_DIM_MM = 10;
 const MARKING_ATTR_IDS = new Set([23536, 22232]);
 const MARKING_ATTR_NAME = /标记代码|маркиров|тн\s*вэд/iu;
-const CATEGORY_PACKAGING_TIERS = [
-  [/(行李箱|拉杆箱|登机箱|чемодан)/iu, { weightG: 3200, widthMm: 380, heightMm: 550, depthMm: 240 }],
-  [/(板凳|凳子|餐椅|椅子|高凳|茶几|餐桌|书桌|置物架|推车|书架|鞋架|衣架|衣柜|鞋柜|储物柜|沙发|床架|Скамья|Стул|Табурет|Стол|Стеллаж|Шкаф|Кресло|Диван)/iu, { weightG: 2500, widthMm: 380, heightMm: 480, depthMm: 380 }],
-  [/(运动鞋|板鞋|皮鞋|男鞋|女鞋|童鞋|短靴|长靴|靴子|拖鞋|凉鞋|кроссовк|ботинк|туфл|сапог|тапочк|сандал)/iu, { weightG: 750, widthMm: 240, heightMm: 120, depthMm: 320 }],
-  [/(电饭煲|空气炸锅|咖啡机|榨汁机|吸尘器|吹风机|按摩器|筋膜枪|饭盒|便当盒|午餐盒|保温杯|水壶|炒锅|汤锅|кастрюл|сковород|ланч-бокс|термос|массажер|фен|чайник)/iu, { weightG: 650, widthMm: 220, heightMm: 120, depthMm: 240 }],
-  [/(收纳箱|收纳盒|储物盒|整理箱|泡脚桶|кофр|контейнер|ящик|ванночк)/iu, { weightG: 500, widthMm: 260, heightMm: 120, depthMm: 320 }],
-  [/(发夹|鲨鱼夹|发卡|耳环|耳钉|项链|手链|戒指|手机壳|保护膜|数据线|заколк|серьг|кольц|браслет|чехол|кабел)/iu, { weightG: 80, widthMm: 120, heightMm: 30, depthMm: 160 }],
-];
-
-/** 按类目给出更合理的默认包装毛重/尺寸（家具/箱包/鞋靴/厨具家电/收纳/饰品分层兜底；服装及常规日用保持 250g）。 */
-export function defaultPackagingFor(category) {
-  const label = `${category?.zhName || ''} ${category?.ruName || ''}`;
-  for (const [pattern, pkg] of CATEGORY_PACKAGING_TIERS) {
-    if (pattern.test(label)) return { ...pkg };
-  }
-  return {
-    weightG: REVIEW_DEFAULTS.weightG,
-    widthMm: REVIEW_DEFAULTS.widthMm,
-    heightMm: REVIEW_DEFAULTS.heightMm,
-    depthMm: REVIEW_DEFAULTS.depthMm,
-  };
-}
-
-const bounded = (value, min, max) => {
-  const n = Number(value);
-  return Number.isFinite(n) && n >= min && n <= max ? Math.round(n) : null;
-};
-
-function readRawPackaging(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const rawWeight = Number(raw.weightG ?? raw.weight_g);
-  if (Number.isFinite(rawWeight) && rawWeight > MAX_SINGLE_ITEM_WEIGHT_G) {
-    return { weightG: null, depthMm: null, widthMm: null, heightMm: null, ignoredExtremeWeight: Math.round(rawWeight) };
-  }
-  const weightG = bounded(rawWeight, MIN_SINGLE_ITEM_WEIGHT_G, MAX_SINGLE_ITEM_WEIGHT_G);
-  const depthMm = bounded(raw.depthMm ?? raw.depth_mm ?? raw.lengthMm ?? raw.length_mm, MIN_SINGLE_DIM_MM, MAX_SINGLE_DIM_MM);
-  const widthMm = bounded(raw.widthMm ?? raw.width_mm, MIN_SINGLE_DIM_MM, MAX_SINGLE_DIM_MM);
-  const heightMm = bounded(raw.heightMm ?? raw.height_mm, MIN_SINGLE_DIM_MM, MAX_SINGLE_DIM_MM);
-  return { weightG, depthMm, widthMm, heightMm, ignoredExtremeWeight: null };
-}
-
-/** 包装回填优先级：逐 SKU 1688 实采 > 整品 1688 实采 > 商品尺寸 > 分品类默认兜底；过滤 >50kg 整箱批发重。 */
-export function resolvePackagingFor({ sku, collected, category }) {
-  const fallback = defaultPackagingFor(category);
-  const skuRaw = readRawPackaging(sku?.packaging);
-  const prodRaw = readRawPackaging(collected?.product?.global_data?.packaging?.dimensions);
-  const measRaw = readRawPackaging(collected?.product?.global_data?.measurements);
-  const pick = (key) => skuRaw?.[key] ?? prodRaw?.[key] ?? measRaw?.[key] ?? fallback[key];
-  const fromSku = Boolean(skuRaw && (skuRaw.weightG || skuRaw.depthMm || skuRaw.widthMm || skuRaw.heightMm));
-  const fromProd = Boolean(prodRaw && (prodRaw.weightG || prodRaw.depthMm || prodRaw.widthMm || prodRaw.heightMm));
-  const fromMeas = Boolean(measRaw && (measRaw.weightG || measRaw.depthMm || measRaw.widthMm || measRaw.heightMm));
-  const source = fromSku ? 'sku' : (fromProd ? 'product' : (fromMeas ? 'measurements' : 'default'));
-  const ignoredExtremeWeight = skuRaw?.ignoredExtremeWeight ?? prodRaw?.ignoredExtremeWeight ?? measRaw?.ignoredExtremeWeight ?? null;
-  return {
-    source,
-    ignoredExtremeWeight,
-    packaging: { weightG: pick('weightG'), widthMm: pick('widthMm'), heightMm: pick('heightMm'), depthMm: pick('depthMm') },
-  };
-}
 const MAX_PRICE = 10000000;
 const MAX_SIZE = 1000000;
 const MAX_STOCK = 100000;
@@ -176,7 +116,7 @@ function cardsOf(copy) {
  * ledger 是 ledger.js 读出的台账；warehouses 是 Ozon 仓库列表。
  */
 export function prepareReview({
-  outputs, offerBase, existing = new Set(), ledger = { offers: {}, legacy: null }, warehouses = [], pricing = DEFAULT_PRICING,
+  outputs, offerBase, existing = new Set(), ledger = { offers: {}, legacy: null }, warehouses = [], pricing = DEFAULT_PRICING, storeDefaults = null,
 }) {
   const { copy, category, images, translate } = outputs;
   if (!copy?.skuKeys?.length) throw new Error('还没有文案和属性');
@@ -235,14 +175,16 @@ export function prepareReview({
     notes.push('提示：该类目支持俄罗斯诚实标签（Честный ЗНАК / ТН ВЭД）；跨境直发无需强填标记代码，若后续走俄罗斯本土仓（FBO/FBS）发货请按平台规则准备标码');
   }
   const usable = pickUsableWarehouse(warehouses);
+  const usableList = usable.usable.map((one) => ({ id: Number(one.warehouse_id), name: text(one.name) }));
+  const rememberedWh = Number(storeDefaults?.warehouseId);
+  const warehouseId = usableList.some((w) => w.id === rememberedWh) ? rememberedWh : (Number(usable.warehouse?.warehouse_id) || null);
+  const rememberedStock = Number(storeDefaults?.stock);
+  const stock = Number.isSafeInteger(rememberedStock) && rememberedStock >= 0 && rememberedStock <= MAX_STOCK ? rememberedStock : REVIEW_DEFAULTS.stock;
   return {
     offerBase, split: { enabled: split, reason: text(copy.split?.reason) }, category,
     fields: (copy.fields || []).map(({ attributeId, name, required }) => ({ attributeId, name, required })),
     conflict: legacyConflict({ legacy: ledger.legacy, offerBase, split }),
-    cards, notes,
-    warehouses: usable.usable.map((one) => ({ id: Number(one.warehouse_id), name: text(one.name) })),
-    warehouseId: Number(usable.warehouse?.warehouse_id) || null,
-    stock: REVIEW_DEFAULTS.stock,
+    cards, notes, warehouses: usableList, warehouseId, stock,
   };
 }
 
@@ -344,11 +286,17 @@ export function createReviewStage({ send, storage }) {
       const offers = draft.cards.flatMap((card) => card.items.map((item) => item.offerId));
       const products = await send('ss-erp:direct-publish-step', { action: 'products', offers });
       const warehouses = warehouseList(await send('ss-erp:direct-ozon-post', { path: '/v2/warehouse/list', body: {} }));
+      const activeStore = activeStoreOf(await readStoreState(storage));
+      const storeDefaults = activeStore ? { stock: activeStore.defaultStock, warehouseId: activeStore.defaultWarehouseId } : null;
       return prepareReview({
         outputs: ctx.outputs, offerBase, existing: new Set(products?.ready || []),
-        ledger: await ledger.read(ctx.platform, ctx.productId), warehouses, pricing,
+        ledger: await ledger.read(ctx.platform, ctx.productId), warehouses, pricing, storeDefaults,
       });
     },
-    accept: async (value, ctx) => acceptReview(value, ctx.prepared, allowedImagesOf(ctx.outputs)),
+    accept: async (value, ctx) => {
+      const accepted = acceptReview(value, ctx.prepared, allowedImagesOf(ctx.outputs));
+      await rememberStoreDefaults(storage, '', { stock: accepted.stock.count, warehouseId: accepted.stock.warehouseId }).catch(() => {});
+      return accepted;
+    },
   });
 }

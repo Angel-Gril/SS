@@ -22,14 +22,13 @@ function sanitizeStore(raw) {
   const ownBrand = text(raw?.ownBrand).slice(0, 60);
   let brandPolicy = VALID_BRAND_POLICIES.has(text(raw?.brandPolicy)) ? text(raw?.brandPolicy) : BRAND_POLICIES.NONE;
   if (brandPolicy === BRAND_POLICIES.OWN && !ownBrand) brandPolicy = BRAND_POLICIES.NONE;
+  const defaultStock = Number.isSafeInteger(Number(raw?.defaultStock)) && Number(raw?.defaultStock) >= 0 && Number(raw?.defaultStock) <= 100000 ? Number(raw.defaultStock) : undefined;
+  const defaultWarehouseId = Number.isSafeInteger(Number(raw?.defaultWarehouseId)) && Number(raw?.defaultWarehouseId) > 0 ? Number(raw.defaultWarehouseId) : undefined;
   return {
-    clientId,
-    apiKey,
-    label: text(raw?.label).slice(0, 60) || `店铺 ${clientId}`,
-    erpShopId: SHOP_ID_SHAPE.test(erpShopId) ? erpShopId : '',
-    storeType,
-    brandPolicy,
-    ownBrand,
+    clientId, apiKey, label: text(raw?.label).slice(0, 60) || `店铺 ${clientId}`,
+    erpShopId: SHOP_ID_SHAPE.test(erpShopId) ? erpShopId : '', storeType, brandPolicy, ownBrand,
+    ...(defaultStock !== undefined ? { defaultStock } : {}),
+    ...(defaultWarehouseId !== undefined ? { defaultWarehouseId } : {}),
     savedAt: Number(raw?.savedAt) || 0,
   };
 }
@@ -67,15 +66,28 @@ export function prepareStoreEntry(input, previous) {
     throw new Error('选择「使用自有品牌」时请填写店铺自有品牌名');
   }
   return {
-    clientId,
-    apiKey,
-    label: text(input?.label).slice(0, 60) || text(previous?.label).slice(0, 60) || `店铺 ${clientId}`,
-    erpShopId,
-    storeType,
-    brandPolicy,
-    ownBrand,
+    clientId, apiKey, label: text(input?.label).slice(0, 60) || text(previous?.label).slice(0, 60) || `店铺 ${clientId}`,
+    erpShopId, storeType, brandPolicy, ownBrand,
+    ...(previous?.defaultStock !== undefined ? { defaultStock: previous.defaultStock } : {}),
+    ...(previous?.defaultWarehouseId !== undefined ? { defaultWarehouseId: previous.defaultWarehouseId } : {}),
     savedAt: Date.now(),
   };
+}
+
+/** 按店铺记住最近一次确认的初始库存与仓库，下次审核自动预填。 */
+export async function rememberStoreDefaults(storage, clientId, { stock, warehouseId } = {}) {
+  if (!storage || typeof storage.get !== 'function' || typeof storage.set !== 'function') return null;
+  const state = await readStoreState(storage);
+  const targetId = text(clientId) || state.activeClientId;
+  const idx = state.stores.findIndex((one) => one.clientId === targetId);
+  if (idx < 0) return null;
+  const patch = {};
+  if (Number.isSafeInteger(Number(stock)) && Number(stock) >= 0 && Number(stock) <= 100000) patch.defaultStock = Number(stock);
+  if (Number.isSafeInteger(Number(warehouseId)) && Number(warehouseId) > 0) patch.defaultWarehouseId = Number(warehouseId);
+  if (!Object.keys(patch).length) return state.stores[idx];
+  const next = { ...state, stores: state.stores.map((s, i) => (i === idx ? { ...s, ...patch } : s)) };
+  await writeStoreState(storage, next);
+  return next.stores[idx];
 }
 
 /** 解析当前店铺的上架品牌策略（默认跨境无品牌；本土/自有品牌店按 ownBrand 替换）。 */

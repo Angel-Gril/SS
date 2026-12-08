@@ -68,7 +68,7 @@ const ui = {
     editor: $('jingpu-review-editor'), gallery: $('jingpu-review-gallery'),
     stock: $('jingpu-review-stock'), warehouse: $('jingpu-review-warehouse'), dialog: $('jingpu-review-text'),
     dialogTitle: $('jingpu-review-text-title'), dialogValue: $('jingpu-review-text-value'), dialogSave: $('jingpu-review-text-save'),
-    confirm: $('jingpu-review-confirm'),
+    confirm: $('jingpu-review-confirm'), exportBtn: $('jingpu-review-export'),
   },
   settings: {
     section: $('jingpu-settings'), erp: $('jingpu-settings-erp'), erpLink: $('jingpu-erp-connect-link'),

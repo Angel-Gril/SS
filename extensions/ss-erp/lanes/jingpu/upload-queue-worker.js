@@ -36,7 +36,9 @@
     if (!PLATFORM_PATTERN.test(platform) || !PRODUCT_ID_PATTERN.test(productId)) throw new Error('来源商品标识无效');
     return `${prefix}${platform}:${productId}`;
   }
-  const runKey = (platform, productId) => sourceKey(RUN_KEY_PREFIX, platform, productId);
+  const runKey = (platform, productId, fleetClientId = '') => sourceKey(RUN_KEY_PREFIX, platform, productId)
+    + (fleetClientId && CLIENT_ID_PATTERN.test(fleetClientId) ? `:${fleetClientId}` : '');
+  const jobRunKey = (job) => runKey(job.platform, job.productId, job.fleet ? job.clientId : '');
   const ledgerKey = (platform, productId) => sourceKey(LEDGER_KEY_PREFIX, platform, productId);
 
   function pageUrlOf(value) {
@@ -213,8 +215,8 @@
       });
     }
 
-    async function mutateRunIfHolder(platform, productId, runId, mutate) {
-      const key = runKey(platform, productId);
+    async function mutateRunIfHolder(job, runId, mutate) {
+      const key = jobRunKey(job);
       let held = false;
       const record = await withLock(key, async () => {
         const current = await getLocal(key);
@@ -240,7 +242,7 @@
       const progress = structuredClone(record.stages.upload.progress || { pictures: null, offers: {} });
       const offers = progress.offers || {};
       const save = async () => {
-        const saved = await mutateRunIfHolder(job.platform, job.productId, runId, (c) => { c.stages.upload.progress = structuredClone(progress); });
+        const saved = await mutateRunIfHolder(job, runId, (c) => { c.stages.upload.progress = structuredClone(progress); });
         if (!saved) throw Object.assign(new Error('本次运行已被放弃，后台停止写入'), { code: RUN_LOST });
       };
 
@@ -364,7 +366,7 @@
         return { stopTick: false };
       }
 
-      const key = runKey(job.platform, job.productId);
+      const key = jobRunKey(job);
       const runId = `sw-${newRunId()}`;
       let acquired = null;
       let statusFlag = '';
@@ -415,7 +417,7 @@
             const waitable = offersWaitable(offers) && !STOP_AUTO_ERROR.test(stats.message);
             const doneOffers = Object.entries(offers).filter(([, e]) => e?.state === 'done')
               .map(([offerId, e]) => ({ offerId, cardBase: e.card, productId: e.productId }));
-            record = await mutateRunIfHolder(job.platform, job.productId, runId, (c) => {
+            record = await mutateRunIfHolder(job, runId, (c) => {
               c.stages.upload.status = 'failed';
               c.stages.upload.error = { message: stats.message };
               if (!waitable && doneOffers.length) c.stages.upload.output = { offers: doneOffers };
@@ -432,7 +434,7 @@
             partialFail = stats;
           } else {
             const outputOffers = Object.entries(offers).map(([offerId, e]) => ({ offerId, cardBase: e.card, productId: e.productId }));
-            record = await mutateRunIfHolder(job.platform, job.productId, runId, (c) => {
+            record = await mutateRunIfHolder(job, runId, (c) => {
               c.stages.upload.status = 'done';
               c.stages.upload.output = { offers: outputOffers };
               c.stages.upload.error = null;
@@ -451,7 +453,7 @@
           const { payload, notes } = buildSyncPayload({ platform: job.platform, productId: job.productId, record, shopId: job.erpShopId || credentials.erpShopId });
           const result = await syncDirectListing(payload);
           supplyGoodsId = text(result?.supplyGoodsId);
-          await mutateRunIfHolder(job.platform, job.productId, runId, (c) => {
+          await mutateRunIfHolder(job, runId, (c) => {
             c.stages.sync.status = 'done';
             c.stages.sync.attempts = (Number(c.stages.sync.attempts) || 0) + 1;
             c.stages.sync.output = { supplyGoodsId, created: result?.created === true, itemCount: Number(result?.itemCount) || 0, notes };
@@ -461,7 +463,7 @@
           if (error?.code === RUN_LOST) throw error;
           syncStatus = 'skipped';
           syncNote = errorText(error);
-          await mutateRunIfHolder(job.platform, job.productId, runId, (c) => {
+          await mutateRunIfHolder(job, runId, (c) => {
             c.stages.sync.status = 'skipped';
             c.stages.sync.attempts = (Number(c.stages.sync.attempts) || 0) + 1;
             c.stages.sync.error = { message: `上架已经完成，结果没记到 ERP：${syncNote}` };
@@ -482,7 +484,7 @@
           const msg = errorText(error);
           const rateLimited = STOP_AUTO_ERROR.test(msg);
           if (rateLimited) stopTick = true;
-          await mutateRunIfHolder(job.platform, job.productId, runId, (c) => {
+          await mutateRunIfHolder(job, runId, (c) => {
             if (c.stages.upload.status === 'running') { c.stages.upload.status = 'failed'; c.stages.upload.error = { message: msg }; }
           });
           await patchJob(job.id, {
@@ -491,7 +493,7 @@
           });
         }
       } finally {
-        await mutateRunIfHolder(job.platform, job.productId, runId, (c) => { c.lock = null; });
+        await mutateRunIfHolder(job, runId, (c) => { c.lock = null; });
       }
       return { stopTick };
     }
@@ -502,18 +504,19 @@
       const clientId = text(input?.clientId);
       if (!PLATFORM_PATTERN.test(platform) || !PRODUCT_ID_PATTERN.test(productId)) throw new Error('来源商品标识无效，无法加入后台队列');
       if (!CLIENT_ID_PATTERN.test(clientId)) throw new Error('缺少有效的 Ozon 店铺 Client-Id，无法加入后台队列');
-      const record = await getLocal(runKey(platform, productId));
+      const fleet = input?.fleet === true;
+      const record = await getLocal(runKey(platform, productId, fleet ? clientId : ''));
       const stats = summarizeOffers(record?.stages?.upload?.progress?.offers || {});
       const title = text(input?.title || record?.stages?.review?.output?.cards?.[0]?.items?.[0]?.name
         || record?.stages?.collect?.output?.product?.global_data?.product_name || `${platform} #${productId}`).slice(0, 120);
       const erpShopId = SHOP_ID_PATTERN.test(text(input?.erpShopId)) ? text(input.erpShopId) : '';
       const storeLabel = text(input?.storeLabel).slice(0, 60) || `店铺 ${clientId}`;
-      const id = `${platform}:${productId}`;
+      const id = fleet ? `${platform}:${productId}:${clientId}` : `${platform}:${productId}`;
       const ts = now();
       const state = await updateQueue((queue) => {
         const idx = queue.jobs.findIndex((one) => one.id === id);
         const entry = {
-          id, platform, productId, title, clientId, erpShopId, storeLabel, status: 'queued',
+          id, platform, productId, title, clientId, erpShopId, storeLabel, fleet, status: 'queued',
           offersDone: stats.done, offersTotal: stats.total, attempts: 0, syncStatus: '', supplyGoodsId: '',
           enqueuedAt: idx >= 0 ? queue.jobs[idx].enqueuedAt : ts, updatedAt: ts, completedAt: 0,
           lastMessage: `已提交 ${stats.total} 个货号到 Ozon，等待后台每 30 秒自动查审核并补设价格库存`,
@@ -569,7 +572,7 @@
       if (kind === 'unlockAndRetry') {
         const target = (await readQueueRaw()).jobs.find((j) => j.id === id);
         if (!target) throw new Error(`找不到队列任务：${id}`);
-        const key = runKey(target.platform, target.productId);
+        const key = jobRunKey(target);
         await withLock(key, async () => {
           const rec = await getLocal(key);
           if (!rec) return;

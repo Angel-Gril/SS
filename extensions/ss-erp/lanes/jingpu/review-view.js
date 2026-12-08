@@ -4,6 +4,7 @@
 //     并同步回左侧缩略图和确认上传的图片数组（经 review.js 的 acceptReview 硬校验）。
 import { renderProductEditor } from '../../pages/donor/ui/modules/product-editor.js';
 import { isDraftUploadEnabled, setDraftUploadEnabled } from '../../pages/donor/ui/modules/sku-upload-selection.js';
+import { buildReviewCsv, triggerCsvDownload } from '../../shared/ozon/excel-export.js';
 import { element } from './dom.js';
 import { STAGE_STATUS } from './stages.js';
 
@@ -257,6 +258,11 @@ export function createReviewView({ ui, confirm, report }) {
 
   ui.confirm.addEventListener('click', () => {
     confirm(confirmationOf(drafts, { stock: ui.stock.value, warehouseId: ui.warehouse.value, imagesByOffer }));
+  });
+  ui.exportBtn?.addEventListener('click', () => {
+    if (!prepared) return;
+    triggerCsvDownload(buildReviewCsv(prepared), `jingpu-${prepared.offerBase || 'review'}.csv`);
+    report('已导出审核表（UTF-8 BOM CSV，可直接用 Excel 打开）。');
   });
 
   function renderSummary() {
