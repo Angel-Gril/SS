@@ -5,10 +5,9 @@ import { extensionDeviceRoutes } from '../routes/extension-device.js';
 import { createExtensionImageHostQuotaGuard } from '../services/extension-image-host-quota.js';
 
 describe('Phase 1A: extension image host quota guard & system-config schema', () => {
-  it('registers extension_image_host_enabled and extension_user_daily_image_host_limit defaults in systemConfigSchema', () => {
-    const parsed = SystemConfigSchema.parse({});
-    expect(parsed.extension_image_host_enabled).toBe(true);
-    expect(parsed.extension_user_daily_image_host_limit).toBe(500);
+  it('registers extension_image_host_enabled and extension_user_daily_image_host_limit defaults in SystemConfigSchema', () => {
+    expect(SystemConfigSchema.extension_image_host_enabled.parse(undefined)).toBe(true);
+    expect(SystemConfigSchema.extension_user_daily_image_host_limit.parse(undefined)).toBe(500);
   });
 
   it('enforces disabled switch and per-user daily upload quota cleanly', async () => {
