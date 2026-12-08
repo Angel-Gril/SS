@@ -30,7 +30,14 @@ import { randomSuffix, chunkArray } from '../lib/util.js';
 import { resolveCollectedPrice } from '../services/collect-pricing.js';
 import { normalizeOzonPublishImageUrl, resolveImageUrls } from '../services/ozon-image-resolver.js';
 import { isLikelyNonImageMediaUrl } from '../services/ozon-image-sanitizer.js';
-import { convertOzonRawAttrs, isOzonVideoMediaAttributeId, shouldSkipOzonPublishAttr } from '../services/ozon-attributes.js';
+import {
+  convertOzonRawAttrs,
+  extractSourceBrandNames,
+  isOzonVideoMediaAttributeId,
+  shouldCopySourceRichMedia,
+  shouldSkipOzonPublishAttr,
+  stripSourceBrandFromText,
+} from '../services/ozon-attributes.js';
 import {
   createPrismaOzonAttributeDictionaryCacheStore,
   getCachedOzonAttributeValues,
@@ -5310,6 +5317,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       currencyRate?: number;
       mode?: 'follow' | 'clone';
       followBrand?: boolean;
+      copySourceRichMedia?: boolean;
       randomOfferId?: boolean;
       useItemCategory?: boolean;
       warehouseId?: number;
@@ -5560,7 +5568,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
     const markupPct = Number.isFinite(body.markupPct) ? body.markupPct : 0;
     const markupAmount = Number(body.markupAmount) || 0;
     const mode = body.mode === 'clone' ? 'clone' : 'follow';
-    const followBrand = body.followBrand !== false;
+    const followBrand = body.followBrand === true;
     const preferItemCategory = body.useItemCategory === true || body.source === 'listing-page';
     if (withAttrs.length) {
       const missingCategoryItems = withAttrs.filter((item) => {
@@ -6086,7 +6094,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
               const description = descriptionMap.get(a.id) || (a.attributes?.find((x) => x.id === 4191)?.values?.[0]?.value) || '';
               const attributes = (a.attributes || [])
                 .filter((x) => !shouldSkipOzonPublishAttr(x))
-                .filter((x) => followBrand || x.id !== 85)
+                .filter((x) => followBrand || (x.id !== 85 && x.id !== 31))
                 .map((x) => ({
                   id: x.id,
                   values: x.values.map((v: any) => ({
@@ -6116,11 +6124,14 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       const baseRawImages = resolveBasePublishImages(item, cloned?.images);
       const baseOriginalRawImages = resolveOriginalBasePublishImages(item, cloned?.images);
       const baseImages = await resolvePublishImageUrls(baseRawImages, baseOriginalRawImages, body.shopId, userId);
-      const itemDescription = resolvePublishDescription(item, cloned?.description);
-      const sourceRichDescriptionJson = getCollectedRichDescriptionJson(item);
-      let sourceVideos = getCollectedSourceVideos(item);
-      let sourceVideoTransferDiagnostic: any = null;
+      const sourceBrands = followBrand ? [] : extractSourceBrandNames(item);
+      const rawItemDescription = resolvePublishDescription(item, cloned?.description);
+      const itemDescription = followBrand ? rawItemDescription : stripSourceBrandFromText(rawItemDescription, sourceBrands);
       const sourcePlatform = item.sourcePlatform || metadataRecord(item.metadata).sourcePlatform;
+      const copyRichMedia = shouldCopySourceRichMedia({ sourcePlatform, copySourceRichMedia: body.copySourceRichMedia });
+      const sourceRichDescriptionJson = copyRichMedia ? getCollectedRichDescriptionJson(item) : '';
+      let sourceVideos = copyRichMedia ? getCollectedSourceVideos(item) : [];
+      let sourceVideoTransferDiagnostic: any = null;
       if (sourceVideos.length && isDomesticCollectedSource(sourcePlatform)) {
         const videoTransfer = await transferSourceProductVideos({
           sourceVideos,
@@ -6136,7 +6147,8 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       const variants = enrichOzonVariantSpecs(Array.isArray(item.variants) ? (item.variants as any[]) : []);
       // 无 variants：保持原行为（1 个 item）
       if (!variants.length) {
-        const itemName = resolvePublishName(item);
+        const rawItemName = resolvePublishName(item);
+        const itemName = followBrand ? rawItemName : stripSourceBrandFromText(rawItemName, sourceBrands);
         const itemAttrs = cloned?.attributes?.length
           ? sanitizeOzonVariantPublishAttributes(syncOzonCoreTextAttributes(cloned.attributes, itemName, itemDescription))
           : [];
@@ -6205,7 +6217,8 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
           ? baseImages
           : await resolvePublishImageUrls(subImagesRaw, subFallbackRawImages, body.shopId, userId);
         const subAttrs = publishVariantAttrsList[idx] || {};
-        const subName = resolvePublishName(item, subAttrs);
+        const rawSubName = resolvePublishName(item, subAttrs);
+        const subName = followBrand ? rawSubName : stripSourceBrandFromText(rawSubName, sourceBrands);
 
         // === 优先用每个变体自己的 ozonAttributes（扩展端 Step 2 抓的）===
         // 没有时退化用 cloned（来自源 SKU 的共用属性）

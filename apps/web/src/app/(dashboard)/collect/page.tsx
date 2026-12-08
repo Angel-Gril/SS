@@ -244,7 +244,10 @@ export default function CollectPage() {
   const [editPrice, setEditPrice] = useState('');
   const [markupPct, setMarkupPct] = useState('');
   const [shops, setShops] = useState<Shop[]>([]);
-  const [publishShopId, setPublishShopId] = useState('');
+  const [publishShopId, setPublishShopId] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    try { return window.localStorage.getItem('ss-erp:collect:last-shop-id') || ''; } catch { return ''; }
+  });
   const [publishing, setPublishing] = useState(false);
   const [showPublishDialog, setShowPublishDialog] = useState(false);
   const [publishCategoryId, setPublishCategoryId] = useState('');
@@ -256,7 +259,8 @@ export default function CollectPage() {
   const [publishMarkup, setPublishMarkup] = useState('');
   const [publishMarkupAmount, setPublishMarkupAmount] = useState('0');
   const [publishMode, setPublishMode] = useState<'follow' | 'clone'>('clone');
-  const [publishFollowBrand, setPublishFollowBrand] = useState(true);
+  const [publishFollowBrand, setPublishFollowBrand] = useState(false);
+  const [brokenImgIds, setBrokenImgIds] = useState<Set<string>>(new Set());
   const [pricePreviewExpanded, setPricePreviewExpanded] = useState(false);
   const [publishDiagnosticsExpanded, setPublishDiagnosticsExpanded] = useState(false);
   const [randomizeConfig, setRandomizeConfig] = useState<RandomizeConfig | null>(null);
@@ -1268,15 +1272,16 @@ export default function CollectPage() {
 
                     {/* Image */}
                     <div className="shrink-0">
-                      {item.images && item.images.length > 0 ? (
+                      {item.images && item.images.length > 0 && !brokenImgIds.has(item.id) ? (
                         <img
                           src={item.images[0]}
                           alt=""
                           className="h-20 w-20 rounded-md border object-cover cursor-pointer hover:opacity-80 transition-opacity"
                           onClick={() => window.open(item.images![0], '_blank')}
+                          onError={() => setBrokenImgIds((prev) => new Set(prev).add(item.id))}
                         />
                       ) : (
-                        <div className="h-20 w-20 rounded-md border bg-muted flex items-center justify-center">
+                        <div className="h-20 w-20 rounded-md border bg-muted flex items-center justify-center" title="图片暂时无法加载">
                           <ShoppingCart className="h-6 w-6 opacity-30" />
                         </div>
                       )}
@@ -1544,7 +1549,15 @@ export default function CollectPage() {
             )}
             <div className="space-y-2">
               <Label>目标店铺 *</Label>
-              <select value={publishShopId} onChange={(e) => setPublishShopId(e.target.value)} className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm">
+              <select
+                value={publishShopId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setPublishShopId(next);
+                  try { window.localStorage.setItem('ss-erp:collect:last-shop-id', next); } catch { /* ignore */ }
+                }}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+              >
                 <option value="">选择店铺</option>
                 {shops.filter((s) => s.platform === 'OZON').map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
@@ -1582,10 +1595,23 @@ export default function CollectPage() {
                   />
                   <div>
                     <div className="text-sm">复制品牌字段</div>
-                    <div className="text-[11px] text-muted-foreground">关闭后将剥离品牌属性（attr 85），降低品牌方投诉风险</div>
+                    <div className="text-[11px] text-muted-foreground">默认关闭：自动剥离品牌属性（31/85）并清洗标题/简介中的源品牌词、且不照搬竞品富内容/视频，大幅降低 Ozon 复制禁令风险</div>
                   </div>
                 </label>
               )}
+              {(() => {
+                const chosen = items.filter((i) => selectedIds.has(i.id));
+                const rawImgCount = chosen.filter((i) => !(Array.isArray(i.metadata?.watermarkedImages) && i.metadata.watermarkedImages.length > 0)).length;
+                if (!chosen.length) return null;
+                return (
+                  <div className={`rounded border px-2.5 py-2 text-[11px] space-y-1 ${publishFollowBrand || rawImgCount > 0 ? 'border-amber-300 bg-amber-50/70 text-amber-900' : 'border-emerald-300 bg-emerald-50/70 text-emerald-900'}`}>
+                    <div className="font-medium">防复制禁令风控检查</div>
+                    {publishFollowBrand && <div>• 高风险：当前已勾选「复制品牌字段」，可能触发 Ozon「违反复制禁令」停售，建议取消勾选。</div>}
+                    {!publishFollowBrand && <div>• 已开启去品牌保护：自动剥离源品牌属性及标题/简介中的源品牌词，并跳过竞品 Ozon 富内容与视频。</div>}
+                    {rawImgCount > 0 && <div>• 提示：{rawImgCount}/{chosen.length} 件商品尚未经过水印或改图重构；对竞品采集商品建议先做「批量打水印」或用扩展精铺 AI 重绘主图再上架。</div>}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* 一键继承源商品属性 */}

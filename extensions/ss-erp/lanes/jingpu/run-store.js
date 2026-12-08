@@ -11,6 +11,7 @@ const KEY_PREFIX = 'ss-erp:jingpu:run:v1:';
 const PLATFORM_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 const PRODUCT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u;
 const STATUSES = new Set(Object.values(STAGE_STATUS));
+const DEFAULT_MAX_COMPLETED_RUNS = 40;
 
 export function runKey(platform, productId) {
   if (typeof platform !== 'string' || !PLATFORM_PATTERN.test(platform)
@@ -39,8 +40,29 @@ function checkedRecord(value, platform, productId) {
   return value;
 }
 
+/** 淘汰最旧的已完成且未加锁运行记录，保护 chrome.storage.local 10MB 配额；进行中与持锁记录绝不删。 */
+export async function pruneOldRuns({ storage, keep = DEFAULT_MAX_COMPLETED_RUNS, keepKey = '' }) {
+  if (typeof storage?.getAll !== 'function' || typeof storage?.remove !== 'function') return [];
+  const all = await storage.getAll();
+  const completed = [];
+  let pinnedCount = 0;
+  for (const [key, value] of Object.entries(all || {})) {
+    if (!key.startsWith(KEY_PREFIX)) continue;
+    if (!value || typeof value !== 'object' || value.lock) continue;
+    if (value.stages?.upload?.status !== STAGE_STATUS.DONE) continue;
+    if (key === keepKey) { pinnedCount += 1; continue; }
+    completed.push({ key, updatedAt: Number(value.updatedAt) || 0 });
+  }
+  const budget = Math.max(0, keep - pinnedCount);
+  if (completed.length <= budget) return [];
+  completed.sort((a, b) => b.updatedAt - a.updatedAt);
+  const evict = completed.slice(budget).map((item) => item.key);
+  if (evict.length) await storage.remove(evict);
+  return evict;
+}
+
 /** now 只给测试替换。 */
-export function createRunStore({ storage, exclusive, now = Date.now }) {
+export function createRunStore({ storage, exclusive, now = Date.now, maxCompletedRuns = DEFAULT_MAX_COMPLETED_RUNS }) {
   if (typeof storage?.get !== 'function' || typeof storage?.set !== 'function' || typeof exclusive !== 'function') {
     throw new TypeError('createRunStore 需要 storage.get、storage.set 和 exclusive');
   }
@@ -63,6 +85,9 @@ export function createRunStore({ storage, exclusive, now = Date.now }) {
         if (mutate(record) === false) return record;
         record.updatedAt = now();
         await storage.set(key, record);
+        if (record.stages?.upload?.status === STAGE_STATUS.DONE && !record.lock) {
+          await pruneOldRuns({ storage, keep: maxCompletedRuns, keepKey: key }).catch(() => {});
+        }
         return record;
       });
     },

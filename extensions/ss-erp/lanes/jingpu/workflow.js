@@ -175,9 +175,27 @@ export function createWorkflow({ store, handlers, newRunId = () => crypto.random
     }
   }
 
+  /** 单点重试被跳过或失败的单个阶段（如第 9 步 ERP 同步失败标 skipped 后补同步，不重跑前面已完成的阶段）。 */
+  async function retryStage({ platform, productId, stageId } = {}) {
+    if (!STAGES.some(({ id }) => id === stageId)) throw new Error(`未知阶段：${String(stageId).slice(0, 40)}`);
+    let locked = null;
+    let allowed = false;
+    await store.update(platform, productId, (current) => {
+      if (current.lock) { locked = current.lock; return false; }
+      const entry = current.stages[stageId];
+      if (!entry || ![SKIPPED, FAILED].includes(entry.status)) return false;
+      allowed = true;
+      Object.assign(entry, { status: STAGE_STATUS.PENDING, error: null });
+    });
+    if (locked) return { state: 'locked', lock: locked };
+    if (!allowed) throw new Error(`阶段 ${stageId} 当前状态不需要重试`);
+    return start({ platform, productId });
+  }
+
   // pause、abandon 只改 target.runId 那次运行，它已经不持有锁时返回 false
   return Object.freeze({
     start,
+    retryStage,
     /** 「暂停」：这次运行做完当前阶段后停下并释放锁，下次 start() 从下一阶段继续。 */
     pause: async (target) => (await updateIfHolder(target, (current) => { current.lock.pauseRequested = true; })) !== null,
     /**

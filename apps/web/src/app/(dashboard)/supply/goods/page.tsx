@@ -13,6 +13,14 @@ import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 
+interface DirectListingItemSummary {
+  offerId: string;
+  productId?: string;
+  price?: string;
+  currency?: string;
+  images?: string[];
+}
+
 interface SupplyItem {
   id: string;
   title: string;
@@ -25,6 +33,14 @@ interface SupplyItem {
   mappedProductId: string | null;
   status: string;
   createdAt: string;
+  metadata?: {
+    directListing?: {
+      shopId?: string;
+      syncedAt?: string;
+      itemCount?: number;
+      items?: DirectListingItemSummary[];
+    };
+  } | null;
 }
 
 const PLATFORM_LABELS: Record<string, string> = {
@@ -88,6 +104,7 @@ export default function SupplyGoodsPage() {
               <TableRow>
                 <TableHead>商品名称</TableHead>
                 <TableHead>来源平台</TableHead>
+                <TableHead>精铺上架</TableHead>
                 <TableHead>供应商</TableHead>
                 <TableHead>SKU</TableHead>
                 <TableHead className="text-right">采购价</TableHead>
@@ -97,10 +114,10 @@ export default function SupplyGoodsPage() {
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableRow><TableCell colSpan={7} className="text-center py-10"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="text-center py-10"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></TableCell></TableRow>
               ) : items.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
+                  <TableCell colSpan={8} className="text-center py-12 text-muted-foreground">
                     <Package className="h-8 w-8 mx-auto mb-2 opacity-50" />
                     暂无货源。点击"添加货源"录入采购信息。
                   </TableCell>
@@ -119,6 +136,25 @@ export default function SupplyGoodsPage() {
                     {item.sourcePlatform ? (
                       <Badge variant="outline">{PLATFORM_LABELS[item.sourcePlatform] || item.sourcePlatform}</Badge>
                     ) : '-'}
+                  </TableCell>
+                  <TableCell>
+                    {(() => {
+                      const dl = item.metadata?.directListing;
+                      const list = Array.isArray(dl?.items) ? dl.items : [];
+                      if (!list.length) return <span className="text-xs text-muted-foreground">未同步</span>;
+                      const first = list[0];
+                      if (!first) return <span className="text-xs text-muted-foreground">未同步</span>;
+                      return (
+                        <div className="space-y-0.5 text-xs">
+                          <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-700">
+                            精铺已上架 {dl?.itemCount || list.length} 货号
+                          </Badge>
+                          <div className="font-mono text-[11px] text-muted-foreground truncate max-w-[180px]" title={list.map((x) => `${x.offerId}${x.productId ? ` (#${x.productId})` : ''}`).join(', ')}>
+                            {first.offerId}{first.price ? ` · ${first.price} ${first.currency || 'CNY'}` : ''}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </TableCell>
                   <TableCell className="text-sm">{item.supplier || '-'}</TableCell>
                   <TableCell className="font-mono text-xs">{item.sku || '-'}</TableCell>

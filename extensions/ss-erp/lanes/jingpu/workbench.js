@@ -94,6 +94,8 @@ async function askPage(type) {
 const localArea = Object.freeze({
   get: async (key) => (await chrome.storage.local.get(key))[key],
   set: (key, value) => chrome.storage.local.set({ [key]: value }),
+  getAll: () => chrome.storage.local.get(null),
+  remove: (keys) => chrome.storage.local.remove(keys),
 });
 
 function createStore() {
@@ -360,8 +362,10 @@ function render(record) {
   const started = STAGES.some(({ id }) => (record?.stages[id].status || STAGE_STATUS.PENDING) !== STAGE_STATUS.PENDING);
   ui.intro.hidden = started;
   renderImageMode(currentImageMode, currentSharedCount, locked);
+  const syncSkipped = !locked && record?.stages?.upload?.status === STAGE_STATUS.DONE
+    && record?.stages?.sync?.status === STAGE_STATUS.SKIPPED;
   ui.start.disabled = locked;
-  ui.start.textContent = locked ? '运行中…' : started ? '继续' : '开始';
+  ui.start.textContent = locked ? '运行中…' : syncSkipped ? '重试同步 ERP' : started ? '继续' : '开始';
   ui.abandon.hidden = !locked;
   const pollable = canAutoContinueUpload(record);
   ui.autoPoll.hidden = !pollable && !currentProductQueued;
@@ -544,7 +548,13 @@ async function main() {
   bindSkuTable();
   ui.start.addEventListener('click', () => {
     setNotice('');
-    act(() => workflow.start(product));
+    act(async () => {
+      const rec = await store.read(PLATFORM, productId).catch(() => null);
+      if (rec?.stages?.upload?.status === STAGE_STATUS.DONE && rec?.stages?.sync?.status === STAGE_STATUS.SKIPPED) {
+        return workflow.retryStage({ ...product, stageId: 'sync' });
+      }
+      return workflow.start(product);
+    });
   });
   ui.abandon.addEventListener('click', () => act(async () => {
     const record = await store.read(PLATFORM, productId);

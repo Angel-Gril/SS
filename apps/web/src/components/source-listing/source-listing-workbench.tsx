@@ -1904,15 +1904,26 @@ export function SourceListingWorkbench({ handoff }: SourceListingWorkbenchProps)
           <section className="space-y-3 border p-3" aria-label="扩展图片工具">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="font-medium">精铺工作台</div>
-                <div className="text-xs text-muted-foreground">使用当前已保存草稿创建套图，或编辑选中的来源原图。</div>
+                <div className="font-medium">精铺上架通道</div>
+                <div className="text-xs text-muted-foreground">旧版工作台已升级为 1688 商品页直连精铺通道；打开 1688 商品页后点击右侧淡紫「精铺上架」胶囊即可一键生图与上架。</div>
               </div>
-              <Button type="button" size="sm" variant="outline" data-testid="erp-source-open-workbench"
-                disabled={!erpSourceReady || erpSourceDirty || Boolean(erpSourceLaunchAction)}
-                onClick={() => void openErpSourceImage('WORKBENCH')}>
-                {erpSourceLaunchAction === 'WORKBENCH' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />}
-                打开精铺工作台
-              </Button>
+              {capture?.sourceIdentity?.platform === '1688' && /^\d{6,20}$/.test(capture.sourceIdentity.productId || '') ? (
+                <a
+                  href={`https://detail.1688.com/offer/${encodeURIComponent(capture.sourceIdentity.productId)}.html`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="erp-source-open-workbench"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  去 1688 商品页精铺上架
+                </a>
+              ) : (
+                <Button type="button" size="sm" variant="outline" data-testid="erp-source-open-workbench" disabled>
+                  <ExternalLink className="h-4 w-4" />
+                  需 1688 商品页链接
+                </Button>
+              )}
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="min-w-0 space-y-1 text-xs">

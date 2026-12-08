@@ -1,4 +1,7 @@
 const SKIP_ATTRS = new Set(['22057', '11254', '23171', '22336']);
+const BRAND_ATTR_IDS = new Set(['85', '31']);
+const GENERIC_BRAND_RE = /^(?:нет\s*бренда|без\s*бренда|no\s*brand|unbranded|generic|noname|oem|无品牌)$/iu;
+const DOMESTIC_SOURCE_PLATFORMS = new Set(['1688', 'pinduoduo', 'pdd', 'taobao', 'tmall']);
 const OZON_VIDEO_MEDIA_ATTRS = new Set([
   '21837',
   '21838',
@@ -36,7 +39,7 @@ export function convertOzonRawAttrs(
   if (!Array.isArray(rawAttrs)) return [];
   return rawAttrs
     .filter((x: any) => !shouldSkipOzonPublishAttr(x))
-    .filter((x: any) => followBrand || String(x.attribute_id) !== '85')
+    .filter((x: any) => followBrand || !BRAND_ATTR_IDS.has(String(x.attribute_id)))
     .map((x: any) => ({
       id: Number(x.attribute_id),
       complex_id: Number(x.complex_id) || 0,
@@ -70,4 +73,65 @@ export function shouldSkipOzonPublishAttr(attr: any): boolean {
 
 export function isOzonVideoMediaAttributeId(value: unknown): boolean {
   return OZON_VIDEO_MEDIA_ATTRS.has(String(value));
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 提取源商品中的品牌名（忽略「Нет бренда / Без бренда / No brand」等无品牌占位词），用于防复制禁令清洗。 */
+export function extractSourceBrandNames(item: { metadata?: any } | null | undefined): string[] {
+  const meta = item?.metadata && typeof item.metadata === 'object' ? item.metadata : {};
+  const candidates: string[] = [];
+  const push = (raw: unknown) => {
+    const clean = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    if (clean.length < 2 || clean.length > 80 || GENERIC_BRAND_RE.test(clean)) return;
+    if (!candidates.some((one) => one.toLowerCase() === clean.toLowerCase())) candidates.push(clean);
+  };
+  push(meta.brand);
+  push(meta.brandName);
+  if (Array.isArray(meta.ozonAttributes)) {
+    for (const attr of meta.ozonAttributes) {
+      const id = String(attr?.attribute_id ?? attr?.id ?? '');
+      if (!BRAND_ATTR_IDS.has(id)) continue;
+      for (const v of Array.isArray(attr?.values) ? attr.values : []) push(v?.value);
+    }
+  }
+  return candidates;
+}
+
+/** 从标题或描述中剥离源品牌词，降低 Ozon「违反复制禁令」风险；若剥离后为空则保留原文避免空标题。 */
+export function stripSourceBrandFromText(rawText: string, brandNames: string[]): string {
+  const original = String(rawText ?? '').trim();
+  if (!original || !Array.isArray(brandNames) || !brandNames.length) return original;
+  let cleaned = original;
+  const sorted = [...brandNames].filter(Boolean).sort((a, b) => b.length - a.length);
+  for (const brand of sorted) {
+    const escaped = escapeRegExp(brand.trim());
+    if (!escaped) continue;
+    const isAscii = /^[A-Za-z0-9\s.&'-]+$/.test(brand);
+    const pattern = isAscii
+      ? new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'gi')
+      : new RegExp(escaped, 'giu');
+    cleaned = cleaned.replace(pattern, ' ');
+  }
+  cleaned = cleaned
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s,.;:/\\|—–-]+|[\s,.;:/\\|—–-]+$/g, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([,.;:])\s*([,.;:])+/g, '$1')
+    .trim();
+  return cleaned.length >= 3 ? cleaned : original;
+}
+
+/** Ozon 竞品采集商品默认不照搬源商品富内容与视频（防复制禁令）；国内货源 ERP 自生成富内容照常保留。 */
+export function shouldCopySourceRichMedia(options: {
+  sourcePlatform?: unknown;
+  copySourceRichMedia?: unknown;
+}): boolean {
+  if (options.copySourceRichMedia === true) return true;
+  if (options.copySourceRichMedia === false) return false;
+  const platform = String(options.sourcePlatform || '').trim().toLowerCase();
+  if (!platform) return false;
+  return DOMESTIC_SOURCE_PLATFORMS.has(platform);
 }

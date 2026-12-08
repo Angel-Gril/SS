@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { convertOzonRawAttrs, isOzonVideoMediaAttributeId } from '../services/ozon-attributes.js';
+import {
+  convertOzonRawAttrs,
+  extractSourceBrandNames,
+  isOzonVideoMediaAttributeId,
+  shouldCopySourceRichMedia,
+  stripSourceBrandFromText,
+} from '../services/ozon-attributes.js';
 
 describe('Ozon attribute conversion', () => {
   it('drops cloned video cover and rich media attributes before publishing', () => {
@@ -156,5 +162,39 @@ describe('Ozon attribute conversion', () => {
     expect(isOzonVideoMediaAttributeId(23256)).toBe(true);
     expect(isOzonVideoMediaAttributeId('21846')).toBe(true);
     expect(isOzonVideoMediaAttributeId(999001)).toBe(false);
+  });
+
+  it('strips both brand attributes 85 and 31 when followBrand is false and cleans source brand names from title/description', () => {
+    const attrs = convertOzonRawAttrs([
+      { attribute_id: '85', complex_id: '0', values: [{ value: 'Honey Kitchen', dictionary_value_id: '123' }] },
+      { attribute_id: '31', complex_id: '0', values: [{ value: 'FILIN GOODS', dictionary_value_id: '456' }] },
+      { attribute_id: '8229', complex_id: '0', values: [{ value: 'Зубная щетка', dictionary_value_id: '789' }] },
+    ], false);
+    expect(attrs.map((a) => a.id)).toEqual([8229]);
+
+    const brands = extractSourceBrandNames({
+      metadata: {
+        brand: 'Honey Kitchen',
+        ozonAttributes: [
+          { attribute_id: '85', values: [{ value: 'FILIN GOODS' }] },
+          { attribute_id: '31', values: [{ value: 'Нет бренда' }] },
+        ],
+      },
+    });
+    expect(brands).toEqual(['Honey Kitchen', 'FILIN GOODS']);
+
+    expect(stripSourceBrandFromText('Зубная щетка Honey Kitchen мягкая, набор 4 шт', brands))
+      .toBe('Зубная щетка мягкая, набор 4 шт');
+    expect(stripSourceBrandFromText('FILIN GOODS / Ручка шариковая синяя', brands))
+      .toBe('Ручка шариковая синяя');
+    expect(stripSourceBrandFromText('Honey Kitchen', brands))
+      .toBe('Honey Kitchen');
+  });
+
+  it('disables copying competitor Ozon rich media by default while preserving domestic ERP-generated rich content', () => {
+    expect(shouldCopySourceRichMedia({ sourcePlatform: 'ozon', copySourceRichMedia: undefined })).toBe(false);
+    expect(shouldCopySourceRichMedia({ sourcePlatform: 'ozon', copySourceRichMedia: true })).toBe(true);
+    expect(shouldCopySourceRichMedia({ sourcePlatform: '1688', copySourceRichMedia: undefined })).toBe(true);
+    expect(shouldCopySourceRichMedia({ sourcePlatform: 'pinduoduo', copySourceRichMedia: undefined })).toBe(true);
   });
 });
