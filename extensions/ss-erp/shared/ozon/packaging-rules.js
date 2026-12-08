@@ -19,11 +19,12 @@ const CATEGORY_PACKAGING_TIERS = [
   [/(运动鞋|板鞋|皮鞋|男鞋|女鞋|童鞋|短靴|长靴|靴子|拖鞋|凉鞋|кроссовк|ботинк|туфл|сапог|тапочк|сандал)/iu, { weightG: 750, widthMm: 240, heightMm: 120, depthMm: 320 }],
   [/(电饭煲|空气炸锅|咖啡机|榨汁机|吸尘器|吹风机|按摩器|筋膜枪|饭盒|便当盒|午餐盒|保温杯|水壶|炒锅|汤锅|кастрюл|сковород|ланч-бокс|термос|массажер|фен|чайник)/iu, { weightG: 650, widthMm: 220, heightMm: 120, depthMm: 240 }],
   [/(收纳箱|收纳盒|储物盒|整理箱|泡脚桶|кофр|контейнер|ящик|ванночк)/iu, { weightG: 500, widthMm: 260, heightMm: 120, depthMm: 320 }],
+  [/(遥控|叉车|挖掘机|吊车|工程车|汽车模型|模型车|轨道车|玩具车|积木|手办|公仔|无人机|模型|玩具|игрушк|машинк|конструктор|модель|радиоуправля|квадрокоптер|экскаватор|погрузчик)/iu, { weightG: 450, widthMm: 180, heightMm: 120, depthMm: 240 }],
   [/(发夹|鲨鱼夹|发卡|耳环|耳钉|项链|手链|戒指|手机壳|保护膜|数据线|заколк|серьг|кольц|браслет|чехол|кабел)/iu, { weightG: 80, widthMm: 120, heightMm: 30, depthMm: 160 }],
 ];
 
-export function defaultPackagingFor(category) {
-  const label = `${category?.zhName || ''} ${category?.ruName || ''}`;
+export function defaultPackagingFor(category, sourceTitle = '') {
+  const label = `${category?.zhName || ''} ${category?.ruName || ''} ${sourceTitle || ''}`;
   for (const [pattern, pkg] of CATEGORY_PACKAGING_TIERS) {
     if (pattern.test(label)) return { ...pkg };
   }
@@ -48,16 +49,35 @@ function readRawPackaging(raw) {
   return { weightG, depthMm, widthMm, heightMm, ignoredExtremeWeight: null };
 }
 
-export function resolvePackagingFor({ sku, collected, category }) {
-  const fallback = defaultPackagingFor(category);
+/** 从视觉分析报告（report['包装估算']）提取有效的单件包装估算；任一关键数值越界或全空返回 null。 */
+export function extractVisionPackaging(reportOrVision) {
+  const report = reportOrVision?.report && typeof reportOrVision.report === 'object'
+    ? reportOrVision.report
+    : reportOrVision;
+  const raw = report?.['包装估算'] ?? report?.packagingEstimate;
+  const parsed = readRawPackaging(raw);
+  if (!parsed || parsed.ignoredExtremeWeight) return null;
+  if (!parsed.weightG || !parsed.widthMm || !parsed.heightMm || !parsed.depthMm) return null;
+  return {
+    weightG: parsed.weightG,
+    widthMm: parsed.widthMm,
+    heightMm: parsed.heightMm,
+    depthMm: parsed.depthMm,
+  };
+}
+
+export function resolvePackagingFor({ sku, collected, category, vision = null }) {
+  const sourceTitle = collected?.product?.global_data?.product_name || '';
+  const fallback = defaultPackagingFor(category, sourceTitle);
   const skuRaw = readRawPackaging(sku?.packaging);
   const prodRaw = readRawPackaging(collected?.product?.global_data?.packaging?.dimensions);
   const measRaw = readRawPackaging(collected?.product?.global_data?.measurements);
-  const pick = (key) => skuRaw?.[key] ?? prodRaw?.[key] ?? measRaw?.[key] ?? fallback[key];
+  const visionRaw = extractVisionPackaging(vision);
+  const pick = (key) => skuRaw?.[key] ?? prodRaw?.[key] ?? measRaw?.[key] ?? visionRaw?.[key] ?? fallback[key];
   const fromSku = Boolean(skuRaw && (skuRaw.weightG || skuRaw.depthMm || skuRaw.widthMm || skuRaw.heightMm));
   const fromProd = Boolean(prodRaw && (prodRaw.weightG || prodRaw.depthMm || prodRaw.widthMm || prodRaw.heightMm));
   const fromMeas = Boolean(measRaw && (measRaw.weightG || measRaw.depthMm || measRaw.widthMm || measRaw.heightMm));
-  const source = fromSku ? 'sku' : (fromProd ? 'product' : (fromMeas ? 'measurements' : 'default'));
+  const source = fromSku ? 'sku' : (fromProd ? 'product' : (fromMeas ? 'measurements' : (visionRaw ? 'vision' : 'default')));
   const ignoredExtremeWeight = skuRaw?.ignoredExtremeWeight ?? prodRaw?.ignoredExtremeWeight ?? measRaw?.ignoredExtremeWeight ?? null;
   return {
     source,

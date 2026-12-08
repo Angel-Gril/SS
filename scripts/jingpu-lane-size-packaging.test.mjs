@@ -6,6 +6,13 @@ import {
   canAutoAcceptReview, defaultPackagingFor, prepareReview, resolvePackagingFor,
 } from '../extensions/ss-erp/lanes/jingpu/review.js';
 import {
+  VISION_REPORT_KEYS, buildVisionPrompt,
+} from '../extensions/ss-erp/shared/ozon/vision-prompt.js';
+import {
+  extractVisionPackaging,
+} from '../extensions/ss-erp/shared/ozon/packaging-rules.js';
+import { recommendCategories } from '../extensions/ss-erp/pages/donor/ozon-category-search.js';
+import {
   detectSizeProfile, extractCleanSizeToken, manufacturerSizeOf, mapToRussianSize,
 } from '../extensions/ss-erp/shared/ozon/size-map.js';
 import { acceptSkuDrafts, prepareSkuDrafts } from '../extensions/ss-erp/lanes/jingpu/sku.js';
@@ -166,4 +173,72 @@ test('P3: review.js surfaces a non-blocking Честный ЗНАК / FBO-FBS ma
   const prepared = prepareReview({ outputs: withMarking, offerBase: offerId, warehouses: [{ warehouse_id: WAREHOUSE_ID, name: 'W' }] });
   assert.ok(prepared.notes.some((n) => /Честный ЗНАК|诚实标签/.test(n)), '应展示本土仓诚实标签温和提示');
   assert.equal(canAutoAcceptReview(prepared), true, '诚实标签温和提示不应阻断无异常自动上架');
+});
+
+test('P4: vision prompt requests single-item packaging estimate, resolvePackagingFor ranks 1688 > vision > boxed toy/model fallback', async () => {
+  const prompt = buildVisionPrompt({
+    product: { title: '1:64蓝牙桌面迷你合金遥控叉车吊车工程模型玩具', skus: [{ label: '黄色 / 1:64', color: '黄色', size: '1:64' }] },
+    fields: [],
+    categoryTitle: '玩具车',
+  });
+  assert.ok(prompt.includes('包装估算'), 'vision prompt should ask for single-item packaging estimate');
+  assert.ok(prompt.includes('weight_g') && prompt.includes('depth_mm'), 'vision prompt should specify packaging fields');
+  assert.ok(VISION_REPORT_KEYS.includes('包装估算'));
+
+  // extractVisionPackaging parses valid estimates and rejects extreme/invalid values
+  assert.deepEqual(
+    extractVisionPackaging({ 包装估算: { weight_g: 420, width_mm: 170, height_mm: 115, depth_mm: 230 } }),
+    { weightG: 420, widthMm: 170, heightMm: 115, depthMm: 230 },
+  );
+  assert.equal(extractVisionPackaging({ 包装估算: { weight_g: 99999, width_mm: 0 } }), null);
+
+  // Boxed toy / RC model fallback works via category OR 1688 sourceTitle
+  assert.deepEqual(
+    defaultPackagingFor({ zhName: '遥控车', ruName: 'Машинка на радиоуправлении' }),
+    { weightG: 450, widthMm: 180, heightMm: 120, depthMm: 240 },
+  );
+  assert.deepEqual(
+    defaultPackagingFor({ zhName: '其他', ruName: 'Прочее' }, '1:64蓝牙桌面迷你合金遥控叉车吊车工程模型玩具'),
+    { weightG: 450, widthMm: 180, heightMm: 120, depthMm: 240 },
+  );
+
+  // Priority: vision beats static default, but 1688 real packaging still beats vision
+  const vision = { report: { 包装估算: { weight_g: 480, width_mm: 190, height_mm: 125, depth_mm: 250 } } };
+  const fromVision = resolvePackagingFor({
+    sku: {},
+    collected: { product: { global_data: { product_name: '1:64 遥控叉车' } } },
+    category: { zhName: '模型', ruName: 'Модель' },
+    vision,
+  });
+  assert.equal(fromVision.source, 'vision');
+  assert.deepEqual(fromVision.packaging, { weightG: 480, widthMm: 190, heightMm: 125, depthMm: 250 });
+
+  const from1688 = resolvePackagingFor({
+    sku: { packaging: { weightG: 390, widthMm: 165, heightMm: 105, depthMm: 215 } },
+    collected: { product: { global_data: { product_name: '1:64 遥控叉车' } } },
+    category: { zhName: '模型', ruName: 'Модель' },
+    vision,
+  });
+  assert.equal(from1688.source, 'sku');
+  assert.equal(from1688.packaging.weightG, 390);
+
+  // prepareReview wires outputs.vision into packaging and surfaces a friendly note
+  const { offerId, outputs } = await reviewed('skirt');
+  const withVision = structuredClone(outputs);
+  withVision.vision = vision;
+  const prepared = prepareReview({ outputs: withVision, offerBase: offerId, warehouses: [{ warehouse_id: WAREHOUSE_ID, name: 'W' }] });
+  assert.equal(prepared.cards[0].items[0].weight, 480);
+  assert.equal(prepared.cards[0].items[0].width, 190);
+  assert.equal(prepared.cards[0].items[0].height, 125);
+  assert.equal(prepared.cards[0].items[0].depth, 250);
+  assert.ok(prepared.notes.some((n) => /视觉.*估算/.test(n)));
+});
+
+test('P5: toy/model titles with vehicle words (吊车/挖掘机/叉车) recommend 儿童用品 > 遥控玩具 instead of 建筑和装修 > 吊车', () => {
+  const recs = recommendCategories({
+    title: '1:64蓝牙桌面迷你合金遥控叉车吊车带拖板自卸挖掘机工程模型玩具',
+  }, 5);
+  assert.ok(recs.length > 0, 'should return category recommendations');
+  assert.equal(recs[0].typeId, 95528, `top-1 should be 遥控玩具 (95528), got ${recs[0].label} (${recs[0].typeId}) under ${recs[0].pathTitles?.join(' > ')}`);
+  assert.equal(recs[0].pathTitles[0], '儿童用品');
 });

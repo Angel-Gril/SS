@@ -63,6 +63,7 @@ export function buildVisionPrompt({ product, fields, categoryTitle }) {
     包装内容判断: [],
     SKU差异: '说明各 SKU 的视觉差异，不要自行重命名规格',
     尺寸标注: '如图片出现数值或尺寸表，原样记录',
+    包装估算: { weight_g: 0, width_mm: 0, height_mm: 0, depth_mm: 0 },
     文字备注: '记录图片中可见文字信息',
     ...(schemaFields.length ? { 属性观察: {} } : {}),
   };
@@ -74,6 +75,7 @@ export function buildVisionPrompt({ product, fields, categoryTitle }) {
     '',
     `主题标签要求：生成 ${REQUIRED_TAG_COUNT} 个俄文搜索标签，最终可截取前 ${SEARCH_TAG_COUNT} 个；每个标签不超过 ${TAG_MAX_LENGTH} 个字符。`,
     '重点分析：商品外观与用途、材质和工艺、颜色和形状、包装内容、目标对象、使用场景。',
+    '包装估算要求：请按单件零售发货包装（区分扁平服装袋与硬质盒装玩具/家电/日用品）估算合理正整数 weight_g（克）、width_mm、height_mm、depth_mm（毫米）。',
     'SKU 差异、尺寸标注、颜色判断必须绑定 [SKU Row] 的原始规格名；不要用 1 号/2 号、大号/小号重新编号。',
     '',
     '【输出结构】',
@@ -88,7 +90,7 @@ export function buildVisionPrompt({ product, fields, categoryTitle }) {
 /** 视觉报告的字段约定，供调用方读取（与提示词的输出结构一一对应） */
 export const VISION_REPORT_KEYS = Object.freeze([
   '视觉总结', '核心卖点', '材质判断', '工艺判断', '包装内容判断',
-  'SKU差异', '尺寸标注', '文字备注', '属性观察',
+  'SKU差异', '尺寸标注', '包装估算', '文字备注', '属性观察',
 ]);
 
 /** 宽松解析：模型可能带 ```json 包裹或解释文字 */

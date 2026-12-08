@@ -126,6 +126,7 @@ export function prepareReview({
   const split = Boolean(copy.split?.enabled);
   const notes = [...textsOf(copy.textNotes), ...textsOf(translate?.notes)];
   let usedRealPackaging = false;
+  let usedVisionPackaging = false;
   let extremeWeightIgnored = null;
   const cards = cardsOf(copy).map((card) => {
     const cardBase = card.cardBase || offerBase;
@@ -137,8 +138,9 @@ export function prepareReview({
         copy: { titleRu: card.title, descriptionRu: card.description },
         pricing: { items: skus.map((sku) => ({ skuKey: String(sku.key), ...priceFor(sku.priceCny, pricing), currencyCode: 'CNY', vat: '0' })) },
         packaging: skus.map((sku) => {
-          const resolved = resolvePackagingFor({ sku, collected: outputs.collect, category });
-          if (resolved.source !== 'default') usedRealPackaging = true;
+          const resolved = resolvePackagingFor({ sku, collected: outputs.collect, category, vision: outputs.vision });
+          if (resolved.source === 'vision') usedVisionPackaging = true;
+          else if (resolved.source !== 'default') usedRealPackaging = true;
           if (resolved.ignoredExtremeWeight && !extremeWeightIgnored) extremeWeightIgnored = resolved.ignoredExtremeWeight;
           return { skuKey: String(sku.key), ...resolved.packaging };
         }),
@@ -170,6 +172,7 @@ export function prepareReview({
     return { cardBase, segment: card.segment, items };
   });
   if (usedRealPackaging) notes.push('包装毛重/尺寸已优先采用 1688 页面实采数据，提交前可按单件实际包装核对');
+  if (usedVisionPackaging) notes.push('包装毛重/尺寸已采用视觉模型估算值，提交前可按单件实际包装微调');
   if (extremeWeightIgnored) notes.push(`1688 页面采集到超重包装 ${extremeWeightIgnored}g（疑似整箱批发重），已自动回退为类目默认单件包装，请核对`);
   if ((copy.fields || []).some((f) => MARKING_ATTR_IDS.has(Number(f?.attributeId ?? f?.id)) || MARKING_ATTR_NAME.test(String(f?.name || '')))) {
     notes.push('提示：该类目支持俄罗斯诚实标签（Честный ЗНАК / ТН ВЭД）；跨境直发无需强填标记代码，若后续走俄罗斯本土仓（FBO/FBS）发货请按平台规则准备标码');

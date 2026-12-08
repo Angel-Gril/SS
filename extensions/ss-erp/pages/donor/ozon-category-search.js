@@ -331,6 +331,8 @@ export function recommendCategories(product, limit = 5) {
     : '';
 
   const titleTokens = expandSynonyms(extractTokens(stripNoise(title)));
+  const isToyTitle = /(玩具|模型玩具|积木|手办)/u.test(title) && !/(配件|备件|电池|充电器)/u.test(title);
+  if (isToyTitle && /遥控/u.test(title)) titleTokens.add('遥控玩具');
   const categoryTokens = expandSynonyms(extractTokens(stripNoise(sourceCategory)));
   const attrTokens = expandSynonyms(extractTokens(stripNoise(attrText)));
   if (!titleTokens.size && !categoryTokens.size && !attrTokens.size) return [];
@@ -388,6 +390,15 @@ export function recommendCategories(product, limit = 5) {
 
     // 惩罚：类目名过长通常是细分过度，且容易被泛词蹭到
     if (item.typeNorm.length > 12) score -= 4;
+
+    // 标题明确是玩具/模型玩具时，避免「吊车/挖掘机/厨具」等词误撞重工业、建筑装修或大家电类目
+    if (isToyTitle && score > 0) {
+      if (item.topName === '儿童用品' || /玩具/.test(item.haystack)) {
+        score += 18;
+      } else if (/^(建筑和装修|汽车用品|家用电器|工业|农业)/.test(item.topName)) {
+        score -= 50;
+      }
+    }
 
     if (score > 0) {
       scored.push({
