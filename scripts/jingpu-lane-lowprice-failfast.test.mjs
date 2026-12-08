@@ -10,9 +10,10 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { computePrice, isLowPriceDiscountTooSmall } from '../extensions/ss-erp/lanes/jingpu/pricing.js';
-import { acceptReview, allowedImagesOf, canAutoAcceptReview } from '../extensions/ss-erp/lanes/jingpu/review.js';
+import { acceptReview, allowedImagesOf, canAutoAcceptReview, defaultPackagingFor, prepareReview } from '../extensions/ss-erp/lanes/jingpu/review.js';
 import { REVIEW_FIELDS, confirmationOf, draftsOf } from '../extensions/ss-erp/lanes/jingpu/review-view.js';
 import { canAutoContinueUpload, createUploadStage } from '../extensions/ss-erp/lanes/jingpu/upload.js';
+import { recommendCategories } from '../extensions/ss-erp/pages/donor/ozon-category-search.js';
 import { memoryLocks, memoryStorage } from './jingpu-lane-fakes.mjs';
 import { WAREHOUSE_ID, reviewed } from './jingpu-lane-publish-fixtures.mjs';
 
@@ -290,3 +291,93 @@ test('Bug 2c: SW upload-queue-worker stops polling on post-price fatal Ozon reje
   assert.equal(syncCalls.length, 1);
   assert.deepEqual(Array.from(syncCalls[0].items, (x) => x.offerId), [okItem.offerId]);
 });
+
+test('Bug 2d: SW upload-queue-worker fails fast in 1 tick when price fails or stock throws 4xx on permanent Ozon rejection', async () => {
+  const { offerId, outputs, prepared } = await reviewed('skirt');
+  outputs.review = acceptReview(confirmationOf(draftsOf(prepared), { stock: 10, warehouseId: WAREHOUSE_ID }), prepared, allowedImagesOf(outputs));
+  const [priceFailItem, stockThrowItem] = outputs.review.cards[0].items;
+  outputs.review.cards[0].items = [priceFailItem, stockThrowItem];
+
+  const env = createFakeChrome({
+    'ss-erp:jingpu:ozon-stores:v1': {
+      activeClientId: '1888001',
+      stores: [{ clientId: '1888001', apiKey: 'test-ozon-api-key-0123456789abcdef', label: '测试店', erpShopId: 'shop-001' }],
+    },
+  });
+  await env.storageAdapter.set(`ss-erp:jingpu:run:v1:1688:${offerId}`, {
+    platform: '1688',
+    productId: offerId,
+    updatedAt: Date.now(),
+    lock: null,
+    stages: {
+      collect: { status: 'done', output: outputs.collect },
+      category: { status: 'done', output: outputs.category },
+      review: { status: 'done', output: outputs.review },
+      upload: {
+        status: 'failed',
+        attempts: 1,
+        error: { message: 'waiting' },
+        progress: {
+          pictures: 'sent',
+          offers: {
+            // priceFailItem 还未设价，price 返回失败（price_out_of_range），stock 根本不会跑
+            [priceFailItem.offerId]: { card: outputs.review.cards[0].cardBase, state: 'created', taskId: 101, productId: 9901, priced: false, stocked: false, errors: [] },
+            // stockThrowItem 已设价，但 stock 接口直接抛 HTTP 400（ML_INCORRECT_VOLUME_WEIGHT）
+            [stockThrowItem.offerId]: { card: outputs.review.cards[0].cardBase, state: 'created', taskId: 101, productId: 9902, priced: true, stocked: false, errors: [] },
+          },
+        },
+      },
+      sync: { status: 'idle', attempts: 0, output: null, error: null },
+    },
+  });
+
+  const worker = loadQueueWorker(env, {
+    runStep: async (p) => {
+      if (p.action === 'price') return { ok: [], failed: [{ offerId: priceFailItem.offerId, codes: ['price_out_of_range'] }] };
+      if (p.action === 'stock') throw new Error('Ozon HTTP 400: product has moderation errors');
+      if (p.action === 'products') {
+        return {
+          rows: p.offers.map((id) => (id === priceFailItem.offerId
+            ? { offerId: id, productId: 9901, sku: 0, errors: ['price_out_of_range（价格不在允许范围内）'] }
+            : { offerId: id, productId: 9902, sku: 0, errors: ['ML_INCORRECT_VOLUME_WEIGHT（尺寸或重量与同类商品差异过大）'] })),
+        };
+      }
+      throw new Error(`unexpected ${p.action}`);
+    },
+    syncToErp: async () => ({ supplyGoodsId: 'should-not-run' }),
+  });
+
+  await worker.enqueue({ platform: '1688', productId: offerId, clientId: '1888001', erpShopId: 'shop-001', storeLabel: '测试店' });
+  const snap = await worker.tick();
+  const job = snap.jobs[0];
+  assert.equal(job.status, 'failed', 'price 失败与 stock 抛 4xx 均应在 1 轮内反查 products 并立即止损');
+  assert.equal(snap.alarmActive, false);
+  assert.match(job.lastMessage, /price_out_of_range/);
+  assert.match(job.lastMessage, /ML_INCORRECT_VOLUME_WEIGHT/);
+});
+
+test('Bug 3: toy pullback car ranks 玩具小汽车 #1 ahead of ride-on 儿童汽车', () => {
+  const recs = recommendCategories({
+    title: '金属回力小汽车玩具男孩学生儿童益智迷你赛车模型幼儿园小礼品',
+    sourceCategory: '',
+  }, 5);
+  assert.ok(recs.length >= 2);
+  assert.equal(recs[0].label, '玩具小汽车', `首推应为 玩具小汽车，实际为 ${recs.slice(0, 3).map((r) => `${r.label}(${r.score})`).join(', ')}`);
+});
+
+test('Bug 4: bulky furniture categories use realistic default packaging weight and dimensions while apparel keeps 250g', async () => {
+  const stoolPkg = defaultPackagingFor({ zhName: '板凳', ruName: 'Скамья' });
+  assert.ok(stoolPkg.weightG >= 2000, `家具板凳默认毛重应 >= 2000g，实际 ${stoolPkg.weightG}`);
+  assert.ok(stoolPkg.heightMm >= 350, `家具板凳默认高度应 >= 350mm，实际 ${stoolPkg.heightMm}`);
+
+  const shirtPkg = defaultPackagingFor({ zhName: 'T恤', ruName: 'Футболка' });
+  assert.deepEqual(shirtPkg, { weightG: 250, widthMm: 200, heightMm: 40, depthMm: 300 });
+
+  const { offerId, outputs } = await reviewed('skirt');
+  const furnitureOutputs = structuredClone(outputs);
+  furnitureOutputs.category = { ...outputs.category, zhName: '板凳', ruName: 'Скамья' };
+  const prepared = prepareReview({ outputs: furnitureOutputs, offerBase: offerId, warehouses: [{ warehouse_id: WAREHOUSE_ID, name: 'W' }] });
+  assert.equal(prepared.cards[0].items[0].weight, stoolPkg.weightG);
+  assert.equal(prepared.cards[0].items[0].height, stoolPkg.heightMm);
+});
+

@@ -325,20 +325,25 @@
         try {
           const stocked = await step({ action: 'stock', offers: dueStock, stock: stockCount, warehouseId: plan.stock?.warehouseId });
           for (const id of stocked?.ok || []) Object.assign(offers[id], { stocked: true, errors: [] });
-          const checkReject = [];
           for (const one of stocked?.failed || []) {
             const codes = one.codes || [];
             offers[one.offerId].errors = [codes.length && codes.every((c) => STOCK_LATER.has(c))
               ? '库存等 Ozon 建完或审核完再设' : `库存 ${codes.join(',') || '没设上'}`];
-            checkReject.push(one.offerId);
-          }
-          if (checkReject.length) {
-            const products = await step({ action: 'products', offers: checkReject });
-            for (const row of products?.rows || []) markFatalRow(offers[row.offerId], row);
           }
         } catch (error) {
           if (error?.code === RUN_LOST || STOP_AUTO_ERROR.test(errorText(error))) throw error;
           for (const id of dueStock) offers[id].errors = [`库存 ${errorText(error)}`];
+        }
+        await save();
+      }
+
+      const stuckCreated = Object.keys(offers).filter((id) => offers[id]?.state === 'created' && offers[id]?.errors?.length);
+      if (stuckCreated.length) {
+        try {
+          const products = await step({ action: 'products', offers: stuckCreated });
+          for (const row of products?.rows || []) markFatalRow(offers[row.offerId], row);
+        } catch (error) {
+          if (error?.code === RUN_LOST || STOP_AUTO_ERROR.test(errorText(error))) throw error;
         }
         await save();
       }

@@ -24,6 +24,21 @@ import { colourOf, imageEntries, imageProblems, MAX_IMAGES } from './variant-ima
 export const REVIEW_DEFAULTS = Object.freeze({
   multiplier: 3, oldPriceRatio: 1.5, weightG: 250, widthMm: 200, heightMm: 40, depthMm: 300, stock: 10,
 });
+const BULKY_FURNITURE_CATEGORY = /(板凳|凳子|餐椅|椅子|高凳|茶几|餐桌|书桌|置物架|推车|书架|鞋架|衣架|衣柜|鞋柜|储物柜|沙发|床架|Скамья|Стул|Табурет|Стол|Стеллаж|Шкаф|Кресло|Диван)/iu;
+
+/** 按类目给出更合理的默认包装毛重/尺寸（家具等大件避免默认 250g 触发 Ozon ML_INCORRECT_VOLUME_WEIGHT；其余类目保持 250g）。 */
+export function defaultPackagingFor(category) {
+  const label = `${category?.zhName || ''} ${category?.ruName || ''}`;
+  if (BULKY_FURNITURE_CATEGORY.test(label)) {
+    return { weightG: 2500, widthMm: 380, heightMm: 480, depthMm: 380 };
+  }
+  return {
+    weightG: REVIEW_DEFAULTS.weightG,
+    widthMm: REVIEW_DEFAULTS.widthMm,
+    heightMm: REVIEW_DEFAULTS.heightMm,
+    depthMm: REVIEW_DEFAULTS.depthMm,
+  };
+}
 const MAX_PRICE = 10000000;
 const MAX_SIZE = 1000000;
 const MAX_STOCK = 100000;
@@ -129,10 +144,10 @@ export function prepareReview({
         selectedSkuKeys: card.skuKeys,
         copy: { titleRu: card.title, descriptionRu: card.description },
         pricing: { items: skus.map((sku) => ({ skuKey: String(sku.key), ...priceFor(sku.priceCny, pricing), currencyCode: 'CNY', vat: '0' })) },
-        packaging: skus.map((sku) => ({
-          skuKey: String(sku.key), weightG: REVIEW_DEFAULTS.weightG, widthMm: REVIEW_DEFAULTS.widthMm,
-          heightMm: REVIEW_DEFAULTS.heightMm, depthMm: REVIEW_DEFAULTS.depthMm,
-        })),
+        packaging: (() => {
+          const pkg = defaultPackagingFor(category);
+          return skus.map((sku) => ({ skuKey: String(sku.key), ...pkg }));
+        })(),
       },
       workspace: { fields: copy.fields, values: card.rows.filter((row) => !row.unresolved) },
       offerBase: cardBase,
