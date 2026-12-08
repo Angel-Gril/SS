@@ -1243,8 +1243,8 @@
     } else if (info) {
       info.textContent = '';
     }
-    // 已配对 → 收起重配表单；未配对/失效 → 直接展开，让用户能操作
-    if (details) details.open = !paired;
+    // 已配对 → 收起手动配对表单；未配对 → 默认保持收起，优先引导一键连接
+    if (details) details.open = false;
   }
 
   function pairLogisticsDevice() {
@@ -2064,6 +2064,131 @@
       );
     }
 
+    var pricingForm = document.getElementById('settingsJingpuPricingForm');
+    var pricingStatus = document.getElementById('settingsJingpuPricingStatus');
+    var erpStatusLine = document.getElementById('settingsJingpuErpStatus');
+    var erpConnectBtn = document.getElementById('settingsJingpuErpConnectBtn');
+    var erpRefreshBtn = document.getElementById('settingsJingpuErpRefreshBtn');
+    var topErpBadge = document.getElementById('settingsTopErpBadge');
+    var tab3OneClickBtn = document.getElementById('settingsErpOneClickBtn');
+    var tab3SyncCookieBtn = document.getElementById('settingsSyncCookieBtn');
+    var PRICING_KEY = 'ss-erp:jingpu:pricing:v1';
+
+    function resolveErpConnectOrigin(stored) {
+      var defaults = globalThis.SS_ERP_DEPLOYMENT_DEFAULTS || {};
+      var candidates = [
+        stored && stored['ss-erp:extension-device:credential:v1'] && stored['ss-erp:extension-device:credential:v1'].baseUrl,
+        defaults.erpBaseUrl,
+        stored && stored.ss_erp_connection && stored.ss_erp_connection.baseUrl,
+        stored && stored['ozon-calc:erp-endpoint'],
+      ];
+      for (var i = 0; i < candidates.length; i += 1) {
+        var raw = String(candidates[i] || '').trim();
+        if (!raw) continue;
+        try {
+          var parsed = new URL(raw);
+          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.origin;
+        } catch (_e) {}
+      }
+      return '';
+    }
+
+    function openErpOneClickConnect() {
+      chrome.storage.local.get(['ss-erp:extension-device:credential:v1', 'ss_erp_connection', 'ozon-calc:erp-endpoint'], function (rows) {
+        var origin = resolveErpConnectOrigin(rows || {});
+        if (!origin) return;
+        var url = origin + '/?extensionAuth=connect';
+        if (chrome.tabs && typeof chrome.tabs.create === 'function') {
+          chrome.tabs.create({ url: url });
+        } else {
+          window.open(url, '_blank', 'noopener');
+        }
+      });
+    }
+
+    function refreshErpBannerStatus() {
+      chrome.storage.local.get([
+        'ss-erp:extension-device:credential:v1',
+        'ss-erp:extension-device-authority:v1',
+        'ss_erp_connection',
+        'ozon-calc:erp-endpoint',
+      ], function (rows) {
+        var cred = rows && rows['ss-erp:extension-device:credential:v1'];
+        var authority = rows && rows['ss-erp:extension-device-authority:v1'];
+        var origin = resolveErpConnectOrigin(rows || {});
+        var host = '';
+        try { host = origin ? new URL(origin).host : ''; } catch (_e) { host = origin; }
+        var paired = Boolean(cred && cred.sessionId);
+        if (erpStatusLine) {
+          if (paired) {
+            var exp = cred.expiresAt ? ('，有效期至 ' + String(cred.expiresAt).slice(0, 10)) : '';
+            erpStatusLine.textContent = '已连接 ' + (host || 'ERP') + exp + '（图床转存与上架同步可用）';
+          } else if (authority) {
+            erpStatusLine.textContent = '与 ' + (host || 'ERP') + ' 的设备连接已失效，点右侧打开 ERP 页面即自动重连（无需复制配对码）';
+          } else {
+            erpStatusLine.textContent = '未连接 ERP：生成图转存与上架同步需先连 ERP，点右侧打开 ERP 后自动完成连接';
+          }
+        }
+        if (erpConnectBtn) {
+          erpConnectBtn.textContent = paired ? '管理 ERP 连接' : (authority ? '打开 ERP 一键重连' : '打开 ERP 一键连接');
+        }
+        if (topErpBadge) {
+          topErpBadge.className = 'top-erp-pill ' + (paired ? 'is-ok' : 'is-warn');
+          topErpBadge.textContent = paired ? ('ERP 已连接' + (host ? ' · ' + host : '')) : 'ERP 未连接 · 点此连接';
+        }
+      });
+    }
+
+    if (erpConnectBtn) erpConnectBtn.addEventListener('click', openErpOneClickConnect);
+    if (tab3OneClickBtn) tab3OneClickBtn.addEventListener('click', openErpOneClickConnect);
+    if (topErpBadge) topErpBadge.addEventListener('click', openErpOneClickConnect);
+    if (erpRefreshBtn) erpRefreshBtn.addEventListener('click', refreshErpBannerStatus);
+    if (tab3SyncCookieBtn) {
+      tab3SyncCookieBtn.addEventListener('click', function () {
+        var shopId = analyticsShopSelect ? String(analyticsShopSelect.value || '').trim() : '';
+        setAnalyticsStatus('正在同步当前卖家后台 Cookie...', 'warn');
+        var payload = shopId ? { shopId: shopId } : {};
+        sendMessage({ type: shopId ? 'ozon-calc:sync-ozon-cookie' : 'ozon-calc:sync-current-ozon-cookie', payload: payload })
+          .then(function (res) {
+            if (res && res.ok) setAnalyticsStatus('Cookie 同步成功。', 'success');
+            else setAnalyticsStatus('Cookie 同步失败：' + ((res && res.error) || '请确认已登录 Lotmi / Ozon Seller'), 'error');
+          });
+      });
+    }
+
+    function renderPricing(stored) {
+      if (!pricingForm || !pricingStatus) return;
+      var sell = Number(stored && stored.sellPercent);
+      var oldP = Number(stored && stored.oldPricePercent);
+      sell = Number.isFinite(sell) && sell >= 50 && sell <= 2000 ? Math.round(sell) : 300;
+      oldP = Number.isFinite(oldP) && oldP >= 100 && oldP <= 300 ? Math.round(oldP) : 150;
+      pricingForm.elements.sellPercent.value = String(sell);
+      pricingForm.elements.oldPricePercent.value = String(oldP);
+      var samplePrice = Number((20 * sell / 100).toFixed(2));
+      var sampleOld = Number((samplePrice * oldP / 100).toFixed(2));
+      setStatus(pricingStatus, '已生效：进价 ¥20 → 售价 ¥' + samplePrice.toFixed(2) + ' / 原价 ¥' + sampleOld.toFixed(2) + '（' + sell + '% / ' + oldP + '%）', 'success');
+    }
+
+    if (pricingForm) {
+      pricingForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var sell = Math.round(Number(trimVal(pricingForm, 'sellPercent')));
+        var oldP = Math.round(Number(trimVal(pricingForm, 'oldPricePercent')));
+        if (!Number.isFinite(sell) || sell < 50 || sell > 2000) {
+          setStatus(pricingStatus, '售价倍率需在 50%～2000% 之间。', 'error');
+          return;
+        }
+        if (!Number.isFinite(oldP) || oldP < 100 || oldP > 300) {
+          setStatus(pricingStatus, '划线原价倍率需在 100%～300% 之间。', 'error');
+          return;
+        }
+        var next = { sellPercent: sell, oldPricePercent: oldP, savedAt: Date.now() };
+        chrome.storage.local.set({ [PRICING_KEY]: next }, function () {
+          renderPricing(next);
+        });
+      });
+    }
+
     function renderAliyun() {
       var stored = aliyunStored && typeof aliyunStored === 'object' ? aliyunStored : {};
       aliyunForm.elements.baseUrl.value = String(stored.baseUrl || '');
@@ -2071,18 +2196,24 @@
       aliyunForm.elements.textModel.value = String(stored.textModel || '');
       aliyunForm.elements.visionEnabled.checked = Boolean(stored.visionEnabled);
       var key = String(stored.apiKey || '').trim();
+      var translateKey = String(stored.translateApiKey || '').trim();
+      if (aliyunForm.elements.translateApiKey) {
+        aliyunForm.elements.translateApiKey.placeholder = translateKey
+          ? '已保存专用按量 Key；不换就留空'
+          : '留空沿用主 Key；套餐 Key 自动用生图服务兜底';
+      }
       if (!key) {
-        setStatus(aliyunStatus, '还没填：标题和描述用规则生成，不翻译详情图。', 'warn');
+        setStatus(aliyunStatus, '还没填：标题和描述用规则生成；如已配置生图服务则详情图自动兜底汉译俄。', 'warn');
         return;
       }
       var textModel = String(stored.textModel || '').trim() || JINGPU_DEFAULTS.text;
       var visionNote = stored.visionEnabled
         ? ('，视觉 ' + (String(stored.visionModel || '').trim() || JINGPU_DEFAULTS.vision))
         : '（视觉默认关闭）';
-      if (/^sk-sp-/i.test(key)) {
-        setStatus(aliyunStatus, '已保存，但这是套餐 Key（sk-sp-）：不支持图片翻译，建议换按量计费 Key。', 'warn');
+      if (/^sk-sp-/i.test(key) && !translateKey) {
+        setStatus(aliyunStatus, '已保存（套餐 Key）：文案 ' + textModel + visionNote + '；图片翻译将自动使用生图服务兜底。', 'success');
       } else {
-        setStatus(aliyunStatus, '已保存：文案 ' + textModel + visionNote, 'success');
+        setStatus(aliyunStatus, '已保存：文案 ' + textModel + visionNote + (translateKey ? '，已配专用按量翻译 Key' : ''), 'success');
       }
     }
 
@@ -2097,10 +2228,12 @@
     }
 
     function loadJingpuAll() {
-      chrome.storage.local.get([JINGPU_STORES_KEY, JINGPU_ALIYUN_KEY], function (rows) {
+      refreshErpBannerStatus();
+      chrome.storage.local.get([JINGPU_STORES_KEY, JINGPU_ALIYUN_KEY, PRICING_KEY], function (rows) {
         storeState = normalizeStores(rows && rows[JINGPU_STORES_KEY]);
         aliyunStored = (rows && rows[JINGPU_ALIYUN_KEY]) || null;
         renderAliyun();
+        renderPricing(rows && rows[PRICING_KEY]);
         Promise.all([
           sendMessage({ type: 'ss-erp:direct-ozon-credentials-read', payload: {} }).catch(function () { return null; }),
           sendMessage({ type: 'ss-erp:direct-image-provider-read', payload: {} }).catch(function () { return null; }),
@@ -2203,12 +2336,18 @@
       var origin = originPatternOf(baseUrl || JINGPU_DEFAULTS.aliyunBaseUrl);
       var permPromise = requestOriginsSync([origin]);
       var prevKey = String(aliyunStored && aliyunStored.apiKey || '').trim();
+      var prevTranslateKey = String(aliyunStored && aliyunStored.translateApiKey || '').trim();
       var apiKey = trimVal(aliyunForm, 'apiKey') || prevKey;
+      var translateApiKey = trimVal(aliyunForm, 'translateApiKey') || prevTranslateKey;
       var visionModel = trimVal(aliyunForm, 'visionModel');
       var textModel = trimVal(aliyunForm, 'textModel');
       var visionEnabled = Boolean(aliyunForm.elements.visionEnabled.checked);
       if (!apiKey || !/^[\x21-\x7e]{8,200}$/.test(apiKey)) {
         setStatus(aliyunStatus, '请填写有效的阿里云 API Key。', 'error');
+        return;
+      }
+      if (translateApiKey && !/^[\x21-\x7e]{8,200}$/.test(translateApiKey)) {
+        setStatus(aliyunStatus, '图片翻译专用按量 Key 格式不对。', 'error');
         return;
       }
       if (baseUrl) {
@@ -2222,9 +2361,11 @@
         }
       }
       var next = { apiKey: apiKey, baseUrl: baseUrl, visionModel: visionModel, textModel: textModel, visionEnabled: visionEnabled };
+      if (translateApiKey) next.translateApiKey = translateApiKey;
       chrome.storage.local.set({ [JINGPU_ALIYUN_KEY]: next }, function () {
         aliyunStored = next;
         aliyunForm.elements.apiKey.value = '';
+        if (aliyunForm.elements.translateApiKey) aliyunForm.elements.translateApiKey.value = '';
         permPromise.then(function (granted) {
           renderAliyun();
           if (!granted) {

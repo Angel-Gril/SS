@@ -346,7 +346,7 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
       setSelectedShopIds((current) => {
         const allowed = current.filter((id) => ozonShops.some((shop) => shop.id === id));
         if (allowed.length) return allowed;
-        return ozonShops.length === 1 ? [ozonShops[0]!.id] : [];
+        return ozonShops.map((shop) => shop.id);
       });
       setSessions(
         sessionResponse.code === 1 && Array.isArray(sessionResponse.data)
@@ -771,41 +771,18 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
           </DialogTitle>
         </DialogHeader>
 
-        <div role="tablist" aria-label="扩展连接方式" className="flex border-b">
-          <button
-            type="button"
-            role="tab"
-            hidden={!extensionDeviceAuthEnabled}
-            aria-selected={view === 'pairing'}
-            className={
-              'border-b-2 px-3 py-2 text-sm font-medium ' +
-              (view === 'pairing'
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground')
-            }
-            onClick={() => setView('pairing')}
-          >
-            设备配对
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'legacy'}
-            className={
-              'border-b-2 px-3 py-2 text-sm font-medium ' +
-              (view === 'legacy'
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground')
-            }
-            onClick={() => setView('legacy')}
-          >
-            兼容 Token
-          </button>
-        </div>
+        {extensionDeviceAuthEnabled && view === 'legacy' ? (
+          <div className="flex items-center justify-between border-b pb-2 text-xs text-muted-foreground">
+            <span>当前为旧版兼容 Token 视图（仅供尚未迁移的旧写回接口使用）</span>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setView('pairing')}>
+              返回设备配对
+            </Button>
+          </div>
+        ) : null}
 
         {extensionDeviceAuthEnabled && view === 'pairing' ? (
-          <div className="space-y-5">
-            <section aria-labelledby="extension-detection-title" className="border-y py-3">
+          <div className="space-y-4">
+            <section aria-labelledby="extension-detection-title" className="rounded-lg border bg-muted/20 px-3 py-3">
               <div className="flex items-center gap-3">
                 <span
                   className={
@@ -824,7 +801,7 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                   </h2>
                   <p className="mt-1 break-words text-xs text-muted-foreground">
                     {extensionNeedsAuthorization
-                      ? '设备已连接，但缺少当前选择的店铺或功能权限，请更新授权。'
+                      ? '设备已连接，但缺少当前选择的店铺或功能权限，请点下方「更新授权」。'
                       : extensionConnectionDetail || '正在检测当前浏览器扩展...'}
                   </p>
                 </div>
@@ -848,36 +825,51 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
             </section>
 
             <section aria-labelledby="pairing-scope-title" className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 id="pairing-scope-title" className="text-sm font-semibold">
-                    选择 Ozon 店铺
+                    选择 Ozon 店铺（已选 {selectedShopIds.length}/{shops.length}）
                   </h2>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    设备只能读取所选店铺已发布的物流规则。
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    默认全选当前活跃店铺；登录 ERP 时也会自动静默连接，无需手动复制配对码。
                   </p>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={refreshPairingContext}
-                  disabled={loadingContext || pairingSelectionLocked}
-                >
-                  {loadingContext ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  )}
-                  <span className="ml-1.5">刷新</span>
-                </Button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {shops.length > 1 ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      type="button"
+                      disabled={loadingContext || pairingSelectionLocked}
+                      onClick={() => setSelectedShopIds(
+                        selectedShopIds.length === shops.length ? [] : shops.map((s) => s.id),
+                      )}
+                    >
+                      {selectedShopIds.length === shops.length ? '清空' : '全选'}
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={refreshPairingContext}
+                    disabled={loadingContext || pairingSelectionLocked}
+                  >
+                    {loadingContext ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    <span className="ml-1.5">刷新</span>
+                  </Button>
+                </div>
               </div>
 
-              <div className="divide-y border-y">
+              <div className="max-h-52 divide-y overflow-y-auto rounded-lg border">
                 {shops.length ? (
                   shops.map((shop) => (
                     <label
                       key={shop.id}
-                      className="flex cursor-pointer items-center gap-3 px-2 py-2.5 text-sm hover:bg-muted/40"
+                      className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-muted/40"
                     >
                       <input
                         type="checkbox"
@@ -899,38 +891,12 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                 )}
               </div>
 
-              <div className="space-y-2">
-                <h3 className="text-sm font-semibold">设备权限</h3>
-                <div className="grid grid-cols-2 border-y sm:grid-cols-3">
-                  {DEVICE_SCOPE_OPTIONS.map((scope) => (
-                    <label
-                      key={scope.value}
-                      className="flex min-h-10 cursor-pointer items-center gap-2 border-b px-2 py-2 text-sm last:border-b-0 sm:border-r"
-                    >
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 shrink-0"
-                        checked={selectedScopes.includes(scope.value)}
-                        onChange={() => toggleScope(scope.value)}
-                        disabled={pairingSelectionLocked}
-                      />
-                      <span className="min-w-0 flex-1">{scope.label}</span>
-                      {'highRisk' in scope && scope.highRisk ? (
-                        <Badge variant="destructive" className="px-1 py-0 text-[10px]">
-                          高风险
-                        </Badge>
-                      ) : null}
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <Input
                   value={deviceLabel}
                   onChange={(event) => setDeviceLabel(event.target.value)}
                   maxLength={120}
-                  placeholder="设备名称，例如：开发机 Chrome"
+                  placeholder="设备备注名（可选，例如：运营主力机 Chrome）"
                   aria-label="设备名称"
                   disabled={pairingSelectionLocked}
                 />
@@ -953,23 +919,71 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                     ? extensionNeedsAuthorization ? '更新授权' : '已连接'
                     : '一键连接'}
                 </Button>
-                <Button
-                  variant="outline"
-                  onClick={createPairingCode}
-                  disabled={
-                    pairingSelectionLocked || loadingContext || !currentOwnerUserId ||
-                    !selectedShopIds.length || !selectedScopes.length
-                  }
-                  className="shrink-0"
-                >
-                  {pairingBusy ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
-                  )}
-                  手动配对
-                </Button>
               </div>
+
+              <details
+                className="rounded-lg border bg-muted/15 px-3 py-2.5"
+                open={Boolean(pairing) || selectedScopes.includes('listing:publish')}
+              >
+                <summary className="cursor-pointer select-none text-xs font-medium text-muted-foreground">
+                  高级选项（权限细项、手动配对与兼容 Token）
+                </summary>
+                <div className="mt-3 space-y-3">
+                  <div className="space-y-1.5">
+                    <h3 className="text-xs font-semibold text-muted-foreground">设备权限（默认已选精铺与采集所需常规权限）</h3>
+                    <div className="grid grid-cols-2 border-y sm:grid-cols-3">
+                      {DEVICE_SCOPE_OPTIONS.map((scope) => (
+                        <label
+                          key={scope.value}
+                          className="flex min-h-9 cursor-pointer items-center gap-2 border-b px-2 py-1.5 text-xs last:border-b-0 sm:border-r"
+                        >
+                          <input
+                            type="checkbox"
+                            className="h-3.5 w-3.5 shrink-0"
+                            checked={selectedScopes.includes(scope.value)}
+                            onChange={() => toggleScope(scope.value)}
+                            disabled={pairingSelectionLocked}
+                          />
+                          <span className="min-w-0 flex-1">{scope.label}</span>
+                          {'highRisk' in scope && scope.highRisk ? (
+                            <Badge variant="destructive" className="px-1 py-0 text-[10px]">
+                              高风险
+                            </Badge>
+                          ) : null}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={createPairingCode}
+                      disabled={
+                        pairingSelectionLocked || loadingContext || !currentOwnerUserId ||
+                        !selectedShopIds.length || !selectedScopes.length
+                      }
+                      className="shrink-0"
+                    >
+                      {pairingBusy ? (
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+                      )}
+                      手动配对
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      type="button"
+                      onClick={() => setView('legacy')}
+                      className="text-xs text-muted-foreground"
+                    >
+                      兼容 Token
+                    </Button>
+                  </div>
+                </div>
+              </details>
             </section>
 
             {pairing ? (

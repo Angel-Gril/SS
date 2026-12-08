@@ -1425,8 +1425,80 @@ h1 {
 
 .jingpu-config-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+.settings-top-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.top-erp-pill {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--ss-radius-pill, 999px);
+  background: var(--paper-solid);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.top-erp-pill.is-ok {
+  border-color: rgba(17, 138, 87, 0.28);
+  background: rgba(17, 138, 87, 0.08);
+  color: #118a57;
+}
+
+.top-erp-pill.is-warn {
+  border-color: rgba(183, 121, 31, 0.32);
+  background: #fff8eb;
+  color: var(--amber);
+}
+
+.erp-banner-card {
+  margin-bottom: 16px;
+  border-left: 3px solid var(--brand);
+}
+
+.pricing-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.paired-summary:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgba(17, 138, 87, 0.24);
+  border-radius: 8px;
+  background: rgba(17, 138, 87, 0.05);
+}
+
+.advanced-section > summary.advanced-summary {
+  cursor: pointer;
+  user-select: none;
+  font-size: 13px;
+  font-weight: 750;
+  color: var(--muted);
+}
+
+.jingpu-config-form input[type="number"] {
+  width: 100%;
+  border: 1px solid var(--ss-line-strong, #cfc8ee);
+  border-radius: var(--ss-radius-sm, 9px);
+  background: #ffffff;
+  color: var(--ink);
+  padding: 9px 11px;
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
 }
 
 .jingpu-config-form {

@@ -59,8 +59,16 @@ function resolveDefaultErpBaseUrl() {
 
 function resolveDefaultErpApiBaseUrl(erpBaseUrl) {
   if (target === 'local') return erpBaseUrl;
-  return normalizeErpBaseUrl(process.env.NEXT_PUBLIC_API_BASE_URL)
-    || erpBaseUrl;
+  const explicit = normalizeErpBaseUrl(process.env.NEXT_PUBLIC_API_BASE_URL);
+  if (explicit) return explicit;
+  try {
+    const parsed = new URL(erpBaseUrl);
+    if (parsed.hostname === 'app.ss-erp.com') return 'https://ss-erp.com';
+    if (parsed.hostname === 'app.ss-erp.cn') return 'https://ss-erp.cn';
+  } catch {
+    // Fall through to erpBaseUrl.
+  }
+  return erpBaseUrl;
 }
 
 function resolveDefaultErpAdminBaseUrl(erpBaseUrl) {

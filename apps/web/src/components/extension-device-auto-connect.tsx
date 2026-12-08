@@ -2,8 +2,8 @@ import { useEffect } from 'react';
 import { api, getApiBase } from '@/lib/api';
 import { sendToExtension } from '@/lib/extension-device-bridge';
 import {
+  activeOzonShopIds,
   equalStringSets,
-  singleActiveOzonShopIds,
 } from '@/lib/extension-device-pairing';
 
 interface ShopOption {
@@ -88,7 +88,7 @@ export async function runAutoConnect(cancelled: () => boolean): Promise<void> {
 
   const shopResponse = await api.get<ShopOption[]>('/api/shops');
   if (cancelled() || shopResponse.code !== 1 || !Array.isArray(shopResponse.data)) return;
-  const shopIds = singleActiveOzonShopIds(shopResponse.data);
+  const shopIds = activeOzonShopIds(shopResponse.data);
   if (!ownerUserId || !shopIds.length) return;
   if (recentlyAttempted()) return;
   rememberAttempt();

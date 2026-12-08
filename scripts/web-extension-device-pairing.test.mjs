@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import {
+  activeOzonShopIds,
   equalStringSets,
   extensionPairingSelectionLocked,
   singleActiveOzonShopIds,
@@ -47,7 +48,7 @@ function loadAutoConnectRuntime(overrides = {}) {
         return { sendToExtension: overrides.sendToExtension };
       }
       if (id === '@/lib/extension-device-pairing') {
-        return { equalStringSets, singleActiveOzonShopIds };
+        return { activeOzonShopIds, equalStringSets, singleActiveOzonShopIds };
       }
       throw new Error(`Unexpected auto-connect dependency: ${id}`);
     },
@@ -199,11 +200,10 @@ test('pairing choices stay immutable while a claim or manual-code request is in 
   assert.match(source, /disabled=\{pairingSelectionLocked\}/);
 });
 
-test('pairing defaults stay least-privileged across multiple shops and accounts', () => {
-  assert.match(source, /ozonShops\.length === 1 \? \[ozonShops\[0\]!\.id\] : \[\]/);
+test('pairing defaults stay owner-isolated and preselect active Ozon shops for 1B store-group ergonomics', () => {
+  assert.match(source, /ozonShops\.map\(\(shop\) => shop\.id\)/);
   assert.match(source, /!currentOwnerUserId/);
   assert.match(source, /detected\.ownerUserId && detected\.ownerUserId !== ownerUserId/);
-  assert.doesNotMatch(source, /return ozonShops\.map\(\(shop\) => shop\.id\)/);
 });
 
 test('an existing device can explicitly replace a stale shop or scope grant', () => {
@@ -315,16 +315,16 @@ assert.match(
   assert.match(autoConnectSource, /ss-erp:extension-device-claim/);
   assert.match(autoConnectSource, /onlyIfAuthorizationRequired:\s*true/);
   assert.match(autoConnectSource, /AUTO_CONNECT_SCOPES\s*=\s*\['capture:write'\]/);
-  assert.match(autoConnectSource, /singleActiveOzonShopIds\(shopResponse\.data\)/);
+  assert.match(autoConnectSource, /activeOzonShopIds\(shopResponse\.data\)/);
   assert.doesNotMatch(autoConnectSource, /NEXT_PUBLIC_LOGISTICS_DISTRIBUTION_ENABLED/);
   assert.match(autoConnectSource, /navigator\.locks/);
   assert.match(autoConnectSource, /window\.addEventListener\('focus', connect\)/);
   assert.match(autoConnectSource, /window\.addEventListener\('online', connect\)/);
   assert.match(autoConnectSource, /document\.addEventListener\('visibilitychange', onVisible\)/);
   assert.ok(
-    autoConnectSource.indexOf('const shopIds = singleActiveOzonShopIds')
+    autoConnectSource.indexOf('const shopIds = activeOzonShopIds')
       < autoConnectSource.indexOf('if (recentlyAttempted()) return'),
-    'a missing or ambiguous shop must not consume the retry cooldown',
+    'a missing shop must not consume the retry cooldown',
   );
   assert.match(erpBridgeSource, /ss-erp:extension-bridge-ready/);
   assert.match(autoConnectSource, /bridgeEvent\?\.type === 'ss-erp:extension-bridge-ready'[\s\S]*connect\(\)/);

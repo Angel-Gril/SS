@@ -14,17 +14,33 @@
         <span class="settings-top-mark" aria-hidden="true">SS</span>
         <div>
           <h1>SS ERP - 松鼠跨境卖家助手</h1>
-          <p>精铺上架直连密钥 · Ozon 核价与物流 · ERP 连接与数据同步（支持 Lotmi / Ozon Seller）</p>
+          <p>精铺上架 · Ozon 核价物流 · ERP 连接与同步（支持 Lotmi / Ozon Seller）</p>
         </div>
       </div>
-      <div class="settings-tabs" role="tablist" aria-label="设置模块切换">
-        <button type="button" class="settings-tab-btn is-active" role="tab" aria-selected="true" data-settings-tab="jingpu">精铺上架（直连密钥）</button>
-        <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="logistics">Ozon 核价与物流</button>
-        <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="erp">ERP 连接与数据</button>
+      <div class="settings-top-right">
+        <button id="settingsTopErpBadge" type="button" class="top-erp-pill is-warn" title="点击查看或一键连接 ERP">ERP 检测中…</button>
+        <div class="settings-tabs" role="tablist" aria-label="设置模块切换">
+          <button type="button" class="settings-tab-btn is-active" role="tab" aria-selected="true" data-settings-tab="jingpu">精铺上架</button>
+          <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="logistics">Ozon 核价与物流</button>
+          <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="erp">ERP 连接与数据</button>
+        </div>
       </div>
     </nav>
 
     <section class="settings-panel" data-settings-panel="jingpu" role="tabpanel" aria-label="精铺上架直连密钥">
+      <article id="settingsJingpuErpCard" class="surface-panel erp-banner-card">
+        <div class="panel-head">
+          <div>
+            <h2>ERP 连接（图床转存与上架同步）</h2>
+            <p id="settingsJingpuErpStatus" class="subtitle">正在检测本机扩展与 ERP 的设备连接状态…</p>
+          </div>
+          <div class="actions">
+            <button id="settingsJingpuErpRefreshBtn" class="btn btn-muted" type="button">刷新状态</button>
+            <button id="settingsJingpuErpConnectBtn" class="btn btn-primary" type="button">打开 ERP 一键连接</button>
+          </div>
+        </div>
+      </article>
+
       <div class="jingpu-config-grid">
         <article class="surface-panel">
           <div class="panel-head">
@@ -50,18 +66,19 @@
           <div class="panel-head">
             <div>
               <h2>阿里云 API Key（文案与图片翻译）</h2>
-              <p class="subtitle">请填阿里云百炼按量计费 Key（sk- 开头）；视觉分析默认关闭以提速降费。</p>
+              <p class="subtitle">文案与视觉共用此 Key；套餐 Key（sk-sp-）会自动用生图服务原地汉译俄兜底，也可在「高级」单独填按量翻译 Key。</p>
             </div>
           </div>
           <form id="settingsJingpuAliyunForm" class="jingpu-config-form" style="margin-top:14px;" autocomplete="off">
             <label><span>API Key</span><input name="apiKey" type="password" maxlength="200" placeholder="sk- 开头；不换就留空" /></label>
             <label class="jingpu-check-inline"><input name="visionEnabled" type="checkbox" /> <span>启用第 4 步视觉分析（可选增强，默认关闭）</span></label>
             <details class="advanced">
-              <summary>高级（地址与模型名，留空用默认值）</summary>
+              <summary>高级（地址、模型名与独立图片翻译 Key，留空用默认值）</summary>
               <div class="jingpu-config-form" style="margin-top:10px;">
                 <label><span>地址</span><input name="baseUrl" type="url" maxlength="200" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1" /></label>
                 <label><span>视觉模型</span><input name="visionModel" type="text" maxlength="100" placeholder="qwen3.6-flash" /></label>
                 <label><span>文案模型</span><input name="textModel" type="text" maxlength="100" placeholder="qwen3-max" /></label>
+                <label><span>图片翻译专用按量 Key（可选，走 qwen-mt-image）</span><input name="translateApiKey" type="password" maxlength="200" placeholder="留空沿用主 Key；套餐 Key 自动用生图服务兜底" /></label>
               </div>
             </details>
             <div class="actions">
@@ -86,6 +103,25 @@
               <button type="submit" class="btn btn-primary">保存生图服务</button>
             </div>
             <div id="settingsJingpuImageStatus" class="status compact">读取中...</div>
+          </form>
+        </article>
+
+        <article class="surface-panel">
+          <div class="panel-head">
+            <div>
+              <h2>默认定价倍率（按 1688 采集进价计算）</h2>
+              <p class="subtitle">默认售价 = 1688 进价 × 售价倍率%；默认划线原价 = 售价 × 原价倍率%（与 1688 工作台同步）。</p>
+            </div>
+          </div>
+          <form id="settingsJingpuPricingForm" class="jingpu-config-form" style="margin-top:14px;" autocomplete="off">
+            <div class="pricing-pair-grid">
+              <label><span>售价倍率（%，默认 300 = 3 倍）</span><input name="sellPercent" type="number" min="50" max="2000" step="1" value="300" required /></label>
+              <label><span>划线原价倍率（%，默认 150）</span><input name="oldPricePercent" type="number" min="100" max="300" step="1" value="150" required /></label>
+            </div>
+            <div class="actions">
+              <button type="submit" class="btn btn-primary">保存定价倍率</button>
+            </div>
+            <div id="settingsJingpuPricingStatus" class="status compact">读取中...</div>
           </form>
         </article>
       </div>
@@ -188,71 +224,11 @@
 
     <input id="fileInput" type="file" accept=".json,application/json" hidden />
 
-    <section class="status-grid" aria-label="配置状态">
-      <article class="status-card">
-        <div class="card-head">
-          <h2>平台物流目录</h2>
-          <span id="sellerBadge" class="badge badge-muted">待读取</span>
-        </div>
-        <p>来源：seller 页面采集</p>
-        <dl>
-          <div><dt>服务数</dt><dd id="sellerCount">0</dd></div>
-          <div><dt>同步时间</dt><dd id="configUpdatedAt">无</dd></div>
-        </dl>
-      </article>
-
-      <article class="status-card">
-        <div class="card-head">
-          <h2>官方样本</h2>
-          <span id="officialBadge" class="badge badge-muted">待读取</span>
-        </div>
-        <p>来源：official 运费页采集</p>
-        <dl>
-          <div><dt>样本报价数</dt><dd id="officialSampleCount">0</dd></div>
-          <div><dt>采集记录</dt><dd id="officialCount">0</dd></div>
-        </dl>
-      </article>
-
-      <article class="status-card">
-        <div class="card-head">
-          <h2>我的物流</h2>
-          <span id="selectedBadge" class="badge badge-muted">未选择</span>
-        </div>
-        <p>只从这一组物流方式里命中最终报价。</p>
-        <dl>
-          <div><dt>已选数量</dt><dd id="selectedCount">0</dd></div>
-          <div><dt>目录总数</dt><dd id="allCount">0</dd></div>
-        </dl>
-      </article>
-
-      <article class="status-card strategy-card">
-        <div class="card-head">
-          <h2>自动命中策略</h2>
-          <span class="badge badge-local">本地记忆</span>
-        </div>
-        <div class="choice-stack" aria-label="自动命中策略">
-          <label class="choice-row">
-            <input id="resolutionLowestInput" name="resolutionMode" type="radio" value="lowest_cost" />
-            <span>最低运费优先</span>
-          </label>
-          <label class="choice-row">
-            <input id="resolutionPriorityInput" name="resolutionMode" type="radio" value="priority" />
-            <span>用户优先级优先</span>
-          </label>
-        </div>
-        <p>多个物流方式同时满足条件时，系统会按这里的策略自动选择最终命中的一个。</p>
-      </article>
-    </section>
-
-    <div class="notice-stack" aria-live="polite">
-      <div id="configStatus" class="status">等待状态...</div>
-    </div>
-
-    <section class="surface-panel health-panel" aria-labelledby="healthTitle">
+    <section class="surface-panel health-panel" aria-labelledby="healthTitle" style="margin-top:16px;">
       <div class="panel-head">
         <div>
-          <h2 id="healthTitle">系统健康摘要</h2>
-          <p class="subtitle">集中查看物流集合、官方佣金和实时汇率是否已经可用于商品页核价。</p>
+          <h2 id="healthTitle">当前核价就绪状态</h2>
+          <p class="subtitle">物流集合、官方佣金与实时汇率状态一览。</p>
         </div>
         <span class="version-pill">v<span id="extensionVersion">读取中</span></span>
       </div>
@@ -262,25 +238,82 @@
         <div class="health-item"><span>官方佣金</span><strong id="healthCommission">等待状态</strong></div>
         <div class="health-item"><span>实时汇率</span><strong id="healthFx">等待状态</strong></div>
       </div>
-    </section>
-
-    <section class="surface-panel guide-panel">
-      <button id="guideToggleBtn" class="panel-toggle" type="button" aria-expanded="false">
-        <span>
-          <strong>插件读取 / HAR 兜底教程</strong>
-          <small>优先用插件从已登录网页读取数据；导出 HAR 仍保留为兜底。</small>
-        </span>
-        <span class="toggle-icon" aria-hidden="true">⌄</span>
-      </button>
-      <div id="guideBody" class="guide-body" hidden>
-        <ol>
-          <li>打开 Seller 物流页并登录，刷新一次页面，让物流模板请求重新出现。</li>
-          <li>回到本页点击“一键同步 seller+official”，系统会生成目录、规则和官方运费样本。</li>
-          <li>点击“重新选择物流”，确认实际使用的物流集合并保存。</li>
-          <li>如果插件没有捕获到数据，再在浏览器 Network 面板导出 HAR，使用导入同步文件作为兜底。</li>
-        </ol>
+      <div class="choice-stack" aria-label="自动命中策略" style="margin-top:14px;display:flex;flex-wrap:wrap;gap:12px;">
+        <label class="choice-row">
+          <input id="resolutionLowestInput" name="resolutionMode" type="radio" value="lowest_cost" />
+          <span>最低运费优先</span>
+        </label>
+        <label class="choice-row">
+          <input id="resolutionPriorityInput" name="resolutionMode" type="radio" value="priority" />
+          <span>用户优先级优先</span>
+        </label>
       </div>
     </section>
+
+    <details class="surface-panel advanced-section" style="margin-top:16px;">
+      <summary class="advanced-summary">查看物流明细统计、原始状态与 HAR 兜底教程</summary>
+      <div style="margin-top:14px;">
+        <section class="status-grid" aria-label="配置状态" style="margin-top:0;">
+          <article class="status-card">
+            <div class="card-head">
+              <h2>平台物流目录</h2>
+              <span id="sellerBadge" class="badge badge-muted">待读取</span>
+            </div>
+            <p>来源：seller 页面采集</p>
+            <dl>
+              <div><dt>服务数</dt><dd id="sellerCount">0</dd></div>
+              <div><dt>同步时间</dt><dd id="configUpdatedAt">无</dd></div>
+            </dl>
+          </article>
+
+          <article class="status-card">
+            <div class="card-head">
+              <h2>官方样本</h2>
+              <span id="officialBadge" class="badge badge-muted">待读取</span>
+            </div>
+            <p>来源：official 运费页采集</p>
+            <dl>
+              <div><dt>样本报价数</dt><dd id="officialSampleCount">0</dd></div>
+              <div><dt>采集记录</dt><dd id="officialCount">0</dd></div>
+            </dl>
+          </article>
+
+          <article class="status-card">
+            <div class="card-head">
+              <h2>我的物流</h2>
+              <span id="selectedBadge" class="badge badge-muted">未选择</span>
+            </div>
+            <p>只从这一组物流方式里命中最终报价。</p>
+            <dl>
+              <div><dt>已选数量</dt><dd id="selectedCount">0</dd></div>
+              <div><dt>目录总数</dt><dd id="allCount">0</dd></div>
+            </dl>
+          </article>
+        </section>
+
+        <div class="notice-stack" aria-live="polite">
+          <div id="configStatus" class="status">等待状态...</div>
+        </div>
+
+        <section class="surface-panel guide-panel">
+          <button id="guideToggleBtn" class="panel-toggle" type="button" aria-expanded="false">
+            <span>
+              <strong>插件读取 / HAR 兜底教程</strong>
+              <small>优先用插件从已登录网页读取数据；导出 HAR 仍保留为兜底。</small>
+            </span>
+            <span class="toggle-icon" aria-hidden="true">⌄</span>
+          </button>
+          <div id="guideBody" class="guide-body" hidden>
+            <ol>
+              <li>打开 Seller 物流页并登录，刷新一次页面，让物流模板请求重新出现。</li>
+              <li>回到本页点击“一键同步 seller+official”，系统会生成目录、规则和官方运费样本。</li>
+              <li>点击“重新选择物流”，确认实际使用的物流集合并保存。</li>
+              <li>如果插件没有捕获到数据，再在浏览器 Network 面板导出 HAR，使用导入同步文件作为兜底。</li>
+            </ol>
+          </div>
+        </section>
+      </div>
+    </details>
 
       <article class="surface-panel fee-panel" style="margin-top:22px;">
         <div class="panel-head">
@@ -317,96 +350,86 @@
       <article class="surface-panel erp-panel">
         <div class="panel-head">
           <div>
-            <h2>ERP 连接配置</h2>
-            <p class="subtitle">优先使用安全的设备配对；旧版兼容 Token 仅用于尚未迁移的写回功能。</p>
+            <h2>ERP 设备连接</h2>
+            <p class="subtitle">登录 ERP 网页后会自动静默完成设备授权，无需复制配对码；多店（店群）API 上架直接通过直连密钥与设备会话协同。</p>
           </div>
-          <button id="testErpBtn" class="btn btn-muted" type="button">测试连接</button>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:14px;margin-top:18px;">
-          <label style="display:flex;flex-direction:column;gap:6px;color:#64748b;font-size:12px;font-weight:800;">
-            <span>ERP 后端地址</span>
-            <input id="erpUrlInput" type="url" placeholder="https://your-erp.example" style="width:100%;border:1px solid rgba(100,116,139,0.28);border-radius:12px;background:rgba(255,255,255,0.92);color:#0f172a;padding:11px 12px;font-weight:650;outline:none;" />
-            <small style="font-weight:400;color:#94a3b8;">填写已部署的 ERP 服务地址。</small>
-          </label>
-          <label style="display:flex;flex-direction:column;gap:6px;color:#64748b;font-size:12px;font-weight:800;">
-            <span>旧版兼容 Token（按功能需要）</span>
-            <input id="erpTokenInput" type="text" placeholder="设备配对后无需填写" style="width:100%;border:1px solid rgba(100,116,139,0.28);border-radius:12px;background:rgba(255,255,255,0.92);color:#0f172a;padding:11px 12px;font-weight:650;outline:none;" />
-            <small style="font-weight:400;color:#94a3b8;">设备配对负责安全读取授权店铺；旧版经营分析、旧版采集和部分写回功能仍需此 Token。</small>
-          </label>
+          <div class="actions">
+            <button id="settingsErpOneClickBtn" class="btn btn-primary" type="button">打开 ERP 一键连接</button>
+            <button id="testErpBtn" class="btn btn-muted" type="button">测试连接</button>
+          </div>
         </div>
         <div id="erpStatus" class="status compact" style="margin-top:12px;"></div>
-        <div id="logisticsDistributionFeatureSection">
-        <div style="margin-top:18px;padding-top:18px;border-top:1px solid rgba(100,116,139,0.2);display:flex;flex-direction:column;gap:12px;">
-          <h3 style="margin:0;color:#0f172a;font-size:14px;">扩展设备配对</h3>
-          <!-- 2026-11：配对是一次性动作，不该长期占据设置面板。
-               已配对时只显示一行摘要；重新配对/解除配对收进默认收起的折叠区，
-               输入框也不再重复渲染两份。 -->
-          <div id="devicePairedSummary" hidden style="display:flex;flex-direction:column;gap:6px;">
+        <div id="logisticsDistributionFeatureSection" style="margin-top:14px;">
+          <div id="devicePairedSummary" class="paired-summary" hidden>
             <div style="display:flex;align-items:center;gap:8px;color:#118a57;font-size:13px;font-weight:700;">
               <span aria-hidden="true">&#10003;</span><span>本机已配对</span>
             </div>
             <div id="devicePairedInfo" style="color:#64748b;font-size:12px;"></div>
           </div>
-          <details id="devicePairingDetails">
-            <summary style="cursor:pointer;color:#64748b;font-size:12px;user-select:none;">重新配对 / 解除配对</summary>
+          <div id="logisticsDistributionStatus" class="status compact" style="margin-top:10px;"></div>
+          <details id="devicePairingDetails" class="advanced" style="margin-top:14px;">
+            <summary>高级连接配置（自定义后端地址 / 手动配对码 / 旧版兼容 Token / 解除配对）</summary>
             <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px;">
-              <div id="devicePairingGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+              <label style="display:flex;flex-direction:column;gap:6px;color:#64748b;font-size:12px;font-weight:800;">
+                <span>ERP 后端地址</span>
+                <input id="erpUrlInput" type="url" placeholder="https://your-erp.example" style="width:100%;border:1px solid rgba(100,116,139,0.28);border-radius:10px;background:rgba(255,255,255,0.92);color:#0f172a;padding:9px 11px;font-weight:650;outline:none;" />
+              </label>
+              <label style="display:flex;flex-direction:column;gap:6px;color:#64748b;font-size:12px;font-weight:800;">
+                <span>旧版兼容 Token（仅旧写回接口按需使用）</span>
+                <input id="erpTokenInput" type="text" placeholder="设备配对后无需填写" style="width:100%;border:1px solid rgba(100,116,139,0.28);border-radius:10px;background:rgba(255,255,255,0.92);color:#0f172a;padding:9px 11px;font-weight:650;outline:none;" />
+              </label>
+              <div id="devicePairingGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
                 <label style="display:flex;flex-direction:column;gap:6px;color:#64748b;font-size:12px;font-weight:800;">
                   <span>部署标识</span>
-                  <input id="logisticsDeploymentInput" type="text" autocomplete="off" placeholder="例如 cn-production" style="width:100%;border:1px solid rgba(100,116,139,0.28);border-radius:8px;background:#fff;color:#0f172a;padding:10px 11px;font-weight:650;outline:none;" />
+                  <input id="logisticsDeploymentInput" type="text" autocomplete="off" placeholder="例如 cn-production" style="width:100%;border:1px solid rgba(100,116,139,0.28);border-radius:8px;background:#fff;color:#0f172a;padding:9px 10px;font-weight:650;outline:none;" />
                 </label>
                 <label style="display:flex;flex-direction:column;gap:6px;color:#64748b;font-size:12px;font-weight:800;">
                   <span>一次性配对码</span>
-                  <input id="logisticsPairingCodeInput" type="password" autocomplete="one-time-code" placeholder="输入 ERP 生成的配对码" style="width:100%;border:1px solid rgba(100,116,139,0.28);border-radius:8px;background:#fff;color:#0f172a;padding:10px 11px;font-weight:650;outline:none;" />
+                  <input id="logisticsPairingCodeInput" type="password" autocomplete="one-time-code" placeholder="输入 ERP 生成的配对码" style="width:100%;border:1px solid rgba(100,116,139,0.28);border-radius:8px;background:#fff;color:#0f172a;padding:9px 10px;font-weight:650;outline:none;" />
                 </label>
                 <label style="display:flex;flex-direction:column;gap:6px;color:#64748b;font-size:12px;font-weight:800;">
                   <span>设备名称</span>
-                  <input id="logisticsDeviceLabelInput" type="text" autocomplete="off" placeholder="例如 Chrome - 厦门" style="width:100%;border:1px solid rgba(100,116,139,0.28);border-radius:8px;background:#fff;color:#0f172a;padding:10px 11px;font-weight:650;outline:none;" />
+                  <input id="logisticsDeviceLabelInput" type="text" autocomplete="off" placeholder="例如 Chrome - 厦门" style="width:100%;border:1px solid rgba(100,116,139,0.28);border-radius:8px;background:#fff;color:#0f172a;padding:9px 10px;font-weight:650;outline:none;" />
                 </label>
               </div>
               <div class="actions">
-                <button id="pairLogisticsDeviceBtn" class="btn btn-primary" type="button">配对设备</button>
+                <button id="pairLogisticsDeviceBtn" class="btn btn-primary" type="button">手动配对设备</button>
                 <button id="revokeLogisticsDeviceBtn" class="btn btn-muted" type="button">解除本机配对</button>
               </div>
             </div>
           </details>
-        </div>
-        <div id="logisticsDistributionStatus" class="status compact"></div>
-        <div id="logisticsFeatureControls">
-          <label style="display:flex;flex-direction:column;gap:6px;color:#64748b;font-size:12px;font-weight:800;">
-            <span>物流作用域</span>
-            <select id="logisticsAssignmentSelect" style="height:38px;border:1px solid rgba(100,116,139,0.28);border-radius:8px;background:#fff;color:#0f172a;padding:0 10px;font-size:13px;font-weight:600;">
-              <option value="">自动选择唯一仓库</option>
-            </select>
-          </label>
-          <div class="actions">
-            <button id="syncPublishedLogisticsBtn" class="btn btn-secondary" type="button">同步已发布规则</button>
+          <div id="logisticsFeatureControls" style="margin-top:14px;">
+            <details class="advanced">
+              <summary>企业物流规则分发与绑定探测（按需使用）</summary>
+              <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px;">
+                <label style="display:flex;flex-direction:column;gap:6px;color:#64748b;font-size:12px;font-weight:800;">
+                  <span>物流作用域</span>
+                  <select id="logisticsAssignmentSelect" style="height:38px;border:1px solid rgba(100,116,139,0.28);border-radius:8px;background:#fff;color:#0f172a;padding:0 10px;font-size:13px;font-weight:600;">
+                    <option value="">自动选择唯一仓库</option>
+                  </select>
+                </label>
+                <div class="actions">
+                  <button id="syncPublishedLogisticsBtn" class="btn btn-secondary" type="button">同步已发布规则</button>
+                  <button id="runLogisticsBindingProbeBtn" class="btn btn-secondary" type="button">验证当前 Seller</button>
+                </div>
+                <div id="logisticsBindingProbeStatus" class="status compact"></div>
+                <div class="actions">
+                  <button id="refreshLogisticsCaptureBtn" class="btn btn-primary" type="button">刷新并采集</button>
+                  <button id="retryLogisticsCaptureBtn" class="btn btn-muted" type="button">重试</button>
+                  <button id="cancelLogisticsCaptureBtn" class="btn btn-muted" type="button" disabled>取消任务</button>
+                </div>
+                <div id="logisticsCaptureStatus" class="status compact"></div>
+              </div>
+            </details>
           </div>
-        <div style="margin-top:16px;padding-top:16px;border-top:1px solid rgba(100,116,139,0.2);">
-          <h3 style="margin:0 0 10px;color:#0f172a;font-size:14px;">店铺与仓库验证</h3>
-          <div id="logisticsBindingProbeStatus" class="status compact"></div>
-          <div class="actions" style="margin-top:10px;">
-            <button id="runLogisticsBindingProbeBtn" class="btn btn-secondary" type="button">验证当前 Seller</button>
-          </div>
-        </div>
-        <div style="margin-top:16px;padding-top:16px;border-top:1px solid rgba(100,116,139,0.2);">
-          <h3 style="margin:0 0 10px;color:#0f172a;font-size:14px;">物流数据采集任务</h3>
-          <div id="logisticsCaptureStatus" class="status compact"></div>
-          <div class="actions" style="margin-top:10px;">
-            <button id="refreshLogisticsCaptureBtn" class="btn btn-primary" type="button">刷新并采集</button>
-            <button id="retryLogisticsCaptureBtn" class="btn btn-muted" type="button">重试</button>
-            <button id="cancelLogisticsCaptureBtn" class="btn btn-muted" type="button" disabled>取消任务</button>
-          </div>
-        </div>
-        </div>
         </div>
       </article>
 
       <article class="surface-panel" style="border-left:3px solid var(--brand);">
         <div class="panel-head">
           <div>
-            <h2>店铺分析同步</h2>
-            <p class="subtitle">从 seller.lotmi.cn / seller.ozon.ru 获取商品销售分析数据（30天销量、销售额、加购率等），推送到 ERP。</p>
+            <h2>卖家后台同步（Lotmi / Ozon）</h2>
+            <p class="subtitle">店群多店 API 上架无需 Cookie；本地版免配 OSS 图床及经营分析可在此按需同步当前已登录店铺的 Cookie 与分析数据。</p>
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:12px;margin-top:14px;">
@@ -415,19 +438,23 @@
             <select id="analyticsShopSelect" style="height:36px;border:1px solid rgba(100,116,139,0.28);border-radius:8px;background:rgba(255,255,255,0.92);color:#0f172a;padding:0 10px;font-size:13px;font-weight:600;">
               <option value="">加载中...</option>
             </select>
-            <small style="font-weight:400;color:#94a3b8;">选择要同步分析数据的 OZON 店铺</small>
+            <small style="font-weight:400;color:#94a3b8;">按当前浏览器登录的卖家后台 company_id 严格隔离，避免店群串号。</small>
           </label>
           <div class="actions">
-            <button id="syncAnalyticsBtn" class="btn btn-primary" type="button">同步店铺分析到 ERP</button>
+            <button id="settingsSyncCookieBtn" class="btn btn-primary" type="button">同步当前店铺 Cookie</button>
+            <button id="syncAnalyticsBtn" class="btn btn-secondary" type="button">同步店铺分析到 ERP</button>
             <button id="syncGraphsBtn" class="btn btn-secondary" type="button">同步经营图表到 ERP</button>
-            <button id="testMarketApisBtn" class="btn btn-secondary" type="button" style="background:#fef3c7;color:#92400e;border-color:#fcd34d;">检查市场数据权限</button>
+            <button id="testMarketApisBtn" class="btn btn-muted" type="button">检查市场数据权限</button>
           </div>
         </div>
         <div id="analyticsStatus" class="status compact" style="margin-top:12px;"></div>
         <div id="marketApiResults" style="margin-top:12px;display:none;"></div>
       </article>
+    </section>
 
-      <article class="surface-panel diagnostic-panel">
+    <details class="surface-panel diagnostic-panel advanced-section" style="margin-top:16px;">
+      <summary class="advanced-summary">插件同步诊断与排查</summary>
+      <div style="margin-top:14px;">
         <div class="panel-head">
           <div>
             <h2>插件同步诊断</h2>
@@ -450,8 +477,8 @@
           </div>
         </details>
         <div id="diagnosticStatus" class="status compact"></div>
-      </article>
-    </section>
+      </div>
+    </details>
     </section>
   </main>
 

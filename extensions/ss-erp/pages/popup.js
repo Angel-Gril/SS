@@ -812,23 +812,45 @@
     }
   }
 
+  var popupErpConnectBtn = document.getElementById('popupErpConnectBtn');
+
+  function openPopupErpConnect() {
+    var defaults = globalThis.SS_ERP_DEPLOYMENT_DEFAULTS || {};
+    var origin = normalizeErpBaseUrl(defaults.erpBaseUrl || '') || 'https://app.ss-erp.com';
+    var url = origin + '/?extensionAuth=connect';
+    if (chrome.tabs && typeof chrome.tabs.create === 'function') {
+      chrome.tabs.create({ url: url });
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
+  if (popupErpConnectBtn) {
+    popupErpConnectBtn.addEventListener('click', openPopupErpConnect);
+  }
+
   function renderScopedDeviceStatus(deviceStatus) {
     if (!deviceStatus) return false;
     var statePolicy = globalThis.SS_ERP_EXTENSION_DEVICE_CONNECTION_STATE;
     if (!statePolicy || typeof statePolicy.isScopedStateAuthoritative !== 'function') {
       setStatus(erpStatusRow, false, '设备状态模块不可用');
+      if (popupErpConnectBtn) popupErpConnectBtn.hidden = false;
       return true;
     }
     if (!statePolicy.isScopedStateAuthoritative(deviceStatus.state)) return false;
     var deviceHost = erpEndpointHost(deviceStatus.endpoint);
     if (deviceStatus.state === 'paired') {
-      setStatus(erpStatusRow, true, deviceHost ? ('设备已连接 · ' + deviceHost) : '设备已连接');
+      setStatus(erpStatusRow, true, deviceHost ? ('已连接 · ' + deviceHost) : '已连接');
+      if (popupErpConnectBtn) popupErpConnectBtn.hidden = true;
     } else if (deviceStatus.state === 'invalid') {
-      setStatus(erpStatusRow, false, deviceHost ? ('设备授权失效 · ' + deviceHost) : '设备授权失效');
+      setStatus(erpStatusRow, false, '授权已失效');
+      if (popupErpConnectBtn) popupErpConnectBtn.hidden = false;
     } else if (deviceStatus.state === 'unreachable') {
-      setStatus(erpStatusRow, false, deviceHost ? ('设备验证失败 · ' + deviceHost) : '设备验证失败');
+      setStatus(erpStatusRow, false, '暂时无法验证');
+      if (popupErpConnectBtn) popupErpConnectBtn.hidden = true;
     } else {
-      setStatus(erpStatusRow, false, deviceHost ? ('设备待授权 · ' + deviceHost) : '设备等待 ERP 授权');
+      setStatus(erpStatusRow, false, '待连接 ERP');
+      if (popupErpConnectBtn) popupErpConnectBtn.hidden = false;
     }
     return true;
   }

@@ -27,10 +27,14 @@ export interface AutoConnectShopCandidate {
   status?: string;
 }
 
-export function singleActiveOzonShopIds(shops: readonly AutoConnectShopCandidate[]): string[] {
-  const shopIds = [...new Set(shops
+export function activeOzonShopIds(shops: readonly AutoConnectShopCandidate[]): string[] {
+  return [...new Set(shops
     .filter((shop) => shop.platform === 'OZON' && shop.status === 'ACTIVE')
     .map((shop) => String(shop.id || '').trim())
     .filter(Boolean))].sort();
+}
+
+export function singleActiveOzonShopIds(shops: readonly AutoConnectShopCandidate[]): string[] {
+  const shopIds = activeOzonShopIds(shops);
   return shopIds.length === 1 ? shopIds : [];
 }
