@@ -19,6 +19,7 @@ import {
   warehouseLogisticsScopeChanged,
 } from '../services/logistics-scope-invalidation.js';
 import { parseWatermarkConfig } from '../services/image-processing-input.js';
+import { mapWithConcurrency } from '../services/ozon-sync-performance.js';
 
 const updatePriceSchema = z.object({
   price: z.string().min(1),
@@ -681,16 +682,21 @@ export async function productRoutes(app: FastifyInstance) {
         apiKey: decrypt(shop.apiKeyEncrypted),
       });
 
-      const productIds = products.map((p) => Number(p.platformProductId));
+      const productByPlatformId = new Map<number, (typeof products)[number]>();
+      for (const p of products) {
+        const numId = Number(p.platformProductId);
+        if (Number.isFinite(numId)) productByPlatformId.set(numId, p);
+      }
+      const productIds = Array.from(productByPlatformId.keys());
       const batchSize = 1000;
 
       for (let i = 0; i < productIds.length; i += batchSize) {
         const batch = productIds.slice(i, i + batchSize);
         try {
           const priceItems = await client.getProductPrices(batch);
-          for (const item of priceItems) {
-            const product = products.find((p) => Number(p.platformProductId) === item.product_id);
-            if (!product) continue;
+          await mapWithConcurrency(priceItems, 8, async (item) => {
+            const product = productByPlatformId.get(item.product_id);
+            if (!product) return;
 
             const commissionRate = resolveOzonSalesCommissionPercent(item);
             const minPriceValue = Number(item.price?.min_price);
@@ -705,7 +711,7 @@ export async function productRoutes(app: FastifyInstance) {
               },
             });
             totalUpdated++;
-          }
+          });
         } catch (e: any) {
           console.error(`[SyncCommissions] Error for shop ${shop.id}:`, e.message);
         }

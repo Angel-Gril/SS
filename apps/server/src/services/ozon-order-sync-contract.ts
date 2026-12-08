@@ -30,7 +30,7 @@ export async function* iterateOzonPostingPages(
       if (pages >= 10_000) throw new Error('Ozon order pagination exceeded page limit');
       const result = await client.getPostingsList({
         sort_dir: 'DESC', filter: { since: new Date(from).toISOString(), to: new Date(Math.min(from + chunkMs, end)).toISOString() },
-        cursor, limit: 50, with: { analytics_data: false, financial_data: false },
+        cursor, limit: 100, with: { analytics_data: false, financial_data: false },
       });
       if (result.has_next && (!result.cursor || seen.has(result.cursor) || !result.postings.length)) {
         throw new Error('Ozon order pagination cursor did not advance');

@@ -3,6 +3,7 @@ import { decrypt } from '../lib/crypto.js';
 import { OzonClient } from './ozon-client.js';
 import { describeSubstatus, resolveOzonTrackingEventTime } from '../lib/ozon-substatus.js';
 import { iterateOzonPostingPages, calculateOzonOrderTotalRub } from './ozon-order-sync-contract.js';
+import { mapWithConcurrency } from './ozon-sync-performance.js';
 
 export interface DirectSyncResult {
   created: number;
@@ -15,34 +16,47 @@ export class DirectSyncError extends Error {
   }
 }
 
-function buildTimeChunks(sinceIso: string, toIso: string): { since: string; to: string }[] {
-  const MS_30_DAYS = 30 * 24 * 3600 * 1000;
-  const startTime = new Date(sinceIso).getTime();
-  const endTime = new Date(toIso).getTime();
-  const chunks: { since: string; to: string }[] = [];
-  let chunkStart = startTime;
-  while (chunkStart < endTime) {
-    const chunkEnd = Math.min(chunkStart + MS_30_DAYS, endTime);
-    chunks.push({
-      since: new Date(chunkStart).toISOString(),
-      to: new Date(chunkEnd).toISOString(),
-    });
-    chunkStart = chunkEnd;
+function pickFirstImageUrl(raw: unknown): string | null {
+  if (Array.isArray(raw)) {
+    const first = raw.find((x) => typeof x === 'string' && x.trim());
+    return typeof first === 'string' ? first : null;
   }
-  return chunks;
+  if (raw && typeof raw === 'object') {
+    const arr = (raw as any).images || (raw as any).primary_image;
+    if (Array.isArray(arr)) {
+      const first = arr.find((x) => typeof x === 'string' && x.trim());
+      return typeof first === 'string' ? first : null;
+    }
+  }
+  return null;
 }
 
 async function fetchOfferImages(
+  shopId: string,
   client: OzonClient,
   postings: Array<{ products: Array<{ offer_id: string }> }>,
 ): Promise<Map<string, string>> {
   const imageMap = new Map<string, string>();
-  const allOfferIds = [...new Set(postings.flatMap((p) => p.products.map((prod) => prod.offer_id)))];
+  const allOfferIds = [...new Set(postings.flatMap((p) => p.products.map((prod) => prod.offer_id)).filter(Boolean))];
   if (!allOfferIds.length) return imageMap;
+
+  // 先查本地商品表（毫秒级），仅对本地缺失的 offer_id 回源调用 Ozon API
+  const localProducts = await prisma.product.findMany({
+    where: { shopId, offerId: { in: allOfferIds } },
+    select: { offerId: true, images: true },
+  });
+  for (const lp of localProducts) {
+    const img = pickFirstImageUrl(lp.images);
+    if (lp.offerId && img) imageMap.set(lp.offerId, img);
+  }
+
+  const missingOfferIds = allOfferIds.filter((id) => !imageMap.has(id));
+  if (!missingOfferIds.length) return imageMap;
+
   try {
     const batchSize = 100;
-    for (let i = 0; i < allOfferIds.length; i += batchSize) {
-      const batch = allOfferIds.slice(i, i + batchSize);
+    for (let i = 0; i < missingOfferIds.length; i += batchSize) {
+      const batch = missingOfferIds.slice(i, i + batchSize);
       const infos = await client.getProductInfoByOfferId(batch);
       for (const info of infos) {
         const img = info.primary_image || info.images?.[0];
@@ -103,75 +117,77 @@ export async function syncOrdersDirect(
 
   const requestedSince = since || new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
   const finalTo = new Date().toISOString();
-  const timeChunks = buildTimeChunks(requestedSince, finalTo);
+  const rateCache = new Map<string, number>();
   let created = 0;
   let updated = 0;
 
   try {
-    for (const chunk of timeChunks) {
-      for await (const postings of iterateOzonPostingPages(client, chunk.since, chunk.to)) {
-        const imageMap = await fetchOfferImages(client, postings);
+    for await (const postings of iterateOzonPostingPages(client, requestedSince, finalTo)) {
+      const platformOrderIds = postings.map((p) => String(p.order_id));
+      const [imageMap, existingRows] = await Promise.all([
+        fetchOfferImages(shop.id, client, postings),
+        prisma.order.findMany({
+          where: { shopId: shop.id, platformOrderId: { in: platformOrderIds } },
+          select: { platformOrderId: true },
+        }),
+      ]);
+      const existingSet = new Set(existingRows.map((r) => r.platformOrderId));
 
-        for (const posting of postings) {
-          const itemsWithImages = posting.products.map((p) => ({
-            ...p,
-            image: imageMap.get(p.offer_id) || null,
-          }));
+      await mapWithConcurrency(postings, 8, async (posting) => {
+        const itemsWithImages = posting.products.map((p) => ({
+          ...p,
+          image: imageMap.get(p.offer_id) || null,
+        }));
 
-          const existing = await prisma.order.findUnique({
-            where: { shopId_platformOrderId: { shopId: shop.id, platformOrderId: String(posting.order_id) } },
-          });
+        const intlTracking = posting.tracking_number || null;
+        const orderDate = posting.in_process_at ? new Date(posting.in_process_at) : new Date();
+        const totalAmount = await calculateOzonOrderTotalRub(posting.products, orderDate, rateCache);
+        const shippingInfo = pickShippingInfo(posting);
+        const pid = String(posting.order_id);
 
-          const intlTracking = posting.tracking_number || null;
-          const orderDate = posting.in_process_at ? new Date(posting.in_process_at) : new Date();
-          const totalAmount = await calculateOzonOrderTotalRub(posting.products, orderDate);
-          const shippingInfo = pickShippingInfo(posting);
+        const upserted = await prisma.order.upsert({
+          where: { shopId_platformOrderId: { shopId: shop.id, platformOrderId: pid } },
+          create: {
+            shopId: shop.id,
+            platformOrderId: pid,
+            postingNumber: posting.posting_number,
+            status: posting.status,
+            subStatus: posting.substatus || null,
+            trackingNumber: intlTracking,
+            internationalTrackingNumber: intlTracking,
+            items: itemsWithImages,
+            totalAmount,
+            currency: 'RUB',
+            buyerInfo: posting.addressee ? { name: posting.addressee.name, phone: posting.addressee.phone } : undefined,
+            shippingInfo,
+            inProcessAt: posting.in_process_at ? new Date(posting.in_process_at) : null,
+            shipmentDate: posting.shipment_date ? new Date(posting.shipment_date) : null,
+            deliveringDate: posting.delivering_date ? new Date(posting.delivering_date) : null,
+            deliveredAt: posting.delivered_at ? new Date(posting.delivered_at) : null,
+            createdAt: posting.in_process_at ? new Date(posting.in_process_at) : new Date(),
+          },
+          update: {
+            status: posting.status,
+            subStatus: posting.substatus || null,
+            trackingNumber: intlTracking ?? undefined,
+            internationalTrackingNumber: intlTracking ?? undefined,
+            items: itemsWithImages,
+            totalAmount,
+            buyerInfo: posting.addressee ? { name: posting.addressee.name, phone: posting.addressee.phone } : undefined,
+            shippingInfo,
+            inProcessAt: posting.in_process_at ? new Date(posting.in_process_at) : null,
+            shipmentDate: posting.shipment_date ? new Date(posting.shipment_date) : null,
+            deliveringDate: posting.delivering_date ? new Date(posting.delivering_date) : null,
+            deliveredAt: posting.delivered_at ? new Date(posting.delivered_at) : null,
+            createdAt: posting.in_process_at ? new Date(posting.in_process_at) : undefined,
+          },
+        });
 
-          const upserted = await prisma.order.upsert({
-            where: { shopId_platformOrderId: { shopId: shop.id, platformOrderId: String(posting.order_id) } },
-            create: {
-              shopId: shop.id,
-              platformOrderId: String(posting.order_id),
-              postingNumber: posting.posting_number,
-              status: posting.status,
-              subStatus: posting.substatus || null,
-              trackingNumber: intlTracking,
-              internationalTrackingNumber: intlTracking,
-              items: itemsWithImages,
-              totalAmount,
-              currency: 'RUB',
-              buyerInfo: posting.addressee ? { name: posting.addressee.name, phone: posting.addressee.phone } : undefined,
-              shippingInfo,
-              inProcessAt: posting.in_process_at ? new Date(posting.in_process_at) : null,
-              shipmentDate: posting.shipment_date ? new Date(posting.shipment_date) : null,
-              deliveringDate: posting.delivering_date ? new Date(posting.delivering_date) : null,
-              deliveredAt: posting.delivered_at ? new Date(posting.delivered_at) : null,
-              createdAt: posting.in_process_at ? new Date(posting.in_process_at) : new Date(),
-            },
-            update: {
-              status: posting.status,
-              subStatus: posting.substatus || null,
-              trackingNumber: intlTracking ?? undefined,
-              internationalTrackingNumber: intlTracking ?? undefined,
-              items: itemsWithImages,
-              totalAmount,
-              buyerInfo: posting.addressee ? { name: posting.addressee.name, phone: posting.addressee.phone } : undefined,
-              shippingInfo,
-              inProcessAt: posting.in_process_at ? new Date(posting.in_process_at) : null,
-              shipmentDate: posting.shipment_date ? new Date(posting.shipment_date) : null,
-              deliveringDate: posting.delivering_date ? new Date(posting.delivering_date) : null,
-              deliveredAt: posting.delivered_at ? new Date(posting.delivered_at) : null,
-              createdAt: posting.in_process_at ? new Date(posting.in_process_at) : undefined,
-            },
-          });
+        await recordTrackingEvent(upserted.id, posting);
 
-          await recordTrackingEvent(upserted.id, posting);
-
-          if (existing) updated++;
-          else created++;
-        }
-
-      }
+        if (existingSet.has(pid)) updated++;
+        else created++;
+      });
     }
 
     await prisma.shop.update({

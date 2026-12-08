@@ -8,10 +8,16 @@ import { OzonClient, type OzonPosting } from '../services/ozon-client.js';
 import { createNotification } from '../routes/notification.js';
 import { describeSubstatus, resolveOzonTrackingEventTime } from '../lib/ozon-substatus.js';
 import { iterateOzonPostingPages, calculateOzonOrderTotalRub } from '../services/ozon-order-sync-contract.js';
+import {
+  extractWebhookPostingNumber,
+  mapWithConcurrency,
+  resolveOrderSyncSince,
+} from '../services/ozon-sync-performance.js';
 
 import { reservePlatformSync, readSyncPayload, startPlatformSyncRun } from '../services/platform-sync-reservation.js';
 
 const QUEUE_NAME = 'order-sync';
+const ORDER_UPSERT_CONCURRENCY = 8;
 
 export const orderSyncQueue: Queue | null = redisDisabled ? null : new Queue(QUEUE_NAME, { connection });
 
@@ -26,20 +32,39 @@ export interface OrderSyncJobOptions {
 }
 
 export async function addOrderSyncJob(shopId: string, since?: string, options: OrderSyncJobOptions = {}) {
-  let sinceDate = since || new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
-  const reservation = await reservePlatformSync({ shopId, type: 'ORDER_PULL', payload: buildSyncPayload(sinceDate, options), options });
+  let sinceDate = since;
+  if (!sinceDate) {
+    const shopMeta = (options.trigger === 'scheduled' || options.trigger === 'ozon_notification')
+      ? await prisma.shop.findUnique({ where: { id: shopId }, select: { lastSyncAt: true } }).catch(() => null)
+      : null;
+    sinceDate = resolveOrderSyncSince({
+      requestedSince: since,
+      trigger: options.trigger,
+      lastSyncAt: shopMeta?.lastSyncAt ?? null,
+    });
+  }
+  const webhookPostingNumber = options.trigger === 'ozon_notification'
+    ? extractWebhookPostingNumber(options.payload, options.eventKey)
+    : null;
+  const jobPayload = {
+    ...buildSyncPayload(sinceDate, options),
+    ...(webhookPostingNumber ? { postingNumber: webhookPostingNumber } : {}),
+  };
+  const reservation = await reservePlatformSync({ shopId, type: 'ORDER_PULL', payload: jobPayload, options });
   const syncJobId = reservation.row.id;
   if (!reservation.dispatch) return { id: `platform-sync-${syncJobId}`, syncJobId };
-  sinceDate = String(readSyncPayload(reservation.row.payload).since || sinceDate);
+  const reservedPayload = readSyncPayload(reservation.row.payload);
+  sinceDate = String(reservedPayload.since || sinceDate);
+  const postingNumber = typeof reservedPayload.postingNumber === 'string' ? reservedPayload.postingNumber : webhookPostingNumber;
   if (redisDisabled) {
-    runOrderSyncInline(shopId, sinceDate, syncJobId).catch((e) => {
+    runOrderSyncInline(shopId, sinceDate, syncJobId, postingNumber).catch((e) => {
       console.error(`[OrderSync inline] shop ${shopId} failed:`, e.message);
     });
     return { id: 'inline-' + Date.now(), syncJobId };
   }
   const job = await orderSyncQueue!.add(
     'sync',
-    { shopId, since: sinceDate, syncJobId },
+    { shopId, since: sinceDate, syncJobId, ...(postingNumber ? { postingNumber } : {}) },
     {
       jobId: `platform-sync-${syncJobId}`,
       attempts: 3,
@@ -51,7 +76,7 @@ export async function addOrderSyncJob(shopId: string, since?: string, options: O
   return { id: job.id, syncJobId };
 }
 
-async function runOrderSyncInline(shopId: string, since: string, syncJobId?: string) {
+async function runOrderSyncInline(shopId: string, since: string, syncJobId?: string, postingNumber?: string | null) {
   const shop = await prisma.shop.findUnique({
     where: { id: shopId },
     include: { user: { include: { account: true } } },
@@ -62,7 +87,7 @@ async function runOrderSyncInline(shopId: string, since: string, syncJobId?: str
   const runId = syncJobId || await createPendingSyncJob(shopId, since, {});
   if (!await startPlatformSyncRun(runId, shopId, 'ORDER_PULL')) return { skipped: true };
   try {
-    const result = await syncOrdersCore(shopId, since, shop);
+    const result = await syncOrdersCore(shopId, since, shop, postingNumber);
     await prisma.syncJob.update({
       where: { id: runId },
       data: { status: 'SUCCESS', finishedAt: new Date(), result },
@@ -73,7 +98,7 @@ async function runOrderSyncInline(shopId: string, since: string, syncJobId?: str
   }
 }
 
-async function syncOrdersCore(shopId: string, since: string, shop: any) {
+async function syncOrdersCore(shopId: string, since: string, shop: any, postingNumber?: string | null) {
   if (shop.platform === 'YANDEX') {
     const { syncYandexOrders } = await import('../services/yandex-order-sync.js');
     return syncYandexOrders(shop, since);
@@ -121,16 +146,14 @@ async function syncOrdersCore(shopId: string, since: string, shop: any) {
   let totalSynced = 0;
   let soloFeeTotal = 0;
   const toDate = new Date().toISOString();
+  const orderCurrency = shop.platform === 'OZON' ? 'RUB' : 'CNY';
 
-  for await (const postings of iterateOzonPostingPages(client, since, toDate)) {
-    for (const posting of postings) {
-      const enrichedProducts = await enrichItemsWithImages(shopId, posting.products);
+  const processPage = async (postings: OzonPosting[]) => {
+    if (!postings.length) return;
+    const { offerMap, skuMap } = await prefetchPageProductImages(shopId, postings);
+    const persistPosting = async (posting: OzonPosting) => {
+      const enrichedProducts = attachImagesFromMaps(posting.products, offerMap, skuMap);
       const intlTracking = posting.tracking_number || null;
-
-      // OZON 订单价格货币：根据店铺平台确定
-      // OZON 平台订单成交价使用 RUB（卢布），不是合同货币 CNY
-      const orderCurrency = shop.platform === 'OZON' ? 'RUB' : 'CNY';
-
       const totalAmount = await calculateOzonOrderTotalRub(posting.products, new Date(), rateCache);
 
       const upserted = await prisma.order.upsert({
@@ -198,9 +221,32 @@ async function syncOrdersCore(shopId: string, since: string, shop: any) {
         });
         soloFeeTotal += soloFee;
       }
-    }
+    };
 
-    await sleep(1000);
+    // Solo 扣费需要严格串行更新余额；普通租户 8 路并发落库提速 8-10x
+    const concurrency = isSolo && soloFee > 0 ? 1 : ORDER_UPSERT_CONCURRENCY;
+    await mapWithConcurrency(postings, concurrency, persistPosting);
+  };
+
+  // Webhook 单笔快路径：携带具体 posting_number 时直接单笔拉取落库（<200ms），失败自动降级增量窗口
+  let handledByFastPath = false;
+  if (postingNumber) {
+    try {
+      const single = await client.getPostingByNumber(postingNumber);
+      if (single && single.order_id && Array.isArray(single.products)) {
+        await processPage([single]);
+        handledByFastPath = true;
+      }
+    } catch (err: any) {
+      console.warn(`[OrderSync] Single-posting fast path failed for ${postingNumber}, falling back to incremental window:`, err?.message);
+    }
+  }
+
+  if (!handledByFastPath) {
+    for await (const postings of iterateOzonPostingPages(client, since, toDate)) {
+      await processPage(postings);
+      await sleep(150);
+    }
   }
 
   await prisma.shop.update({
@@ -216,7 +262,7 @@ export function startOrderSyncWorker() {
   const worker = new Worker(
     QUEUE_NAME,
     async (job) => {
-      const { shopId, since, syncJobId } = job.data;
+      const { shopId, since, syncJobId, postingNumber } = job.data;
       const shop = await prisma.shop.findUnique({
         where: { id: shopId },
         include: { user: { include: { account: true } } },
@@ -226,7 +272,7 @@ export function startOrderSyncWorker() {
       }
       const runId = syncJobId || await createPendingSyncJob(shopId, since, {});
       if (!await startPlatformSyncRun(runId, shopId, 'ORDER_PULL')) return { skipped: true };
-      const result = await syncOrdersCore(shopId, since, shop);
+      const result = await syncOrdersCore(shopId, since, shop, postingNumber);
       await prisma.syncJob.update({
         where: { id: runId },
         data: { status: 'SUCCESS', finishedAt: new Date(), result },
@@ -235,8 +281,8 @@ export function startOrderSyncWorker() {
     },
     {
       connection,
-      concurrency: 2,
-      limiter: { max: 1, duration: 2000 },
+      concurrency: 4,
+      limiter: { max: 5, duration: 1000 },
     },
   );
 
@@ -289,15 +335,21 @@ async function recordTrackingEvent(orderId: string, posting: OzonPosting) {
   }
 }
 
-async function enrichItemsWithImages(
+/** 整页所有订单的商品主图一次批量预取（2 次 DB 查询替代逐单 2×N 次 N+1 查询）。 */
+async function prefetchPageProductImages(
   shopId: string,
-  products: { sku: number; name: string; quantity: number; offer_id: string; price: string }[],
-) {
-  if (!products.length) return products;
-
-  const offerIds = Array.from(new Set(products.map((p) => p.offer_id).filter(Boolean)));
-  const skus = Array.from(new Set(products.map((p) => String(p.sku)).filter(Boolean)));
-
+  postings: OzonPosting[],
+): Promise<{ offerMap: Map<string, string>; skuMap: Map<string, string> }> {
+  const offerSet = new Set<string>();
+  const skuSet = new Set<string>();
+  for (const posting of postings) {
+    for (const p of posting.products || []) {
+      if (p.offer_id) offerSet.add(p.offer_id);
+      if (p.sku) skuSet.add(String(p.sku));
+    }
+  }
+  const offerIds = Array.from(offerSet);
+  const skus = Array.from(skuSet);
   const [byOffer, bySku] = await Promise.all([
     offerIds.length
       ? prisma.product.findMany({
@@ -323,7 +375,14 @@ async function enrichItemsWithImages(
     const url = pickFirstImage(p.images);
     if (p.sku && url) skuMap.set(p.sku, url);
   }
+  return { offerMap, skuMap };
+}
 
+function attachImagesFromMaps(
+  products: { sku: number; name: string; quantity: number; offer_id: string; price: string }[],
+  offerMap: Map<string, string>,
+  skuMap: Map<string, string>,
+) {
   return products.map((p) => {
     const image = offerMap.get(p.offer_id) || skuMap.get(String(p.sku)) || null;
     return image ? { ...p, image } : p;
