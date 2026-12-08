@@ -173,10 +173,9 @@ async function sizeFromSku(rows, { fields, skus, sourceTitle, category, dictiona
           if (chosen) replaced.set(key, dictionaryRow(id, key, chosen));
         }
         if (replaced.size) {
-          out = [
-            ...out.filter((r) => !(r.attributeId === id && r.skuKey && replaced.has(String(r.skuKey)))),
-            ...replaced.values(),
-          ];
+          out = overrideAll
+            ? [...out.filter((r) => !(r.attributeId === id && r.skuKey && replaced.has(String(r.skuKey)))), ...replaced.values()]
+            : [...out, ...replaced.values()];
         }
       }
     }
