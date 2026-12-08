@@ -59,7 +59,7 @@ export function canAutoContinueUpload(record) {
   const offers = Object.values(entry.progress?.offers || {});
   if (!offers.length) return false;
   return offers.some((one) => AUTO_WAIT_STATES.has(one?.state))
-    && offers.every((one) => one?.state === 'done' || AUTO_WAIT_STATES.has(one?.state));
+    && offers.every((one) => one?.state === 'done' || one?.fatal === true || AUTO_WAIT_STATES.has(one?.state));
 }
 
 /** Ozon 审核排队时的精简一句话状态（不再把每条货号重复刷两屏）。 */
@@ -83,7 +83,8 @@ export function createUploadStage({ send, storage, fastHandoff = false }) {
   const step = (action, payload) => send('ss-erp:direct-publish-step', { action, ...payload });
 
   async function importCard(card, offers, save) {
-    const pending = card.items.filter((item) => ['new', 'failed'].includes(offers[item.offerId].state));
+    const pending = card.items.filter((item) => offers[item.offerId].state === 'new'
+      || (offers[item.offerId].state === 'failed' && !offers[item.offerId].fatal));
     if (!pending.length) return '';
     for (const item of pending) Object.assign(offers[item.offerId], { state: 'sending', taskId: null, errors: [] });
     await save();
@@ -120,7 +121,15 @@ export function createUploadStage({ send, storage, fastHandoff = false }) {
     if (imported.length) {
       const products = await step('products', { offers: imported });
       for (const row of products?.rows || []) {
-        if (row.productId > 0 && imported.includes(row.offerId)) Object.assign(offers[row.offerId], { state: 'created', productId: row.productId });
+        if (!imported.includes(row.offerId)) continue;
+        if (Array.isArray(row.errors) && row.errors.length && !(Number(row.sku) > 0)) {
+          Object.assign(offers[row.offerId], {
+            state: 'failed', fatal: true, productId: row.productId || offers[row.offerId].productId || 0,
+            errors: row.errors.map((e) => `Ozon 拒审：${e}`),
+          });
+        } else if (row.productId > 0) {
+          Object.assign(offers[row.offerId], { state: 'created', productId: row.productId });
+        }
       }
     }
     await save();
@@ -144,10 +153,21 @@ export function createUploadStage({ send, storage, fastHandoff = false }) {
     try {
       const stocked = await step('stock', { offers: due, stock: count, warehouseId });
       for (const offerId of stocked?.ok || []) Object.assign(offers[offerId], { stocked: true, errors: [] });
+      const checkReject = [];
       for (const one of stocked?.failed || []) {
+        const hadPrev = Array.isArray(offers[one.offerId].errors) && offers[one.offerId].errors.length > 0;
         const codes = one.codes || [];
         offers[one.offerId].errors = [codes.length && codes.every((code) => STOCK_LATER.has(code))
           ? '库存等 Ozon 建完或审核完再设' : `库存 ${codes.join(',') || '没设上'}`];
+        if (hadPrev) checkReject.push(one.offerId);
+      }
+      if (checkReject.length) {
+        const products = await step('products', { offers: checkReject });
+        for (const row of products?.rows || []) {
+          if (offers[row.offerId] && Array.isArray(row.errors) && row.errors.length && !(Number(row.sku) > 0)) {
+            Object.assign(offers[row.offerId], { state: 'failed', fatal: true, errors: row.errors.map((e) => `Ozon 拒审：${e}`) });
+          }
+        }
       }
     } catch (error) {
       if (isRunLost(error)) throw error;

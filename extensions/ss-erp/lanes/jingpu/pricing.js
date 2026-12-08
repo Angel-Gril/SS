@@ -12,8 +12,18 @@ const MIN_SELL_PERCENT = 50;
 const MAX_SELL_PERCENT = 2000;
 const MIN_OLD_PERCENT = 100;
 const MAX_OLD_PERCENT = 300;
+export const OZON_LOW_PRICE_THRESHOLD = 25;
+export const OZON_LOW_PRICE_MIN_DISCOUNT = 2;
+const OZON_LOW_PRICE_SAFE_GAP = 2.5;
 
 const money = (value) => Math.round(value * 100) / 100;
+
+export function isLowPriceDiscountTooSmall(price, oldPrice) {
+  const p = Number(price);
+  const o = Number(oldPrice);
+  return Number.isFinite(p) && Number.isFinite(o) && p > 0 && p <= OZON_LOW_PRICE_THRESHOLD
+    && o > p && money(o - p) <= OZON_LOW_PRICE_MIN_DISCOUNT;
+}
 
 export function normalizePricing(input) {
   const sellPercent = Number(input?.sellPercent);
@@ -52,6 +62,10 @@ export function computePrice(cost, pricing = DEFAULT_PRICING) {
   if (!Number.isFinite(base) || base <= 0) return null;
   const sell = Number(pricing?.sellPercent) || DEFAULT_PRICING.sellPercent;
   const oldRatio = Number(pricing?.oldPricePercent) || DEFAULT_PRICING.oldPricePercent;
-  const price = base * (sell / 100);
-  return { price: money(price), oldPrice: money(price * (oldRatio / 100)) };
+  const price = money(base * (sell / 100));
+  let oldPrice = money(price * (oldRatio / 100));
+  if (oldRatio > 100 && isLowPriceDiscountTooSmall(price, oldPrice)) {
+    oldPrice = money(price + OZON_LOW_PRICE_SAFE_GAP);
+  }
+  return { price, oldPrice };
 }

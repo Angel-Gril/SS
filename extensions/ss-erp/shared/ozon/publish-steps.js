@@ -103,9 +103,18 @@
           rows: rows.map((row) => ({
             offerId: String(row.offer_id || ''),
             productId: Number(row.id) || 0,
+            sku: Number(row.sku) || 0,
             status: String((row.statuses && row.statuses.status_name) || ''),
             modelCount: Number((row.model_info && row.model_info.count) || 0),
             images: asArray(row.images).length,
+            errors: asArray(row && row.errors)
+              .filter((e) => e && (!e.level || e.level === 'ERROR_LEVEL_ERROR'))
+              .map((e) => {
+                const code = String(e.code || '').trim();
+                const msg = String((e.texts && (e.texts.message || e.texts.description)) || '').trim();
+                return code && msg ? `${code}（${msg}）` : (code || msg);
+              })
+              .filter(Boolean),
           })),
         };
       }

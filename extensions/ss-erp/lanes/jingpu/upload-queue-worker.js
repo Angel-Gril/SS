@@ -74,7 +74,13 @@
   function offersWaitable(offers) {
     const list = Object.values(offers || {});
     return list.length > 0 && list.some((one) => AUTO_WAIT_STATES.has(one?.state))
-      && list.every((one) => one?.state === 'done' || AUTO_WAIT_STATES.has(one?.state));
+      && list.every((one) => one?.state === 'done' || one?.fatal === true || AUTO_WAIT_STATES.has(one?.state));
+  }
+
+  function markFatalRow(entry, row) {
+    if (!entry || !Array.isArray(row?.errors) || !row.errors.length || Number(row?.sku) > 0) return false;
+    Object.assign(entry, { state: 'failed', fatal: true, productId: row.productId || entry.productId || 0, errors: row.errors.map((e) => `Ozon 拒审：${e}`) });
+    return true;
   }
 
   function buildSyncPayload({ platform, productId, record, shopId }) {
@@ -255,7 +261,8 @@
       }
 
       for (const card of plan.cards) {
-        const pendingImport = card.items.filter((i) => ['new', 'failed'].includes(offers[i.offerId]?.state));
+        const pendingImport = card.items.filter((i) => offers[i.offerId]?.state === 'new'
+          || (offers[i.offerId]?.state === 'failed' && !offers[i.offerId]?.fatal));
         if (pendingImport.length) {
           for (const i of pendingImport) Object.assign(offers[i.offerId], { state: 'sending', taskId: null, errors: [] });
           await save();
@@ -292,7 +299,8 @@
         if (importedIds.length) {
           const products = await step({ action: 'products', offers: importedIds });
           for (const row of products?.rows || []) {
-            if (row.productId > 0 && importedIds.includes(row.offerId)) Object.assign(offers[row.offerId], { state: 'created', productId: row.productId });
+            if (!importedIds.includes(row.offerId)) continue;
+            if (!markFatalRow(offers[row.offerId], row) && row.productId > 0) Object.assign(offers[row.offerId], { state: 'created', productId: row.productId });
           }
         }
         await save();
@@ -317,10 +325,16 @@
         try {
           const stocked = await step({ action: 'stock', offers: dueStock, stock: stockCount, warehouseId: plan.stock?.warehouseId });
           for (const id of stocked?.ok || []) Object.assign(offers[id], { stocked: true, errors: [] });
+          const checkReject = [];
           for (const one of stocked?.failed || []) {
             const codes = one.codes || [];
             offers[one.offerId].errors = [codes.length && codes.every((c) => STOCK_LATER.has(c))
               ? '库存等 Ozon 建完或审核完再设' : `库存 ${codes.join(',') || '没设上'}`];
+            checkReject.push(one.offerId);
+          }
+          if (checkReject.length) {
+            const products = await step({ action: 'products', offers: checkReject });
+            for (const row of products?.rows || []) markFatalRow(offers[row.offerId], row);
           }
         } catch (error) {
           if (error?.code === RUN_LOST || STOP_AUTO_ERROR.test(errorText(error))) throw error;
@@ -388,33 +402,43 @@
       let stopTick = false;
       try {
         let record = acquired;
+        let partialFail = null;
         if (record.stages.upload.status !== 'done') {
           const offers = await runUploadPass(job, record, runId, (p) => runPublishStep(p, { credentials }));
           const stats = summarizeOffers(offers);
           if (stats.done < stats.total) {
-            await mutateRunIfHolder(job.platform, job.productId, runId, (c) => {
+            const waitable = offersWaitable(offers) && !STOP_AUTO_ERROR.test(stats.message);
+            const doneOffers = Object.entries(offers).filter(([, e]) => e?.state === 'done')
+              .map(([offerId, e]) => ({ offerId, cardBase: e.card, productId: e.productId }));
+            record = await mutateRunIfHolder(job.platform, job.productId, runId, (c) => {
               c.stages.upload.status = 'failed';
               c.stages.upload.error = { message: stats.message };
+              if (!waitable && doneOffers.length) c.stages.upload.output = { offers: doneOffers };
             });
-            const waitable = offersWaitable(offers) && !STOP_AUTO_ERROR.test(stats.message);
-            await patchJob(job.id, {
-              status: waitable ? 'polling' : 'failed',
-              offersDone: stats.done, offersTotal: stats.total, attempts: (Number(job.attempts) || 0) + 1,
-              lastMessage: waitable ? `已完成 ${stats.done}/${stats.total} 个货号，其余等待 Ozon 审核（每 30 秒自动复查）` : stats.message,
+            if (waitable || !doneOffers.length) {
+              await patchJob(job.id, {
+                status: waitable ? 'polling' : 'failed',
+                offersDone: stats.done, offersTotal: stats.total, attempts: (Number(job.attempts) || 0) + 1,
+                lastMessage: waitable ? `已完成 ${stats.done}/${stats.total} 个货号，其余等待 Ozon 审核（每 30 秒自动复查）` : stats.message,
+              });
+              return { stopTick: false };
+            }
+            if (!record) throw Object.assign(new Error('本次运行已被放弃'), { code: RUN_LOST });
+            partialFail = stats;
+          } else {
+            const outputOffers = Object.entries(offers).map(([offerId, e]) => ({ offerId, cardBase: e.card, productId: e.productId }));
+            record = await mutateRunIfHolder(job.platform, job.productId, runId, (c) => {
+              c.stages.upload.status = 'done';
+              c.stages.upload.output = { offers: outputOffers };
+              c.stages.upload.error = null;
             });
-            return { stopTick: false };
+            if (!record) throw Object.assign(new Error('本次运行已被放弃'), { code: RUN_LOST });
           }
-          const outputOffers = Object.entries(offers).map(([offerId, e]) => ({ offerId, cardBase: e.card, productId: e.productId }));
-          record = await mutateRunIfHolder(job.platform, job.productId, runId, (c) => {
-            c.stages.upload.status = 'done';
-            c.stages.upload.output = { offers: outputOffers };
-            c.stages.upload.error = null;
-          });
-          if (!record) throw Object.assign(new Error('本次运行已被放弃'), { code: RUN_LOST });
         }
 
         const totalOffers = record.stages.upload.output?.offers?.length || job.offersTotal;
-        await patchJob(job.id, { status: 'syncing', offersDone: totalOffers, offersTotal: totalOffers, lastMessage: 'Ozon 上架已完成，正在同步到 ERP…' });
+        const reportedTotal = partialFail ? partialFail.total : totalOffers;
+        await patchJob(job.id, { status: 'syncing', offersDone: totalOffers, offersTotal: reportedTotal, lastMessage: 'Ozon 上架已完成，正在同步到 ERP…' });
         let syncStatus = 'done';
         let supplyGoodsId = '';
         let syncNote = '';
@@ -438,12 +462,13 @@
             c.stages.sync.error = { message: `上架已经完成，结果没记到 ERP：${syncNote}` };
           });
         }
+        const okPrefix = syncStatus === 'done'
+          ? `已上架 ${totalOffers}${partialFail ? `/${reportedTotal}` : ''} 个货号并同步 ERP${supplyGoodsId ? `（${supplyGoodsId}）` : ''}`
+          : `已上架 ${totalOffers}${partialFail ? `/${reportedTotal}` : ''} 个货号（ERP 同步已跳过：${syncNote}）`;
         await patchJob(job.id, {
-          status: 'done', offersDone: totalOffers, offersTotal: totalOffers, syncStatus, supplyGoodsId,
-          completedAt: now(), attempts: (Number(job.attempts) || 0) + 1,
-          lastMessage: syncStatus === 'done'
-            ? `已上架 ${totalOffers} 个货号并同步 ERP${supplyGoodsId ? `（${supplyGoodsId}）` : ''}`
-            : `已上架 ${totalOffers} 个货号（ERP 同步已跳过：${syncNote}）`,
+          status: partialFail ? 'failed' : 'done', offersDone: totalOffers, offersTotal: reportedTotal, syncStatus, supplyGoodsId,
+          completedAt: partialFail ? 0 : now(), attempts: (Number(job.attempts) || 0) + 1,
+          lastMessage: partialFail ? `${okPrefix}；${partialFail.message}` : okPrefix,
         });
       } catch (error) {
         if (error?.code === RUN_LOST) {

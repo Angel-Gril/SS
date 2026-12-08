@@ -17,7 +17,7 @@ import { pickUsableWarehouse } from '../../shared/ozon/publish-flow.js';
 import { offerIdFor, planDirectItems } from '../../shared/publish/direct-lane.js';
 import { skuLabelOf } from './attribute-plan.js';
 import { createLedger, legacyConflict } from './ledger.js';
-import { DEFAULT_PRICING, computePrice, readPricing } from './pricing.js';
+import { DEFAULT_PRICING, computePrice, isLowPriceDiscountTooSmall, readPricing } from './pricing.js';
 import { useCardBaseAsOffer } from './style-split.js';
 import { colourOf, imageEntries, imageProblems, MAX_IMAGES } from './variant-images.js';
 
@@ -68,6 +68,7 @@ export function canAutoAcceptReview(prepared) {
   for (const card of activeCards) {
     for (const item of card.items) {
       if (!(Number(item.price) > 0) || item.missingRequired?.length || !item.images?.length) return false;
+      if (isLowPriceDiscountTooSmall(item.price, item.oldPrice)) return false;
       const title = text(item.name);
       if (title.length < 3 || title.length > MAX_TITLE) return false;
     }
@@ -188,6 +189,9 @@ function checkedItem(item, edit) {
   const name = text(edit.name);
   if (price === null) problems.push('售价要大于 0');
   if (oldPriceText && (oldPrice === null || oldPrice < price)) problems.push('折扣前价格不能低于售价');
+  if (oldPrice !== null && price !== null && isLowPriceDiscountTooSmall(price, oldPrice)) {
+    problems.push('售价 ≤ 25 元时折扣前价格需比售价高出 2 元以上（否则 Ozon 会拒审），或留空不填原价');
+  }
   if (weight === null) problems.push('毛重要大于 0');
   if (Object.values(dimensions).includes(null)) problems.push('包装长宽高都要大于 0');
   if (name.length < 3 || name.length > MAX_TITLE) problems.push(`标题要 3～${MAX_TITLE} 个字`);
