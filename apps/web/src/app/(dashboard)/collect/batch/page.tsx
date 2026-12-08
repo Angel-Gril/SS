@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/table';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
+import { CollectWorkflowTabs } from '@/components/collect-workflow-tabs';
 
 interface Shop { id: string; name: string; platform: string; }
 interface BatchItem {
@@ -455,11 +456,14 @@ export default function BatchCollectPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">SKU 批量采集</h1>
-        <p className="text-muted-foreground text-sm mt-1">
-          粘贴 SKU 和价格 → 扩展自动采集图片/标题/属性 → 应用价格 → 一键上架。专为新手设计，最简流程。
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">SKU 批量采集</h1>
+          <p className="text-muted-foreground text-sm mt-1">
+            粘贴 SKU 和价格 → 扩展自动采集图片/标题/属性 → 应用价格 → 一键上架。专为新手设计，最简流程。
+          </p>
+        </div>
+        <CollectWorkflowTabs active="batch" />
       </div>
 
       <Card>

@@ -12,6 +12,7 @@ import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
 import { ImageManager } from '@/components/image-manager';
 import { ListingJobList } from '@/components/listing-job-list';
+import { CollectWorkflowTabs } from '@/components/collect-workflow-tabs';
 import { formatVariantAttrs } from '@/lib/ozon-attr-names';
 
 interface Shop { id: string; name: string; platform: string; }
@@ -196,15 +197,18 @@ export default function ListingPage() {
   if (ids.length === 0) {
     return (
       <div className="space-y-4">
-        <div className="border-l-4 border-orange-500 pl-3 py-1 bg-orange-50/40 dark:bg-orange-950/20 rounded-r">
-          <h1 className="text-2xl font-semibold tracking-tight text-orange-700 dark:text-orange-400">SKU 采集改款</h1>
-          <p className="text-muted-foreground mt-1 text-sm">基于已采集的商品改款上架（独立新品，offer_id 自动新生成）</p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-l-4 border-primary pl-3 py-1 bg-primary/5 rounded-r">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-primary">SKU 采集改款</h1>
+            <p className="text-muted-foreground mt-1 text-sm">基于已采集的商品改款上架（独立新品，offer_id 自动新生成）</p>
+          </div>
+          <CollectWorkflowTabs active="listing" />
         </div>
-        <Card className="border-orange-200 dark:border-orange-900">
+        <Card className="border-primary/20">
           <CardContent className="py-12 text-center text-muted-foreground space-y-3">
-            <p className="text-sm">请先到 SKU采集跟卖 选择要改款的商品，点击「SKU 采集改款」按钮跳转</p>
-            <Button onClick={() => router.push('/collect')} className="bg-orange-600 hover:bg-orange-700 text-white">
-              <ArrowLeft className="h-4 w-4 mr-1" /> 去 SKU采集跟卖
+            <p className="text-sm">请先到 Ozon 采集上架 选择要改款的商品，点击「SKU 采集改款」按钮跳转</p>
+            <Button onClick={() => router.push('/collect')}>
+              <ArrowLeft className="h-4 w-4 mr-1" /> 去 Ozon 采集上架
             </Button>
           </CardContent>
         </Card>
@@ -215,14 +219,15 @@ export default function ListingPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between border-l-4 border-orange-500 pl-3 py-1 bg-orange-50/40 dark:bg-orange-950/20 rounded-r">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-l-4 border-primary pl-3 py-1 bg-primary/5 rounded-r">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-orange-700 dark:text-orange-400">SKU 采集改款</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-primary">SKU 采集改款</h1>
           <p className="text-muted-foreground mt-1 text-sm">
             共 {items.length} 件商品 · 走商品复制路径（offer_id 自动新生成，对 OZON 是独立新品）
           </p>
         </div>
         <div className="flex items-center gap-2 pr-3">
+          <CollectWorkflowTabs active="listing" />
           <Button variant="outline" size="sm" onClick={() => router.push('/collect')}>
             <ArrowLeft className="h-4 w-4 mr-1" /> 返回
           </Button>
@@ -230,7 +235,7 @@ export default function ListingPage() {
       </div>
 
       {/* 全局参数 */}
-      <Card className="border-orange-200 dark:border-orange-900">
+      <Card className="border-primary/20">
         <CardContent className="pt-4 space-y-3">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="space-y-1">

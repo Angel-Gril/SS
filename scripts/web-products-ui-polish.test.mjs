@@ -6,10 +6,10 @@ const products = readFileSync('apps/web/src/app/(dashboard)/products/page.tsx', 
 const sidebar = readFileSync('apps/web/src/components/layout/sidebar.tsx', 'utf8');
 const badge = readFileSync('apps/web/src/components/ui/badge.tsx', 'utf8');
 
-assert.match(globals, /--primary:\s*24 80% 52%;/, 'light theme primary should use the softened orange token');
-assert.match(globals, /--ring:\s*24 80% 52%;/, 'light theme ring should follow the softened primary token');
-assert.match(globals, /--primary:\s*24 80% 56%;/, 'dark theme primary should use the softened orange token');
-assert.match(globals, /--ring:\s*24 80% 56%;/, 'dark theme ring should follow the softened primary token');
+assert.match(globals, /--primary:\s*247 82% 58%;/, 'light theme primary should use unified lavender-frost token');
+assert.match(globals, /--ring:\s*247 82% 58%;/, 'light theme ring should follow unified lavender-frost token');
+assert.match(globals, /--primary:\s*247 86% 68%;/, 'dark theme primary should use unified lavender-frost token');
+assert.match(globals, /--ring:\s*247 86% 68%;/, 'dark theme ring should follow unified lavender-frost token');
 
 assert.doesNotMatch(products, /text-blue-600/, 'products page should not use blue for product or price row actions');
 assert.match(

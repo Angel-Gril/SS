@@ -14,6 +14,7 @@ import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import { formatVariantAttrs } from '@/lib/ozon-attr-names';
+import { CollectWorkflowTabs } from '@/components/collect-workflow-tabs';
 import {
   calcPublishPreviewPrice,
   formatPreviewPrice,
@@ -1189,14 +1190,15 @@ export default function CollectPage() {
   return (
     <div className="space-y-4">
       <div className="sticky top-0 z-20 -mx-2 border-b bg-background/95 px-2 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">SKU采集跟卖</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Ozon 采集上架</h1>
             <p className="text-muted-foreground text-sm mt-1">
-              扩展采集 → 改价 → 一键上架到 OZON
+              扩展采集 → 品牌策略 &amp; 改价 → 一键上架到 OZON
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <CollectWorkflowTabs active="collect" />
             <Button variant="default" size="sm" onClick={() => setShowExtFetch(true)}>
               <Download className="h-4 w-4 mr-1" />扩展采集
             </Button>
@@ -1207,7 +1209,7 @@ export default function CollectPage() {
         </div>
 
         {selectedIds.size > 0 && (
-          <Card className="mt-3 border-orange-200 bg-orange-50/80 shadow-sm">
+          <Card className="mt-3 border-primary/25 bg-primary/5 shadow-sm">
             <CardContent className="pt-3 pb-3">
               <div className="flex items-center gap-3 flex-wrap">
                 <span className="text-sm font-medium">已选 {selectedIds.size} 件</span>

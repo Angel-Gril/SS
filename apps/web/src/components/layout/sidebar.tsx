@@ -10,7 +10,6 @@ import {
   Truck,
   HelpCircle,
   Package,
-  Globe,
   LayoutDashboard,
   ChevronDown,
   Settings,
@@ -30,6 +29,7 @@ interface NavItem {
   children?: {
     label: string;
     href: string;
+    extraPaths?: string[];
     superAdminOnly?: boolean;
     logisticsDistributionOnly?: boolean;
   }[];
@@ -97,16 +97,15 @@ const navigation: NavItem[] = [
     ],
   },
   {
-    label: '一键上货',
+    label: '采集与上架',
     icon: Upload,
     roles: ['ADMIN', 'USER'],
     children: [
-      { label: 'SKU批量采集', href: '/collect/batch' },
-      { label: 'SKU采集跟卖', href: '/collect' },
       { label: '选品池', href: '/selection-pool' },
       { label: '1688商品采集', href: '/collect/source' },
-      { label: 'SKU采集改款', href: '/listing' },
-      { label: '图片处理', href: '/image-processing' },
+      { label: 'Ozon 采集上架', href: '/collect', extraPaths: ['/collect/batch', '/listing'] },
+      { label: '图片与水印', href: '/image-processing' },
+      { label: '供货台账', href: '/supply/goods', extraPaths: ['/supply/domestic'] },
       { label: '上架日志', href: '/listing-logs' },
     ],
   },
@@ -130,15 +129,6 @@ const navigation: NavItem[] = [
     icon: Package,
     roles: ['ADMIN', 'USER'],
     children: [{ label: '库存列表', href: '/inventory' }],
-  },
-  {
-    label: '供货平台',
-    icon: Globe,
-    roles: ['ADMIN', 'USER'],
-    children: [
-      { label: '供货信息', href: '/supply/goods' },
-      { label: '国内货盘', href: '/supply/domestic' },
-    ],
   },
   { label: '帮助中心', icon: HelpCircle, href: '/help' },
   { label: '公告', icon: Megaphone, href: '/announcements' },
@@ -300,8 +290,11 @@ function NavGroup({
   onMobileClose: () => void;
 }) {
   const hasChildren = !!item.children?.length;
+  const isChildActive = (child: { href: string; extraPaths?: string[] }) =>
+    pathname === child.href || !!child.extraPaths?.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const isActive =
-    item.href === pathname || item.children?.some((c) => pathname.startsWith(c.href));
+    item.href === pathname ||
+    item.children?.some((c) => pathname.startsWith(c.href) || isChildActive(c));
   const [open, setOpen] = useState(isActive);
 
   useEffect(() => {
@@ -361,27 +354,30 @@ function NavGroup({
       </button>
       {!collapsed && open && (
         <div className="ml-4 pl-4 border-l-2 border-border space-y-1 mt-1">
-          {item.children!.map((child) => (
-            <Link
-              key={child.href}
-              href={child.href}
-              onClick={onMobileClose}
-              className={cn(
-                'dock-item block px-3 py-2.5 rounded-lg text-sm font-medium transition-all',
-                pathname === child.href
-                  ? 'bg-primary/5 text-primary'
-                  : 'text-foreground/60 hover:bg-muted hover:text-foreground',
-              )}
-            >
-              {pathname === child.href && (
-                <span
-                  aria-hidden
-                  className="absolute left-2 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary/60"
-                />
-              )}
-              {child.label}
-            </Link>
-          ))}
+          {item.children!.map((child) => {
+            const childActive = isChildActive(child);
+            return (
+              <Link
+                key={child.href}
+                href={child.href}
+                onClick={onMobileClose}
+                className={cn(
+                  'dock-item block px-3 py-2.5 rounded-lg text-sm font-medium transition-all',
+                  childActive
+                    ? 'bg-primary/5 text-primary'
+                    : 'text-foreground/60 hover:bg-muted hover:text-foreground',
+                )}
+              >
+                {childActive && (
+                  <span
+                    aria-hidden
+                    className="absolute left-2 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary/60"
+                  />
+                )}
+                {child.label}
+              </Link>
+            );
+          })}
         </div>
       )}
     </div>

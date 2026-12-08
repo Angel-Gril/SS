@@ -8,25 +8,25 @@
     --foreground: 222 47% 11%;
     --card: 0 0% 100%;
     --card-foreground: 222 47% 11%;
-    /* 松鼠橙色主题 */
-    --primary: 24 80% 52%;
+    /* 统一薰衣草紫霜主题（与精铺扩展视觉体系一致 #6654f5） */
+    --primary: 247 82% 58%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 210 40% 96%;
+    --secondary: 248 35% 96%;
     --secondary-foreground: 222 47% 11%;
-    --muted: 210 40% 96%;
+    --muted: 248 25% 96%;
     --muted-foreground: 215 16% 47%;
-    --accent: 210 40% 96%;
+    --accent: 248 35% 96%;
     --accent-foreground: 222 47% 11%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
     --border: 214 32% 91%;
     --input: 214 32% 91%;
-    --ring: 24 80% 52%;
+    --ring: 247 82% 58%;
     --radius: 0.75rem;
-    /* iOS 风格侧边栏 - 浅橙色调背景 */
-    --sidebar: 25 100% 98%;
+    /* 轻透薰衣草紫霜侧边栏 */
+    --sidebar: 248 60% 98%;
     --sidebar-foreground: 222 47% 11%;
-    --sidebar-accent: 24 80% 52%;
+    --sidebar-accent: 247 82% 58%;
   }
 
   .dark {
@@ -34,7 +34,7 @@
     --foreground: 210 40% 98%;
     --card: 222 47% 9%;
     --card-foreground: 210 40% 98%;
-    --primary: 24 80% 56%;
+    --primary: 247 86% 68%;
     --primary-foreground: 0 0% 100%;
     --secondary: 217 33% 17%;
     --secondary-foreground: 210 40% 98%;
@@ -46,11 +46,11 @@
     --destructive-foreground: 0 0% 100%;
     --border: 217 33% 17%;
     --input: 217 33% 17%;
-    --ring: 24 80% 56%;
-    /* iOS 风格侧边栏 - 深色带橙色调 */
-    --sidebar: 25 20% 12%;
+    --ring: 247 86% 68%;
+    /* 深色薰衣草紫霜侧边栏 */
+    --sidebar: 247 22% 11%;
     --sidebar-foreground: 210 40% 98%;
-    --sidebar-accent: 24 80% 56%;
+    --sidebar-accent: 247 86% 68%;
   }
 }
 
