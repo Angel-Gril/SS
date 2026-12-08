@@ -132,6 +132,8 @@ export const SystemConfigSchema = {
       'Generate or edit product images suitable for Ozon marketplace listing. Return image assets only.',
     ),
   ai_user_daily_image_generation_limit: z.number().int().min(0).max(100000).default(5),
+  extension_image_host_enabled: z.boolean().default(true),
+  extension_user_daily_image_host_limit: z.number().int().min(0).max(100000).default(500),
   // Translation is deliberately isolated from generation credentials/model selection.
   // The provider remains disabled until its Unit 0B transport evidence is accepted.
   ai_image_translation_provider: z.enum(['disabled', 'dashscope-qwen-mt-image', 'fake']).default('disabled'),
@@ -670,6 +672,16 @@ export const SystemConfigMeta: Record<SystemConfigKey, ConfigMeta> = {
     label: '用户每日生图额度',
     group: 'ai',
     description: '普通用户每日可触发的新文生图调用次数；缓存命中不扣额度',
+  },
+  extension_image_host_enabled: {
+    label: '允许扩展使用 ERP 图床转存',
+    group: 'ai',
+    description: '总开关：关闭后扩展精铺通道无法调用 /api/extension-device/images 写入 R2/OSS 图床',
+  },
+  extension_user_daily_image_host_limit: {
+    label: '单账号每日扩展图床上传上限',
+    group: 'ai',
+    description: '每个 ERP 账号每日通过扩展转存到 R2/OSS 图床的最大张数（默认 500，0 表示不限），防异常刷流量',
   },
   ai_image_translation_provider: {
     label: '图片翻译服务来源',

@@ -119,6 +119,7 @@ import { createOzonPublisherRolloutReadinessService } from './services/ozon-publ
 import { createOzonPublisherEntrypointRolloutService } from './services/ozon-publisher-entrypoint-rollout.js';
 import { extensionDeviceRoutes } from './routes/extension-device.js';
 import { storeDataUrlImage } from './services/image-upload-ingest.js';
+import { createExtensionImageHostQuotaGuard } from './services/extension-image-host-quota.js';
 import { createDirectListingSync, createPrismaDirectListingRepository } from './services/direct-listing-sync.js';
 import { extensionErpSourceLaunchRoutes } from './routes/extension-erp-source-launch.js';
 import { createExtensionErpSourceLaunchService, createRedisErpSourceLaunchGrantStore } from './services/extension-erp-source-launch.js';
@@ -2241,6 +2242,25 @@ if (isExtensionDeviceAuthEnabled()) {
       commandGrantSecret: extensionCommandGrantSecret,
     }),
   });
+  const localImageQuotaCounters = new Map<string, number>();
+  const extensionImageHostQuotaGuard = createExtensionImageHostQuotaGuard({
+    isEnabled: () => getConfig('extension_image_host_enabled'),
+    getDailyLimit: () => getConfig('extension_user_daily_image_host_limit'),
+    incrementDailyCount: async (key, ttlSeconds) => {
+      try {
+        if (redis) {
+          const count = await redis.incr(key);
+          if (count === 1) await redis.expire(key, ttlSeconds);
+          return count;
+        }
+      } catch {
+        // 本地离线无 Redis 或瞬时断连时安全回退到进程内计数
+      }
+      const next = (localImageQuotaCounters.get(key) || 0) + 1;
+      localImageQuotaCounters.set(key, next);
+      return next;
+    },
+  });
   await app.register(extensionDeviceRoutes, {
     prefix: '/api/extension-device',
     sessionService: createExtensionDeviceSessionService({
@@ -2248,6 +2268,7 @@ if (isExtensionDeviceAuthEnabled()) {
     }),
     managementRepository: extensionDeviceRepository,
     storeImage: storeDataUrlImage,
+    checkImageHostQuota: (ownerUserId) => extensionImageHostQuotaGuard.check(ownerUserId),
     syncDirectListing: createDirectListingSync({ repository: createPrismaDirectListingRepository(prisma) }),
     collectBatch: async (input) => collectBatchForOwner({
       ownerUserId: input.ownerUserId,

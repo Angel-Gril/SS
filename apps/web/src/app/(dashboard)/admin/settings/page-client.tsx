@@ -21,6 +21,7 @@ import { deploymentHosts, deploymentOrigin } from '@/lib/deployment-hosts';
 import { AiPromptTemplateEditor } from '@/components/admin/ai-prompt-template-editor';
 import { ExtensionAiAdminControls } from '@/components/admin/extension-ai-admin-controls';
 import { ExtensionAccessAdminControls } from '@/components/admin/extension-access-admin-controls';
+import { ExtensionSimpleQuotaControls } from '@/components/admin/extension-simple-quota-controls';
 import { ACCESS_EXTRA_FLAGS, TENANT_POLICY_KEY } from '@/components/admin/extension-access-state.mjs';
 import { api } from '@/lib/api';
 import {
@@ -583,7 +584,21 @@ export default function AdminSettingsPage() {
         </div>
       )}
 
-      <ExtensionAccessAdminControls />
+      <ExtensionSimpleQuotaControls />
+
+      <details className="group rounded-lg border bg-card">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">高级运维</Badge>
+            <span>历史 AI 灰度与租户范围策略（日常无需修改，保留兼容发布门禁）</span>
+          </div>
+          <span className="text-xs text-muted-foreground group-open:hidden">展开</span>
+          <span className="hidden text-xs text-muted-foreground group-open:inline">收起</span>
+        </summary>
+        <div className="border-t p-4">
+          <ExtensionAccessAdminControls />
+        </div>
+      </details>
 
       {Object.keys(grouped).length === 0 && (
         <Card>
@@ -2498,13 +2513,22 @@ function AiSettingsPanel({
             <span className="hidden text-xs text-muted-foreground group-open:inline">收起</span>
           </summary>
           <CardContent className="space-y-6 border-t pt-5">
-            <ExtensionAiAdminControls
-              configs={configs}
-              editing={editing}
-              setValue={setValue}
-              savingKey={savingKey}
-              saveConfigs={saveConfigs}
-            />
+            <details className="group rounded-md border bg-muted/10">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
+                <span>高级运维：已退役旧版 BYOK 扩展开关（精铺通道已替代旧 BYOK，保持关闭即可）</span>
+                <span className="group-open:hidden">展开</span>
+                <span className="hidden group-open:inline">收起</span>
+              </summary>
+              <div className="border-t p-4">
+                <ExtensionAiAdminControls
+                  configs={configs}
+                  editing={editing}
+                  setValue={setValue}
+                  savingKey={savingKey}
+                  saveConfigs={saveConfigs}
+                />
+              </div>
+            </details>
 
             <section className="rounded-md border bg-muted/20 p-4">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">

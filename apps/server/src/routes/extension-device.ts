@@ -151,6 +151,12 @@ export interface ExtensionDeviceRoutesOptions {
     | { ok: true; data: { url: string; filename: string; backend: string } }
     | { ok: false; statusCode: number; msg: string }
   >;
+  checkImageHostQuota?: (ownerUserId: string) => Promise<{
+    allowed: boolean;
+    reason?: 'disabled' | 'quota_exceeded';
+    used?: number;
+    limit?: number;
+  }>;
   /** 扩展直连上架完成后的最终数据同步；只记录结果，不触发 Ozon 写入。 */
   syncDirectListing?: (input: {
     ownerUserId: string;
@@ -521,6 +527,23 @@ export async function extensionDeviceRoutes(
           errorCode: 'device_shop_not_found',
           msg: '店铺未授权给该设备',
         });
+      }
+      if (options.checkImageHostQuota) {
+        const quota = await options.checkImageHostQuota(device.ownerUserId);
+        if (!quota.allowed) {
+          if (quota.reason === 'disabled') {
+            return reply.status(403).send({
+              code: 0,
+              errorCode: 'extension_image_host_disabled',
+              msg: '管理员已关闭扩展图床转存功能',
+            });
+          }
+          return reply.status(429).send({
+            code: 0,
+            errorCode: 'extension_image_host_quota_exceeded',
+            msg: `今日扩展图床转存次数已达上限（${quota.used ?? 0}/${quota.limit ?? 0}），请联系管理员调整配额或明日再试`,
+          });
+        }
       }
       const result = await storeImage({ ownerUserId: device.ownerUserId, ...parsed.data });
       if (!result.ok) {
