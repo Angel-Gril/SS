@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync('apps/web/src/app/(dashboard)/products/page.tsx', 'utf8');
+const source = [
+  'apps/web/src/app/(dashboard)/products/page.tsx',
+  'apps/web/src/components/products/product-types.ts',
+  'apps/web/src/components/products/product-filter-bar.tsx',
+  'apps/web/src/components/products/product-batch-dialogs.tsx',
+].map((file) => readFileSync(file, 'utf8')).join('\n');
 
 assert.match(source, /priceMin/i, 'products page should keep a minimum price filter');
 assert.match(source, /priceMax/i, 'products page should keep a maximum price filter');
@@ -20,7 +25,7 @@ for (const param of ['priceMin', 'priceMax', 'weightMin', 'weightMax', 'stockMin
 }
 
 assert.match(source, /limit:\s*String\(pageSize\)/, 'products page should use selected page size as API limit');
-assert.match(source, /setPageSize\(Number\(e\.target\.value\)\)/, 'products page should let users change rows per page');
+assert.match(source, /onPageSizeChange\(Number\(e\.target\.value\)\)|setPageSize\(Number\(e\.target\.value\)\)/, 'products page should let users change rows per page');
 
 assert.match(
   source,

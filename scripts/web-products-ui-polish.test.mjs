@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const globals = readFileSync('apps/web/src/app/globals.css', 'utf8');
-const products = readFileSync('apps/web/src/app/(dashboard)/products/page.tsx', 'utf8');
+const products = [
+  'apps/web/src/app/(dashboard)/products/page.tsx',
+  'apps/web/src/components/products/product-row.tsx',
+  'apps/web/src/components/products/product-badges.tsx',
+].map((file) => readFileSync(file, 'utf8')).join('\n');
 const sidebar = readFileSync('apps/web/src/components/layout/sidebar.tsx', 'utf8');
 const badge = readFileSync('apps/web/src/components/ui/badge.tsx', 'utf8');
 
@@ -19,7 +23,7 @@ assert.match(
 );
 assert.match(
   products,
-  /<Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-muted-foreground hover:bg-muted hover:text-foreground" onClick=\{\(\) => setDetailProductId\(p\.id\)\}>/,
+  /<Button[\s\S]{0,160}variant="ghost"[\s\S]{0,160}className="h-7 px-2 text-muted-foreground hover:bg-muted hover:text-foreground"[\s\S]{0,160}onClick=\{\(\) =>/,
   'row edit button should be ghost instead of solid primary',
 );
 assert.match(

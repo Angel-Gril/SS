@@ -1,25 +1,42 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(
+const pageSource = readFileSync(
   'apps/web/src/app/(dashboard)/admin/settings/page-client.tsx',
   'utf8',
 );
+const typesSource = readFileSync(
+  'apps/web/src/components/admin/settings/types.ts',
+  'utf8',
+);
+const authSource = readFileSync(
+  'apps/web/src/components/admin/settings/auth-settings-panel.tsx',
+  'utf8',
+);
+const opsSource = readFileSync(
+  'apps/web/src/components/admin/settings/ops-panels.tsx',
+  'utf8',
+);
+const uploadSource = readFileSync(
+  'apps/web/src/components/admin/settings/upload-settings-panel.tsx',
+  'utf8',
+);
+const source = [pageSource, typesSource, authSource, opsSource, uploadSource].join('\n');
 
-function functionBlock(name, nextMarker) {
-  const start = source.indexOf(`function ${name}(`);
-  const end = source.indexOf(nextMarker, start);
+function functionBlock(src, name, nextMarker) {
+  const start = src.indexOf(`function ${name}(`);
+  const end = nextMarker ? src.indexOf(nextMarker, start) : src.length;
   assert.ok(start >= 0 && end > start, `${name} block must exist`);
-  return source.slice(start, end);
+  return src.slice(start, end);
 }
 
-const auth = functionBlock('AuthSettingsPanel', 'const BACKUP_GENERAL_KEYS');
-const listing = functionBlock('ListingSettingsPanel', 'const AUTH_');
-const upload = functionBlock('UploadSettingsPanel', 'function ConfigInput');
-const applyConfigRows = functionBlock('applyConfigRows', '  async function fetchConfigs');
-const fetchConfigs = functionBlock('fetchConfigs', '  async function saveConfig');
-const saveConfig = functionBlock('saveConfig', '  async function saveConfigs');
-const saveConfigs = functionBlock('saveConfigs', '  async function initDefaults');
+const auth = authSource;
+const listing = functionBlock(opsSource, 'ListingSettingsPanel', 'export function GenericGroupPanel');
+const upload = uploadSource;
+const applyConfigRows = functionBlock(pageSource, 'applyConfigRows', '  async function fetchConfigs');
+const fetchConfigs = functionBlock(pageSource, 'fetchConfigs', '  async function saveConfig');
+const saveConfig = functionBlock(pageSource, 'saveConfig', '  async function saveConfigs');
+const saveConfigs = functionBlock(pageSource, 'saveConfigs', '  async function initDefaults');
 
 assert.match(source, /interface RuntimeSelections/, 'settings must model effective runtime selections');
 assert.match(source, /\/api\/admin\/system-status\/integrations/, 'settings must load the effective runtime snapshot');
@@ -126,7 +143,7 @@ assert.match(saveConfigs, /await fetchConfigs\(\{ savedDraftValues \}\)/);
 assert.match(saveConfigs, /catch \{[\s\S]*await fetchConfigs\(\{ preserveEditing: true \}\)/);
 assert.match(source, /const saveInFlightRef = useRef/);
 assert.match(source, /function enqueueSave\(/);
-const backupRefresh = functionBlock('runBackupNow', '  const grouped:');
+const backupRefresh = functionBlock(pageSource, 'runBackupNow', '  function jumpToPanel');
 assert.doesNotMatch(backupRefresh, /fetchConfigs\(/, 'backup actions should not replace the full editing map');
 assert.match(backupRefresh, /api\.get<BackupStatus>\('\/api\/admin\/ops\/backup-status'\)/);
 assert.match(backupRefresh, /BACKUP_REQUEST_TIMEOUT_MS/);

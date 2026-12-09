@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const source = fs.readFileSync(
+const source = [
   'apps/web/src/app/(dashboard)/admin/settings/page-client.tsx',
-  'utf8',
-);
+  'apps/web/src/components/admin/settings/upload-settings-panel.tsx',
+  'apps/web/src/components/admin/settings/backup-settings-panel.tsx',
+  'apps/web/src/components/admin/settings/types.ts',
+].map((file) => fs.readFileSync(file, 'utf8')).join('\n');
 const integrations = fs.readFileSync(
   'apps/web/src/app/(dashboard)/admin/integrations/page.tsx',
   'utf8',

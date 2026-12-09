@@ -38,17 +38,21 @@ function prefetchRouteData(href: string) {
 
 type UserRole = 'ADMIN' | 'USER' | 'STAFF';
 
+interface NavChild {
+  label: string;
+  href: string;
+  extraPaths?: string[];
+  superAdminOnly?: boolean;
+  logisticsDistributionOnly?: boolean;
+  /** 可选折叠分组键（默认收起，命中组内路径时自动展开） */
+  collapsibleGroup?: string;
+}
+
 interface NavItem {
   label: string;
   icon: React.ElementType;
   href?: string;
-  children?: {
-    label: string;
-    href: string;
-    extraPaths?: string[];
-    superAdminOnly?: boolean;
-    logisticsDistributionOnly?: boolean;
-  }[];
+  children?: NavChild[];
   /** 允许访问的角色列表，不设置则所有角色可见 */
   roles?: UserRole[];
 }
@@ -153,28 +157,32 @@ const navigation: NavItem[] = [
     icon: Settings,
     roles: ['ADMIN'],
     children: [
+      // 日常高频管理（直出常显 7 项）
       { label: '系统设置', href: '/admin/settings', superAdminOnly: true },
-      { label: '接口与集成', href: '/admin/integrations', superAdminOnly: true },
-      { label: '安全设置', href: '/admin/security', superAdminOnly: true },
-      { label: '运维状态', href: '/admin/ops', superAdminOnly: true },
+      { label: '用户管理', href: '/admin/users' },
+      { label: '账户管理', href: '/admin/accounts' },
+      { label: '充值与支付', href: '/admin/payments', superAdminOnly: true },
+      { label: '公告管理', href: '/admin/announcements' },
+      { label: '首页内容管理', href: '/admin/dashboard-content' },
+      { label: 'Solo 账单', href: '/admin/solo-billing' },
+      // 业务与物流基础配置（默认折叠 5 项，命中自动展开）
+      { label: '服务标签设置', href: '/admin/service-tags', collapsibleGroup: '业务与物流配置' },
+      { label: '费用模板', href: '/admin/fee-templates', collapsibleGroup: '业务与物流配置' },
+      { label: 'OZON 仓库物流模板', href: '/admin/warehouse-templates', collapsibleGroup: '业务与物流配置' },
+      { label: 'OZON 发运点同步', href: '/admin/ozon-pickup-points', collapsibleGroup: '业务与物流配置' },
+      { label: '国内收货地址', href: '/domestic-addresses', collapsibleGroup: '业务与物流配置' },
+      // 低频运维与诊断工具（默认折叠 5 项，命中自动展开）
+      { label: '运维状态', href: '/admin/ops', superAdminOnly: true, collapsibleGroup: '运维与诊断工具' },
+      { label: '接口与集成', href: '/admin/integrations', superAdminOnly: true, collapsibleGroup: '运维与诊断工具' },
+      { label: '安全设置', href: '/admin/security', superAdminOnly: true, collapsibleGroup: '运维与诊断工具' },
+      { label: 'OZON 接口探测', href: '/admin/ozon-probe', collapsibleGroup: '运维与诊断工具' },
       {
         label: '物流规则发布',
         href: '/admin/logistics-rules',
         superAdminOnly: true,
         logisticsDistributionOnly: true,
+        collapsibleGroup: '运维与诊断工具',
       },
-      { label: '公告管理', href: '/admin/announcements' },
-      { label: '首页内容管理', href: '/admin/dashboard-content' },
-      { label: '服务标签设置', href: '/admin/service-tags' },
-      { label: '费用模板', href: '/admin/fee-templates' },
-      { label: '用户管理', href: '/admin/users' },
-      { label: '账户管理', href: '/admin/accounts' },
-      { label: '充值与支付', href: '/admin/payments', superAdminOnly: true },
-      { label: 'OZON 仓库物流模板', href: '/admin/warehouse-templates' },
-      { label: 'OZON 发运点同步', href: '/admin/ozon-pickup-points' },
-      { label: 'OZON 接口探测', href: '/admin/ozon-probe' },
-      { label: 'Solo 账单', href: '/admin/solo-billing' },
-      { label: '国内收货地址', href: '/domestic-addresses' },
     ],
   },
   {
@@ -342,6 +350,15 @@ function NavGroup({
     );
   }
 
+  const directChildren = (item.children || []).filter((child) => !child.collapsibleGroup);
+  const groupedChildren = new Map<string, NavChild[]>();
+  for (const child of item.children || []) {
+    if (!child.collapsibleGroup) continue;
+    const list = groupedChildren.get(child.collapsibleGroup) || [];
+    list.push(child);
+    groupedChildren.set(child.collapsibleGroup, list);
+  }
+
   return (
     <div className="mb-1">
       <button
@@ -370,7 +387,7 @@ function NavGroup({
       </button>
       {!collapsed && open && (
         <div className="ml-4 pl-4 border-l-2 border-border space-y-1 mt-1">
-          {item.children!.map((child) => {
+          {directChildren.map((child) => {
             const childActive = isChildActive(child);
             return (
               <Link
@@ -389,6 +406,82 @@ function NavGroup({
                   <span
                     aria-hidden
                     className="absolute left-2 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary/60"
+                  />
+                )}
+                {child.label}
+              </Link>
+            );
+          })}
+          {Array.from(groupedChildren.entries()).map(([groupLabel, children]) => (
+            <CollapsibleSubGroup
+              key={groupLabel}
+              label={groupLabel}
+              childrenItems={children}
+              isChildActive={isChildActive}
+              onMobileClose={onMobileClose}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CollapsibleSubGroup({
+  label,
+  childrenItems,
+  isChildActive,
+  onMobileClose,
+}: {
+  label: string;
+  childrenItems: NavChild[];
+  isChildActive: (child: { href: string; extraPaths?: string[] }) => boolean;
+  onMobileClose: () => void;
+}) {
+  const hasActiveChild = childrenItems.some((child) => isChildActive(child));
+  const [expanded, setExpanded] = useState(hasActiveChild);
+
+  useEffect(() => {
+    if (hasActiveChild) setExpanded(true);
+  }, [hasActiveChild]);
+
+  return (
+    <div className="pt-1.5">
+      <button
+        type="button"
+        onClick={() => setExpanded((prev) => !prev)}
+        aria-expanded={expanded}
+        className={cn(
+          'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors',
+          hasActiveChild
+            ? 'text-primary bg-primary/5'
+            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+        )}
+      >
+        <span className="truncate">{label}（{childrenItems.length}）</span>
+        <ChevronDown className={cn('h-3 w-3 shrink-0 transition-transform', expanded && 'rotate-180')} />
+      </button>
+      {expanded && (
+        <div className="mt-1 space-y-0.5 pl-2">
+          {childrenItems.map((child) => {
+            const childActive = isChildActive(child);
+            return (
+              <Link
+                key={child.href}
+                href={child.href}
+                onMouseEnter={() => prefetchRouteData(child.href)}
+                onClick={onMobileClose}
+                className={cn(
+                  'dock-item block px-3 py-2 rounded-lg text-xs font-medium transition-all',
+                  childActive
+                    ? 'bg-primary/5 text-primary'
+                    : 'text-foreground/60 hover:bg-muted hover:text-foreground',
+                )}
+              >
+                {childActive && (
+                  <span
+                    aria-hidden
+                    className="absolute left-2 top-1/2 h-3.5 w-0.5 -translate-y-1/2 rounded-full bg-primary/60"
                   />
                 )}
                 {child.label}

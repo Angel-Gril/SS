@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const ordersPage = fs.readFileSync('apps/web/src/app/(dashboard)/orders/page.tsx', 'utf8');
+const ordersPage = [
+  'apps/web/src/app/(dashboard)/orders/page.tsx',
+  'apps/web/src/components/orders/order-types.ts',
+  'apps/web/src/components/orders/order-filter-bar.tsx',
+  'apps/web/src/components/orders/order-row.tsx',
+].map((file) => fs.readFileSync(file, 'utf8')).join('\n');
 const logisticsPage = fs.readFileSync('apps/web/src/app/(dashboard)/orders/logistics/page.tsx', 'utf8');
 
 assert.match(

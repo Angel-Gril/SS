@@ -118,7 +118,10 @@ test('hosted master and translation have one editor and region labels identify e
 });
 
 test('legacy AI feature batch never writes keys managed by extension access controls', () => {
-  const page = readFileSync('apps/web/src/app/(dashboard)/admin/settings/page-client.tsx', 'utf8');
+  const page = [
+    'apps/web/src/app/(dashboard)/admin/settings/page-client.tsx',
+    'apps/web/src/components/admin/settings/ai-settings-panel.tsx',
+  ].map((file) => readFileSync(file, 'utf8')).join('\n');
   const match = page.match(/const AI_FEATURE_KEYS = \[([\s\S]*?)\];/);
   assert.ok(match, 'legacy AI batch keys must be inspectable');
   const legacyKeys = [...match[1].matchAll(/'([^']+)'/g)].map(entry => entry[1]);

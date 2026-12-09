@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const settings = readFileSync(
+const settings = [
   'apps/web/src/app/(dashboard)/admin/settings/page-client.tsx',
-  'utf8',
-);
+  'apps/web/src/components/admin/settings/auth-settings-panel.tsx',
+  'apps/web/src/components/admin/settings/types.ts',
+].map((file) => readFileSync(file, 'utf8')).join('\n');
 const productionEnv = readFileSync('.env.production.example', 'utf8');
 const stagingEnv = readFileSync('.env.staging.example', 'utf8');
 const envValidator = readFileSync('scripts/validate-env.mjs', 'utf8');

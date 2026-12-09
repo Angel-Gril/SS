@@ -7,6 +7,11 @@ const orderRoute = fs.readFileSync('apps/server/src/routes/order.ts', 'utf8');
 const printPage = fs.readFileSync('apps/web/src/app/(dashboard)/warehouse/print/page.tsx', 'utf8');
 const scanOutPage = fs.readFileSync('apps/web/src/app/(dashboard)/warehouse/scan-out/page.tsx', 'utf8');
 const ordersPage = fs.readFileSync('apps/web/src/app/(dashboard)/orders/page.tsx', 'utf8');
+const ordersAll = [
+  ordersPage,
+  fs.readFileSync('apps/web/src/components/orders/order-row.tsx', 'utf8'),
+  fs.readFileSync('apps/web/src/components/orders/order-dialogs.tsx', 'utf8'),
+].join('\n');
 
 assert.match(
   orderRoute,
@@ -39,13 +44,13 @@ assert.match(
   'scan-out label printing should use the authenticated same-origin API transport',
 );
 assert.match(
-  ordersPage,
+  ordersAll,
   /面单打印/,
   'orders page should explicitly display label print time',
 );
 assert.match(
-  ordersPage,
-  /\{order\.labelPrintedAt && <div><span[^>]*>面单<\/span>\s*\{formatCompactDate\(order\.labelPrintedAt\)\}<\/div>\}/,
+  ordersAll,
+  /order\.labelPrintedAt &&[\s\S]{0,120}面单[\s\S]{0,60}formatCompactDate\(order\.labelPrintedAt\)/,
   'orders list should format the persisted labelPrintedAt only when it is available',
 );
 

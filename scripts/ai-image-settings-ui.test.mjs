@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const source = fs.readFileSync(
+const source = [
   'apps/web/src/app/(dashboard)/admin/settings/page-client.tsx',
-  'utf8',
-);
+  'apps/web/src/components/admin/settings/ai-settings-panel.tsx',
+  'apps/web/src/components/admin/settings/settings-fields.tsx',
+  'apps/web/src/components/admin/settings/types.ts',
+].map((file) => fs.readFileSync(file, 'utf8')).join('\n');
 const configSchema = fs.readFileSync(
   'apps/server/src/config/system-config-schema.ts',
   'utf8',

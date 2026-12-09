@@ -7,7 +7,11 @@ import { spawnSync } from 'node:child_process';
 const schema = readFileSync('apps/server/src/config/system-config-schema.ts', 'utf8');
 const authConfig = readFileSync('apps/server/src/lib/auth-challenge-config.ts', 'utf8');
 const providerFactory = readFileSync('apps/server/src/lib/sms/index.ts', 'utf8');
-const adminSettings = readFileSync('apps/web/src/app/(dashboard)/admin/settings/page-client.tsx', 'utf8');
+const adminSettings = [
+  'apps/web/src/app/(dashboard)/admin/settings/page-client.tsx',
+  'apps/web/src/components/admin/settings/auth-settings-panel.tsx',
+  'apps/web/src/components/admin/settings/types.ts',
+].map((file) => readFileSync(file, 'utf8')).join('\n');
 const productionEnv = readFileSync('.env.production.example', 'utf8');
 
 assert.match(schema, /auth_sms_provider: z\.enum\(\['env', 'console', 'tencent', 'aliyun'\]\)/);

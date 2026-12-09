@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const component = readFileSync('apps/web/src/components/auth/human-challenge.tsx', 'utf8');
-const settings = readFileSync(
+const settings = [
   'apps/web/src/app/(dashboard)/admin/settings/page-client.tsx',
-  'utf8',
-);
+  'apps/web/src/components/admin/settings/auth-settings-panel.tsx',
+  'apps/web/src/components/admin/settings/types.ts',
+].map((file) => readFileSync(file, 'utf8')).join('\n');
 
 const pages = [
   ['login', 'apps/web/src/app/(auth)/login/page-client.tsx', 'login'],

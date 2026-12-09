@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const pageClient = fs.readFileSync(
+const pageClient = [
   'apps/web/src/app/(dashboard)/admin/settings/page-client.tsx',
-  'utf8',
-);
+  'apps/web/src/components/admin/settings/ai-settings-panel.tsx',
+].map((file) => fs.readFileSync(file, 'utf8')).join('\n');
 const controls = fs.readFileSync(
   'apps/web/src/components/admin/extension-ai-admin-controls.tsx',
   'utf8',
