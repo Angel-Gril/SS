@@ -2340,30 +2340,78 @@ function extractOzonSpecifications(productItem) {
   return result;
 }
 
-function buildOzonSellerSearchRequestBody(companyId, sku) {
+function buildOzonSellerSearchBatchRequestBody(companyId, skus) {
+  const normalized = Array.from(new Set((Array.isArray(skus) ? skus : [skus]).map((s) => String(s || "").trim()).filter(Boolean)));
   return {
     company_id: String(companyId || ""),
     need_total: true,
     filter: {
       children_nodes: {
         children_nodes: [{
-          input_leaf: { sku: { values: [String(sku || "")] } }
+          input_leaf: { sku: { values: normalized } }
         }],
         operator: "AND"
       }
     },
-    pagination: { limit: "50" },
+    pagination: { limit: String(Math.max(50, normalized.length)) },
     is_copy_allowed: false
   };
 }
 
+function buildOzonSellerSearchRequestBody(companyId, sku) {
+  return buildOzonSellerSearchBatchRequestBody(companyId, [sku]);
+}
+
+// 微批合并 /api/v1/search 请求：同 companyId 下 120ms 内最多合并 25 个 SKU 一次查询，
+// 大幅降低列表页滚动时的 executeScript 与 Seller 后台请求频次。
+const OZON_SELLER_SEARCH_BATCH_MAX = 25;
+const OZON_SELLER_SEARCH_BATCH_WINDOW_MS = 120;
+const ozonSellerSearchBatchState = new Map();
+
+function enqueueBatchedOzonSellerSearch(sku, companyId) {
+  const cleanSku = String(sku || "").trim();
+  const cleanCompanyId = String(companyId || "").trim();
+  if (!cleanSku) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    let bucket = ozonSellerSearchBatchState.get(cleanCompanyId);
+    if (!bucket) {
+      bucket = { entries: [], timer: null };
+      ozonSellerSearchBatchState.set(cleanCompanyId, bucket);
+    }
+    bucket.entries.push({ sku: cleanSku, resolve, reject });
+
+    const flush = () => {
+      const active = ozonSellerSearchBatchState.get(cleanCompanyId);
+      if (!active || !active.entries.length) return;
+      if (active.timer) {
+        clearTimeout(active.timer);
+        active.timer = null;
+      }
+      const batch = active.entries.splice(0, OZON_SELLER_SEARCH_BATCH_MAX);
+      if (!active.entries.length) ozonSellerSearchBatchState.delete(cleanCompanyId);
+      const uniqueSkus = Array.from(new Set(batch.map((entry) => entry.sku)));
+      sellerTabFetchJson(
+        OZON_ENDPOINTS.search,
+        buildOzonSellerSearchBatchRequestBody(cleanCompanyId, uniqueSkus),
+        cleanCompanyId
+      ).then((payload) => {
+        for (const entry of batch) entry.resolve(payload);
+      }).catch((error) => {
+        for (const entry of batch) entry.reject(error);
+      });
+    };
+
+    if (bucket.entries.length >= OZON_SELLER_SEARCH_BATCH_MAX) {
+      flush();
+    } else if (!bucket.timer) {
+      bucket.timer = setTimeout(flush, OZON_SELLER_SEARCH_BATCH_WINDOW_MS);
+    }
+  });
+}
+
 async function fetchOzonSellerSearchBySku(productId, companyId) {
   const effectiveCompanyId = companyId || await getSellerCompanyId();
-  return await sellerTabFetchJson(
-    OZON_ENDPOINTS.search,
-    buildOzonSellerSearchRequestBody(effectiveCompanyId, productId),
-    effectiveCompanyId
-  );
+  return await enqueueBatchedOzonSellerSearch(productId, effectiveCompanyId);
 }
 
 function getOzonSearchObject(value) {
@@ -3580,6 +3628,98 @@ async function applyOzonCommissionToAggregatedItem(item, sku) {
   return item;
 }
 
+// 24h ERP 共享分析缓存批量读写器（120ms 读窗最多 30 SKU / 1.2s 写窗最多 30 SKU）：
+// 列表页滚动命中共享缓存即可 0 请求 seller.ozon.ru 秒出数据，未命中时再查本地并批量回写。
+const ERP_ANALYTICS_BATCH_READ_MAX = 30;
+const ERP_ANALYTICS_BATCH_READ_WINDOW_MS = 120;
+const ERP_ANALYTICS_BATCH_WRITE_MAX = 30;
+const ERP_ANALYTICS_BATCH_WRITE_WINDOW_MS = 1200;
+const erpAnalyticsReadQueue = { entries: [], timer: null };
+const erpAnalyticsWriteQueue = { items: new Map(), timer: null };
+
+function enqueueBatchedErpAnalyticsCacheRead(sku) {
+  const cleanSku = String(sku || "").trim();
+  if (!cleanSku) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    erpAnalyticsReadQueue.entries.push({ sku: cleanSku, resolve });
+    const flush = async () => {
+      if (erpAnalyticsReadQueue.timer) {
+        clearTimeout(erpAnalyticsReadQueue.timer);
+        erpAnalyticsReadQueue.timer = null;
+      }
+      const batch = erpAnalyticsReadQueue.entries.splice(0, ERP_ANALYTICS_BATCH_READ_MAX);
+      if (!batch.length) return;
+      try {
+        const { baseUrl, token } = await getStoredErpConnection();
+        if (!baseUrl || !token) {
+          for (const entry of batch) entry.resolve(null);
+          return;
+        }
+        const skus = Array.from(new Set(batch.map((entry) => entry.sku)));
+        const r = await fetch(baseUrl + "/api/ozon-analytics/cache/batch-get", {
+          method: "POST",
+          headers: { "content-type": "application/json", Authorization: "Bearer " + token },
+          body: JSON.stringify({ skus }),
+        });
+        if (!r.ok) {
+          for (const entry of batch) entry.resolve(null);
+          return;
+        }
+        const j = await r.json().catch(() => null);
+        const map = (j && j.code === 1 && j.data && typeof j.data === "object") ? j.data : {};
+        for (const entry of batch) entry.resolve(map[entry.sku] || null);
+      } catch {
+        for (const entry of batch) entry.resolve(null);
+      }
+    };
+    if (erpAnalyticsReadQueue.entries.length >= ERP_ANALYTICS_BATCH_READ_MAX) {
+      flush();
+    } else if (!erpAnalyticsReadQueue.timer) {
+      erpAnalyticsReadQueue.timer = setTimeout(flush, ERP_ANALYTICS_BATCH_READ_WINDOW_MS);
+    }
+  });
+}
+
+function enqueueBatchedErpAnalyticsCacheWrite(sku, metrics, source) {
+  const cleanSku = String(sku || "").trim();
+  if (!cleanSku || !metrics || typeof metrics !== "object") return;
+  erpAnalyticsWriteQueue.items.set(cleanSku, { sku: cleanSku, metrics, source: source || "seller-analytics" });
+  const flush = async () => {
+    if (erpAnalyticsWriteQueue.timer) {
+      clearTimeout(erpAnalyticsWriteQueue.timer);
+      erpAnalyticsWriteQueue.timer = null;
+    }
+    const items = Array.from(erpAnalyticsWriteQueue.items.values()).slice(0, ERP_ANALYTICS_BATCH_WRITE_MAX);
+    for (const item of items) erpAnalyticsWriteQueue.items.delete(item.sku);
+    if (!items.length) return;
+    try {
+      const { baseUrl, token } = await getStoredErpConnection();
+      if (!baseUrl || !token) return;
+      await fetch(baseUrl + "/api/ozon-analytics/cache/batch", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ items }),
+      }).catch(() => {});
+    } catch {}
+    if (erpAnalyticsWriteQueue.items.size > 0 && !erpAnalyticsWriteQueue.timer) {
+      erpAnalyticsWriteQueue.timer = setTimeout(flush, ERP_ANALYTICS_BATCH_WRITE_WINDOW_MS);
+    }
+  };
+  if (erpAnalyticsWriteQueue.items.size >= ERP_ANALYTICS_BATCH_WRITE_MAX) {
+    flush();
+  } else if (!erpAnalyticsWriteQueue.timer) {
+    erpAnalyticsWriteQueue.timer = setTimeout(flush, ERP_ANALYTICS_BATCH_WRITE_WINDOW_MS);
+  }
+}
+
+function hasSufficientSharedInsightCache(metrics, includeDetail) {
+  if (!metrics || typeof metrics !== "object") return false;
+  const hasMarketData = metrics.soldCount != null || metrics.soldSum != null || metrics.productCardViews != null;
+  if (!hasMarketData) return false;
+  if (includeDetail && metrics.weightGrams == null && metrics.lengthMm == null) return false;
+  return true;
+}
+
 async function aggregateOzonProductInsights(productId, options = {}) {
   const sku = String(productId || "").trim();
   if (!sku) return { ok: false, error: "缺少 productId" };
@@ -3590,6 +3730,19 @@ async function aggregateOzonProductInsights(productId, options = {}) {
   const sources = [];
   const sourceErrors = [];
   let item = {};
+
+  // 来源 0（快速通道）：批量读取 24h ERP 脱敏共享市场指标缓存，命中且字段完整直接 0 请求 Ozon 秒返
+  try {
+    const cached = await enqueueBatchedErpAnalyticsCacheRead(sku);
+    if (cached && cached.metrics && typeof cached.metrics === "object") {
+      Object.assign(item, cached.metrics, { sku });
+      sources.push("erp-cache");
+      if (profile === "list-card" && !includeOffers && hasSufficientSharedInsightCache(item, includeDetail)) {
+        await applyOzonCommissionToAggregatedItem(item, sku);
+        return { ok: true, item, sources, sourceErrors };
+      }
+    }
+  } catch {}
 
   await waitForOzonInsightCookieSync(sourceErrors);
 
@@ -3743,51 +3896,13 @@ async function aggregateOzonProductInsights(productId, options = {}) {
     }
   }
 
-  // 完整工作台保留旧缓存兼容；高频列表卡不执行逐 SKU legacy-token HTTP。
-  if (profile !== "list-card") {
-    try {
-      const { baseUrl, token } = await getStoredErpConnection();
-      if (baseUrl && token) {
-        const r = await fetch(baseUrl + "/api/ozon-analytics/cache?sku=" + encodeURIComponent(sku), {
-          method: "GET",
-          headers: { Authorization: "Bearer " + token },
-        });
-        if (r.ok) {
-          const j = await r.json();
-          if (j && j.code === 1 && j.data && j.data.metrics) {
-            sources.push("erp-cache");
-            // ERP 缓存优先级最低，只补缺失字段
-            for (const k of Object.keys(j.data.metrics)) {
-              if (item[k] == null && j.data.metrics[k] != null) {
-                item[k] = j.data.metrics[k];
-              }
-            }
-          } else if (j && j.code === 0 && j.msg && !/无缓存/.test(String(j.msg))) {
-            recordInsightSourceError(sourceErrors, "erp-cache", j.msg);
-          }
-        } else {
-          recordInsightSourceError(sourceErrors, "erp-cache", "HTTP " + r.status);
-        }
-      } else {
-        recordInsightSourceError(sourceErrors, "erp-cache", "扩展未配置 ERP 连接或 Token，无法读取缓存");
-      }
-    } catch (e) {
-      recordInsightSourceError(sourceErrors, "erp-cache", e);
-    }
-
-    // 如果拿到了 seller-analytics 数据，完整工作台回写 ERP 缓存让其他用户复用。
-    if (sources.includes("seller-analytics")) {
-      try {
-        const { baseUrl, token } = await getStoredErpConnection();
-        if (baseUrl && token) {
-          await fetch(baseUrl + "/api/ozon-analytics/cache", {
-            method: "POST",
-            headers: { "content-type": "application/json", Authorization: "Bearer " + token },
-            body: JSON.stringify({ sku, metrics: item, source: "seller-analytics" }),
-          }).catch(() => {});
-        }
-      } catch (e) {}
-    }
+  // 拿到了 seller-analytics 或 seller-search 指标时，批量回写 24h 脱敏共享缓存（含 list-card 与 full）
+  if (sources.includes("seller-analytics") || sources.includes("seller-search")) {
+    enqueueBatchedErpAnalyticsCacheWrite(
+      sku,
+      item,
+      sources.includes("seller-analytics") ? "seller-analytics" : "seller-search",
+    );
   }
 
   await applyOzonCommissionToAggregatedItem(item, sku);

@@ -1326,6 +1326,10 @@
         '<div class="ozon-calc-fee-block"><div class="ozon-calc-fee-title">费用明细</div>' + buildFeeLinesHtml(best.feeLines, best, visibleMatchedQuotes, state.matchedExpanded) + '</div>',
         buildResultNotesHtml(bandForms, dimensionHints, dimensionSummaryText, best, commissionMatchText(state.commissionMatch)),
         '<div class="ozon-calc-actions stacked" data-result-actions>',
+        product.pageType === 'detail' && (product.sku || product.productId)
+          ? '  <button type="button" class="secondary" data-action="add-selection-pool">加入选品池</button>'
+            + '  <button type="button" data-action="collect-to-erp">采集到 ERP</button>'
+          : '',
         '  <button type="button" class="secondary" data-action="copy-result">复制结果</button>',
         '  <button type="button" class="secondary" data-action="save-draft">保存草稿</button>',
         '  <button type="button" data-action="push-queue">推送队列</button>',
@@ -1344,6 +1348,81 @@
       function setActionMessage(message) {
         state.actionMessage = message;
         compute();
+      }
+
+      var addSelectionPoolButton = resultCard.querySelector('[data-action="add-selection-pool"]');
+      if (addSelectionPoolButton) {
+        addSelectionPoolButton.addEventListener('click', function () {
+          var sku = String(product.sku || product.productId || '').trim();
+          if (!sku) {
+            setActionMessage('未识别当前商品 SKU，无法加入选品池。');
+            return;
+          }
+          addSelectionPoolButton.disabled = true;
+          addSelectionPoolButton.textContent = '入池中...';
+          var poolItem = {
+            platform: 'ozon',
+            sku: sku,
+            productId: sku,
+            title: String(product.title || ('Ozon SKU ' + sku)),
+            url: String(product.url || window.location.href),
+            image: String(product.imageUrl || product.image || ''),
+            priceRub: Number(state.inputs.salePriceRub || product.priceRub || product.price || 0) || null,
+            currency: 'RUB',
+            source: 'detail-panel',
+            tags: ['详情页核价'],
+            note: '来自 Ozon 详情页利润面板',
+            metrics: {
+              weightGrams: Number(state.inputs.weightG || product.weightG || 0) || null,
+              profitMarginPct: best && Number.isFinite(best.profitRate) ? Math.round(best.profitRate * 10000) / 100 : null,
+            },
+          };
+          sendRuntimeMessage({
+            type: 'spb-self-hosted:upsert-product-selection-pool-item',
+            item: poolItem,
+          }).then(function () {
+            addSelectionPoolButton.textContent = '✓ 已加入选品池';
+            setActionMessage('已加入 ERP 选品池（SKU ' + sku + '）。');
+          }).catch(function (error) {
+            addSelectionPoolButton.disabled = false;
+            addSelectionPoolButton.textContent = '加入选品池';
+            setActionMessage('加入选品池失败：' + (error && error.message ? error.message : String(error)));
+          });
+        });
+      }
+
+      var collectToErpButton = resultCard.querySelector('[data-action="collect-to-erp"]');
+      if (collectToErpButton) {
+        collectToErpButton.addEventListener('click', function () {
+          var sku = String(product.sku || product.productId || '').trim();
+          if (!sku) {
+            setActionMessage('未识别当前商品 SKU，无法采集到 ERP。');
+            return;
+          }
+          collectToErpButton.disabled = true;
+          collectToErpButton.textContent = '采集中...';
+          sendRuntimeMessage({
+            type: 'spb-self-hosted:fetch-ozon-product-to-erp',
+            productIds: [sku],
+            productUrls: [String(product.url || window.location.href)],
+            collectMode: 'complete',
+          }).then(function (response) {
+            var pushed = response && response.data && response.data.pushed;
+            var saved = pushed && pushed.data && pushed.data.saved;
+            if (response && response.ok === true && pushed && pushed.code === 1 && Number.isInteger(saved) && saved > 0) {
+              collectToErpButton.textContent = '✓ 已采集到 ERP';
+              setActionMessage('商品已采集保存到 ERP，可在采集列表查看并上架。');
+            } else {
+              collectToErpButton.disabled = false;
+              collectToErpButton.textContent = '采集到 ERP';
+              setActionMessage((response && (response.error || response.msg)) || '采集结果待核对，请到 ERP 采集记录确认。');
+            }
+          }).catch(function (error) {
+            collectToErpButton.disabled = false;
+            collectToErpButton.textContent = '采集到 ERP';
+            setActionMessage('采集失败：' + (error && error.message ? error.message : String(error)));
+          });
+        });
       }
 
       var copyButton = resultCard.querySelector('[data-action="copy-result"]');

@@ -51,7 +51,9 @@
   const PRODUCT_SELECTION_RULES_CHROME_STORAGE_KEY = 'productSelectionRules';
   const LIST_FIELD_CONFIG_MODAL_ID = 'ss-erp-list-field-config-modal';
   const LIST_SELECTION_RULES_MODAL_ID = 'ss-erp-list-selection-rules-modal';
+  const LIST_RULE_FILTER_MODAL_ID = 'ss-erp-list-rule-filter-modal';
   const LIST_QUICK_ACTIONS_ID = 'ss-erp-list-quick-actions';
+  const selectionRuleFilterState = { mode: 'all', ruleIds: new Set() };
   const collectionStates = new Map();
   const DEFAULT_DISPLAY_FIELD_IDS = [
     'sku',
@@ -1282,8 +1284,13 @@
   function renderProductSelectionTags(wrap, matches) {
     const tags = wrap.querySelector('.ss-erp-selection-tags');
     const matched = Array.isArray(matches) && matches.length > 0;
+    const matchedRuleIds = matched
+      ? matches.map((rule) => String((rule && rule.id) || '')).filter(Boolean).join(',')
+      : '';
     wrap.setAttribute('data-ss-erp-selection-matched', matched ? '1' : '0');
     wrap.dataset.ssErpSelectionMatched = matched ? '1' : '0';
+    wrap.setAttribute('data-ss-erp-matched-rule-ids', matchedRuleIds);
+    wrap.dataset.ssErpMatchedRuleIds = matchedRuleIds;
     if (matched) {
       // T3：卡片底色取命中规则（priority 最高）的 color 派生浅渐变。
       const cardTint = deriveSelectionRuleTint(pickSelectionRuleForCard(matches).color);
@@ -1293,18 +1300,161 @@
       wrap.style.borderColor = SS_ERP_LIST_THEME.borderStrong;
       wrap.style.background = SS_ERP_LIST_THEME.cardGradient;
     }
-    if (!tags) return;
-    if (!matched) {
-      tags.style.display = 'none';
-      tags.innerHTML = '';
-      return;
+    if (tags) {
+      if (!matched) {
+        tags.style.display = 'none';
+        tags.innerHTML = '';
+      } else {
+        tags.style.display = 'flex';
+        tags.innerHTML = matches.slice(0, 3).map((rule) => {
+          // T2：标签背景改规则色浅渐变，规则色作描边/文字。
+          const tint = deriveSelectionRuleTint(rule.color);
+          return `<span title="${escapeHtml(rule.name)}" style="max-width:100%;border:1px solid ${tint.border};background:${tint.bg};color:${tint.text};border-radius:3px;padding:2px 5px;font-size:10px;font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(rule.tag || rule.name)}</span>`;
+        }).join('');
+      }
     }
-    tags.style.display = 'flex';
-    tags.innerHTML = matches.slice(0, 3).map((rule) => {
-      // T2：标签背景改规则色浅渐变，规则色作描边/文字。
-      const tint = deriveSelectionRuleTint(rule.color);
-      return `<span title="${escapeHtml(rule.name)}" style="max-width:100%;border:1px solid ${tint.border};background:${tint.bg};color:${tint.text};border-radius:3px;padding:2px 5px;font-size:10px;font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(rule.tag || rule.name)}</span>`;
-    }).join('');
+    applySelectionRuleFilterToCard(wrap);
+  }
+
+  // T8：按已配置选品规则过滤列表卡片（纯视图态，不改数据、不触发重复采集）。
+  function matchesActiveSelectionRuleFilter(wrap) {
+    const mode = selectionRuleFilterState.mode;
+    if (mode === 'all') return true;
+    const rawIds = String((wrap && wrap.getAttribute('data-ss-erp-matched-rule-ids')) || '');
+    const matchedIds = rawIds ? rawIds.split(',').filter(Boolean) : [];
+    if (mode === 'unmatched') return matchedIds.length === 0;
+    if (mode === 'rules') {
+      if (!selectionRuleFilterState.ruleIds.size) return true;
+      return matchedIds.some((id) => selectionRuleFilterState.ruleIds.has(id));
+    }
+    return true;
+  }
+
+  function applySelectionRuleFilterToCard(wrap) {
+    if (!wrap) return true;
+    const hostCard = wrap.closest(`[${PROCESSED_ATTR}="1"]`) || wrap.parentElement;
+    if (!hostCard) return true;
+    const visible = matchesActiveSelectionRuleFilter(wrap);
+    if (visible) {
+      if (hostCard.getAttribute('data-ss-erp-rule-filtered') === 'hidden') {
+        hostCard.style.display = hostCard.dataset.ssErpOrigDisplay || '';
+        hostCard.removeAttribute('data-ss-erp-rule-filtered');
+      }
+    } else {
+      if (hostCard.getAttribute('data-ss-erp-rule-filtered') !== 'hidden') {
+        hostCard.dataset.ssErpOrigDisplay = hostCard.style.display || '';
+      }
+      hostCard.style.display = 'none';
+      hostCard.setAttribute('data-ss-erp-rule-filtered', 'hidden');
+    }
+    return visible;
+  }
+
+  function applySelectionRuleFilterToCards() {
+    const wraps = Array.from(document.querySelectorAll(`.${CARD_CLASS}`));
+    let visibleCount = 0;
+    for (const wrap of wraps) {
+      if (applySelectionRuleFilterToCard(wrap)) visibleCount += 1;
+    }
+    updateRuleFilterButton(visibleCount, wraps.length);
+    return { visibleCount, totalCount: wraps.length };
+  }
+
+  function updateRuleFilterButton(visibleCount, totalCount) {
+    const btn = document.querySelector(`#${LIST_QUICK_ACTIONS_ID} [data-role="quick-rule-filter"]`);
+    if (!btn) return;
+    const active = selectionRuleFilterState.mode === 'unmatched'
+      || (selectionRuleFilterState.mode === 'rules' && selectionRuleFilterState.ruleIds.size > 0);
+    btn.textContent = active
+      ? (visibleCount != null && totalCount != null ? `筛选 ${visibleCount}/${totalCount}` : '规则筛选·开')
+      : '规则筛选';
+    btn.style.cssText = active
+      ? quickActionButtonStyle(SS_ERP_LIST_THEME.primary, '#ffffff')
+      : quickActionButtonStyle('#ffffff', '#1f2937', '#cbd5e1');
+  }
+
+  function showSelectionRuleFilterModal() {
+    const old = document.getElementById(LIST_RULE_FILTER_MODAL_ID);
+    if (old) old.remove();
+    const enabledRules = readProductSelectionRules().filter((rule) => rule && rule.enabled !== false);
+    const modal = document.createElement('div');
+    modal.id = LIST_RULE_FILTER_MODAL_ID;
+    modal.style.cssText = [
+      'position:fixed', 'inset:0', 'z-index:2147483647', 'background:rgba(15,23,42,0.34)',
+      'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', 'color:#111827',
+    ].join(';');
+    const ruleRowsHtml = enabledRules.length
+      ? enabledRules.map((rule) => {
+          const checked = selectionRuleFilterState.mode === 'rules' && selectionRuleFilterState.ruleIds.has(rule.id);
+          const tint = deriveSelectionRuleTint(rule.color);
+          return [
+            `<label style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid ${SS_ERP_LIST_THEME.border};border-radius:4px;cursor:pointer;background:#fff;">`,
+            `  <input type="checkbox" data-role="filter-rule-id" value="${escapeHtml(rule.id)}" ${checked ? 'checked' : ''} />`,
+            `  <span style="border:1px solid ${tint.border};background:${tint.bg};color:${tint.text};border-radius:3px;padding:1px 6px;font-size:11px;font-weight:700;">${escapeHtml(rule.tag || rule.name)}</span>`,
+            `  <span style="font-size:12px;color:#334155;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(rule.name)}</span>`,
+            '</label>',
+          ].join('');
+        }).join('')
+      : '<div style="padding:14px;text-align:center;font-size:12px;color:#64748b;border:1px dashed #cbd5e1;border-radius:4px;">暂无已启用的选品规则，请先点「设置选品」新增规则</div>';
+    modal.innerHTML = [
+      '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100vw - 32px));max-height:min(560px,calc(100vh - 32px));background:#fff;border:1px solid #d1d5db;border-radius:6px;box-shadow:0 18px 48px rgba(15,23,42,0.26);display:flex;flex-direction:column;overflow:hidden;">',
+      `  <div style="height:46px;background:${SS_ERP_LIST_THEME.headerGradient};color:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 14px;">`,
+      '    <div style="font-size:14px;font-weight:800;">按选品规则筛选（命中任一即显示）</div>',
+      '    <button type="button" data-role="close-rule-filter" style="width:26px;height:26px;border:1px solid rgba(255,255,255,0.42);background:rgba(255,255,255,0.14);color:#fff;border-radius:3px;cursor:pointer;font-size:16px;line-height:24px;">×</button>',
+      '  </div>',
+      '  <div style="padding:12px 14px;overflow:auto;display:flex;flex-direction:column;gap:8px;">',
+      `    <label style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid ${SS_ERP_LIST_THEME.border};border-radius:4px;cursor:pointer;background:${SS_ERP_LIST_THEME.surfaceAlt};">`,
+      `      <input type="radio" name="ss-erp-rule-filter-mode" value="all" ${selectionRuleFilterState.mode === 'all' ? 'checked' : ''} />`,
+      '      <span style="font-size:12px;font-weight:700;">全部显示（不筛选）</span>',
+      '    </label>',
+      `    <label style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid ${SS_ERP_LIST_THEME.border};border-radius:4px;cursor:pointer;background:${SS_ERP_LIST_THEME.surfaceAlt};">`,
+      `      <input type="radio" name="ss-erp-rule-filter-mode" value="unmatched" ${selectionRuleFilterState.mode === 'unmatched' ? 'checked' : ''} />`,
+      '      <span style="font-size:12px;font-weight:700;">仅显示未命中任何规则</span>',
+      '    </label>',
+      `    <label style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid ${SS_ERP_LIST_THEME.border};border-radius:4px;cursor:pointer;background:${SS_ERP_LIST_THEME.surfaceAlt};">`,
+      `      <input type="radio" name="ss-erp-rule-filter-mode" value="rules" ${selectionRuleFilterState.mode === 'rules' ? 'checked' : ''} />`,
+      '      <span style="font-size:12px;font-weight:700;">仅显示命中以下任一规则（OR）</span>',
+      '    </label>',
+      `    <div style="display:flex;flex-direction:column;gap:6px;padding-left:6px;">${ruleRowsHtml}</div>`,
+      '  </div>',
+      '  <div style="padding:10px 14px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;gap:8px;background:#f9fafb;">',
+      '    <button type="button" data-role="reset-rule-filter" style="height:30px;border:1px solid #d1d5db;background:#fff;border-radius:4px;padding:0 12px;font-size:12px;cursor:pointer;">清空筛选</button>',
+      `    <button type="button" data-role="apply-rule-filter" style="height:30px;border:0;background:${SS_ERP_LIST_THEME.primary};color:#fff;border-radius:4px;padding:0 14px;font-size:12px;font-weight:700;cursor:pointer;">应用筛选</button>`,
+      '  </div>',
+      '</div>',
+    ].join('');
+    document.body.appendChild(modal);
+    const close = () => modal.remove();
+    modal.querySelector('[data-role="close-rule-filter"]').addEventListener('click', close);
+    modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
+    modal.querySelectorAll('[data-role="filter-rule-id"]').forEach((box) => {
+      box.addEventListener('change', () => {
+        const rulesRadio = modal.querySelector('input[name="ss-erp-rule-filter-mode"][value="rules"]');
+        if (rulesRadio) rulesRadio.checked = true;
+      });
+    });
+    modal.querySelector('[data-role="reset-rule-filter"]').addEventListener('click', () => {
+      selectionRuleFilterState.mode = 'all';
+      selectionRuleFilterState.ruleIds.clear();
+      applySelectionRuleFilterToCards();
+      close();
+    });
+    modal.querySelector('[data-role="apply-rule-filter"]').addEventListener('click', () => {
+      const checkedMode = (modal.querySelector('input[name="ss-erp-rule-filter-mode"]:checked') || {}).value || 'all';
+      const chosenIds = Array.from(modal.querySelectorAll('[data-role="filter-rule-id"]:checked')).map((el) => el.value).filter(Boolean);
+      if (checkedMode === 'rules' && chosenIds.length > 0) {
+        selectionRuleFilterState.mode = 'rules';
+        selectionRuleFilterState.ruleIds = new Set(chosenIds);
+      } else if (checkedMode === 'unmatched') {
+        selectionRuleFilterState.mode = 'unmatched';
+        selectionRuleFilterState.ruleIds.clear();
+      } else {
+        selectionRuleFilterState.mode = 'all';
+        selectionRuleFilterState.ruleIds.clear();
+      }
+      applySelectionRuleFilterToCards();
+      close();
+    });
   }
 
   function normalizeProductSelectionPoolStatusItem(item) {
@@ -2247,6 +2397,7 @@
         `<button type="button" data-role="quick-bind-cookie" title="同步当前 Ozon / Seller Cookie 到 ERP 店铺" style="${quickActionButtonStyle('#ffffff', '#1f2937', '#cbd5e1')}">绑定Cookie</button>`,
         `<div data-role="quick-match-summary" style="height:24px;margin:4px 0;border:1px solid ${SS_ERP_LIST_THEME.border};background:${SS_ERP_LIST_THEME.primarySoft};color:${SS_ERP_LIST_THEME.primaryDarker};border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;white-space:nowrap;"></div>`,
         `<button type="button" data-role="quick-selection-settings" title="设置选品规则" style="${quickActionButtonStyle('#ffffff', '#1f2937', '#cbd5e1')}">设置选品</button>`,
+        `<button type="button" data-role="quick-rule-filter" title="按命中选品规则筛选列表商品（纯前端显隐）" style="${quickActionButtonStyle('#ffffff', '#1f2937', '#cbd5e1')}">规则筛选</button>`,
         `<button type="button" data-role="quick-field-config" title="选择列表卡片展示字段" style="${quickActionButtonStyle('#ffffff', '#1f2937', '#cbd5e1')}">展示字段</button>`,
         `<button type="button" data-role="quick-auto-scroll" title="自动滚动列表触发懒加载，抓全所有 SKU" style="${quickActionButtonStyle('#ffffff', '#1f2937', '#cbd5e1')}">自动滚动</button>`,
         '<div data-role="quick-status" style="min-height:16px;margin-top:5px;text-align:center;font-size:10px;line-height:1.25;color:#64748b;"></div>',
@@ -2262,6 +2413,9 @@
       panel.querySelector('[data-role="quick-selection-settings"]').addEventListener('click', () => {
         showProductSelectionRulesModal();
         setListQuickStatus(panel, '设置已打开');
+      });
+      panel.querySelector('[data-role="quick-rule-filter"]').addEventListener('click', () => {
+        showSelectionRuleFilterModal();
       });
       panel.querySelector('[data-role="quick-field-config"]').addEventListener('click', () => {
         showListFieldConfigModal();
@@ -2285,6 +2439,11 @@
             globalThis.SS_ERP_DOCK.setStatus('选品规则已打开');
           },
         });
+        globalThis.SS_ERP_DOCK.addAction('rule-filter', {
+          label: '规则筛选',
+          title: '按选品规则筛选当前列表商品',
+          run: () => showSelectionRuleFilterModal(),
+        });
         globalThis.SS_ERP_DOCK.addAction('field-config', {
           label: '展示字段',
           title: '选择列表卡片展示字段',
@@ -2302,8 +2461,9 @@
     }
     const matchSummary = panel.querySelector('[data-role="quick-match-summary"]');
     if (matchSummary) matchSummary.textContent = `${count} SKU · 命中 ${matchedCount}`;
-    // 面板可能被周期性重建——同步自动滚动按钮态；滚动进行中时不覆盖其状态文案。
+    // 面板可能被周期性重建——同步自动滚动与规则筛选按钮态；滚动进行中时不覆盖其状态文案。
     updateAutoScrollButton();
+    applySelectionRuleFilterToCards();
     if (!isAutoScrollRunning()) {
       setListQuickStatus(panel, `${count} SKU · 命中 ${matchedCount}`);
       if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.setStatus === 'function') {
