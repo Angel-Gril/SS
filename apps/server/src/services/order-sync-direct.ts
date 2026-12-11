@@ -4,6 +4,7 @@ import { OzonClient } from './ozon-client.js';
 import { describeSubstatus, resolveOzonTrackingEventTime } from '../lib/ozon-substatus.js';
 import { iterateOzonPostingPages, calculateOzonOrderTotalRub } from './ozon-order-sync-contract.js';
 import { mapWithConcurrency } from './ozon-sync-performance.js';
+import { matchCatalogDistributionForPosting } from './platform-catalog.js';
 
 export interface DirectSyncResult {
   created: number;
@@ -144,6 +145,7 @@ export async function syncOrdersDirect(
         const totalAmount = await calculateOzonOrderTotalRub(posting.products, orderDate, rateCache);
         const shippingInfo = pickShippingInfo(posting);
         const pid = String(posting.order_id);
+        const catalogAttribution = await matchCatalogDistributionForPosting(prisma, shop.id, posting.products).catch(() => null);
 
         const upserted = await prisma.order.upsert({
           where: { shopId_platformOrderId: { shopId: shop.id, platformOrderId: pid } },
@@ -158,6 +160,7 @@ export async function syncOrdersDirect(
             items: itemsWithImages,
             totalAmount,
             currency: 'RUB',
+            ...(catalogAttribution ? catalogAttribution : {}),
             buyerInfo: posting.addressee ? { name: posting.addressee.name, phone: posting.addressee.phone } : undefined,
             shippingInfo,
             inProcessAt: posting.in_process_at ? new Date(posting.in_process_at) : null,

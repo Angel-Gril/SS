@@ -26,6 +26,7 @@ import { productRoutes } from './routes/product.js';
 import { returnRoutes } from './routes/return.js';
 import { issueRoutes } from './routes/issue.js';
 import { supplyRoutes } from './routes/supply.js';
+import { platformCatalogRoutes } from './routes/platform-catalog.js';
 import { staffRoutes } from './routes/staff.js';
 import { notificationRoutes } from './routes/notification.js';
 import {
@@ -2999,6 +3000,7 @@ await app.register(productRoutes, { prefix: '/api/products' });
 await app.register(returnRoutes, { prefix: '/api/returns' });
 await app.register(issueRoutes, { prefix: '/api/issues' });
 await app.register(supplyRoutes, { prefix: '/api/supply' });
+await app.register(platformCatalogRoutes, { prefix: '/api/catalog' });
 await app.register(staffRoutes, { prefix: '/api/staff' });
 await app.register(notificationRoutes, { prefix: '/api/notifications' });
 await app.register(collectRoutes, {

@@ -2887,6 +2887,67 @@ enum MediaAssetKind {
   AI_PROVIDER_OUTPUT
 }
 
+// 平台精选货盘：管理员统一维护预验证商品，卖家一键上架到 Ozon 代卖
+model PlatformCatalogItem {
+  id                String   @id @default(cuid())
+  skuCode           String   @unique @map("sku_code")
+  titleZh           String   @map("title_zh")
+  titleRu           String   @map("title_ru")
+  descriptionRu     String?  @map("description_ru")
+  categoryLabel     String   @default("精选货盘") @map("category_label")
+  images            Json     @default("[]")
+  supplyPriceCny    Decimal  @map("supply_price_cny") @db.Decimal(12, 2)
+  suggestedPriceCny Decimal  @map("suggested_price_cny") @db.Decimal(12, 2)
+  stockAvailable    Int      @default(999) @map("stock_available")
+  dispatchWarehouse String?  @map("dispatch_warehouse")
+  ozonCategoryId    Int      @map("ozon_category_id")
+  ozonTypeId        Int      @map("ozon_type_id")
+  ozonAttributes    Json     @default("[]") @map("ozon_attributes")
+  weightG           Int      @default(300) @map("weight_g")
+  widthMm           Int      @default(180) @map("width_mm")
+  heightMm          Int      @default(60) @map("height_mm")
+  depthMm           Int      @default(240) @map("depth_mm")
+  tags              Json     @default("[]")
+  status            String   @default("active") // active | draft | archived
+  sortOrder         Int      @default(0) @map("sort_order")
+  publishedCount    Int      @default(0) @map("published_count")
+  sourceSupplyId    String?  @map("source_supply_id")
+  createdBy         String   @map("created_by")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  distributions CatalogDistributionListing[]
+
+  @@index([status, sortOrder, createdAt])
+  @@index([categoryLabel, status])
+  @@map("platform_catalog_items")
+}
+
+// 卖家从平台货盘一键铺货到 Ozon 的映射记录（用于出单自动识别代发与供货成本）
+model CatalogDistributionListing {
+  id                   String              @id @default(cuid())
+  catalogItemId        String              @map("catalog_item_id")
+  catalogItem          PlatformCatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+  userId               String              @map("user_id")
+  shopId               String              @map("shop_id")
+  offerId              String              @map("offer_id")
+  ozonProductId        String?             @map("ozon_product_id")
+  ozonTaskId           String?             @map("ozon_task_id")
+  lockedSupplyPriceCny Decimal             @map("locked_supply_price_cny") @db.Decimal(12, 2)
+  sellPriceCny         Decimal             @map("sell_price_cny") @db.Decimal(12, 2)
+  markupPct            Decimal             @default(0) @map("markup_pct") @db.Decimal(8, 2)
+  status               String              @default("submitted") // submitted | active | failed
+  errorMessage         String?             @map("error_message")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  @@unique([shopId, offerId])
+  @@index([userId, createdAt])
+  @@index([catalogItemId])
+  @@index([shopId, catalogItemId])
+  @@map("catalog_distribution_listings")
+}
+
 enum AiPromptRevisionStatus {
   DRAFT
   PUBLISHED

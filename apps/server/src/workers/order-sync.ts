@@ -13,6 +13,7 @@ import {
   mapWithConcurrency,
   resolveOrderSyncSince,
 } from '../services/ozon-sync-performance.js';
+import { matchCatalogDistributionForPosting } from '../services/platform-catalog.js';
 
 import { reservePlatformSync, readSyncPayload, startPlatformSyncRun } from '../services/platform-sync-reservation.js';
 
@@ -155,6 +156,7 @@ async function syncOrdersCore(shopId: string, since: string, shop: any, postingN
       const enrichedProducts = attachImagesFromMaps(posting.products, offerMap, skuMap);
       const intlTracking = posting.tracking_number || null;
       const totalAmount = await calculateOzonOrderTotalRub(posting.products, new Date(), rateCache);
+      const catalogAttribution = await matchCatalogDistributionForPosting(prisma, shopId, posting.products).catch(() => null);
 
       const upserted = await prisma.order.upsert({
         where: {
@@ -174,6 +176,7 @@ async function syncOrdersCore(shopId: string, since: string, shop: any, postingN
           items: enrichedProducts,
           totalAmount,
           currency: orderCurrency,
+          ...(catalogAttribution ? catalogAttribution : {}),
           inProcessAt: posting.in_process_at ? new Date(posting.in_process_at) : null,
           shipmentDate: posting.shipment_date ? new Date(posting.shipment_date) : null,
           deliveringDate: posting.delivering_date ? new Date(posting.delivering_date) : null,

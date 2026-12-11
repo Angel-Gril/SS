@@ -121,6 +121,7 @@ const navigation: NavItem[] = [
     icon: Upload,
     roles: ['ADMIN', 'USER'],
     children: [
+      { label: '精选货盘', href: '/catalog' },
       { label: '选品池', href: '/selection-pool' },
       { label: '1688商品采集', href: '/collect/source' },
       { label: 'Ozon 采集上架', href: '/collect', extraPaths: ['/collect/batch', '/listing'] },
@@ -165,7 +166,8 @@ const navigation: NavItem[] = [
       { label: '公告管理', href: '/admin/announcements' },
       { label: '首页内容管理', href: '/admin/dashboard-content' },
       { label: 'Solo 账单', href: '/admin/solo-billing' },
-      // 业务与物流基础配置（默认折叠 5 项，命中自动展开）
+      // 业务与物流基础配置（默认折叠，命中自动展开）
+      { label: '平台货盘管理', href: '/admin/catalog', collapsibleGroup: '业务与物流配置' },
       { label: '服务标签设置', href: '/admin/service-tags', collapsibleGroup: '业务与物流配置' },
       { label: '费用模板', href: '/admin/fee-templates', collapsibleGroup: '业务与物流配置' },
       { label: 'OZON 仓库物流模板', href: '/admin/warehouse-templates', collapsibleGroup: '业务与物流配置' },
