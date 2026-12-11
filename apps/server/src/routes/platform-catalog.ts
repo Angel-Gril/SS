@@ -211,15 +211,19 @@ export async function platformCatalogRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 0, msg: '该货盘商品不存在或已下架' });
     }
 
-    const ownedShops = await prisma.shop.findMany({
+    const requestedShopIds = Array.from(new Set(parsed.data.shopIds));
+    const userShops = await prisma.shop.findMany({
       where: {
-        id: { in: parsed.data.shopIds },
+        id: { in: requestedShopIds },
         userId,
-        platform: 'OZON',
-        status: 'ACTIVE',
       },
-      select: { id: true, name: true, clientId: true, apiKeyEncrypted: true },
+      select: { id: true, name: true, platform: true, status: true, clientId: true, apiKeyEncrypted: true },
     });
+    const shopById = new Map(userShops.map((s) => [s.id, s]));
+    const ownedShops = requestedShopIds
+      .map((sid) => shopById.get(sid))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s && s.platform === 'OZON' && s.status === 'ACTIVE'));
+
     if (!ownedShops.length) {
       return reply.status(400).send({ code: 0, msg: '未找到可用的活跃 Ozon 店铺' });
     }
@@ -231,7 +235,21 @@ export async function platformCatalogRoutes(app: FastifyInstance) {
       customSellPriceCny: parsed.data.customSellPriceCny,
     });
 
-    const results: Array<{ shopId: string; shopName: string; offerId: string; success: boolean; taskId?: string; msg: string }> = [];
+    const results: Array<{ shopId: string; shopName: string; offerId: string; success: boolean; skipped?: boolean; taskId?: string; msg: string }> = [];
+    let skipped = 0;
+    for (const sid of requestedShopIds) {
+      const s = shopById.get(sid);
+      if (!s) {
+        skipped += 1;
+        results.push({ shopId: sid, shopName: sid, offerId: '', success: false, skipped: true, msg: '店铺不存在或无权访问，已跳过' });
+      } else if (s.platform !== 'OZON') {
+        skipped += 1;
+        results.push({ shopId: s.id, shopName: s.name, offerId: '', success: false, skipped: true, msg: '非 Ozon 平台店铺，已跳过' });
+      } else if (s.status !== 'ACTIVE') {
+        skipped += 1;
+        results.push({ shopId: s.id, shopName: s.name, offerId: '', success: false, skipped: true, msg: `店铺当前为 ${s.status}（停用/非活跃），已跳过` });
+      }
+    }
     let succeeded = 0;
 
     for (const shop of ownedShops) {
@@ -312,10 +330,13 @@ export async function platformCatalogRoutes(app: FastifyInstance) {
       }).catch(() => {});
     }
 
+    const skipSuffix = skipped > 0 ? `（跳过 ${skipped} 家非活跃/不可用店铺）` : '';
     return reply.send({
       code: succeeded > 0 ? 1 : 0,
-      msg: succeeded > 0 ? `成功提交 ${succeeded}/${ownedShops.length} 家店铺上架` : (results[0]?.msg || '上架失败'),
-      data: { succeeded, total: ownedShops.length, pricing, results },
+      msg: succeeded > 0
+        ? `成功提交 ${succeeded}/${requestedShopIds.length} 家店铺上架${skipSuffix}`
+        : (results[0]?.msg || '上架失败'),
+      data: { succeeded, skipped, total: requestedShopIds.length, pricing, results },
     });
   });
 

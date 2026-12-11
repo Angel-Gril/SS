@@ -31,6 +31,7 @@ import {
 } from '@/components/orders/order-dialogs';
 import { OrderFilterBar } from '@/components/orders/order-filter-bar';
 import { OrderPipelineBar } from '@/components/orders/order-pipeline-bar';
+import { InvalidShopKeyBanner } from '@/components/shops/invalid-shop-key-banner';
 import { OrderTableRow } from '@/components/orders/order-row';
 import {
   BatchServiceTagDialog,
@@ -597,6 +598,8 @@ export default function OrdersPage() {
           </Button>
         </div>
       </div>
+
+      <InvalidShopKeyBanner shops={shops} />
 
       {stats && (
         <div className="grid gap-4 md:grid-cols-4">

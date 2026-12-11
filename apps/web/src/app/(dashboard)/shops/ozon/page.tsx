@@ -28,6 +28,7 @@ import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import { OzonApiCapabilities } from '@/components/shops/ozon-api-capabilities';
+import { InvalidShopKeyBanner } from '@/components/shops/invalid-shop-key-banner';
 
 interface Shop {
   id: string;
@@ -136,6 +137,8 @@ export default function OzonShopsPage() {
           添加店铺
         </Button>
       </div>
+
+      <InvalidShopKeyBanner shops={shops} onEditShop={(id) => setEditShopId(id)} />
 
       <Card>
         <CardContent className="p-0">

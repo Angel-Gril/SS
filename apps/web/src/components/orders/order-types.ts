@@ -83,6 +83,7 @@ export interface Shop {
   name: string;
   platform: string;
   status?: string;
+  errorMessage?: string | null;
 }
 
 export type OrderSearchField = 'all' | 'posting' | 'tracking' | 'sku' | 'product' | 'purchase';

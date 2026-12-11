@@ -3,17 +3,34 @@ import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 
+const safeHttpUrlSchema = z.string().trim().url().refine(
+  (v) => /^https?:\/\//i.test(v),
+  '来源链接必须是 http:// 或 https:// 网址',
+);
+
 const createSchema = z.object({
   title: z.string().min(1).max(500),
-  sourceUrl: z.string().url().optional().or(z.literal('')),
+  sourceUrl: safeHttpUrlSchema.optional().or(z.literal('')),
   sourcePlatform: z.enum(['1688', 'pinduoduo', 'taobao', 'other']).optional(),
-  supplier: z.string().optional(),
-  purchasePrice: z.coerce.number().min(0).optional(),
-  currency: z.string().default('CNY'),
-  sku: z.string().optional(),
-  images: z.array(z.string()).optional(),
-  mappedProductId: z.string().optional(),
-  notes: z.string().optional(),
+  supplier: z.string().max(200).optional(),
+  purchasePrice: z.coerce.number().finite().min(0).optional(),
+  currency: z.string().max(10).default('CNY'),
+  sku: z.string().max(120).optional(),
+  images: z.array(z.string()).max(30).optional(),
+  mappedProductId: z.string().max(120).optional(),
+  notes: z.string().max(2000).optional(),
+});
+
+const updateSchema = z.object({
+  title: z.string().trim().min(1).max(500).optional(),
+  sourceUrl: safeHttpUrlSchema.optional().nullable().or(z.literal('')),
+  sourcePlatform: z.enum(['1688', 'pinduoduo', 'taobao', 'other']).optional().nullable().or(z.literal('')),
+  supplier: z.string().max(200).optional().nullable(),
+  purchasePrice: z.coerce.number().finite().min(0).optional().nullable(),
+  sku: z.string().max(120).optional().nullable(),
+  mappedProductId: z.string().max(120).optional().nullable(),
+  notes: z.string().max(2000).optional().nullable(),
+  status: z.enum(['pending', 'listed', 'archived', 'draft', 'active']).optional(),
 });
 
 export async function supplyRoutes(app: FastifyInstance) {
@@ -98,7 +115,11 @@ export async function supplyRoutes(app: FastifyInstance) {
     const existing = await prisma.supplyGoods.findFirst({ where: { id, userId } });
     if (!existing) return reply.status(404).send({ code: 0, msg: '货源不存在' });
 
-    const body = request.body as Record<string, unknown>;
+    const parsed = updateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
+    }
+    const body = parsed.data;
     const data: Record<string, unknown> = {};
     if (body.title !== undefined) data.title = body.title;
     if (body.sourceUrl !== undefined) data.sourceUrl = body.sourceUrl || null;

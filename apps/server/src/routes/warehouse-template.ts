@@ -279,18 +279,31 @@ export async function warehouseTemplateRoutes(app: FastifyInstance) {
     });
   });
 
-  // OZON 接口探测：用任意 shop 的凭证调任意端点，返回原始响应
+  // OZON 接口探测：用任意 shop 的凭证调合法 /vN/... 端点，返回原始响应
   app.post('/ozon/probe', async (request, reply) => {
     const body = request.body as {
-      shopId: string;
-      endpoint: string;
+      shopId?: string;
+      endpoint?: string;
       method?: string;
       payload?: any;
     };
-    if (!body?.shopId || !body?.endpoint) {
+    const shopId = typeof body?.shopId === 'string' ? body.shopId.trim() : '';
+    const endpoint = typeof body?.endpoint === 'string' ? body.endpoint.trim() : '';
+    const method = (typeof body?.method === 'string' ? body.method.trim().toUpperCase() : 'POST');
+    if (!shopId || !endpoint) {
       return reply.status(400).send({ code: 0, msg: '缺少 shopId / endpoint' });
     }
-    const shop = await prisma.shop.findUnique({ where: { id: body.shopId } });
+    if (method !== 'GET' && method !== 'POST') {
+      return reply.status(400).send({ code: 0, msg: '仅支持 GET 或 POST 探测方法' });
+    }
+    if (
+      !/^\/v\d+\/[a-zA-Z0-9/_-]+$/.test(endpoint)
+      || endpoint.includes('..')
+      || endpoint.includes('//')
+    ) {
+      return reply.status(400).send({ code: 0, msg: 'endpoint 必须是以 /vN/ 开头的合法 Ozon API 路径' });
+    }
+    const shop = await prisma.shop.findUnique({ where: { id: shopId } });
     if (!shop || !shop.clientId) {
       return reply.status(404).send({ code: 0, msg: '店铺不存在或未配置 OZON 凭证' });
     }
@@ -302,8 +315,8 @@ export async function warehouseTemplateRoutes(app: FastifyInstance) {
         apiKey: decrypt(shop.apiKeyEncrypted),
         maxRetries: 0,
       });
-      const result = await client.request(body.endpoint, {
-        method: body.method || 'POST',
+      const result = await client.request(endpoint, {
+        method,
         body: body.payload ?? {},
         skipRetry: true,
       });
