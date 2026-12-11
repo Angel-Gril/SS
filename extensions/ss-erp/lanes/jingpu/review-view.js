@@ -5,6 +5,7 @@
 import { renderProductEditor } from '../../pages/donor/ui/modules/product-editor.js';
 import { isDraftUploadEnabled, setDraftUploadEnabled } from '../../pages/donor/ui/modules/sku-upload-selection.js';
 import { buildReviewCsv, triggerCsvDownload } from '../../shared/ozon/excel-export.js';
+import { createReviewGallery } from '../../shared/ozon/review-gallery.js';
 import { element } from './dom.js';
 import { STAGE_STATUS } from './stages.js';
 
@@ -108,8 +109,6 @@ export function createReviewView({ ui, confirm, report }) {
   let templateMeta = null;
   let editing = null;
   let imagesByOffer = new Map();
-  let activeOfferId = '';
-  let selectedIndex = 0;
 
   const draw = () => renderProductEditor({
     container: ui.editor, drafts, templateMeta, onFieldChange, onOpenLongText,
@@ -125,115 +124,12 @@ export function createReviewView({ ui, confirm, report }) {
     }
   }
 
-  function renderGallery() {
-    if (!ui.gallery) return;
-    const allItems = prepared ? prepared.cards.flatMap((card) => card.items) : [];
-    if (!allItems.length) {
-      ui.gallery.replaceChildren();
-      return;
-    }
-    if (!imagesByOffer.has(activeOfferId)) activeOfferId = allItems[0].offerId;
-    const list = imagesByOffer.get(activeOfferId) || [];
-    if (selectedIndex >= list.length) selectedIndex = Math.max(0, list.length - 1);
-    const activeUrl = list[selectedIndex] || '';
-
-    const head = element('div', { className: 'jingpu-gallery-head' }, [
-      element('h3', { textContent: `图片预览与排序（${list.length} / 15 张）` }),
-      element('span', { className: 'jingpu-hint', textContent: '第 1 张为主图，点缩略图放大核对' }),
-    ]);
-
-    const nodes = [head];
-    if (allItems.length > 1) {
-      const offerBar = element('div', { className: 'jingpu-gallery-offers' }, allItems.map((item) => {
-        const btn = element('button', {
-          type: 'button',
-          className: `jingpu-gallery-offer${item.offerId === activeOfferId ? ' is-active' : ''}`,
-          textContent: item.label || item.offerId,
-        });
-        btn.addEventListener('click', () => {
-          activeOfferId = item.offerId;
-          selectedIndex = 0;
-          renderGallery();
-        });
-        return btn;
-      }));
-      nodes.push(offerBar);
-    }
-
-    const stage = element('div', { className: 'jingpu-gallery-stage' }, activeUrl
-      ? [element('img', { src: activeUrl, alt: `预览图 ${selectedIndex + 1}`, referrerPolicy: 'no-referrer' })]
-      : [element('p', { className: 'jingpu-hint', textContent: '当前货号没有图片，无法上传' })]);
-    nodes.push(stage);
-
-    const grid = element('ul', { className: 'jingpu-gallery-grid' }, list.map((url, index) => {
-      const thumbBtn = element('button', { type: 'button', className: 'jingpu-gallery-thumb' }, [
-        element('img', { src: url, alt: `第 ${index + 1} 张`, loading: 'lazy', referrerPolicy: 'no-referrer' }),
-        element('span', { className: 'jingpu-gallery-tag', textContent: index === 0 ? '主图' : `#${index + 1}` }),
-      ]);
-      thumbBtn.addEventListener('click', () => {
-        selectedIndex = index;
-        renderGallery();
-      });
-      const leftBtn = element('button', { type: 'button', textContent: '←', title: '前移', disabled: index === 0 });
-      leftBtn.addEventListener('click', () => {
-        const next = [...list];
-        [next[index - 1], next[index]] = [next[index], next[index - 1]];
-        imagesByOffer.set(activeOfferId, next);
-        selectedIndex = index - 1;
-        syncRowMainImage(activeOfferId);
-        renderGallery();
-      });
-      const rightBtn = element('button', { type: 'button', textContent: '→', title: '后移', disabled: index === list.length - 1 });
-      rightBtn.addEventListener('click', () => {
-        const next = [...list];
-        [next[index + 1], next[index]] = [next[index], next[index + 1]];
-        imagesByOffer.set(activeOfferId, next);
-        selectedIndex = index + 1;
-        syncRowMainImage(activeOfferId);
-        renderGallery();
-      });
-      const delBtn = element('button', {
-        type: 'button', className: 'is-danger', textContent: '删', title: '从当前货号移除此图', disabled: list.length <= 1,
-      });
-      delBtn.addEventListener('click', () => {
-        const next = list.filter((_, i) => i !== index);
-        imagesByOffer.set(activeOfferId, next);
-        syncRowMainImage(activeOfferId);
-        renderGallery();
-      });
-      return element('li', { className: `jingpu-gallery-card${index === selectedIndex ? ' is-selected' : ''}` }, [
-        thumbBtn,
-        element('div', { className: 'jingpu-gallery-ops' }, [leftBtn, rightBtn, delBtn]),
-      ]);
-    }));
-    nodes.push(grid);
-
-    if (allItems.length > 1 && activeUrl) {
-      const removeFromAll = element('button', { type: 'button', textContent: '从全部货号移除当前选中图' });
-      removeFromAll.addEventListener('click', () => {
-        for (const [offerId, urls] of imagesByOffer.entries()) {
-          if (urls.length <= 1) continue;
-          const filtered = urls.filter((u) => u !== activeUrl);
-          if (filtered.length) {
-            imagesByOffer.set(offerId, filtered);
-            syncRowMainImage(offerId);
-          }
-        }
-        renderGallery();
-      });
-      nodes.push(removeFromAll);
-    }
-
-    ui.gallery.replaceChildren(...nodes);
-  }
+  const gallery = createReviewGallery({ container: ui.gallery, onMainImageChange: syncRowMainImage });
+  const renderGallery = () => gallery.render({ prepared, imagesByOffer });
 
   function onFieldChange(change) {
     const target = drafts.find((draft) => draft.rowIndex === Number(change?.rowIndex));
-    if (target && target.offerId !== activeOfferId) {
-      activeOfferId = target.offerId;
-      selectedIndex = 0;
-      renderGallery();
-    }
+    if (target && gallery.selectOffer(target.offerId)) renderGallery();
     const { rerender, message } = applyChange(drafts, change);
     if (message) report(message);
     if (rerender) draw();
@@ -308,8 +204,7 @@ export function createReviewView({ ui, confirm, report }) {
       }
       drafts = draftsOf(prepared);
       imagesByOffer = new Map(prepared.cards.flatMap((card) => card.items.map((item) => [item.offerId, [...(item.images || [])]])));
-      activeOfferId = drafts[0]?.offerId || '';
-      selectedIndex = 0;
+      gallery.reset(drafts[0]?.offerId || '');
       templateMeta = templateMetaOf(prepared);
       renderSummary();
       draw();

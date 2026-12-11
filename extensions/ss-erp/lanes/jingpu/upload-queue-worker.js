@@ -91,9 +91,7 @@
     const reviewed = new Map((record?.stages?.review?.output?.cards || []).flatMap((c) => c.items || []).map((i) => [i.offerId, i]));
     const items = offers.slice(0, MAX_SYNC_ITEMS).map((offer) => {
       const item = reviewed.get(offer.offerId) || {};
-      const id = positiveId(offer.productId);
-      const price = text(item.price);
-      const oldPrice = text(item.oldPrice);
+      const id = positiveId(offer.productId), price = text(item.price), oldPrice = text(item.oldPrice);
       const currency = text(item.currency).toUpperCase();
       return {
         offerId: text(offer.offerId).slice(0, 200),
@@ -111,14 +109,9 @@
     const typeId = positiveId(record?.stages?.category?.output?.typeId);
     const cleanShopId = SHOP_ID_PATTERN.test(text(shopId)) ? text(shopId) : '';
     const payload = {
-      sourcePlatform: text(platform).toLowerCase(),
-      sourceProductId: text(productId),
-      ...(cleanShopId ? { shopId: cleanShopId } : {}),
-      ...(sourceUrl ? { sourceUrl } : {}),
-      title,
-      ...(categoryId ? { categoryId } : {}),
-      ...(typeId ? { typeId } : {}),
-      items,
+      sourcePlatform: text(platform).toLowerCase(), sourceProductId: text(productId), title, items,
+      ...(cleanShopId ? { shopId: cleanShopId } : {}), ...(sourceUrl ? { sourceUrl } : {}),
+      ...(categoryId ? { categoryId } : {}), ...(typeId ? { typeId } : {}),
     };
     const notes = offers.length > MAX_SYNC_ITEMS ? [`ERP 一次最多收 ${MAX_SYNC_ITEMS} 个货号，后面 ${offers.length - MAX_SYNC_ITEMS} 个没有同步`] : [];
     return { payload, notes };
@@ -391,10 +384,8 @@
         acquired = structuredClone(current);
       });
 
-      if (statusFlag === 'missing') {
-        await patchJob(job.id, { status: 'failed', lastMessage: '找不到该商品的本地上架记录' });
-        return { stopTick: false };
-      }
+      const stepFail = (msg, status) => patchJob(job.id, { status, lastMessage: msg }).then(() => ({ stopTick: false }));
+      if (statusFlag === 'missing') return stepFail('找不到该商品的本地上架记录', 'failed');
       if (statusFlag === 'alreadyDone') {
         const offers = acquired.stages.upload.output?.offers || [];
         await patchJob(job.id, {
@@ -408,15 +399,14 @@
 
       let stopTick = false;
       try {
-        let record = acquired;
-        let partialFail = null;
+        let record = acquired, partialFail = null;
         if (record.stages.upload.status !== 'done') {
           const offers = await runUploadPass(job, record, runId, (p) => runPublishStep(p, { credentials }));
           const stats = summarizeOffers(offers);
+          const toOfferList = (entries) => entries.map(([offerId, e]) => ({ offerId, cardBase: e.card, productId: e.productId }));
           if (stats.done < stats.total) {
             const waitable = offersWaitable(offers) && !STOP_AUTO_ERROR.test(stats.message);
-            const doneOffers = Object.entries(offers).filter(([, e]) => e?.state === 'done')
-              .map(([offerId, e]) => ({ offerId, cardBase: e.card, productId: e.productId }));
+            const doneOffers = toOfferList(Object.entries(offers).filter(([, e]) => e?.state === 'done'));
             record = await mutateRunIfHolder(job, runId, (c) => {
               c.stages.upload.status = 'failed';
               c.stages.upload.error = { message: stats.message };
@@ -424,8 +414,8 @@
             });
             if (waitable || !doneOffers.length) {
               await patchJob(job.id, {
-                status: waitable ? 'polling' : 'failed',
-                offersDone: stats.done, offersTotal: stats.total, attempts: (Number(job.attempts) || 0) + 1,
+                status: waitable ? 'polling' : 'failed', offersDone: stats.done, offersTotal: stats.total,
+                attempts: (Number(job.attempts) || 0) + 1,
                 lastMessage: waitable ? `已完成 ${stats.done}/${stats.total} 个货号，其余等待 Ozon 审核（每 30 秒自动复查）` : stats.message,
               });
               return { stopTick: false };
@@ -433,7 +423,7 @@
             if (!record) throw Object.assign(new Error('本次运行已被放弃'), { code: RUN_LOST });
             partialFail = stats;
           } else {
-            const outputOffers = Object.entries(offers).map(([offerId, e]) => ({ offerId, cardBase: e.card, productId: e.productId }));
+            const outputOffers = toOfferList(Object.entries(offers));
             record = await mutateRunIfHolder(job, runId, (c) => {
               c.stages.upload.status = 'done';
               c.stages.upload.output = { offers: outputOffers };
@@ -446,26 +436,21 @@
         const totalOffers = record.stages.upload.output?.offers?.length || job.offersTotal;
         const reportedTotal = partialFail ? partialFail.total : totalOffers;
         await patchJob(job.id, { status: 'syncing', offersDone: totalOffers, offersTotal: reportedTotal, lastMessage: 'Ozon 上架已完成，正在同步到 ERP…' });
-        let syncStatus = 'done';
-        let supplyGoodsId = '';
-        let syncNote = '';
+        let syncStatus = 'done', supplyGoodsId = '', syncNote = '';
         try {
           const { payload, notes } = buildSyncPayload({ platform: job.platform, productId: job.productId, record, shopId: job.erpShopId || credentials.erpShopId });
           const result = await syncDirectListing(payload);
           supplyGoodsId = text(result?.supplyGoodsId);
           await mutateRunIfHolder(job, runId, (c) => {
-            c.stages.sync.status = 'done';
-            c.stages.sync.attempts = (Number(c.stages.sync.attempts) || 0) + 1;
+            c.stages.sync.status = 'done'; c.stages.sync.attempts = (Number(c.stages.sync.attempts) || 0) + 1;
             c.stages.sync.output = { supplyGoodsId, created: result?.created === true, itemCount: Number(result?.itemCount) || 0, notes };
             c.stages.sync.error = null;
           });
         } catch (error) {
           if (error?.code === RUN_LOST) throw error;
-          syncStatus = 'skipped';
-          syncNote = errorText(error);
+          syncStatus = 'skipped'; syncNote = errorText(error);
           await mutateRunIfHolder(job, runId, (c) => {
-            c.stages.sync.status = 'skipped';
-            c.stages.sync.attempts = (Number(c.stages.sync.attempts) || 0) + 1;
+            c.stages.sync.status = 'skipped'; c.stages.sync.attempts = (Number(c.stages.sync.attempts) || 0) + 1;
             c.stages.sync.error = { message: `上架已经完成，结果没记到 ERP：${syncNote}` };
           });
         }
@@ -481,8 +466,7 @@
         if (error?.code === RUN_LOST) {
           await patchJob(job.id, { status: 'paused', lastMessage: '前台已放弃本次运行，后台已停止' });
         } else {
-          const msg = errorText(error);
-          const rateLimited = STOP_AUTO_ERROR.test(msg);
+          const msg = errorText(error), rateLimited = STOP_AUTO_ERROR.test(msg);
           if (rateLimited) stopTick = true;
           await mutateRunIfHolder(job, runId, (c) => {
             if (c.stages.upload.status === 'running') { c.stages.upload.status = 'failed'; c.stages.upload.error = { message: msg }; }
@@ -550,43 +534,28 @@
     }
 
     async function action(input) {
-      const kind = text(input?.action);
-      const id = text(input?.id);
-      if (kind === 'clearDone') {
-        const state = await updateQueue((q) => { q.jobs = q.jobs.filter((j) => j.status !== 'done'); });
-        return snapshotOf(state, await reconcileAlarm(state));
-      }
+      const kind = text(input?.action), id = text(input?.id);
+      const finish = async (state) => snapshotOf(state, await reconcileAlarm(state));
+      if (kind === 'clearDone') return finish(await updateQueue((q) => { q.jobs = q.jobs.filter((j) => j.status !== 'done'); }));
       if (!id) throw new Error('缺少队列任务 ID');
-      if (kind === 'remove') {
-        const state = await updateQueue((q) => { q.jobs = q.jobs.filter((j) => j.id !== id); });
-        return snapshotOf(state, await reconcileAlarm(state));
-      }
-      if (kind === 'pause') {
-        const state = await patchJob(id, { status: 'paused', lastMessage: '已手动暂停后台复查' });
-        return snapshotOf(state, await reconcileAlarm(state));
-      }
-      if (kind === 'resume') {
-        const state = await patchJob(id, { status: 'queued', lastMessage: '已恢复后台队列，等待自动复查' });
-        return snapshotOf(state, await reconcileAlarm(state));
-      }
-      if (kind === 'unlockAndRetry') {
-        const target = (await readQueueRaw()).jobs.find((j) => j.id === id);
-        if (!target) throw new Error(`找不到队列任务：${id}`);
-        const key = jobRunKey(target);
-        await withLock(key, async () => {
-          const rec = await getLocal(key);
-          if (!rec) return;
-          for (const entry of Object.values(rec.stages || {})) {
-            if (entry?.status === 'running') { entry.status = 'failed'; entry.error = { message: '已手动解锁并交回后台队列重试' }; }
-          }
-          rec.lock = null;
-          rec.updatedAt = now();
-          await setLocal(key, rec);
-        });
-        const state = await patchJob(id, { status: 'queued', lastMessage: '已手动解锁，等待后台下一轮复查' });
-        return snapshotOf(state, await reconcileAlarm(state));
-      }
-      throw new Error(`不支持的队列操作：${kind}`);
+      if (kind === 'remove') return finish(await updateQueue((q) => { q.jobs = q.jobs.filter((j) => j.id !== id); }));
+      if (kind === 'pause') return finish(await patchJob(id, { status: 'paused', lastMessage: '已手动暂停后台复查' }));
+      if (kind === 'resume') return finish(await patchJob(id, { status: 'queued', lastMessage: '已恢复后台队列，等待自动复查' }));
+      if (kind !== 'unlockAndRetry') throw new Error(`不支持的队列操作：${kind}`);
+      const target = (await readQueueRaw()).jobs.find((j) => j.id === id);
+      if (!target) throw new Error(`找不到队列任务：${id}`);
+      const key = jobRunKey(target);
+      await withLock(key, async () => {
+        const rec = await getLocal(key);
+        if (!rec) return;
+        for (const entry of Object.values(rec.stages || {})) {
+          if (entry?.status === 'running') { entry.status = 'failed'; entry.error = { message: '已手动解锁并交回后台队列重试' }; }
+        }
+        rec.lock = null;
+        rec.updatedAt = now();
+        await setLocal(key, rec);
+      });
+      return finish(await patchJob(id, { status: 'queued', lastMessage: '已手动解锁，等待后台下一轮复查' }));
     }
 
     return Object.freeze({ ALARM_NAME: UPLOAD_QUEUE_ALARM, STORAGE_KEY: UPLOAD_QUEUE_KEY, enqueue, read, tick, action, reconcileAlarm });

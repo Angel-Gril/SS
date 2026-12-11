@@ -3,43 +3,29 @@
 //   - 中间主工作区：按当前步骤动态聚焦（准备与图片模式 → 选 SKU / 选类目 → 实时文案与出图缩略图 → 审核左表右图同屏 → 上架完成）；
 //   - 固定底栏：一句话状态 + 唯一主按钮（开始 / 继续）与放弃本次运行；
 //   - 界面只负责显示状态和接收人工确认，流程仍由 workflow.js 驱动，状态存在 chrome.storage.local。
-import { isDraftUploadEnabled, setDraftUploadEnabled } from '../../pages/donor/ui/modules/sku-upload-selection.js';
 import { createCategoryView } from './category-view.js';
 import { CAPTURE_MESSAGE, PAGE_INFO_MESSAGE, isAllowedSourceOrigin, parseSourcePage } from './collect.js';
-import { element } from './dom.js';
 import { createHandlers } from './handlers.js';
-import {
-  DEFAULT_SHARED_COUNT, IMAGE_MODES, IMAGE_MODE_OPTIONS, SHARED_COUNT_OPTIONS,
-  readImagePreferences, writeImagePreferences,
-} from './image-mode.js';
+import { DEFAULT_SHARED_COUNT, IMAGE_MODES, readImagePreferences, writeImagePreferences } from './image-mode.js';
 import { createMessenger } from './messages.js';
 import { canRetryVision, createFleetDialog } from '../../shared/ozon/fleet-ui.js';
+import {
+  createSkuTable, defaultReviewPayload, describeResult,
+  renderDoneCard, renderImageMode, renderProgressCard, renderStages, renderStepper,
+} from '../../shared/ozon/workbench-render.js';
 import { allowedImagesOf, canAutoAcceptReview } from './review.js';
 import { createReviewView } from './review-view.js';
 import { createRunStore, runKey } from './run-store.js';
 import { createSettingsView } from './settings-view.js';
-import { priceOf } from './sku.js';
 import { STAGES, STAGE_STATUS } from './stages.js';
 import { activeStoreOf, readStoreState } from './stores.js';
-import { canAutoContinueUpload, moderationWaitSummary } from './upload.js';
-import {
-  QUEUE_MESSAGES, UPLOAD_QUEUE_KEY, createUploadQueueView, findQueueJob, isJobActive,
-} from './upload-queue.js';
+import { canAutoContinueUpload } from './upload.js';
+import { QUEUE_MESSAGES, UPLOAD_QUEUE_KEY, createUploadQueueView, findQueueJob, isJobActive } from './upload-queue.js';
 import { createWorkflow } from './workflow.js';
 
 const AUTO_PUBLISH_KEY = 'ss-erp:jingpu:auto-publish:v1';
-const STATUS_TEXT = Object.freeze({
-  [STAGE_STATUS.PENDING]: '待开始', [STAGE_STATUS.RUNNING]: '进行中', [STAGE_STATUS.WAITING]: '等你确认',
-  [STAGE_STATUS.DONE]: '完成', [STAGE_STATUS.FAILED]: '失败', [STAGE_STATUS.SKIPPED]: '跳过',
-});
-const STEP_GROUPS = Object.freeze([
-  ['collect', 'sku', 'category'],
-  ['vision', 'copy', 'images', 'translate'],
-  ['review'],
-  ['upload', 'sync'],
-]);
-
 const $ = (id) => document.getElementById(id);
+
 const ui = {
   close: $('jingpu-close'), product: $('jingpu-product'), notice: $('jingpu-notice'), stages: $('jingpu-stages'),
   stepper: $('jingpu-stepper'), start: $('jingpu-start'), abandon: $('jingpu-abandon'), autoPoll: $('jingpu-auto-poll'),
@@ -99,248 +85,7 @@ const localArea = Object.freeze({
   remove: (keys) => chrome.storage.local.remove(keys),
 });
 
-function createStore() {
-  return createRunStore({ storage: localArea, exclusive: (name, task) => navigator.locks.request(name, task) });
-}
-
-const titleOf = (stageId) => STAGES.find(({ id }) => id === stageId)?.title || stageId;
-
-function describeResult(result, record = null) {
-  switch (result?.state) {
-    case 'done': return '全部完成。';
-    case 'waiting': return result.error ? `停在「${titleOf(result.stageId)}」：${result.error.message}` : `「${titleOf(result.stageId)}」等你确认。`;
-    case 'paused': return '已暂停。';
-    case 'failed':
-      if (result.stageId === 'upload' && canAutoContinueUpload(record)) {
-        return '已提交 Ozon 并移交后台队列，现在可以直接切到下一个 1688 商品或关闭本页。';
-      }
-      return `「${titleOf(result.stageId)}」失败：${String(result.error?.message || '').slice(0, 120)}`;
-    case 'abandoned': return '这次运行已被放弃，结果没有写入。';
-    case 'locked': return '这个商品正在另一处运行，等它停下或放弃它后再开始。';
-    default: return '';
-  }
-}
-
-function defaultReviewPayload(prepared) {
-  return {
-    items: (prepared?.cards || []).flatMap((card) => (card.items || []).map((i) => ({
-      offerId: i.offerId, upload: Boolean(i.upload), price: i.price, oldPrice: i.oldPrice,
-      weight: i.weight, width: i.width, height: i.height, depth: i.depth, name: i.name, images: i.images,
-    }))),
-    stock: prepared.stock, warehouseId: prepared.warehouseId,
-  };
-}
-
-function renderStages(record) {
-  ui.stages.replaceChildren(...STAGES.map((stage) => {
-    const entry = record?.stages[stage.id];
-    const status = entry?.status || STAGE_STATUS.PENDING;
-    const item = element('li', { className: `jingpu-stage is-${status}` }, [
-      element('span', { className: 'jingpu-step', textContent: stage.step }),
-      element('span', { className: 'jingpu-stage-title', textContent: stage.title }),
-      element('span', { className: 'jingpu-status', textContent: STATUS_TEXT[status] || status }),
-    ]);
-    if (entry?.error?.message) item.append(element('p', { className: 'jingpu-error', textContent: entry.error.message }));
-    return item;
-  }));
-}
-
-function renderStepper(record) {
-  const items = [...ui.stepper.querySelectorAll('li[data-step]')];
-  const statusOf = (id) => record?.stages[id]?.status || STAGE_STATUS.PENDING;
-  const doneOrSkipped = (status) => status === STAGE_STATUS.DONE || status === STAGE_STATUS.SKIPPED;
-  const waitingOzon = canAutoContinueUpload(record);
-  let activeAssigned = false;
-  items.forEach((node, index) => {
-    const ids = STEP_GROUPS[index] || [];
-    const statuses = ids.map(statusOf);
-    const softWait = waitingOzon && ids.includes('upload');
-    const failed = !softWait && statuses.includes(STAGE_STATUS.FAILED);
-    const allDone = statuses.every(doneOrSkipped);
-    const runningOrWaiting = softWait || statuses.some((s) => s === STAGE_STATUS.RUNNING || s === STAGE_STATUS.WAITING);
-    const active = !failed && !allDone && (runningOrWaiting || !activeAssigned);
-    if (active || failed) activeAssigned = true;
-    node.classList.toggle('is-done', allDone);
-    node.classList.toggle('is-failed', failed);
-    node.classList.toggle('is-active', active);
-  });
-}
-
-function renderImageMode(selectedMode, sharedCount, disabled) {
-  ui.imageMode.replaceChildren(...IMAGE_MODE_OPTIONS.map((opt) => {
-    const radio = element('input', {
-      type: 'radio', name: 'jingpu-image-mode', value: opt.value, checked: opt.value === selectedMode, disabled,
-    });
-    return element('label', { className: 'jingpu-mode-card' }, [
-      element('span', { className: 'jingpu-mode-title' }, [radio, opt.label]),
-      element('span', { className: 'jingpu-mode-hint', textContent: opt.hint }),
-    ]);
-  }));
-  ui.sharedCountWrap.hidden = selectedMode !== IMAGE_MODES.AI_SUITE;
-  ui.sharedCount.replaceChildren(...SHARED_COUNT_OPTIONS.map((count) => {
-    const radio = element('input', {
-      type: 'radio', name: 'jingpu-shared-count', value: String(count), checked: count === sharedCount, disabled,
-    });
-    const suffix = count === 3 ? ' 张（极速）' : count === 7 ? ' 张（全套）' : ' 张';
-    return element('label', { className: 'jingpu-pill-opt' }, [radio, `${count}${suffix}`]);
-  }));
-}
-
-function hostedPreviewList(record) {
-  const out = [];
-  const imgHosted = record?.stages.images?.progress?.hosted || {};
-  for (const [id, url] of Object.entries(imgHosted)) {
-    if (typeof url === 'string' && url.startsWith('https://')) out.push({ label: id, url });
-  }
-  const imgSlots = record?.stages.images?.output?.slots || [];
-  if (!out.length) {
-    for (const slot of imgSlots) {
-      if (slot?.url) out.push({ label: slot.id || '生成图', url: slot.url });
-    }
-  }
-  const transItems = record?.stages.translate?.progress?.items || [];
-  for (const [index, item] of transItems.entries()) {
-    if (item?.hosted) out.push({ label: `翻译 ${index + 1}`, url: item.hosted });
-  }
-  return out;
-}
-
-function renderProgressCard(record) {
-  const statusOf = (id) => record?.stages[id]?.status || STAGE_STATUS.PENDING;
-  const activeStage = STAGES.find(({ id }) => [STAGE_STATUS.RUNNING, STAGE_STATUS.FAILED].includes(statusOf(id)));
-  const waitingStage = STAGES.find(({ id }) => statusOf(id) === STAGE_STATUS.WAITING);
-  const finished = statusOf('upload') === STAGE_STATUS.DONE;
-  const show = Boolean(activeStage) && !waitingStage && !finished;
-  ui.progress.hidden = !show;
-  if (!show) return;
-  const entry = record.stages[activeStage.id];
-  const waitingOzon = activeStage.id === 'upload' && canAutoContinueUpload(record);
-  const failed = entry.status === STAGE_STATUS.FAILED && !waitingOzon;
-  ui.progress.classList.toggle('is-waiting-ozon', waitingOzon);
-  ui.progressTitle.textContent = waitingOzon
-    ? (currentProductQueued ? '已移交后台队列 · Ozon 审核中' : 'Ozon 正在审核新商品')
-    : failed ? `「${activeStage.title}」暂停（可点继续）` : `正在执行：${activeStage.title}`;
-  ui.progressDetail.textContent = waitingOzon
-    ? moderationWaitSummary(record, currentProductQueued)
-    : failed
-      ? String(entry.error?.message || '请检查后点右下角「继续」续跑').slice(0, 140)
-      : '已完成的图片和进度会自动保存在本机，中断可断点续跑。';
-  const rawErr = String(entry.error?.message || '').trim();
-  const showMore = Boolean(rawErr) && (waitingOzon || rawErr.length > 140);
-  if (ui.progressMore && ui.progressMoreText) {
-    ui.progressMore.hidden = !showMore;
-    ui.progressMoreText.textContent = showMore ? rawErr : '';
-  }
-  const previews = hostedPreviewList(record);
-  ui.progressThumbs.replaceChildren(...previews.map(({ label, url }) => element('div', { className: 'jingpu-live-tile' }, [
-    element('img', { src: url, alt: label, loading: 'lazy', referrerPolicy: 'no-referrer' }),
-    element('span', { textContent: label }),
-  ])));
-}
-
-function renderDoneCard(record) {
-  const done = record?.stages.upload?.status === STAGE_STATUS.DONE;
-  ui.done.hidden = !done;
-  if (!done) return;
-  const offers = record.stages.upload?.output?.offers || [];
-  const sync = record.stages.sync;
-  const syncText = sync?.status === STAGE_STATUS.DONE
-    ? `ERP 同步成功（货源记录 ${sync.output?.supplyGoodsId || '已写入'}）`
-    : sync?.status === STAGE_STATUS.SKIPPED
-      ? `ERP 同步已跳过（${sync.error?.message || '不影响上架'}）`
-      : 'ERP 同步处理中';
-  ui.doneSummary.textContent = `已上架 ${offers.length} 个货号到 Ozon · ${syncText}`;
-  ui.doneList.replaceChildren(...offers.map((offer) => element('li', {}, [
-    element('strong', { textContent: offer.offerId }),
-    element('span', { textContent: `Ozon 商品号：${offer.productId || '—'}` }),
-  ])));
-}
-
-const sku = { source: '', drafts: [] };
-
-function syncSkuDrafts(record) {
-  const entry = record?.stages.sku;
-  const prepared = entry?.status === STAGE_STATUS.WAITING ? entry.prepared : null;
-  const source = prepared ? `${entry.attempts}:${JSON.stringify(prepared)}` : '';
-  if (source === sku.source) return false;
-  sku.source = source;
-  sku.drafts = (prepared?.drafts || []).map((draft) => ({ ...draft }));
-  return true;
-}
-
-function stockText(stock) {
-  if (stock === 0) return '无货';
-  return stock === null ? '未知' : String(stock);
-}
-
-function skuRow(draft) {
-  const box = element('input', { type: 'checkbox', checked: isDraftUploadEnabled(draft) });
-  box.dataset.key = draft.key;
-  box.setAttribute('aria-label', `上架 ${[draft.colour, draft.size].filter(Boolean).join(' / ')}`);
-  const image = draft.image ? element('img', { src: draft.image, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }) : '';
-  let price;
-  if (draft.sourcePriceCny === null) {
-    price = element('input', { type: 'number', min: '0.01', step: '0.01', inputMode: 'decimal', placeholder: '填进价', className: 'jingpu-price' });
-    price.dataset.key = draft.key;
-    price.setAttribute('aria-label', '进价（元）');
-    if (draft.priceCny !== null) price.value = String(draft.priceCny);
-  } else {
-    price = draft.sourcePriceCny.toFixed(2);
-  }
-  return element('tr', { className: draft.stock === 0 ? 'is-sold-out' : '' }, [
-    element('td', {}, [box]), element('td', {}, [image]), element('td', { textContent: draft.colour || '默认' }),
-    element('td', { textContent: draft.size || '—' }), element('td', {}, [price]), element('td', { textContent: stockText(draft.stock) }),
-  ]);
-}
-
-function renderSkuCount() {
-  const selected = sku.drafts.filter(isDraftUploadEnabled).length;
-  ui.skuConfirm.textContent = `确认这 ${selected} 个 SKU`;
-  ui.skuAll.checked = selected > 0 && selected === sku.drafts.length;
-  ui.skuAll.indeterminate = selected > 0 && selected < sku.drafts.length;
-}
-
-function renderSku(record, rebuilt) {
-  ui.sku.hidden = !sku.drafts.length;
-  if (rebuilt) ui.skuRows.replaceChildren(...sku.drafts.map(skuRow));
-  ui.skuConfirm.disabled = Boolean(record?.lock);
-  if (ui.skuBulkWrap) {
-    ui.skuBulkWrap.hidden = !sku.drafts.some((draft) => draft.sourcePriceCny === null);
-  }
-  renderSkuCount();
-}
-
-function bindSkuTable() {
-  const draftOf = (key) => sku.drafts.find((draft) => draft.key === key);
-  ui.skuRows.addEventListener('change', (event) => {
-    const draft = draftOf(event.target.dataset.key);
-    if (!draft || event.target.type !== 'checkbox') return;
-    setDraftUploadEnabled(draft, event.target.checked);
-    renderSkuCount();
-  });
-  ui.skuRows.addEventListener('input', (event) => {
-    const draft = draftOf(event.target.dataset.key);
-    if (draft && event.target.type === 'number') draft.priceCny = priceOf(event.target.value);
-  });
-  ui.skuBulkApply?.addEventListener('click', () => {
-    const value = priceOf(ui.skuBulkPrice?.value);
-    if (value === null) { setNotice('请先填一个大于 0 的统一进价（元）。'); return; }
-    let count = 0;
-    for (const draft of sku.drafts) {
-      if (draft.sourcePriceCny !== null) continue;
-      draft.priceCny = value;
-      count += 1;
-    }
-    for (const input of ui.skuRows.querySelectorAll('input.jingpu-price')) input.value = String(value);
-    setNotice(count ? `已为 ${count} 个缺进价 SKU 统一填入 ¥${value.toFixed(2)}。` : '当前所有 SKU 均已读到进价。');
-  });
-  ui.skuAll.addEventListener('change', () => {
-    for (const draft of sku.drafts) setDraftUploadEnabled(draft, ui.skuAll.checked);
-    for (const box of ui.skuRows.querySelectorAll('input[type="checkbox"]')) box.checked = ui.skuAll.checked;
-    renderSkuCount();
-  });
-}
-
+const skuTable = createSkuTable({ ui, setNotice });
 let currentImageMode = IMAGE_MODES.AI_SUITE;
 let currentSharedCount = DEFAULT_SHARED_COUNT;
 let currentProductQueued = false;
@@ -348,12 +93,12 @@ let autoPublishEnabled = false;
 let autoSubmittedReviewAttempt = 0;
 
 function render(record) {
-  renderStages(record);
-  renderStepper(record);
+  renderStages(ui.stages, record);
+  renderStepper(ui.stepper, record);
   const locked = Boolean(record?.lock);
   const started = STAGES.some(({ id }) => (record?.stages[id].status || STAGE_STATUS.PENDING) !== STAGE_STATUS.PENDING);
   ui.intro.hidden = started;
-  renderImageMode(currentImageMode, currentSharedCount, locked);
+  renderImageMode(ui, currentImageMode, currentSharedCount, locked);
   const syncSkipped = !locked && record?.stages?.upload?.status === STAGE_STATUS.DONE
     && record?.stages?.sync?.status === STAGE_STATUS.SKIPPED;
   ui.start.disabled = locked;
@@ -363,19 +108,16 @@ function render(record) {
   const pollable = canAutoContinueUpload(record);
   ui.autoPoll.hidden = !pollable && !currentProductQueued;
   ui.autoPoll.textContent = currentProductQueued ? '立即复查后台队列' : '移交后台自动复查';
-  renderSku(record, syncSkuDrafts(record));
-  renderProgressCard(record);
-  renderDoneCard(record);
+  skuTable.render(record);
+  renderProgressCard(ui, record, currentProductQueued);
+  renderDoneCard(ui, record);
 }
 
 async function main() {
   let settingsView = null;
   ui.processBtn.addEventListener('click', () => ui.processDialog.showModal());
   ui.processClose.addEventListener('click', () => ui.processDialog.close());
-  ui.settingsBtn.addEventListener('click', () => {
-    settingsView?.refreshErp?.();
-    ui.settingsDialog.showModal();
-  });
+  ui.settingsBtn.addEventListener('click', () => { settingsView?.refreshErp?.(); ui.settingsDialog.showModal(); });
   ui.settingsClose.addEventListener('click', () => ui.settingsDialog.close());
 
   const parentOrigin = location.ancestorOrigins?.[0] || '';
@@ -412,7 +154,7 @@ async function main() {
     writeImagePreferences(localArea, { mode: event.target.value }).then((next) => {
       currentImageMode = next.mode;
       currentSharedCount = next.sharedCount;
-      renderImageMode(currentImageMode, currentSharedCount, false);
+      renderImageMode(ui, currentImageMode, currentSharedCount, false);
     }).catch((error) => setNotice(errorText(error)));
   });
   ui.sharedCount.addEventListener('change', (event) => {
@@ -422,7 +164,7 @@ async function main() {
     }).catch((error) => setNotice(errorText(error)));
   });
 
-  const store = createStore();
+  const store = createRunStore({ storage: localArea, exclusive: (name, task) => navigator.locks.request(name, task) });
   const { send } = createMessenger({ sendMessage: (message) => chrome.runtime.sendMessage(message) });
   settingsView = createSettingsView({
     ui: ui.settings,
@@ -477,22 +219,15 @@ async function main() {
       || record?.stages?.collect?.output?.product?.global_data?.product_name
       || `1688 #${productId}`;
     const snapshot = await send(QUEUE_MESSAGES.ENQUEUE, {
-      platform: PLATFORM,
-      productId,
-      title,
-      clientId: active.clientId,
-      erpShopId: active.erpShopId || '',
-      storeLabel: active.label || '',
+      platform: PLATFORM, productId, title, clientId: active.clientId,
+      erpShopId: active.erpShopId || '', storeLabel: active.label || '',
     });
     queueView.render(snapshot);
     currentProductQueued = isJobActive(findQueueJob(snapshot, PLATFORM, productId));
   };
 
   const refresh = async () => {
-    const [record, snapshot] = await Promise.all([
-      store.read(PLATFORM, productId),
-      queueView.refresh(),
-    ]);
+    const [record, snapshot] = await Promise.all([store.read(PLATFORM, productId), queueView.refresh()]);
     currentProductQueued = isJobActive(findQueueJob(snapshot, PLATFORM, productId));
     render(record);
     categoryView.render(record);
@@ -554,7 +289,7 @@ async function main() {
       refresh().catch((error) => setNotice(errorText(error)));
     }
   });
-  bindSkuTable();
+  skuTable.bind();
   ui.start.addEventListener('click', () => {
     setNotice('');
     act(async () => {
@@ -572,8 +307,7 @@ async function main() {
     return null;
   }));
   ui.skuConfirm.addEventListener('click', () => {
-    const drafts = sku.drafts.map(({ key, uploadEnabled, priceCny }) => ({ key, uploadEnabled: uploadEnabled !== false, priceCny }));
-    act(() => workflow.start({ ...product, confirm: { stageId: 'sku', value: { drafts, translate: [] } } }));
+    act(() => workflow.start({ ...product, confirm: { stageId: 'sku', value: { drafts: skuTable.confirmationDrafts(), translate: [] } } }));
   });
 
   await refresh();

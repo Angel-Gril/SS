@@ -190,7 +190,7 @@ describe('extension command grant routes', () => {
     expect(index).toContain('createExtensionByokSystemConfigPolicyLoader');
     expect(index).toContain('readSnapshot: () => getStrictConfigSnapshot(EXTENSION_BYOK_CONFIG_KEYS)');
     expect(index).toContain('getByokReadiness: (input) => extensionByokPolicyEvaluator.evaluate(input)');
-    expect(index).toContain('resolveCommand: extensionCommandRoutesOptions.resolveCommand');
+    expect(index).toContain('await app.register(extensionCommandGrantRoutes, extensionCommandRoutesOptions)');
     expect(index).toContain("prefix: '/api/extension-device/byok-media'");
     expect(index.match(/getMediaWorkflowDecision: getAiMediaRolloutDecision/gu)).toHaveLength(3);
   });
