@@ -288,6 +288,9 @@ export function createReviewView({ ui, confirm, report }) {
   }
 
   return Object.freeze({
+    getDraftPayload: () => (prepared
+      ? confirmationOf(drafts, { stock: ui.stock.value, warehouseId: ui.warehouse.value, imagesByOffer })
+      : null),
     render(record) {
       const entry = record?.stages.review;
       const waiting = entry?.status === STAGE_STATUS.WAITING && Boolean(entry.prepared?.cards);

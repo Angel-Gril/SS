@@ -175,19 +175,34 @@ export function createWorkflow({ store, handlers, newRunId = () => crypto.random
     }
   }
 
-  /** 单点重试被跳过或失败的单个阶段（如第 9 步 ERP 同步失败标 skipped 后补同步，不重跑前面已完成的阶段）。 */
-  async function retryStage({ platform, productId, stageId } = {}) {
-    if (!STAGES.some(({ id }) => id === stageId)) throw new Error(`未知阶段：${String(stageId).slice(0, 40)}`);
+  /** 单点重试被跳过或失败的单个阶段；可选 cascade 级联重置下游未上传阶段（如重跑视觉时刷新 copy+review，不重跑生图）。 */
+  async function retryStage({ platform, productId, stageId, cascade = [] } = {}) {
+    const targetIdx = STAGES.findIndex(({ id }) => id === stageId);
+    if (targetIdx < 0) throw new Error(`未知阶段：${String(stageId).slice(0, 40)}`);
+    const cascadeIds = Array.isArray(cascade) ? cascade : [];
+    for (const id of cascadeIds) {
+      const idx = STAGES.findIndex((s) => s.id === id);
+      if (idx <= targetIdx) throw new Error(`级联重置阶段必须在 ${stageId} 之后：${String(id).slice(0, 40)}`);
+    }
     let locked = null;
     let allowed = false;
+    let uploadStarted = false;
     await store.update(platform, productId, (current) => {
       if (current.lock) { locked = current.lock; return false; }
+      if (cascadeIds.length && current.stages.upload?.status !== STAGE_STATUS.PENDING) {
+        uploadStarted = true;
+        return false;
+      }
       const entry = current.stages[stageId];
       if (!entry || ![SKIPPED, FAILED].includes(entry.status)) return false;
       allowed = true;
       Object.assign(entry, { status: STAGE_STATUS.PENDING, error: null });
+      for (const id of cascadeIds) {
+        Object.assign(current.stages[id], { status: STAGE_STATUS.PENDING, prepared: null, output: null, error: null });
+      }
     });
     if (locked) return { state: 'locked', lock: locked };
+    if (uploadStarted) throw new Error('商品已经进入上传阶段，不能再级联重跑前面阶段');
     if (!allowed) throw new Error(`阶段 ${stageId} 当前状态不需要重试`);
     return start({ platform, productId });
   }

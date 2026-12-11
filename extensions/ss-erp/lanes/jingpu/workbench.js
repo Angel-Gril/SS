@@ -13,7 +13,8 @@ import {
   readImagePreferences, writeImagePreferences,
 } from './image-mode.js';
 import { createMessenger } from './messages.js';
-import { canAutoAcceptReview } from './review.js';
+import { canRetryVision, createFleetDialog } from '../../shared/ozon/fleet-ui.js';
+import { allowedImagesOf, canAutoAcceptReview } from './review.js';
 import { createReviewView } from './review-view.js';
 import { createRunStore, runKey } from './run-store.js';
 import { createSettingsView } from './settings-view.js';
@@ -51,6 +52,8 @@ const ui = {
   progressThumbs: $('jingpu-progress-thumbs'),
   done: $('jingpu-done'), doneSummary: $('jingpu-done-summary'), doneList: $('jingpu-done-list'),
   processBtn: $('jingpu-process-btn'), processDialog: $('jingpu-process-dialog'), processClose: $('jingpu-process-close'),
+  retryVision: $('jingpu-retry-vision'),
+  fleet: { openBtn: $('jingpu-review-fleet'), dialog: $('jingpu-fleet-dialog'), closeBtn: $('jingpu-fleet-close'), submitBtn: $('jingpu-fleet-submit'), statusEl: $('jingpu-fleet-status'), body: $('jingpu-fleet-body') },
   settingsBtn: $('jingpu-settings-btn'), settingsDialog: $('jingpu-settings-dialog'), settingsClose: $('jingpu-settings-close'),
   queue: {
     btn: $('jingpu-queue-btn'), badge: $('jingpu-queue-badge'), dialog: $('jingpu-queue-dialog'),
@@ -120,20 +123,11 @@ function describeResult(result, record = null) {
 
 function defaultReviewPayload(prepared) {
   return {
-    items: (prepared?.cards || []).flatMap((card) => (card.items || []).map((item) => ({
-      offerId: item.offerId,
-      upload: Boolean(item.upload),
-      price: item.price,
-      oldPrice: item.oldPrice,
-      weight: item.weight,
-      width: item.width,
-      height: item.height,
-      depth: item.depth,
-      name: item.name,
-      images: item.images,
+    items: (prepared?.cards || []).flatMap((card) => (card.items || []).map((i) => ({
+      offerId: i.offerId, upload: Boolean(i.upload), price: i.price, oldPrice: i.oldPrice,
+      weight: i.weight, width: i.width, height: i.height, depth: i.depth, name: i.name, images: i.images,
     }))),
-    stock: prepared.stock,
-    warehouseId: prepared.warehouseId,
+    stock: prepared.stock, warehouseId: prepared.warehouseId,
   };
 }
 
@@ -365,6 +359,7 @@ function render(record) {
   ui.start.disabled = locked;
   ui.start.textContent = locked ? '运行中…' : syncSkipped ? '重试同步 ERP' : started ? '继续' : '开始';
   ui.abandon.hidden = !locked;
+  if (ui.retryVision) ui.retryVision.hidden = !canRetryVision(record);
   const pollable = canAutoContinueUpload(record);
   ui.autoPoll.hidden = !pollable && !currentProductQueued;
   ui.autoPoll.textContent = currentProductQueued ? '立即复查后台队列' : '移交后台自动复查';
@@ -454,6 +449,20 @@ async function main() {
     ui: ui.review,
     confirm: (value) => act(() => workflow.start({ ...product, confirm: { stageId: 'review', value } })),
     report: setNotice,
+  });
+  createFleetDialog({
+    ...ui.fleet, storage: localArea, send, report: setNotice, readStores: () => readStoreState(localArea),
+    getReviewContext: async () => {
+      const record = await store.read(PLATFORM, productId);
+      const outputs = Object.fromEntries(STAGES.map(({ id }) => [id, record?.stages?.[id]?.output]));
+      return { platform: PLATFORM, productId, record, prepared: record?.stages?.review?.prepared || null, confirmation: reviewView.getDraftPayload(), allowedImages: allowedImagesOf(outputs) };
+    },
+    onEnqueued: (snapshot) => { if (snapshot) queueView.render(snapshot); },
+  });
+  ui.retryVision?.addEventListener('click', () => {
+    ui.processDialog.close();
+    setNotice('正在单步重跑第 4 步视觉分析并刷新文案/审核（不重跑生图）…');
+    act(() => workflow.retryStage({ ...product, stageId: 'vision', cascade: ['copy', 'review'] }));
   });
 
   const enqueueCurrentProduct = async (record) => {

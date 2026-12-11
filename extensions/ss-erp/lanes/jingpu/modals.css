@@ -492,7 +492,8 @@
   gap: 6px;
 }
 
-.jingpu-queue-ops button {
-  padding: 3px 9px;
-  font-size: 11.5px;
-}
+.jingpu-queue-ops button { padding: 3px 9px; font-size: 11.5px; }
+.jingpu-fleet-modal { width: min(980px, calc(100vw - 32px)); }
+.jingpu-fleet-body { display: grid; gap: 10px; }
+.jingpu-fleet-table input[type="text"], .jingpu-fleet-table input[type="number"] { width: 82px; padding: 3px 6px; border: 1px solid var(--ss-line-strong); border-radius: 6px; font: inherit; font-size: 12px; }
+.jingpu-fleet-table input[type="text"] { width: 108px; }

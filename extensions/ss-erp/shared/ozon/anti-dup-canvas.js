@@ -107,3 +107,35 @@ export function applyAntiDupToCanvas({
   const dataUrl = typeof canvas.toDataURL === 'function' ? canvas.toDataURL(mimeType) : '';
   return { width: targetWidth, height: targetHeight, mimeType, dataUrl };
 }
+
+/**
+ * 拉取一张已托管的 https 图片，在客户端 Canvas 上执行防雷同微裁切/色调扰动/去 EXIF 与可选角落水印，
+ * 返回纯 base64 数据（b64）供转存 ERP 图床。
+ */
+export async function processImageForAntiDup({
+  url,
+  params,
+  targetWidth = DEFAULT_WIDTH,
+  targetHeight = DEFAULT_HEIGHT,
+  mimeType = 'image/png',
+  fetchImpl = typeof fetch === 'function' ? fetch : null,
+  createBitmap = typeof createImageBitmap === 'function' ? createImageBitmap : null,
+  createCanvas = defaultCanvasFactory,
+}) {
+  const cleanUrl = String(url ?? '').trim();
+  if (!/^https:\/\/\S+$/u.test(cleanUrl)) throw new Error('防雷同画布仅支持 https 图片地址');
+  if (typeof fetchImpl !== 'function') throw new Error('当前环境不支持拉取图片');
+  if (typeof createBitmap !== 'function') throw new Error('当前环境不支持图片解码（createImageBitmap）');
+  const response = await fetchImpl(cleanUrl, { mode: 'cors', credentials: 'omit' });
+  if (!response || !response.ok) throw new Error(`下载图片失败（HTTP ${response?.status || '网络错误'}）`);
+  const blob = await response.blob();
+  const bitmap = await createBitmap(blob);
+  try {
+    const rendered = applyAntiDupToCanvas({ bitmap, params, targetWidth, targetHeight, mimeType, createCanvas });
+    const match = String(rendered.dataUrl || '').match(/^data:[^;]+;base64,(.+)$/u);
+    if (!match || !match[1]) throw new Error('Canvas 重编码未产出有效的 base64 图片');
+    return { b64: match[1], width: rendered.width, height: rendered.height, mimeType: rendered.mimeType };
+  } finally {
+    if (typeof bitmap?.close === 'function') bitmap.close();
+  }
+}
