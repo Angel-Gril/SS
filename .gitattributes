@@ -9,6 +9,8 @@
 packages/shared/src/source-product-capture.ts text eol=lf
 extensions/ss-erp/shared/contracts/source-product-capture-v2.js text eol=lf
 config/extension-release-trusted-keys.json text eol=lf
+# Prisma migration SQL files must stay LF so Windows offline upgrades match Linux checksums and pg_get_functiondef matching.
+apps/server/prisma/migrations/**/*.sql text eol=lf
 
 *.png binary
 *.jpg binary

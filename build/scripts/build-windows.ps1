@@ -105,6 +105,18 @@ Copy-Item -Recurse -Force "$tmpDeploy/prisma" $serverOut
 Copy-Item -Force "$tmpDeploy/package.json" $serverOut
 Remove-Item -Recurse -Force $tmpDeploy
 
+# Normalize Prisma migration.sql files to LF (matching Linux production checksums & pg_get_functiondef matching)
+$migOutDir = Join-Path $serverOut "prisma\migrations"
+if (Test-Path $migOutDir) {
+    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+    Get-ChildItem -Path $migOutDir -Filter "migration.sql" -Recurse -File | ForEach-Object {
+        $sqlText = [System.IO.File]::ReadAllText($_.FullName)
+        if ($sqlText.Contains("`r`n")) {
+            [System.IO.File]::WriteAllText($_.FullName, ($sqlText -replace "\r\n", "`n"), $utf8NoBom)
+        }
+    }
+}
+
 # 修复 pnpm deploy 解引用 symlink 导致的依赖网破损
 # Fix pnpm deploy --prod dereferencing top-level symlinks (transitive deps go missing)
 # Solution: convert top-level entries back to junctions pointing into .pnpm/<pkg>/node_modules/<pkg>

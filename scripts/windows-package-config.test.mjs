@@ -101,3 +101,19 @@ test('windows launcher repairs legacy config.json with device auth secrets witho
   const again = JSON.parse(readFileSync(join(tempDir, 'config.json'), 'utf8'));
   assert.deepEqual(again, repaired);
 });
+
+test('prisma migration SQL files enforce LF line endings in gitattributes and Windows portable packaging', () => {
+  const gitattributes = readProjectFile('.gitattributes');
+  const buildScript = readProjectFile('build', 'scripts', 'build-windows.ps1');
+
+  assert.match(
+    gitattributes,
+    /^apps\/server\/prisma\/migrations\/\*\*\/\*\.sql\s+text\s+eol=lf$/m,
+    '.gitattributes must enforce LF on Prisma migration SQL files so Windows upgrades match Linux checksums and pg_get_functiondef matching',
+  );
+  assert.match(
+    buildScript,
+    /migration\.sql[\s\S]{0,400}\\r\\n/i,
+    'build-windows.ps1 must normalize migration.sql line endings to LF when assembling the Windows portable package',
+  );
+});
