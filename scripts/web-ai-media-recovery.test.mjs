@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const panel = fs.readFileSync('apps/web/src/components/ai-media/source-ai-media-panel.tsx', 'utf8').replace(/\r\n/g, '\n');
-const sourcePage = fs.readFileSync('apps/web/src/app/(dashboard)/collect/source/page.tsx', 'utf8').replace(/\r\n/g, '\n');
+const sourcePage = [
+  'apps/web/src/app/(dashboard)/collect/source/page.tsx',
+  'apps/web/src/components/collect-source/source-collect-helpers.ts',
+  'apps/web/src/components/collect-source/source-detail-sections.tsx',
+  'apps/web/src/components/collect-source/source-ui-primitives.tsx',
+].map((p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n')).join('\n');
 const state = fs.readFileSync('apps/web/src/components/ai-media/source-ai-media-state.ts', 'utf8').replace(/\r\n/g, '\n');
 const workflow = fs.readFileSync('apps/web/src/lib/ai-media-workflow.ts', 'utf8').replace(/\r\n/g, '\n');
 const route = fs.readFileSync('apps/server/src/routes/ai-images.ts', 'utf8').replace(/\r\n/g, '\n');

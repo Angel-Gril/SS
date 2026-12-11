@@ -131,8 +131,6 @@ import {
   type ExtensionCommandGrantRoutesOptions,
 } from './routes/extension-command-grants.js';
 import { extensionByokReadinessRoutes } from './routes/extension-byok-readiness.js';
-import { extensionByokExecutionIntentRoutes } from './routes/extension-byok-execution-intent.js';
-import { extensionByokExecutionBatchRoutes } from './routes/extension-byok-execution-batch.js';
 import { extensionSourceCaptureRoutes } from './routes/extension-source-captures.js';
 import { extensionSourceWorkbenchRoutes } from './routes/extension-source-workbench.js';
 import { extensionListingEditorRoutes } from './routes/extension-listing-editor.js';
@@ -157,15 +155,10 @@ import {
 } from './routes/extension-media-launch.js';
 import { extensionMediaEditRoutes } from './routes/extension-media-edit.js';
 import { extensionAiImageSuiteRoutes } from './routes/extension-ai-image-suite.js';
-import { extensionHostedAiImagePlanRoutes } from './routes/extension-hosted-ai-image-plan.js';
-import {
-  extensionHostedCandidatePreviewRoutes,
-} from './routes/extension-hosted-ai-image-suite-candidate-preview.js';
 import { projectExtensionAiImageSuite } from './services/extension-ai-image-suite-projection.js';
 import { isSourceListingAiMediaTarget, type SourceListingAiMediaTarget } from 'shared/ozon-listing-draft';
 import {
   createExtensionHostedAiImagePlanBindingRecord,
-  createExtensionHostedAiImagePlanService,
   isExtensionHostedAiImageActiveDraftStage,
 } from './services/extension-hosted-ai-image-plan.js';
 import {
@@ -180,9 +173,6 @@ import {
 import {
   createPrismaExtensionHostedAiImageModeLockLoader,
 } from './services/extension-hosted-ai-image-mode-lock-prisma.js';
-import {
-  createExtensionHostedCandidatePreviewService,
-} from './services/extension-hosted-ai-image-suite-candidate-preview.js';
 import {
   createExtensionHostedAiImagePolicyEvaluator,
 } from './services/extension-hosted-ai-image-policy.js';
@@ -235,8 +225,6 @@ import type { SourceProductProfile } from './services/source-product-profile.js'
 import { buildSourceListingAttributeSourceContext } from './services/source-listing-workflow-source-context.js';
 import { createSourceCaptureService } from './services/source-capture.js';
 import { createPrismaSourceCaptureRepository } from './services/source-capture-prisma.js';
-import { PrismaAiMediaPlanningRepository } from './repositories/ai-media-planning-repository.js';
-import { createAiMediaPlanningService } from './services/ai-media-planning.js';
 import { createSourceCaptureViewService } from './services/source-capture-view.js';
 import { createExtensionSourceWorkbenchService } from './services/extension-source-workbench.js';
 import { PrismaAiMediaWorkflowRepository } from './repositories/ai-media-workflow-repository.js';
@@ -340,10 +328,6 @@ import {
 import {
   createPrismaExtensionCommandGrantStore,
 } from './services/extension-command-grants-prisma.js';
-import { createExtensionByokExecutionIntentService } from './services/extension-byok-execution-intent.js';
-import { createPrismaExtensionByokExecutionIntentRepository } from './services/extension-byok-execution-intent-prisma.js';
-import { createExtensionByokExecutionBatchService } from './services/extension-byok-execution-batch.js';
-import { createPrismaExtensionByokExecutionBatchRepository } from './services/extension-byok-execution-batch-prisma.js';
 import {
   authenticateExtensionDevice,
   isExtensionDeviceAuthEnabled,
@@ -1158,86 +1142,6 @@ if (isExtensionDeviceAuthEnabled()) {
       writeEnabled: false,
     };
   };
-  const extensionHostedAiImagePlanningService =
-    createAiMediaPlanningService(new PrismaAiMediaPlanningRepository(prisma), {
-      loadListingDraft: ({ ownerUserId, draftId }) => sourceListingWorkflowService.getDraft({ ownerUserId, draftId }),
-    });
-  const extensionHostedAiImagePlanService = createExtensionHostedAiImagePlanService({
-    planning: extensionHostedAiImagePlanningService,
-    bindings: extensionHostedAiImagePlanBindings,
-    loadAuthority: (input) => extensionHostedAiImageAuthority.loadPlanAuthority(input),
-    evaluatePolicy: evaluateExtensionHostedAiImagePolicy,
-  });
-  const extensionHostedAiImageReadPlanCore = createExtensionHostedAiImagePlanService({
-    planning: extensionHostedAiImagePlanningService,
-    bindings: extensionHostedAiImagePlanBindings,
-    loadAuthority: (input) => extensionHostedAiImageAuthority.loadPlanAuthority(input),
-    evaluatePolicy: async (input) => {
-      const decision = await evaluateExtensionHostedAiImagePolicy(input);
-      if (!decision
-        || typeof decision.enabled !== 'boolean'
-        || !Number.isSafeInteger(decision.revision)
-        || decision.revision < 1
-        || decision.ownerUserId !== input.ownerUserId
-        || decision.shopId !== input.shopId
-        || decision.deviceSessionId !== input.deviceSessionId) {
-        throw new Error('Hosted AI image read policy is unavailable');
-      }
-      return decision.enabled ? decision : { ...decision, enabled: true };
-    },
-  });
-  const extensionHostedAiImageReadPlanService = {
-    get: extensionHostedAiImageReadPlanCore.get,
-    getCurrent: extensionHostedAiImageReadPlanCore.getCurrent,
-  };
-  const extensionHostedAiImagePlanRouteService = {
-    create: (input: Parameters<typeof extensionHostedAiImagePlanService.create>[0]) => (
-      extensionHostedAiImagePlanService.create(input)
-    ),
-    get: async (input: Parameters<typeof extensionHostedAiImagePlanService.get>[0]) => {
-      const readPolicy = await loadExtensionHostedAiImageReadPolicy({
-        identity: input.identity,
-        binding: input.binding,
-      });
-      return readPolicy.readEnabled && !readPolicy.writeEnabled
-        ? extensionHostedAiImageReadPlanService.get(input)
-        : extensionHostedAiImagePlanService.get(input);
-    },
-    getCurrent: async (input: Parameters<typeof extensionHostedAiImagePlanService.getCurrent>[0]) => {
-      const readPolicy = await loadExtensionHostedAiImageReadPolicy({
-        identity: input.identity,
-        binding: input.binding,
-      });
-      return readPolicy.readEnabled && !readPolicy.writeEnabled
-        ? extensionHostedAiImageReadPlanService.getCurrent(input)
-        : extensionHostedAiImagePlanService.getCurrent(input);
-    },
-    review: (input: Parameters<typeof extensionHostedAiImagePlanService.review>[0]) => (
-      extensionHostedAiImagePlanService.review(input)
-    ),
-  };
-  const extensionHostedCandidatePreviewService = createExtensionHostedCandidatePreviewService({
-    loadCurrentCandidate: async (input) => {
-      const readPolicy = await loadExtensionHostedAiImageReadPolicy({
-        identity: {
-          ownerUserId: input.ownerUserId,
-          actorUserId: input.ownerUserId,
-          deviceSessionId: input.deviceSessionId,
-        },
-        binding: {
-          snapshotId: input.binding.snapshotId,
-          supplyGoodsId: input.binding.supplyGoodsId,
-          shopId: input.binding.shopId,
-          listingWorkflowId: input.binding.listingWorkflowId,
-          draftRevision: input.binding.draftRevision,
-          draftVersion: input.binding.draftVersion,
-        },
-      });
-      return readPolicy.readEnabled
-        ? extensionHostedAiImageAuthority.loadCandidateAuthority(input)
-        : null;
-    },
-  });
   const extensionMediaContextService = createAiMediaContextService(prisma);
   const extensionMediaJobRepository = new PrismaAiImageJobRepository(prisma);
   const loadExtensionMediaTranslationExistingWorkflow = async ({
@@ -2457,34 +2361,6 @@ if (isExtensionDeviceAuthEnabled()) {
       },
     }),
   });
-  await app.register(extensionByokExecutionIntentRoutes, {
-    prefix: '/api/extension-device/byok-media',
-    authenticateDevice: authenticateExtensionDevice({
-      config: extensionDeviceAuthConfig,
-      requiredScopes: ['byok:media:ingest'],
-      loadAuthorization: (sessionId) => extensionDeviceRepository.loadAuthorization(sessionId),
-    }),
-    service: createExtensionByokExecutionIntentService({
-      loadShop: loadExtensionCommandShop,
-      loadDraft: loadExtensionByokWorkbenchDraft,
-      evaluatePolicy: (input) => extensionByokPolicyEvaluator.evaluate(input),
-      repository: createPrismaExtensionByokExecutionIntentRepository(prisma),
-    }),
-  });
-  await app.register(extensionByokExecutionBatchRoutes, {
-    prefix: '/api/extension-device/byok-media',
-    authenticateDevice: authenticateExtensionDevice({
-      config: extensionDeviceAuthConfig,
-      requiredScopes: ['byok:media:ingest'],
-      loadAuthorization: (sessionId) => extensionDeviceRepository.loadAuthorization(sessionId),
-    }),
-    service: createExtensionByokExecutionBatchService({
-      loadShop: loadExtensionCommandShop,
-      loadDraft: loadExtensionByokWorkbenchDraft,
-      evaluatePolicy: (input) => extensionByokPolicyEvaluator.evaluate(input),
-      repository: createPrismaExtensionByokExecutionBatchRepository(prisma as never),
-    }),
-  });
   const extensionCommandRoutesOptions: ExtensionCommandGrantRoutesOptions & { prefix: string } = {
     prefix: '/api/extension-device',
     service: createExtensionCommandGrantService({
@@ -2884,20 +2760,6 @@ if (isExtensionDeviceAuthEnabled()) {
     loadState: loadExtensionAiImageSuiteState,
     loadTrustedPreviewOrigins: loadExtensionAiImageSuitePreviewOrigins,
     allowInsecureLocalPreview: process.env.NODE_ENV !== 'production',
-  });
-  const authenticateExtensionHostedAiImageDevice = authenticateExtensionDevice({
-    config: extensionDeviceAuthConfig,
-    loadAuthorization: (sessionId) => extensionDeviceRepository.loadAuthorization(sessionId),
-  });
-  await app.register(extensionHostedAiImagePlanRoutes, {
-    prefix: '/api/extension-device/source-workbench',
-    authenticateDevice: authenticateExtensionHostedAiImageDevice,
-    service: extensionHostedAiImagePlanRouteService,
-  });
-  await app.register(extensionHostedCandidatePreviewRoutes, {
-    prefix: '/api/extension-device/source-workbench',
-    authenticateDevice: authenticateExtensionHostedAiImageDevice,
-    service: extensionHostedCandidatePreviewService,
   });
   await app.register(extensionMediaEditRoutes, {
     prefix: '/api/extension-device/source-workbench',

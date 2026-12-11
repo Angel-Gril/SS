@@ -266,7 +266,10 @@ test('a partly available point budget rejects overflow and restores exact capaci
 });
 
 const panel = fs.readFileSync('apps/web/src/components/ai-media/source-ai-media-panel.tsx', 'utf8');
-const sourcePage = fs.readFileSync('apps/web/src/app/(dashboard)/collect/source/page.tsx', 'utf8');
+const sourcePage = [
+  'apps/web/src/app/(dashboard)/collect/source/page.tsx',
+  'apps/web/src/components/collect-source/source-detail-sections.tsx',
+].map((p) => fs.readFileSync(p, 'utf8')).join('\n');
 const editor = fs.readFileSync('apps/web/src/components/ai-media/source-ai-image-mask-editor.tsx', 'utf8');
 const workflow = fs.readFileSync('apps/web/src/lib/ai-media-workflow.ts', 'utf8');
 const preflight = fs.readFileSync('scripts/preflight.mjs', 'utf8');

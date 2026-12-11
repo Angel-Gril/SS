@@ -1,12 +1,9 @@
 import { createHash } from 'node:crypto';
-import Fastify, { type FastifyRequest } from 'fastify';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { extensionHostedCandidatePreviewRoutes } from '../routes/extension-hosted-ai-image-suite-candidate-preview.js';
 import {
   createExtensionHostedCandidatePreviewService,
   EXTENSION_HOSTED_AI_IMAGE_SUITE_CANDIDATE_PREVIEW_TTL_MS,
-  ExtensionHostedCandidatePreviewError,
   type ExtensionHostedCandidatePreviewAuthority,
   type ExtensionHostedCandidatePreviewBinding,
   type ExtensionHostedCandidatePreviewDevice,
@@ -175,104 +172,36 @@ async function issue(fixture: ReturnType<typeof serviceFixture>) {
   return fixture.service.issue({ device, binding });
 }
 
-async function routeFixture(input: {
-  routeDevice?: Record<string, unknown> | null;
-  serviceFixture?: ReturnType<typeof serviceFixture>;
-} = {}) {
-  const fixture = input.serviceFixture || serviceFixture();
-  const app = Fastify();
-  await app.register(extensionHostedCandidatePreviewRoutes, {
-    authenticateDevice: async (request: FastifyRequest) => {
-      const routeDevice = input.routeDevice === undefined
-        ? { ...device, scopes: ['listing:review'], allowedShopIds: ['shop-1'] }
-        : input.routeDevice;
-      if (routeDevice) (request as any).device = routeDevice;
-    },
-    service: fixture.service,
-  });
-  await app.ready();
-  return { app, fixture };
-}
-
 describe('extension hosted AI image suite candidate preview', () => {
-  it('issues an exact 30-second no-store preview and consumes its stored bytes once', async () => {
-    const route = await routeFixture();
-    try {
-      const issued = await route.app.inject({
-        method: 'POST',
-        url: '/ai-image-suite/candidate-preview',
-        payload: { binding },
-      });
-      expect(issued.statusCode).toBe(200);
-      expect(issued.headers).toMatchObject({
-        'cache-control': 'no-store',
-        pragma: 'no-cache',
-        'x-content-type-options': 'nosniff',
-      });
-      const issuedBody = issued.json();
-      expect(issuedBody).toMatchObject({
-        code: 1,
-        data: {
-          contractVersion: 'extension-hosted-ai-image-suite-candidate-preview/v1',
-          token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/u),
-          expiresAt: '2026-07-27T08:00:30.000Z',
-          output: {
-            assetId: 'asset-1',
-            mimeType: 'image/png',
-            width: 900,
-            height: 1200,
-            previewAvailable: true,
-          },
-        },
-      });
-      expect(issued.body).not.toMatch(
-        /https?:|must-not-leak|provider|model|prompt|storageKey|sha256|jobId/iu,
-      );
-
-      const consumed = await route.app.inject({
-        method: 'POST',
-        url: '/ai-image-suite/candidate-preview/consume',
-        payload: { binding, token: issuedBody.data.token },
-      });
-      expect(consumed.statusCode).toBe(200);
-      expect(consumed.headers).toMatchObject({
-        'cache-control': 'no-store',
-        pragma: 'no-cache',
-        'content-type': 'image/png',
-        'content-length': String(previewBytes.length),
-        'cross-origin-resource-policy': 'same-origin',
-        'x-content-type-options': 'nosniff',
-      });
-      expect(consumed.rawPayload.equals(previewBytes)).toBe(true);
-      expect(route.fixture.loadCurrentCandidate).toHaveBeenCalledTimes(2);
-      expect(route.fixture.loadCurrentCandidate).toHaveBeenNthCalledWith(1, {
-        ownerUserId: device.ownerUserId,
-        deviceSessionId: device.sessionId,
-        binding,
-      });
-      expect(route.fixture.loadCurrentCandidate).toHaveBeenNthCalledWith(2, {
-        ownerUserId: device.ownerUserId,
-        deviceSessionId: device.sessionId,
-        binding,
-      });
-      expect(route.fixture.loadStoredBytes).toHaveBeenCalledTimes(1);
-
-      const replayed = await route.app.inject({
-        method: 'POST',
-        url: '/ai-image-suite/candidate-preview/consume',
-        payload: { binding, token: issuedBody.data.token },
-      });
-      expect(replayed.statusCode).toBe(410);
-      expect(replayed.headers['cache-control']).toBe('no-store');
-      expect(replayed.json()).toEqual({
-        code: 0,
-        errorCode: 'hosted_candidate_preview_token_invalid',
-        msg: '候选预览凭证无效或已过期',
-      });
-      expect(route.fixture.loadStoredBytes).toHaveBeenCalledTimes(1);
-    } finally {
-      await route.app.close();
-    }
+  it('issues an exact 30-second token and consumes stored bytes only once', async () => {
+    const fixture = serviceFixture();
+    const issued = await issue(fixture);
+    expect(issued).toMatchObject({
+      contractVersion: 'extension-hosted-ai-image-suite-candidate-preview/v1',
+      token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/u),
+      expiresAt: '2026-07-27T08:00:30.000Z',
+      output: {
+        assetId: 'asset-1',
+        mimeType: 'image/png',
+        width: 900,
+        height: 1200,
+        previewAvailable: true,
+      },
+    });
+    const consumed = await fixture.service.consume({
+      device,
+      binding,
+      token: issued.token,
+    });
+    expect(consumed.bytes.equals(previewBytes)).toBe(true);
+    expect(fixture.loadCurrentCandidate).toHaveBeenCalledTimes(2);
+    expect(fixture.loadStoredBytes).toHaveBeenCalledTimes(1);
+    await expect(fixture.service.consume({
+      device,
+      binding,
+      token: issued.token,
+    })).rejects.toMatchObject({ code: 'HOSTED_CANDIDATE_PREVIEW_TOKEN_INVALID' });
+    expect(fixture.loadStoredBytes).toHaveBeenCalledTimes(1);
   });
 
   it('expires at 30 seconds while remaining usable immediately before the deadline', async () => {
@@ -434,102 +363,5 @@ describe('extension hosted AI image suite candidate preview', () => {
       binding,
       token: wrongShapeToken.token,
     })).rejects.toMatchObject({ code: 'HOSTED_CANDIDATE_PREVIEW_NOT_AVAILABLE' });
-  });
-
-  it('rejects malformed or unauthorized route calls with no-store semantics', async () => {
-    const malformed = await routeFixture();
-    const missingDevice = await routeFixture({ routeDevice: null });
-    const noScope = await routeFixture({
-      routeDevice: { ...device, scopes: [], allowedShopIds: ['shop-1'] },
-    });
-    const wrongShop = await routeFixture({
-      routeDevice: { ...device, scopes: ['listing:review'], allowedShopIds: [] },
-    });
-    try {
-      const responses = await Promise.all([
-        malformed.app.inject({
-          method: 'POST',
-          url: '/ai-image-suite/candidate-preview',
-          payload: { binding, provider: 'client-controlled-provider' },
-        }),
-        malformed.app.inject({
-          method: 'POST',
-          url: '/ai-image-suite/candidate-preview/consume',
-          payload: { binding, token: 'malformed-token' },
-        }),
-        missingDevice.app.inject({
-          method: 'POST',
-          url: '/ai-image-suite/candidate-preview',
-          payload: { binding },
-        }),
-        noScope.app.inject({
-          method: 'POST',
-          url: '/ai-image-suite/candidate-preview',
-          payload: { binding },
-        }),
-        wrongShop.app.inject({
-          method: 'POST',
-          url: '/ai-image-suite/candidate-preview',
-          payload: { binding },
-        }),
-      ]);
-      expect(responses.map((response) => response.statusCode)).toEqual([400, 400, 401, 403, 403]);
-      expect(responses.every((response) => response.headers['cache-control'] === 'no-store'))
-        .toBe(true);
-      expect(malformed.fixture.loadCurrentCandidate).not.toHaveBeenCalled();
-      expect(missingDevice.fixture.loadCurrentCandidate).not.toHaveBeenCalled();
-      expect(noScope.fixture.loadCurrentCandidate).not.toHaveBeenCalled();
-      expect(wrongShop.fixture.loadCurrentCandidate).not.toHaveBeenCalled();
-    } finally {
-      await Promise.all([
-        malformed.app.close(),
-        missingDevice.app.close(),
-        noScope.app.close(),
-        wrongShop.app.close(),
-      ]);
-    }
-  });
-
-  it('maps service failures to fixed public messages without leaking internals', async () => {
-    const app = Fastify();
-    await app.register(extensionHostedCandidatePreviewRoutes, {
-      authenticateDevice: async (request: FastifyRequest) => {
-        (request as any).device = {
-          ...device,
-          scopes: ['listing:review'],
-          allowedShopIds: ['shop-1'],
-        };
-      },
-      service: {
-        issue: vi.fn(async () => {
-          throw new ExtensionHostedCandidatePreviewError(
-            'HOSTED_CANDIDATE_PREVIEW_NOT_AVAILABLE',
-            409,
-            'https://provider-secret.example model-secret prompt-secret',
-          );
-        }),
-        consume: vi.fn(async () => {
-          throw new Error('not called');
-        }),
-      },
-    });
-    await app.ready();
-    try {
-      const response = await app.inject({
-        method: 'POST',
-        url: '/ai-image-suite/candidate-preview',
-        payload: { binding },
-      });
-      expect(response.statusCode).toBe(409);
-      expect(response.headers['cache-control']).toBe('no-store');
-      expect(response.json()).toEqual({
-        code: 0,
-        errorCode: 'hosted_candidate_preview_not_available',
-        msg: '当前 ERP 托管候选不可预览',
-      });
-      expect(response.body).not.toMatch(/https?:|provider-secret|model-secret|prompt-secret/iu);
-    } finally {
-      await app.close();
-    }
   });
 });

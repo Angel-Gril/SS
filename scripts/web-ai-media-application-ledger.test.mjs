@@ -447,7 +447,10 @@ assert.equal(
 const panel = fs.readFileSync('apps/web/src/components/ai-media/source-ai-media-panel.tsx', 'utf8');
 const suitePanel = fs.readFileSync('apps/web/src/components/ai-media/source-ai-media-suite-panel.tsx', 'utf8');
 const planningPanel = fs.readFileSync('apps/web/src/components/ai-media/source-ai-media-planning-panel.tsx', 'utf8');
-const sourcePage = fs.readFileSync('apps/web/src/app/(dashboard)/collect/source/page.tsx', 'utf8');
+const sourcePage = [
+  'apps/web/src/app/(dashboard)/collect/source/page.tsx',
+  'apps/web/src/components/collect-source/source-detail-sections.tsx',
+].map((p) => fs.readFileSync(p, 'utf8')).join('\n');
 assert.match(panel, /workflows\/\$\{encodeURIComponent\(workflow\.id\)\}\/applications/u);
 assert.match(panel, /applications\/\$\{encodeURIComponent\(application\.id\)\}\/rollback/u);
 assert.doesNotMatch(panel, /jobs\/\$\{job\.id\}\/apply/u);

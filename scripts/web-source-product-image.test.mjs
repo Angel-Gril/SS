@@ -57,18 +57,26 @@ test('failed image stays visible as a useful placeholder and a new URL can load 
 });
 
 test('collection list, detail thumbnail and all image-grid consumers share the image component', () => {
-  const source = fs.readFileSync('apps/web/src/app/(dashboard)/collect/source/page.tsx', 'utf8');
-  const ast = ts.createSourceFile('page.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const files = [
+    'apps/web/src/app/(dashboard)/collect/source/page.tsx',
+    'apps/web/src/components/collect-source/source-product-row.tsx',
+    'apps/web/src/components/collect-source/source-detail-sections.tsx',
+    'apps/web/src/components/collect-source/source-ui-primitives.tsx',
+  ];
   let rawImages = 0, sharedImages = 0;
-  function visit(node) {
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      if (node.tagName.getText(ast) === 'img') rawImages += 1;
-      if (node.tagName.getText(ast) === 'SourceProductImage') sharedImages += 1;
+  for (const file of files) {
+    const source = fs.readFileSync(file, 'utf8');
+    const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    function visit(node) {
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        if (node.tagName.getText(ast) === 'img') rawImages += 1;
+        if (node.tagName.getText(ast) === 'SourceProductImage') sharedImages += 1;
+      }
+      ts.forEachChild(node, visit);
     }
-    ts.forEachChild(node, visit);
+    visit(ast);
+    assert.doesNotMatch(source, /parentElement\?\.parentElement\?\.classList\.add\('hidden'\)/);
   }
-  visit(ast);
   assert.equal(rawImages, 0, 'raw image paths must not keep sending the ERP Referer');
   assert.equal(sharedImages, 3);
-  assert.doesNotMatch(source, /parentElement\?\.parentElement\?\.classList\.add\('hidden'\)/);
 });

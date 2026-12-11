@@ -88,7 +88,10 @@ assert.throws(() => buildAiMediaPlanReviewRequest({ expectedRevision: 0, operati
 const panel = fs.readFileSync('apps/web/src/components/ai-media/source-ai-media-planning-panel.tsx', 'utf8');
 const shell = fs.readFileSync('apps/web/src/components/ai-media/source-ai-media-panel.tsx', 'utf8');
 const workflow = fs.readFileSync('apps/web/src/lib/ai-media-workflow.ts', 'utf8');
-const sourcePage = fs.readFileSync('apps/web/src/app/(dashboard)/collect/source/page.tsx', 'utf8');
+const sourcePage = [
+  'apps/web/src/app/(dashboard)/collect/source/page.tsx',
+  'apps/web/src/components/collect-source/source-detail-sections.tsx',
+].map((p) => fs.readFileSync(p, 'utf8')).join('\n');
 
 assert.match(shell, /SourceAiMediaPlanningPanel/u);
 assert.match(panel, /plans\/current\?contextType=collect&contextId=/u);

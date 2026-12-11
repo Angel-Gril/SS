@@ -13,6 +13,12 @@ const {
 } = workbenchState;
 
 const pagePath = 'apps/web/src/app/(dashboard)/admin/logistics-rules/page.tsx';
+const pageSubmodulePaths = [
+  'apps/web/src/components/logistics-rules/logistics-rules-types.ts',
+  'apps/web/src/components/logistics-rules/logistics-summary-panels.tsx',
+  'apps/web/src/components/logistics-rules/logistics-tab-panels.tsx',
+  'apps/web/src/components/logistics-rules/logistics-action-dialogs.tsx',
+];
 const diffPath = 'apps/web/src/components/logistics-rules/rule-diff-view.tsx';
 const bindingPath = 'apps/web/src/components/logistics-rules/method-binding-table.tsx';
 const resolutionPath =
@@ -23,6 +29,10 @@ const receiptsPath = 'apps/web/src/components/logistics-rules/channel-receipt-re
 function readRequired(path) {
   assert.ok(fs.existsSync(path), `${path} must exist`);
   return fs.readFileSync(path, 'utf8');
+}
+
+function readWorkbenchSource() {
+  return [pagePath, ...pageSubmodulePaths].map(readRequired).join('\n');
 }
 
 test('super-admin navigation exposes and protects the logistics release workbench', () => {
@@ -38,7 +48,7 @@ test('super-admin navigation exposes and protects the logistics release workbenc
 });
 
 test('workbench uses only the implemented admin logistics rule API contract', () => {
-  const source = readRequired(pagePath);
+  const source = readWorkbenchSource();
 
   for (const route of [
     "'/api/admin/logistics-rules/drafts/import'",
@@ -257,7 +267,7 @@ test('Official requirements sharing one fingerprint keep independent resolution 
   );
 });
 test('workbench exposes an accessible import-review-history workflow and deployment identity', () => {
-  const source = readRequired(pagePath);
+  const source = readWorkbenchSource();
 
   assert.match(source, /role="tablist"/);
   assert.match(source, /role="tab"/);
@@ -340,7 +350,7 @@ test('publish readiness is bound to the currently entered revision and channel',
 });
 
 test('network failures and provider diagnostics stay recoverable and actionable', () => {
-  const source = readRequired(pagePath);
+  const source = readWorkbenchSource();
 
   assert.match(source, /async function safeRequest/);
   assert.match(source, /catch \(error\)/);
@@ -568,7 +578,7 @@ test('receipt reconciliation keeps only bounded operational fields', () => {
 });
 
 test('workbench exposes a guarded channel kill switch and receipt reconciliation', () => {
-  const page = readRequired(pagePath);
+  const page = readWorkbenchSource();
   const receipts = readRequired(receiptsPath);
 
   assert.ok(

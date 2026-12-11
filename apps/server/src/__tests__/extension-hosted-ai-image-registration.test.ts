@@ -8,17 +8,13 @@ function once(pattern: RegExp) {
 }
 
 describe('extension hosted AI image production registration', () => {
-  it('registers mode lock, plan, one-use preview, and listing assignment routes once', () => {
-    once(/app\.register\(extensionHostedAiImageModeLockRoutes/gu);
-    once(/app\.register\(extensionHostedAiImagePlanRoutes/gu);
-    once(/app\.register\(extensionHostedCandidatePreviewRoutes/gu);
-    once(/app\.register\(extensionHostedAiImageListingAssignmentRoutes/gu);
-
-    expect(source).toContain('service: extensionHostedAiImageModeLockService');
-    expect(source).toContain('service: extensionHostedAiImagePlanRouteService');
-    expect(source).toContain('service: extensionHostedCandidatePreviewService');
-    expect(source).toContain('service: extensionHostedListingAssignmentService');
-    expect(source).toContain('authenticateDevice: authenticateExtensionHostedAiImageDevice');
+  it('removes retired hosted plan/preview/mode-lock/assignment routes from server registration', () => {
+    expect(source).not.toContain('app.register(extensionHostedAiImageModeLockRoutes');
+    expect(source).not.toContain('app.register(extensionHostedAiImagePlanRoutes');
+    expect(source).not.toContain('app.register(extensionHostedCandidatePreviewRoutes');
+    expect(source).not.toContain('app.register(extensionHostedAiImageListingAssignmentRoutes');
+    expect(source).not.toContain('app.register(extensionByokExecutionIntentRoutes');
+    expect(source).not.toContain('app.register(extensionByokExecutionBatchRoutes');
   });
 
   it('keeps read-only mode lock discovery independent from hosted execution policy', () => {
@@ -31,12 +27,9 @@ describe('extension hosted AI image production registration', () => {
     );
   });
 
-  it('composes every hosted mutation with the default-off policy evaluator', () => {
+  it('composes remaining hosted suite mutations with the default-off policy evaluator', () => {
     expect(source).toContain('createExtensionHostedAiImagePolicyEvaluator()');
     expect(source).toContain('evaluatePolicy: evaluateExtensionHostedAiImagePolicy');
-    expect(source).toMatch(
-      /extensionHostedListingAssignmentService[\s\S]*evaluateExtensionHostedAiImagePolicy[\s\S]*if \(!decision\.enabled\) throw/gu,
-    );
     expect(source).toMatch(
       /getAiImageSuiteEnabled:[\s\S]*feature_extension_hosted_ai[\s\S]*getAiImageSuiteDispatchAuthorization/gu,
     );
@@ -45,11 +38,12 @@ describe('extension hosted AI image production registration', () => {
     );
   });
 
-  it('recovers only exact existing-suite reads while keeping plan mutations on the write service', () => {
+  it('recovers only exact existing-suite reads via loadExtensionHostedAiImageReadPolicy', () => {
     const recoveryStart = source.indexOf('const findExtensionHostedAiImageRecoveryBinding');
-    const recoveryEnd = source.indexOf('const extensionHostedAiImagePlanningService', recoveryStart);
+    const recoveryEnd = source.indexOf('const extensionMediaContextService', recoveryStart);
     const recovery = source.slice(recoveryStart, recoveryEnd);
     expect(recoveryStart).toBeGreaterThan(-1);
+    expect(recoveryEnd).toBeGreaterThan(recoveryStart);
     expect(recovery).toContain('modeLock.state !== \'HAS_SUITE\'');
     expect(recovery).toContain("getConfig('feature_extension_hosted_ai')");
     expect(recovery).toContain('hostedFeatureEnabled !== false');
@@ -59,22 +53,6 @@ describe('extension hosted AI image production registration', () => {
     expect(recovery).toContain('readEnabled: Boolean(currentSuite)');
     expect(recovery).toContain('isExtensionHostedAiImageActiveDraftStage(authority.draftStage)');
     expect(recovery).not.toContain("authority.draftStage !== 'MEDIA_REVIEW'");
-
-    const planRouteStart = source.indexOf('const extensionHostedAiImagePlanRouteService');
-    const planRouteEnd = source.indexOf('const extensionHostedCandidatePreviewService', planRouteStart);
-    const planRoute = source.slice(planRouteStart, planRouteEnd);
-    expect(planRoute).toMatch(/create:[\s\S]*extensionHostedAiImagePlanService\.create/u);
-    expect(planRoute).toMatch(/get:[\s\S]*extensionHostedAiImageReadPlanService\.get/u);
-    expect(planRoute).toMatch(/getCurrent:[\s\S]*extensionHostedAiImageReadPlanService\.getCurrent/u);
-    expect(planRoute).toMatch(/review:[\s\S]*extensionHostedAiImagePlanService\.review/u);
-    expect(source).toContain('service: extensionHostedAiImagePlanRouteService');
-
-    const previewStart = source.indexOf('const extensionHostedCandidatePreviewService');
-    const previewEnd = source.indexOf('const extensionHostedListingAssignmentCore', previewStart);
-    const preview = source.slice(previewStart, previewEnd);
-    expect(preview).toContain('loadExtensionHostedAiImageReadPolicy');
-    expect(preview).toContain('readPolicy.readEnabled');
-    expect(preview).toContain('loadCandidateAuthority(input)');
   });
 
   it('loads suite state only through the exact persisted device and draft binding', () => {

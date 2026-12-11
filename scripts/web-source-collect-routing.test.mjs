@@ -3,7 +3,19 @@ import fs from 'node:fs';
 
 const sidebar = fs.readFileSync('apps/web/src/components/layout/sidebar.tsx', 'utf8').replace(/\r\n/g, '\n');
 const pagePath = 'apps/web/src/app/(dashboard)/collect/source/page.tsx';
-const page = fs.existsSync(pagePath) ? fs.readFileSync(pagePath, 'utf8').replace(/\r\n/g, '\n') : '';
+const sourceCollectModulePaths = [
+  pagePath,
+  'apps/web/src/components/collect-source/source-collect-types.ts',
+  'apps/web/src/components/collect-source/source-collect-helpers.ts',
+  'apps/web/src/components/collect-source/source-ui-primitives.tsx',
+  'apps/web/src/components/collect-source/source-product-row.tsx',
+  'apps/web/src/components/collect-source/source-detail-sections.tsx',
+  'apps/web/src/components/collect-source/source-listing-check-section.tsx',
+];
+const page = sourceCollectModulePaths
+  .filter((p) => fs.existsSync(p))
+  .map((p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n'))
+  .join('\n');
 const attributeEditorPath = 'apps/web/src/components/source-listing/ozon-attribute-editor.tsx';
 const attributeEditor = fs.existsSync(attributeEditorPath) ? fs.readFileSync(attributeEditorPath, 'utf8').replace(/\r\n/g, '\n') : '';
 
