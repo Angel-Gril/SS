@@ -103,16 +103,6 @@
     },
     {
       "matches": [
-        "https://seller.ozon.ru/*"
-      ],
-      "js": [
-        "content/ozon-premium-bridge.js"
-      ],
-      "run_at": "document_start",
-      "world": "MAIN"
-    },
-    {
-      "matches": [
         "https://*.ozon.ru/*",
         "https://*.ozon.kz/*",
         "https://*.ozon.by/*"

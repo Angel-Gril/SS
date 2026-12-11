@@ -655,6 +655,7 @@ const retiredLegacyWorkbenchFiles = [
   'pages/ai-provider-settings.css',
   'content/donor-workbench-bridge.js',
   'content/donor-workbench-bridge.css',
+  'content/ozon-premium-bridge.js',
   'pages/donor/direct-lane-panel.js',
   'shared/byok/device-session-lifecycle.js',
   'shared/byok/profile-store.js',

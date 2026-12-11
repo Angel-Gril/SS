@@ -321,6 +321,7 @@ async function readCategoryAttributes(categoryId, typeId, options = {}) {
   const fields = raw.map((item) => {
     const dictionaryId = Number(item && item.dictionary_id) || 0;
     const isCollection = Boolean(item && item.is_collection);
+    const isAspect = Boolean(item && item.is_aspect);
     return {
       attributeId: Number(item && item.id),
       name: String((item && item.name) || ''),
@@ -333,10 +334,9 @@ async function readCategoryAttributes(categoryId, typeId, options = {}) {
       cardinality: isCollection ? 'MULTIPLE' : 'SINGLE',
       maxValues: isCollection ? 10 : 1,
       isCollection,
-      isAspect: Boolean(item && item.is_aspect),
-      // 变体属性（颜色/尺码）Ozon 侧由 is_aspect 区分；这里保留 ownership:'SKU' 兼容旧调用方，
-      // 调用方可通过 isAspect / isCollection 识别真实变体维度。
-      ownership: 'SKU',
+      isAspect,
+      // 归属按 Ozon 真实返回的 is_aspect 判定：变体维度（颜色/尺码）为 SKU，其余为 PRODUCT。
+      ownership: isAspect ? 'SKU' : 'PRODUCT',
       description: String((item && item.description) || '').slice(0, 400),
     };
   }).filter((f) => Number.isSafeInteger(f.attributeId) && f.attributeId > 0 && f.name);

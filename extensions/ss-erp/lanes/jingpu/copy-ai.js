@@ -8,9 +8,12 @@
 //   - 每一项用的是 AI 还是规则、为什么，写进 notes，审核页列出来。
 // 没填 Key 时不调用，全用规则版（和旧面板没有 AI 配置时一样）。AI 请求没有可查询的外部状态，失败或结果不确定都退回规则版，
 // 不让这一阶段失败；这一阶段重跑时会再调一次（多一次费用）。
+import { stripSingleColorWordsRu } from '../../shared/ozon/color-lexicon.js';
 import { generateDescriptionWithAi, generateTitleWithAi } from '../../shared/ozon/title-ai.js';
 import { visionReportToPairs } from '../../shared/ozon/vision-prompt.js';
 import { fieldId } from './attribute-plan.js';
+
+export { stripSingleColorWordsRu };
 
 const HAN = /[㐀-鿿]/u;
 const CYRILLIC_WORD = /^[Ѐ-ӿ-]+$/u;
@@ -35,21 +38,6 @@ export function titleProblem(title, typeName) {
   if (!noun) return '类目没有俄文名，查不了 AI 标题里有没有类目名词';
   if (!fold(title).includes(noun)) return `AI 标题里没有类目名词「${noun}」`;
   return '';
-}
-
-const SINGLE_COLOR_RU = /(?:^|[\s,])(?:ч[её]рн(?:ый|ая|ое|ые|ого|ому|ым|ом)|бел(?:ый|ая|ое|ые)|красн(?:ый|ая|ое|ые)|син(?:ий|яя|ее|ие)|голуб(?:ой|ая|ое|ые)|зел[её]н(?:ый|ая|ое|ые)|ж[её]лт(?:ый|ая|ое|ые)|розов(?:ый|ая|ое|ые)|фиолетов(?:ый|ая|ое|ые)|сер(?:ый|ая|ое|ые)|коричнев(?:ый|ая|ое|ые)|бежев(?:ый|ая|ое|ые)|оранжев(?:ый|ая|ое|ые)|бордов(?:ый|ая|ое|ые)|бирюзов(?:ый|ая|ое|ые)|золотист(?:ый|ая|ое|ые)|серебрист(?:ый|ая|ое|ые)|хаки)(?=$|[\s,;.)])/giu;
-
-/** 清理多颜色共享标题里残留的俄文单一颜色词，避免 1688 原标题写「黑色」污染咖色/白色 SKU。 */
-export function stripSingleColorWordsRu(title) {
-  const cleaned = text(title)
-    .replace(SINGLE_COLOR_RU, ' ')
-    .replace(/\s*,\s*,+/gu, ', ')
-    .replace(/\s+,/gu, ',')
-    .replace(/,\s*$/gu, '')
-    .replace(/^\s*,\s*/gu, '')
-    .replace(/\s{2,}/gu, ' ')
-    .trim();
-  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : '';
 }
 
 function distinctColoursOf(rows) {

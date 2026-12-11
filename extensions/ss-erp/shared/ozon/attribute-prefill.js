@@ -19,6 +19,7 @@
 //
 // 其余字段（Бренд 品牌、Аннотация 等）没有可靠来源，不预填 —— 留空让用户
 // 自己决定，比填错强。
+import { findFirstColorQueries, matchColorEntries } from './color-lexicon.js';
 
 // 1688 材质 → Ozon 材质（查询词）
 // 2026-11：字典语言是 ZH_HANS，返回**中文**值，所以每条规则同时给中文候选
@@ -52,25 +53,7 @@ const AUDIENCE_MAP = [
 // 1688 颜色 → Ozon 颜色（查询词）。
 // 服装/鞋类类目把「商品颜色」列为必填，1688 侧一般有「颜色」或「颜色分类」属性。
 // 2026-11：三元组 [中文正则, 俄文, 中文候选]。
-// 字典查询用 language=ZH_HANS，返回的是**中文**值（实测「商品颜色」651 个值，
-// 粉色对应的官方值是「粉红色」而不是「粉色），所以候选按字典真实值给，
-// 俄文只用来写界面/兜底。
-const COLOR_MAP = [
-  [/(黑)/, 'черный', ['黑色']],
-  [/(白)/, 'белый', ['白色']],
-  [/(红)/, 'красный', ['红色']],
-  [/(蓝)/, 'синий', ['蓝色']],
-  [/(绿)/, 'зеленый', ['绿色']],
-  [/(黄)/, 'желтый', ['黄色']],
-  [/(粉)/, 'розовый', ['粉红色', '粉色', '浅粉色']],
-  [/(紫)/, 'фиолетовый', ['紫色']],
-  [/(灰)/, 'серый', ['灰色']],
-  [/(棕|咖|褐)/, 'коричневый', ['棕色', '咖色', '褐色']],
-  [/(米|杏|卡其|驼)/, 'бежевый', ['米色', '杏色', '卡其色']],
-  [/(橙|橘)/, 'оранжевый', ['橙色', '橘色']],
-  [/(金)/, 'золотой', ['金色']],
-  [/(银)/, 'серебряный', ['银色']],
-];
+// 颜色词映射统一收敛至 ./color-lexicon.js 单一真源（支持长词优先与 ZH_HANS 别名）。
 
 const COUNTRY_QUERY = '中国';
 const COUNTRY_QUERIES = ['中国', 'Китай'];
@@ -164,10 +147,10 @@ export function parseVariantSpecs(skus) {
   for (const sku of list) {
     const text = String(sku && (sku.label || sku.spec || sku.name) || '');
     if (!text) continue;
-    for (const [re, ru, zh] of COLOR_MAP) {
-      if (!re.test(text) || colors.includes(ru)) continue;
+    for (const { ru, zhQueries } of matchColorEntries(text)) {
+      if (colors.includes(ru)) continue;
       colors.push(ru);
-      const aliases = (Array.isArray(zh) ? zh : [zh]).map((v) => String(v || '')).filter(Boolean);
+      const aliases = zhQueries.map((v) => String(v || '')).filter(Boolean);
       colorsZh.push(aliases[0] || '');
       colorsQueries.push(aliases);
     }
@@ -319,8 +302,7 @@ export function planPrefill(product, fields) {
   let colorQueries = Array.isArray(variant.colorsQueries[0]) ? variant.colorsQueries[0].slice() : [];
   if (!colorQueries.length) {
     const colorText = attributeValue(attributes, [/^颜色/, /颜色分类/, /^цвет/i]) || title;
-    const color = COLOR_MAP.find(([re]) => re.test(colorText));
-    if (color) colorQueries = (Array.isArray(color[2]) ? color[2] : [color[2]]).filter(Boolean);
+    colorQueries = findFirstColorQueries(colorText);
   }
   if (colorQueries.length) {
     pushResolved('color', {
