@@ -7,6 +7,7 @@ import { decrypt } from '../lib/crypto.js';
 import { OzonClient } from '../services/ozon-client.js';
 import { convertAmountToCny } from '../services/exchange-rate.js';
 import { financeAccrualDates, syncFinanceAccrualDay } from '../services/ozon-finance-accrual.js';
+import { autoRefreshUserMonthlyStats } from '../services/monthly-stats.js';
 
 const QUEUE_NAME = 'finance-sync';
 
@@ -49,13 +50,24 @@ async function syncFinanceCore(shopId: string, from: string, to: string) {
   }
 
   console.log(`[FinanceSync] Shop ${shop.name}: stored ${totalStored} transactions`);
-  return { totalStored };
+  return { totalStored, userId: shop.userId };
+}
+
+async function refreshMonthlyStatsQuietly(userIds: Iterable<string>) {
+  for (const uid of new Set(userIds)) {
+    try {
+      const months = await autoRefreshUserMonthlyStats(uid);
+      console.log(`[FinanceSync] Auto-refreshed monthly stats for user ${uid}: ${months.join(', ')}`);
+    } catch (err: any) {
+      console.error(`[FinanceSync] Monthly stats refresh failed for user ${uid}:`, err?.message || err);
+    }
+  }
 }
 
 export function startFinanceSyncWorker() {
   if (redisDisabled) return null;
 
-  // 每天 01:00 UTC 自动同步所有活跃店铺最近 30 天
+  // 每天 01:00 UTC 自动同步所有活跃店铺最近 30 天，并自动重算受影响用户的当月/上月报表
   financeSyncQueue!.upsertJobScheduler(
     'daily-finance-sync-all',
     { pattern: '0 1 * * *' },
@@ -68,20 +80,25 @@ export function startFinanceSyncWorker() {
       if (job.name === 'sync-all-shops') {
         const shops = await prisma.shop.findMany({
           where: { status: 'ACTIVE', platform: 'OZON' },
-          select: { id: true },
+          select: { id: true, userId: true },
         });
         let total = 0;
+        const touchedUsers = new Set<string>();
         for (const shop of shops) {
           const from = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
           const to = new Date().toISOString();
           const r = await syncFinanceCore(shop.id, from, to);
           total += r.totalStored;
+          touchedUsers.add(shop.userId);
           await sleep(2000);
         }
+        await refreshMonthlyStatsQuietly(touchedUsers);
         return { shopsProcessed: shops.length, totalStored: total };
       }
       const { shopId, from, to } = job.data;
-      return syncFinanceCore(shopId, from, to);
+      const result = await syncFinanceCore(shopId, from, to);
+      await refreshMonthlyStatsQuietly([result.userId]);
+      return result;
     },
     { connection, concurrency: 1 },
   );

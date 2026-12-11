@@ -64,7 +64,7 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
     });
 
     const todayRevenue = await prisma.order.aggregate({
-      where: { shopId: { in: shopIds }, createdAt: { gte: today } },
+      where: { shopId: { in: shopIds }, createdAt: { gte: today }, status: { not: 'cancelled' } },
       _sum: { totalAmount: true },
     });
 
@@ -111,8 +111,8 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
         prisma.order.count({ where: { ...baseWhere, status: 'delivered' } }),
         prisma.order.count({ where: { ...baseWhere, status: 'cancelled' } }),
         prisma.order.count({ where: { shopId: shop.id, createdAt: { gte: today } } }),
-        prisma.order.aggregate({ where: baseWhere, _sum: { totalAmount: true } }),
-        prisma.order.aggregate({ where: { shopId: shop.id, createdAt: { gte: today } }, _sum: { totalAmount: true } }),
+        prisma.order.aggregate({ where: { ...baseWhere, status: { not: 'cancelled' } }, _sum: { totalAmount: true } }),
+        prisma.order.aggregate({ where: { shopId: shop.id, createdAt: { gte: today }, status: { not: 'cancelled' } }, _sum: { totalAmount: true } }),
       ]);
       return {
         shopId: shop.id, shopName: shop.name, platform: shop.platform, balance: shop.balance.toString(),
@@ -215,37 +215,131 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
   app.get('/analytics/trend', async (request) => {
     const { userId } = (request as any).user;
     const query = request.query as { days?: string; shopId?: string };
-    const days = parseInt(query.days || '30', 10);
+    const parsedDays = parseInt(query.days || '30', 10);
+    const days = Number.isFinite(parsedDays) ? Math.min(365, Math.max(1, parsedDays)) : 30;
 
     const userShops = await prisma.shop.findMany({ where: { userId, status: { not: 'DISABLED' } }, select: { id: true } });
-    const shopIds = query.shopId ? [query.shopId] : userShops.map((s) => s.id);
+    const shopIds = restrictOwnedShopIds(userShops.map((s) => s.id), query.shopId);
 
     const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
-    startDate.setHours(0, 0, 0, 0);
-
-    const orders = await prisma.order.findMany({
-      where: { shopId: { in: shopIds }, createdAt: { gte: startDate } },
-      select: { createdAt: true, totalAmount: true, status: true },
-    });
+    startDate.setUTCHours(0, 0, 0, 0);
+    startDate.setUTCDate(startDate.getUTCDate() - (days - 1));
 
     const dailyMap = new Map<string, { orders: number; revenue: number; cancelled: number }>();
     for (let i = 0; i < days; i++) {
       const d = new Date(startDate);
-      d.setDate(d.getDate() + i);
+      d.setUTCDate(d.getUTCDate() + i);
       dailyMap.set(d.toISOString().slice(0, 10), { orders: 0, revenue: 0, cancelled: 0 });
     }
-    for (const order of orders) {
-      const key = order.createdAt.toISOString().slice(0, 10);
-      const entry = dailyMap.get(key);
-      if (entry) {
-        entry.orders++;
-        if (order.status === 'cancelled') entry.cancelled++;
-        else entry.revenue += Number(order.totalAmount || 0);
+
+    if (shopIds.length > 0) {
+      const orders = await prisma.order.findMany({
+        where: { shopId: { in: shopIds }, createdAt: { gte: startDate } },
+        select: { createdAt: true, totalAmount: true, status: true },
+      });
+
+      for (const order of orders) {
+        const key = order.createdAt.toISOString().slice(0, 10);
+        const entry = dailyMap.get(key);
+        if (entry) {
+          entry.orders++;
+          if (order.status === 'cancelled') entry.cancelled++;
+          else entry.revenue += Number(order.totalAmount || 0);
+        }
       }
     }
 
     return { code: 1, msg: 'ok', data: { trend: Array.from(dailyMap.entries()).map(([date, data]) => ({ date, ...data })) } };
+  });
+
+  app.get('/analytics/monthly-summary', async (request) => {
+    const { userId } = (request as any).user;
+    const query = request.query as { months?: string; shopId?: string };
+    const parsedMonths = parseInt(query.months || '12', 10);
+    const months = Number.isFinite(parsedMonths) ? Math.min(24, Math.max(1, parsedMonths)) : 12;
+
+    const userShops = await prisma.shop.findMany({
+      where: { userId, status: { not: 'DISABLED' } },
+      select: { id: true, name: true, platform: true },
+    });
+    const scopedShopIds = restrictOwnedShopIds(userShops.map((s) => s.id), query.shopId);
+
+    const now = new Date();
+    const monthKeys: string[] = [];
+    for (let i = months - 1; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      monthKeys.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+    }
+    const startDate = new Date(`${monthKeys[0]}-01T00:00:00.000Z`);
+
+    const bucketMap = new Map(monthKeys.map((yearMonth) => [yearMonth, {
+      yearMonth,
+      totalOrders: 0,
+      validOrders: 0,
+      deliveredOrders: 0,
+      cancelledOrders: 0,
+      validRevenue: 0,
+      cancelledRevenue: 0,
+      cancelRate: 0,
+      saleAmountCny: null as number | null,
+      profitCny: null as number | null,
+      marginPct: null as number | null,
+    }]));
+
+    if (scopedShopIds.length > 0) {
+      const [orders, statsRows] = await Promise.all([
+        prisma.order.findMany({
+          where: { shopId: { in: scopedShopIds }, createdAt: { gte: startDate } },
+          select: { createdAt: true, totalAmount: true, status: true, shopId: true },
+        }),
+        prisma.accountMonthlyStat.findMany({
+          where: {
+            userId,
+            yearMonth: { in: monthKeys },
+            ...(query.shopId ? { shopId: scopedShopIds[0] } : { shopId: null }),
+          },
+          orderBy: { computedAt: 'desc' },
+        }),
+      ]);
+
+      for (const order of orders) {
+        const key = order.createdAt.toISOString().slice(0, 7);
+        const bucket = bucketMap.get(key);
+        if (!bucket) continue;
+        const amount = Number(order.totalAmount || 0);
+        bucket.totalOrders += 1;
+        if (order.status === 'cancelled') {
+          bucket.cancelledOrders += 1;
+          bucket.cancelledRevenue += amount;
+        } else {
+          bucket.validOrders += 1;
+          bucket.validRevenue += amount;
+          if (order.status === 'delivered') bucket.deliveredOrders += 1;
+        }
+      }
+
+      const seenStatMonth = new Set<string>();
+      for (const row of statsRows) {
+        if (seenStatMonth.has(row.yearMonth)) continue;
+        seenStatMonth.add(row.yearMonth);
+        const bucket = bucketMap.get(row.yearMonth);
+        const m = (row.metrics || {}) as Record<string, unknown>;
+        if (!bucket) continue;
+        if (m.saleAmountCny != null) bucket.saleAmountCny = Math.round(Number(m.saleAmountCny) * 100) / 100;
+        if (m.profitCny != null) bucket.profitCny = Math.round(Number(m.profitCny) * 100) / 100;
+        if (m.marginPct != null) bucket.marginPct = Math.round(Number(m.marginPct) * 100) / 100;
+      }
+    }
+
+    const result = monthKeys.map((ym) => {
+      const b = bucketMap.get(ym)!;
+      b.validRevenue = Math.round(b.validRevenue * 100) / 100;
+      b.cancelledRevenue = Math.round(b.cancelledRevenue * 100) / 100;
+      b.cancelRate = b.totalOrders > 0 ? Math.round((b.cancelledOrders / b.totalOrders) * 10000) / 100 : 0;
+      return b;
+    });
+
+    return { code: 1, msg: 'ok', data: { months: result, shops: userShops } };
   });
 
   app.get('/analytics/shops', async (request) => {
@@ -293,9 +387,17 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
     const yearMonth = query.yearMonth || new Date().toISOString().slice(0, 7);
     if (!/^\d{4}-\d{2}$/.test(yearMonth)) return reply.status(400).send({ code: 0, msg: 'yearMonth 格式应为 YYYY-MM' });
 
-    const stats = await prisma.accountMonthlyStat.findMany({ where: { userId, yearMonth } });
+    const stats = await prisma.accountMonthlyStat.findMany({
+      where: { userId, yearMonth },
+      orderBy: { computedAt: 'desc' },
+    });
     const accountSummary = stats.find((s) => !s.shopId);
-    const shopDetails = stats.filter((s) => s.shopId);
+    const seenShopIds = new Set<string>();
+    const shopDetails = stats.filter((s) => {
+      if (!s.shopId || seenShopIds.has(s.shopId)) return false;
+      seenShopIds.add(s.shopId);
+      return true;
+    });
     const shopIds = shopDetails.map((s) => s.shopId!);
     const shops = shopIds.length ? await prisma.shop.findMany({ where: { id: { in: shopIds } }, select: { id: true, name: true, platform: true } }) : [];
     const shopMap = new Map(shops.map((s) => [s.id, s]));

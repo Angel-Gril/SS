@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { decrypt } from '../lib/crypto.js';
+import { PDFDocument } from 'pdf-lib';
 import { OzonClient } from '../services/ozon-client.js';
 import { fetchLabelAsync } from '../services/ozon-label.js';
 import { createOrderStockReadyService, type StockReadyResult } from '../services/order-stock-ready.js';
@@ -937,22 +938,32 @@ export async function orderRoutes(app: FastifyInstance) {
       byShop.set(key, arr);
     }
 
-    if (byShop.size > 1) {
-      return reply.send({ code: 0, msg: '请按店铺分批下载面单' });
-    }
-
-    const [first] = valid;
-    if (!first) {
-      return reply.send({ code: 0, msg: '没有可下载面单的订单' });
-    }
-    const client = new OzonClient({
-      clientId: first.shop.clientId!,
-      apiKey: decrypt(first.shop.apiKeyEncrypted),
-    });
-
     try {
-      const postingNumbers = valid.map((o) => o.postingNumber!);
-      const { buffer, contentType } = await fetchLabelAsync(client, postingNumbers);
+      const shopGroups = Array.from(byShop.values());
+      const fetched = await Promise.all(shopGroups.map(async (group) => {
+        const leader = group[0]!;
+        const client = new OzonClient({
+          clientId: leader.shop.clientId!,
+          apiKey: decrypt(leader.shop.apiKeyEncrypted),
+        });
+        return fetchLabelAsync(client, group.map((o) => o.postingNumber!));
+      }));
+
+      let finalBuffer: Buffer;
+      let contentType = fetched[0]!.contentType;
+      if (fetched.length === 1) {
+        finalBuffer = fetched[0]!.buffer;
+      } else {
+        const merged = await PDFDocument.create();
+        for (const item of fetched) {
+          const doc = await PDFDocument.load(item.buffer);
+          const pages = await merged.copyPages(doc, doc.getPageIndices());
+          for (const page of pages) merged.addPage(page);
+        }
+        finalBuffer = Buffer.from(await merged.save());
+        contentType = 'application/pdf';
+      }
+
       try {
         await prisma.warehouseLog.createMany({
           data: valid.map((order) => ({
@@ -967,7 +978,7 @@ export async function orderRoutes(app: FastifyInstance) {
       }
       reply.header('Content-Type', contentType);
       reply.header('Content-Disposition', `attachment; filename="labels-${valid.length}.pdf"`);
-      return reply.send(buffer);
+      return reply.send(finalBuffer);
     } catch (e: any) {
       return reply.send({ code: 0, msg: `面单下载失败: ${e.message}` });
     }

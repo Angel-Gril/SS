@@ -36,13 +36,20 @@ export async function supplyRoutes(app: FastifyInstance) {
     const offset = Math.max(0, Number(query.offset) || 0);
     const limit = Math.min(50, Math.max(1, Number(query.limit) || 20));
 
-    const [total, rows] = await Promise.all([
+    const [total, rows, priceAgg, unpricedCount] = await Promise.all([
       prisma.supplyGoods.count({ where: where as any }),
       prisma.supplyGoods.findMany({
         where: where as any,
         skip: offset,
         take: limit,
         orderBy: { createdAt: 'desc' },
+      }),
+      prisma.supplyGoods.aggregate({
+        where: where as any,
+        _sum: { purchasePrice: true },
+      }),
+      prisma.supplyGoods.count({
+        where: { ...(where as any), purchasePrice: null },
       }),
     ]);
 
@@ -51,6 +58,11 @@ export async function supplyRoutes(app: FastifyInstance) {
       msg: 'ok',
       data: {
         total,
+        summary: {
+          totalCount: total,
+          totalPurchaseCost: Math.round(Number(priceAgg._sum.purchasePrice ?? 0) * 100) / 100,
+          unpricedCount,
+        },
         rows: rows.map((r) => ({ ...r, purchasePrice: r.purchasePrice?.toString() ?? null })),
       },
     };

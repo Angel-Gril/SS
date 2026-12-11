@@ -4,7 +4,10 @@ import { memo, useEffect, useState } from 'react';
 import {
   Bookmark,
   ChevronDown,
+  Loader2,
+  PackageCheck,
   Palette,
+  Printer,
   RotateCcw,
   Save,
   SlidersHorizontal,
@@ -70,6 +73,10 @@ export interface OrderFilterBarProps {
   onResetFilters: () => void;
   onOpenBatchUserTag: () => void;
   onOpenBatchServiceTag: () => void;
+  onBatchShip?: () => void;
+  onBatchDownloadLabels?: () => void;
+  batchShipping?: boolean;
+  batchDownloadingLabels?: boolean;
   onClearSelection: () => void;
 }
 
@@ -113,6 +120,10 @@ export const OrderFilterBar = memo(function OrderFilterBar({
   onResetFilters,
   onOpenBatchUserTag,
   onOpenBatchServiceTag,
+  onBatchShip,
+  onBatchDownloadLabels,
+  batchShipping = false,
+  batchDownloadingLabels = false,
   onClearSelection,
 }: OrderFilterBarProps) {
   // 将高频输入的 draft 状态隔离在筛选条内部，避免敲字触发整张订单表重渲染
@@ -354,8 +365,20 @@ export const OrderFilterBar = memo(function OrderFilterBar({
         )}
 
         {selectedCount > 0 && (
-          <div className="flex items-center gap-3 p-2 bg-muted/50 rounded-md">
-            <span className="text-sm text-muted-foreground">已选 {selectedCount} 项</span>
+          <div className="flex flex-wrap items-center gap-2 p-2 bg-muted/50 rounded-md">
+            <span className="text-sm text-muted-foreground mr-1">已选 {selectedCount} 项</span>
+            {onBatchShip && (
+              <Button size="sm" variant="default" onClick={onBatchShip} disabled={batchShipping}>
+                {batchShipping ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PackageCheck className="h-3.5 w-3.5" />}
+                批量确认备货
+              </Button>
+            )}
+            {onBatchDownloadLabels && (
+              <Button size="sm" variant="outline" onClick={onBatchDownloadLabels} disabled={batchDownloadingLabels}>
+                {batchDownloadingLabels ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
+                合并下载面单 PDF
+              </Button>
+            )}
             <Button size="sm" variant="outline" onClick={onOpenBatchUserTag}>
               <Palette className="h-3.5 w-3.5" />
               批量个人标记

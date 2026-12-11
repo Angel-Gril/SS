@@ -78,21 +78,26 @@ export async function logisticsRoutes(app: FastifyInstance) {
     const pkg = await prisma.cainiaoPackage.findFirst({ where: { id, userId } });
     if (!pkg) return reply.status(404).send({ code: 0, msg: '包裹不存在' });
 
-    // 更新包裹绑定状态
-    await prisma.cainiaoPackage.update({
-      where: { id },
-      data: { boundToOrderId: body.orderId },
+    const order = await prisma.order.findFirst({
+      where: { id: body.orderId, shop: { userId, status: { not: 'DISABLED' } } },
+      select: { id: true },
     });
+    if (!order) return reply.status(404).send({ code: 0, msg: '订单不存在' });
 
-    // 同时更新订单的国内物流信息
-    await prisma.order.update({
-      where: { id: body.orderId },
-      data: {
-        domesticTrackingNumber: pkg.trackingNumber,
-        domesticCarrier: pkg.carrier || '未知',
-        domesticStatus: 'shipped',
-      },
-    });
+    await prisma.$transaction([
+      prisma.cainiaoPackage.update({
+        where: { id },
+        data: { boundToOrderId: order.id },
+      }),
+      prisma.order.update({
+        where: { id: order.id },
+        data: {
+          domesticTrackingNumber: pkg.trackingNumber,
+          domesticCarrier: pkg.carrier || '未知',
+          domesticStatus: 'shipped',
+        },
+      }),
+    ]);
 
     return reply.send({ code: 1, msg: '绑定成功' });
   });

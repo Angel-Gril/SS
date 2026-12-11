@@ -1,5 +1,51 @@
 import { prisma } from '../lib/prisma.js';
 import { readEffectiveFinanceTransactions } from './ozon-finance-accrual.js';
+import { recomputeMonthSnapshots } from './order-cost.js';
+
+/**
+ * 写入或更新 AccountMonthlyStat：
+ * PostgreSQL 复合唯一索引中 NULL != NULL，直接对 shopId=null 或 accountCode=null 做 upsert
+ * 会导致每次重算重复插入新行。这里统一先按 (userId, shopId, yearMonth) 查最新记录，
+ * 存在则更新并清理历史重复行，不存在再创建。
+ */
+async function saveMonthlyStatRow(input: {
+  userId: string;
+  accountCode: string | null;
+  shopId: string | null;
+  yearMonth: string;
+  metrics: ReturnType<typeof emptyMetrics>;
+}): Promise<void> {
+  const existing = await prisma.accountMonthlyStat.findMany({
+    where: { userId: input.userId, shopId: input.shopId, yearMonth: input.yearMonth },
+    orderBy: { computedAt: 'desc' },
+    select: { id: true },
+  });
+  const now = new Date();
+  if (existing.length > 0) {
+    const [latest, ...duplicates] = existing;
+    await prisma.accountMonthlyStat.update({
+      where: { id: latest!.id },
+      data: { accountCode: input.accountCode, metrics: input.metrics, computedAt: now },
+    });
+    if (duplicates.length > 0) {
+      await prisma.accountMonthlyStat.deleteMany({
+        where: { id: { in: duplicates.map((row) => row.id) } },
+      });
+    }
+    return;
+  }
+  await prisma.accountMonthlyStat.create({
+    data: {
+      userId: input.userId,
+      accountCode: input.accountCode,
+      shopId: input.shopId,
+      yearMonth: input.yearMonth,
+      currency: 'CNY',
+      metrics: input.metrics,
+      computedAt: now,
+    },
+  });
+}
 
 /**
  * 聚合指定用户/店铺的月度统计，写入 AccountMonthlyStat
@@ -16,11 +62,11 @@ export async function aggregateMonthlyStats(userId: string, yearMonth: string): 
     select: { id: true, name: true },
   });
 
-  const monthStart = new Date(yearMonth + '-01');
+  const monthStart = new Date(`${yearMonth}-01T00:00:00.000Z`);
   const monthEnd = new Date(monthStart);
-  monthEnd.setMonth(monthEnd.getMonth() + 1);
+  monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1);
 
-  let accountMetrics = emptyMetrics();
+  const accountMetrics = emptyMetrics();
 
   for (const shop of shops) {
     const snapshots = await prisma.orderCostSnapshot.findMany({
@@ -29,12 +75,12 @@ export async function aggregateMonthlyStats(userId: string, yearMonth: string): 
 
     const orders = await prisma.order.findMany({
       where: { shopId: shop.id, createdAt: { gte: monthStart, lt: monthEnd } },
-      select: { id: true, status: true, totalAmount: true },
+      select: { id: true, postingNumber: true, status: true, totalAmount: true },
     });
 
     const returns = await prisma.return.findMany({
       where: { shopId: shop.id, createdAt: { gte: monthStart, lt: monthEnd } },
-      select: { amount: true },
+      select: { postingNumber: true, amount: true },
     });
 
     // 从 finance transactions 聚合广告/罚款明细
@@ -44,36 +90,39 @@ export async function aggregateMonthlyStats(userId: string, yearMonth: string): 
 
     const metrics = buildMetrics(orders, returns, snapshots, txns);
 
-    await prisma.accountMonthlyStat.upsert({
-      where: {
-        userId_accountCode_shopId_yearMonth: {
-          userId, accountCode: accountCode ?? '', shopId: shop.id, yearMonth,
-        },
-      },
-      create: {
-        userId, accountCode, shopId: shop.id, yearMonth,
-        currency: 'CNY', metrics, computedAt: new Date(),
-      },
-      update: { metrics, computedAt: new Date() },
-    });
-
-    // 累加到账户汇总
+    await saveMonthlyStatRow({ userId, accountCode, shopId: shop.id, yearMonth, metrics });
     mergeMetrics(accountMetrics, metrics);
   }
 
-  // 账户级汇总（shopId = null -> 用空字符串占位 unique）
-  await prisma.accountMonthlyStat.upsert({
-    where: {
-      userId_accountCode_shopId_yearMonth: {
-        userId, accountCode: accountCode ?? '', shopId: '', yearMonth,
-      },
-    },
-    create: {
-      userId, accountCode, shopId: null, yearMonth,
-      currency: 'CNY', metrics: accountMetrics, computedAt: new Date(),
-    },
-    update: { metrics: accountMetrics, computedAt: new Date() },
+  // 账户级汇总（shopId = null）
+  await saveMonthlyStatRow({ userId, accountCode, shopId: null, yearMonth, metrics: accountMetrics });
+}
+
+/**
+ * 重算指定用户在目标月份的成本快照并更新月度统计。
+ * 月初前 7 天顺带回刷上月，确保跨月财务流水完整入账。
+ */
+export async function autoRefreshUserMonthlyStats(userId: string, referenceDate = new Date()): Promise<string[]> {
+  const year = referenceDate.getUTCFullYear();
+  const month = referenceDate.getUTCMonth();
+  const formatYm = (y: number, m: number) => `${y}-${String(m + 1).padStart(2, '0')}`;
+  const targets = [formatYm(year, month)];
+  if (referenceDate.getUTCDate() <= 7) {
+    const prev = new Date(Date.UTC(year, month - 1, 1));
+    targets.push(formatYm(prev.getUTCFullYear(), prev.getUTCMonth()));
+  }
+
+  const shops = await prisma.shop.findMany({
+    where: { userId, status: 'ACTIVE' },
+    select: { id: true },
   });
+  for (const yearMonth of targets) {
+    for (const shop of shops) {
+      await recomputeMonthSnapshots(shop.id, yearMonth);
+    }
+    await aggregateMonthlyStats(userId, yearMonth);
+  }
+  return targets;
 }
 
 function emptyMetrics() {
@@ -102,20 +151,30 @@ function emptyMetrics() {
 
 function buildMetrics(orders: any[], returns: any[], snapshots: any[], txns: any[]) {
   const m = emptyMetrics();
+  const countedReturnPostings = new Set<string>();
 
   m.allOrderCount = orders.length;
   for (const o of orders) {
     const amt = Number(o.totalAmount ?? 0);
     m.allOrderAmount += amt;
     if (o.status === 'cancelled') { m.cancelledCount++; m.cancelledAmount += amt; }
-    else if (o.status === 'returned') { m.returnedCount++; m.returnedAmount += amt; }
+    else if (o.status === 'returned') {
+      m.returnedCount++;
+      m.returnedAmount += amt;
+      if (o.postingNumber) countedReturnPostings.add(String(o.postingNumber).trim());
+    }
     else if (o.status === 'delivered') { m.deliveredCount++; m.deliveredAmount += amt; }
     else if (['delivering', 'driver_pickup'].includes(o.status)) { m.inTransitCount++; m.inTransitAmount += amt; }
     else { m.normalCount++; m.normalAmount += amt; }
   }
 
-  m.returnedCount += returns.length;
-  for (const r of returns) m.returnedAmount += Number(r.amount ?? 0);
+  for (const r of returns) {
+    const posting = r.postingNumber ? String(r.postingNumber).trim() : '';
+    if (posting && countedReturnPostings.has(posting)) continue;
+    if (posting) countedReturnPostings.add(posting);
+    m.returnedCount++;
+    m.returnedAmount += Number(r.amount ?? 0);
+  }
 
   m.cancelRate = m.allOrderCount > 0 ? round2(m.cancelledCount / m.allOrderCount * 100) : 0;
   m.returnRate = m.allOrderCount > 0 ? round2(m.returnedCount / m.allOrderCount * 100) : 0;

@@ -65,6 +65,7 @@
     "ioredis": "^5.4.2",
     "ipaddr.js": "^2.4.0",
     "jsonwebtoken": "^9.0.2",
+    "pdf-lib": "^1.17.1",
     "pino-pretty": "^13.0.0",
     "prisma": "^6.2.1",
     "shared": "workspace:*",

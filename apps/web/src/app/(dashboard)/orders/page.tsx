@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/table';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
+import { downloadMergedOrderLabelsPdf, runBatchShipOrders } from '@/components/orders/order-batch-actions';
 import { convertToCny, formatCurrency } from '@/lib/utils';
 import { OzonSyncActionDialog } from '@/components/ozon/sync-action-dialog';
 import { YandexOrderSyncActionDialog } from '@/components/yandex/order-sync-action-dialog';
@@ -100,6 +101,8 @@ export default function OrdersPage() {
   const [batchTagDialogOpen, setBatchTagDialogOpen] = useState(false);
   const [batchUserTagDialogOpen, setBatchUserTagDialogOpen] = useState(false);
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
+  const [batchShipping, setBatchShipping] = useState(false);
+  const [batchDownloadingLabels, setBatchDownloadingLabels] = useState(false);
   const [stockReadyBusy, setStockReadyBusy] = useState<Set<string>>(new Set());
   const [stockReadyPending, setStockReadyPending] = useState<Set<string>>(new Set());
 
@@ -529,6 +532,34 @@ export default function OrdersPage() {
   const handleClearSelection = useCallback(() => setSelectedOrders(new Set()), []);
 
   const selectedOrderIds = useMemo(() => Array.from(selectedOrders), [selectedOrders]);
+
+  const handleBatchShip = useCallback(async () => {
+    if (!selectedOrderIds.length || batchShipping) return;
+    setBatchShipping(true);
+    try {
+      const { ok, total } = await runBatchShipOrders(selectedOrderIds);
+      toast({ title: '批量备货完成', description: `${ok}/${total} 单成功` });
+      setSelectedOrders(new Set());
+      await Promise.all([loadOrders(), loadPipeline()]);
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : '批量备货失败', variant: 'destructive' });
+    } finally {
+      setBatchShipping(false);
+    }
+  }, [selectedOrderIds, batchShipping, loadOrders, loadPipeline]);
+
+  const handleBatchDownloadLabels = useCallback(async () => {
+    if (!selectedOrderIds.length || batchDownloadingLabels) return;
+    setBatchDownloadingLabels(true);
+    try {
+      await downloadMergedOrderLabelsPdf(selectedOrderIds);
+      toast({ title: '合并面单已下载', description: `共 ${selectedOrderIds.length} 单（支持多店铺自动合并 PDF）` });
+    } catch (error) {
+      toast({ title: '批量面单下载失败', description: error instanceof Error ? error.message : '未知错误', variant: 'destructive' });
+    } finally {
+      setBatchDownloadingLabels(false);
+    }
+  }, [selectedOrderIds, batchDownloadingLabels]);
   const totalPages = Math.ceil(total / limit);
 
   return (
@@ -634,6 +665,10 @@ export default function OrdersPage() {
         onResetFilters={resetOrderFilters}
         onOpenBatchUserTag={handleOpenBatchUserTag}
         onOpenBatchServiceTag={handleOpenBatchServiceTag}
+        onBatchShip={handleBatchShip}
+        onBatchDownloadLabels={handleBatchDownloadLabels}
+        batchShipping={batchShipping}
+        batchDownloadingLabels={batchDownloadingLabels}
         onClearSelection={handleClearSelection}
       />
 

@@ -22,9 +22,16 @@ interface SupplyItem {
   createdAt: string;
 }
 
+interface SupplySummary {
+  totalCount: number;
+  totalPurchaseCost: number;
+  unpricedCount: number;
+}
+
 export default function SupplyDomesticPage() {
   const [items, setItems] = useState<SupplyItem[]>([]);
   const [total, setTotal] = useState(0);
+  const [summary, setSummary] = useState<SupplySummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -37,13 +44,18 @@ export default function SupplyDomesticPage() {
     setLoading(true);
     const params = new URLSearchParams({ offset: String(page * limit), limit: String(limit), status: 'active' });
     if (search) params.set('search', search);
-    const res = await api.get<{ total: number; rows: SupplyItem[] }>(`/api/supply?${params}`);
-    if (res.code === 1 && res.data) { setItems(res.data.rows); setTotal(res.data.total); }
+    const res = await api.get<{ total: number; rows: SupplyItem[]; summary?: SupplySummary }>(`/api/supply?${params}`);
+    if (res.code === 1 && res.data) {
+      setItems(res.data.rows);
+      setTotal(res.data.total);
+      setSummary(res.data.summary ?? null);
+    }
     setLoading(false);
   }
 
   const totalPages = Math.ceil(total / limit);
-  const totalCost = items.reduce((sum, i) => sum + (Number(i.purchasePrice) || 0), 0);
+  const totalCost = summary ? summary.totalPurchaseCost : items.reduce((sum, i) => sum + (Number(i.purchasePrice) || 0), 0);
+  const unpricedCount = summary ? summary.unpricedCount : items.filter((i) => !i.purchasePrice).length;
 
   return (
     <div className="space-y-6">
@@ -82,7 +94,7 @@ export default function SupplyDomesticPage() {
             </div>
             <div>
               <div className="text-xs text-muted-foreground">待采购</div>
-              <div className="text-xl font-bold">{items.filter((i) => !i.purchasePrice).length}</div>
+              <div className="text-xl font-bold">{unpricedCount}</div>
             </div>
           </CardContent>
         </Card>

@@ -8,7 +8,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
   app.get('/stats', async (request) => {
     const { userId } = (request as any).user;
     const userShops = await prisma.shop.findMany({
-      where: { userId },
+      where: { userId, status: { not: 'DISABLED' } },
       select: { id: true },
     });
     const shopIds = userShops.map((s) => s.id);
@@ -33,7 +33,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
 
     const todayRevenue = shopIds.length > 0
       ? await prisma.order.aggregate({
-          where: { shopId: { in: shopIds }, createdAt: { gte: today } },
+          where: { shopId: { in: shopIds }, createdAt: { gte: today }, status: { not: 'cancelled' } },
           _sum: { totalAmount: true },
         })
       : { _sum: { totalAmount: null } };
@@ -57,7 +57,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const days = Math.min(90, Math.max(7, Number(query.days) || 14));
 
     const userShops = await prisma.shop.findMany({
-      where: { userId },
+      where: { userId, status: { not: 'DISABLED' } },
       select: { id: true },
     });
     const shopIds = userShops.map((s) => s.id);
@@ -67,18 +67,18 @@ export async function dashboardRoutes(app: FastifyInstance) {
     }
 
     const since = new Date();
-    since.setDate(since.getDate() - days);
-    since.setHours(0, 0, 0, 0);
+    since.setUTCHours(0, 0, 0, 0);
+    since.setUTCDate(since.getUTCDate() - (days - 1));
 
     const orders = await prisma.order.findMany({
       where: { shopId: { in: shopIds }, createdAt: { gte: since } },
-      select: { createdAt: true, totalAmount: true },
+      select: { createdAt: true, totalAmount: true, status: true },
     });
 
     const dayMap: Record<string, { count: number; revenue: number }> = {};
     for (let i = 0; i < days; i++) {
       const d = new Date(since);
-      d.setDate(d.getDate() + i);
+      d.setUTCDate(d.getUTCDate() + i);
       const key = d.toISOString().slice(0, 10);
       dayMap[key] = { count: 0, revenue: 0 };
     }
@@ -87,7 +87,9 @@ export async function dashboardRoutes(app: FastifyInstance) {
       const key = order.createdAt.toISOString().slice(0, 10);
       if (dayMap[key]) {
         dayMap[key].count++;
-        dayMap[key].revenue += Number(order.totalAmount ?? 0);
+        if (order.status !== 'cancelled') {
+          dayMap[key].revenue += Number(order.totalAmount ?? 0);
+        }
       }
     }
 
