@@ -2566,6 +2566,7 @@ model OzonAnalyticsCache {
   createdAt  DateTime @default(now()) @map("created_at")
 
   @@index([userId, sku])
+  @@index([sku, expiresAt])
   @@index([expiresAt])
   @@index([userId, sku, expiresAt])
   @@map("ozon_analytics_cache")

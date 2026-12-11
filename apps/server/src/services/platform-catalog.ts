@@ -179,3 +179,249 @@ export async function matchCatalogDistributionForPosting(
     purchaseAmount: round2(totalSupplyCost),
   };
 }
+
+export interface CatalogRefreshClient {
+  getImportInfo: (taskId: number | string) => Promise<any>;
+  getWarehouseList?: () => Promise<Array<{ warehouse_id: number; status?: string }>>;
+  updateStock: (stocks: { offer_id: string; product_id: number; stock: number; warehouse_id: number }[]) => Promise<{ result: unknown[] }>;
+}
+
+export interface RefreshSubmittedCatalogListingsResult {
+  checked: number;
+  activated: number;
+  importedNoWarehouse: number;
+  failed: number;
+  pending: number;
+}
+
+const DEFAULT_INITIAL_DISTRIBUTION_STOCK = 20;
+
+/**
+ * 回查已提交到 Ozon 的平台货盘分销记录（status = submitted / imported_no_warehouse）：
+ * - 查 /v1/product/import/info 获取审核与建品结果；
+ * - 建品成功（imported 且 product_id > 0）后自动挑选活跃仓写入初始可售库存并标为 active；
+ * - 无可用活跃仓时标为 imported_no_warehouse，后续同步仓库后再次刷新可自动补库存开售；
+ * - 失败时标为 failed 并写入明确错误说明。
+ */
+export async function refreshSubmittedCatalogListings(params: {
+  db: Pick<PrismaClient, 'catalogDistributionListing' | 'shop' | 'warehouse'>;
+  decryptKey: (encrypted: string) => string;
+  createClient: (opts: { clientId: string; apiKey: string }) => CatalogRefreshClient;
+  userId?: string;
+  limit?: number;
+}): Promise<RefreshSubmittedCatalogListingsResult> {
+  const { db, decryptKey, createClient, userId, limit = 20 } = params;
+  const rows = await db.catalogDistributionListing.findMany({
+    where: {
+      ...(userId ? { userId } : {}),
+      status: { in: ['submitted', 'imported_no_warehouse'] },
+      ozonTaskId: { not: null },
+    },
+    include: {
+      catalogItem: { select: { stockAvailable: true } },
+    },
+    orderBy: { updatedAt: 'asc' },
+    take: Math.min(Math.max(1, limit), 50),
+  });
+
+  const summary: RefreshSubmittedCatalogListingsResult = {
+    checked: rows.length,
+    activated: 0,
+    importedNoWarehouse: 0,
+    failed: 0,
+    pending: 0,
+  };
+  if (!rows.length) return summary;
+
+  const shopIds = Array.from(new Set(rows.map((r) => r.shopId)));
+  const shops = await db.shop.findMany({
+    where: { id: { in: shopIds }, platform: 'OZON', status: 'ACTIVE' },
+    select: { id: true, clientId: true, apiKeyEncrypted: true },
+  });
+  const shopMap = new Map(shops.map((s) => [s.id, s]));
+  const clientCache = new Map<string, CatalogRefreshClient>();
+  const warehouseCache = new Map<string, number | null>();
+
+  async function resolveWarehouseId(shopId: string, client: CatalogRefreshClient): Promise<number | null> {
+    if (warehouseCache.has(shopId)) return warehouseCache.get(shopId) ?? null;
+    const localWh = await db.warehouse.findFirst({
+      where: { shopId, status: { in: ['created', 'working', 'active'] } },
+      orderBy: { createdAt: 'asc' },
+      select: { platformWarehouseId: true },
+    });
+    if (localWh?.platformWarehouseId && Number(localWh.platformWarehouseId) > 0) {
+      const id = Number(localWh.platformWarehouseId);
+      warehouseCache.set(shopId, id);
+      return id;
+    }
+    if (typeof client.getWarehouseList === 'function') {
+      try {
+        const remoteList = await client.getWarehouseList();
+        const usable = (remoteList || []).find((w) => Number(w?.warehouse_id) > 0 && w.status !== 'disabled' && w.status !== 'blocked');
+        if (usable) {
+          const id = Number(usable.warehouse_id);
+          warehouseCache.set(shopId, id);
+          return id;
+        }
+      } catch {
+        // 忽略远端查仓异常，交由无仓分支安全降级
+      }
+    }
+    warehouseCache.set(shopId, null);
+    return null;
+  }
+
+  for (const row of rows) {
+    const shop = shopMap.get(row.shopId);
+    if (!shop?.clientId || !shop.apiKeyEncrypted || !row.ozonTaskId) {
+      summary.pending += 1;
+      continue;
+    }
+
+    let client = clientCache.get(shop.id);
+    if (!client) {
+      client = createClient({ clientId: shop.clientId, apiKey: decryptKey(shop.apiKeyEncrypted) });
+      clientCache.set(shop.id, client);
+    }
+
+    try {
+      const rawInfo = await client.getImportInfo(Number(row.ozonTaskId) || row.ozonTaskId);
+      const items = Array.isArray(rawInfo?.items)
+        ? rawInfo.items
+        : Array.isArray(rawInfo?.result?.items)
+        ? rawInfo.result.items
+        : [];
+      const item = items.find((i: any) => i?.offer_id === row.offerId) || items[0];
+      if (!item || item.status === 'pending' || item.status === 'processing') {
+        summary.pending += 1;
+        continue;
+      }
+
+      const itemErrors = Array.isArray(item.errors) ? item.errors : [];
+      if (item.status === 'failed' || (itemErrors.length > 0 && item.status !== 'imported')) {
+        const msg = itemErrors
+          .map((e: any) => e?.message || e?.description || e?.code)
+          .filter(Boolean)
+          .join('；') || `Ozon 导入失败 (${item.status})`;
+        await db.catalogDistributionListing.update({
+          where: { id: row.id },
+          data: {
+            ...(Number(item.product_id) > 0 ? { ozonProductId: String(item.product_id) } : {}),
+            status: 'failed',
+            errorMessage: msg.slice(0, 400),
+          },
+        });
+        summary.failed += 1;
+        continue;
+      }
+
+      const productId = Number(item.product_id) || Number(row.ozonProductId) || 0;
+      if (item.status === 'imported' && productId > 0) {
+        const warehouseId = await resolveWarehouseId(shop.id, client);
+        if (!warehouseId) {
+          await db.catalogDistributionListing.update({
+            where: { id: row.id },
+            data: {
+              ozonProductId: String(productId),
+              status: 'imported_no_warehouse',
+              errorMessage: 'Ozon 已建品，但该店铺未找到可用活跃仓库，请同步仓库后点击刷新以自动设库存开售',
+            },
+          });
+          summary.importedNoWarehouse += 1;
+          continue;
+        }
+
+        const initialStock = Math.min(
+          Math.max(1, Number((row as any).catalogItem?.stockAvailable) || DEFAULT_INITIAL_DISTRIBUTION_STOCK),
+          DEFAULT_INITIAL_DISTRIBUTION_STOCK,
+        );
+        const stockResp = await client.updateStock([{
+          offer_id: row.offerId,
+          product_id: productId,
+          stock: initialStock,
+          warehouse_id: warehouseId,
+        }]);
+        const stockEntry = Array.isArray(stockResp?.result) ? (stockResp.result[0] as any) : null;
+        const stockErrors = Array.isArray(stockEntry?.errors) ? stockEntry.errors : [];
+        if (stockErrors.length > 0) {
+          const stockMsg = stockErrors.map((e: any) => e?.message || e?.code).filter(Boolean).join('；');
+          await db.catalogDistributionListing.update({
+            where: { id: row.id },
+            data: {
+              ozonProductId: String(productId),
+              status: 'imported_no_warehouse',
+              errorMessage: `Ozon 已建品，但写入库存失败：${stockMsg}`.slice(0, 400),
+            },
+          });
+          summary.importedNoWarehouse += 1;
+          continue;
+        }
+
+        await db.catalogDistributionListing.update({
+          where: { id: row.id },
+          data: {
+            ozonProductId: String(productId),
+            status: 'active',
+            errorMessage: null,
+          },
+        });
+        summary.activated += 1;
+        continue;
+      }
+
+      summary.pending += 1;
+    } catch {
+      summary.pending += 1;
+    }
+  }
+
+  return summary;
+}
+
+export interface SellerFulfillmentSettlement {
+  sellerId: string;
+  sellerName: string;
+  sellerEmail: string;
+  orderCount: number;
+  validOrderCount: number;
+  shippedCount: number;
+  pendingShipCount: number;
+  totalSupplyCostCny: number;
+}
+
+/** 按卖家聚合平台货盘代发订单数与应结供货总成本（排除已取消订单）。 */
+export function summarizeCatalogFulfillmentBySeller(
+  orders: Array<{
+    status: string;
+    domesticStatus?: string | null;
+    purchaseAmount?: unknown;
+    shop?: { userId?: string; user?: { id: string; nickname?: string | null; email?: string | null } | null } | null;
+  }>,
+): SellerFulfillmentSettlement[] {
+  const bySeller = new Map<string, SellerFulfillmentSettlement>();
+  for (const ord of orders) {
+    const sellerId = ord.shop?.user?.id || ord.shop?.userId || 'unknown';
+    const current = bySeller.get(sellerId) || {
+      sellerId,
+      sellerName: ord.shop?.user?.nickname || ord.shop?.user?.email || sellerId,
+      sellerEmail: ord.shop?.user?.email || '',
+      orderCount: 0,
+      validOrderCount: 0,
+      shippedCount: 0,
+      pendingShipCount: 0,
+      totalSupplyCostCny: 0,
+    };
+    current.orderCount += 1;
+    if (ord.status !== 'cancelled') {
+      current.validOrderCount += 1;
+      current.totalSupplyCostCny = round2(current.totalSupplyCostCny + (Number(ord.purchaseAmount) || 0));
+      if (ord.domesticStatus === 'shipped' || ord.domesticStatus === 'in_transit' || ord.domesticStatus === 'received') {
+        current.shippedCount += 1;
+      } else {
+        current.pendingShipCount += 1;
+      }
+    }
+    bySeller.set(sellerId, current);
+  }
+  return Array.from(bySeller.values()).sort((a, b) => b.totalSupplyCostCny - a.totalSupplyCostCny);
+}

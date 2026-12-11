@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { Queue } from 'bullmq';
+import { connection as bullmqConnection } from '../lib/bullmq-connection.js';
 import { redisDisabled } from '../lib/redis.js';
 import { authenticate, requireRole } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
@@ -10,7 +11,7 @@ import { createNotification } from './notification.js';
 
 const scheduledDispatchQueue: Queue | null = redisDisabled
   ? null
-  : new Queue('scheduled-warehouse-dispatch', { connection: { host: '127.0.0.1', port: 6379 } });
+  : new Queue('scheduled-warehouse-dispatch', { connection: bullmqConnection });
 
 const createTemplateSchema = z.object({
   name: z.string().min(1),

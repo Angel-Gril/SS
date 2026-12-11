@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
+import { AdminCatalogFulfillmentTab } from '@/components/catalog/admin-fulfillment-tab';
 
 interface AdminCatalogItem {
   id: string;
@@ -61,6 +62,7 @@ const EMPTY_FORM = {
 };
 
 export default function AdminCatalogPage() {
+  const [activeTab, setActiveTab] = useState<'items' | 'fulfillment'>('items');
   const [items, setItems] = useState<AdminCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -162,13 +164,26 @@ export default function AdminCatalogPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">平台货盘管理</h1>
-          <p className="text-muted-foreground text-sm mt-1">维护官方精选货盘，上架后全平台卖家可在「精选货盘广场」一键铺货代卖</p>
+          <p className="text-muted-foreground text-sm mt-1">维护官方精选货盘并统一处理全平台卖家的货盘代发订单与结算</p>
         </div>
-        <Button onClick={openCreate} size="sm">
-          <Plus className="h-4 w-4 mr-1" /> 新增官方货盘
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant={activeTab === 'items' ? 'default' : 'outline'} onClick={() => setActiveTab('items')}>
+            官方货盘列表
+          </Button>
+          <Button size="sm" variant={activeTab === 'fulfillment' ? 'default' : 'outline'} onClick={() => setActiveTab('fulfillment')}>
+            代发履约与结算
+          </Button>
+          {activeTab === 'items' && (
+            <Button onClick={openCreate} size="sm">
+              <Plus className="h-4 w-4 mr-1" /> 新增官方货盘
+            </Button>
+          )}
+        </div>
       </div>
 
+      {activeTab === 'fulfillment' ? (
+        <AdminCatalogFulfillmentTab />
+      ) : (
       <Card>
         <CardContent className="p-0 overflow-x-auto">
           {loading ? (
@@ -217,6 +232,7 @@ export default function AdminCatalogPage() {
           )}
         </CardContent>
       </Card>
+      )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">

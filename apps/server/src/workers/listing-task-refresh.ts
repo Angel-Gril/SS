@@ -1,5 +1,8 @@
 import { prisma } from '../lib/prisma.js';
+import { decrypt } from '../lib/crypto.js';
 import { registerTimer } from '../lib/worker-registry.js';
+import { OzonClient } from '../services/ozon-client.js';
+import { refreshSubmittedCatalogListings } from '../services/platform-catalog.js';
 import {
   getListingTaskRefreshEnvDefaults,
   getListingTaskRefreshSettings,
@@ -76,6 +79,23 @@ export function startListingTaskRefreshWorker() {
             console.warn(`[listing-task-refresh] ${job.id} refresh crashed: ${e?.message || e}`);
           }
         }));
+      }
+
+      // 顺带推进平台货盘分销待审核任务：建品后自动写入初始可售库存开售
+      try {
+        const catSummary = await refreshSubmittedCatalogListings({
+          db: prisma,
+          decryptKey: decrypt,
+          createClient: (opts) => new OzonClient(opts),
+          limit: 20,
+        });
+        if (catSummary.checked > 0 && (catSummary.activated > 0 || catSummary.failed > 0 || catSummary.importedNoWarehouse > 0)) {
+          console.log(
+            `[listing-task-refresh] platform-catalog checked=${catSummary.checked} activated=${catSummary.activated} noWarehouse=${catSummary.importedNoWarehouse} failed=${catSummary.failed}`,
+          );
+        }
+      } catch (e: any) {
+        console.warn('[listing-task-refresh] platform-catalog refresh failed:', e?.message || e);
       }
     } catch (e: any) {
       console.error('[listing-task-refresh] tick failed:', e?.message || e);

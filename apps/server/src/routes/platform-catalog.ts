@@ -7,6 +7,8 @@ import { OzonClient } from '../services/ozon-client.js';
 import {
   buildCatalogOzonImportItem,
   computeCatalogListingPricing,
+  refreshSubmittedCatalogListings,
+  summarizeCatalogFulfillmentBySeller,
 } from '../services/platform-catalog.js';
 
 const createCatalogItemSchema = z.object({
@@ -50,6 +52,11 @@ const fromSupplySchema = z.object({
   ozonCategoryId: z.coerce.number().int().positive(),
   ozonTypeId: z.coerce.number().int().positive(),
   dispatchWarehouse: z.string().trim().max(120).optional(),
+});
+
+const adminShipFulfillmentSchema = z.object({
+  domesticCarrier: z.string().trim().min(1, '请填写快递公司').max(60),
+  domesticTrackingNumber: z.string().trim().min(4, '请填写有效的快递单号').max(80),
 });
 
 function serializeCatalogItem(item: any) {
@@ -168,6 +175,25 @@ export async function platformCatalogRoutes(app: FastifyInstance) {
         createdAt: row.createdAt,
       })),
     };
+  });
+
+  // 卖家端：一键刷新已提交货盘的 Ozon 审核结果并自动写入初始库存开售
+  app.post('/my-listings/refresh', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const summary = await refreshSubmittedCatalogListings({
+      db: prisma,
+      decryptKey: decrypt,
+      createClient: (opts) => new OzonClient(opts),
+      userId,
+      limit: 30,
+    });
+    return reply.send({
+      code: 1,
+      msg: summary.checked === 0
+        ? '暂无待刷新的铺货记录'
+        : `已回查 ${summary.checked} 条：成功开售 ${summary.activated}，待配仓 ${summary.importedNoWarehouse}，失败 ${summary.failed}，审核中 ${summary.pending}`,
+      data: summary,
+    });
   });
 
   // 卖家端：一键上架官方货盘到自己名下 1~N 家 Ozon 店铺
@@ -390,5 +416,134 @@ export async function platformCatalogRoutes(app: FastifyInstance) {
 
     await prisma.platformCatalogItem.delete({ where: { id } });
     return reply.send({ code: 1, msg: '货盘已删除' });
+  });
+
+  // ====== 管理员端：平台货盘代发订单履约与月度结算 ======
+  app.get('/admin/fulfillment-orders', { preHandler: [requireRole('ADMIN')] }, async (request) => {
+    const query = request.query as { month?: string; domesticStatus?: string; search?: string };
+    const where: Record<string, unknown> = { purchasePlatform: 'platform_catalog' };
+    if (query.domesticStatus && query.domesticStatus !== 'all') {
+      where.domesticStatus = query.domesticStatus;
+    }
+    if (query.month && /^\d{4}-\d{2}$/.test(query.month)) {
+      const [y, m] = query.month.split('-').map(Number);
+      const start = new Date(Date.UTC(y!, m! - 1, 1, 0, 0, 0));
+      const end = new Date(Date.UTC(y!, m!, 1, 0, 0, 0));
+      where.createdAt = { gte: start, lt: end };
+    }
+    if (query.search?.trim()) {
+      const q = query.search.trim();
+      where.OR = [
+        { postingNumber: { contains: q, mode: 'insensitive' } },
+        { purchaseOrderId: { contains: q, mode: 'insensitive' } },
+        { domesticTrackingNumber: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+
+    const rows = await prisma.order.findMany({
+      where: where as any,
+      include: {
+        shop: {
+          select: {
+            id: true,
+            name: true,
+            userId: true,
+            user: { select: { id: true, nickname: true, email: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 300,
+    });
+
+    const settlementBySeller = summarizeCatalogFulfillmentBySeller(rows);
+    const totalSupplyCostCny = Math.round(
+      settlementBySeller.reduce((acc, s) => acc + s.totalSupplyCostCny, 0) * 100,
+    ) / 100;
+
+    return {
+      code: 1,
+      msg: 'ok',
+      data: {
+        summary: {
+          totalOrders: rows.length,
+          validOrders: settlementBySeller.reduce((acc, s) => acc + s.validOrderCount, 0),
+          pendingShipOrders: settlementBySeller.reduce((acc, s) => acc + s.pendingShipCount, 0),
+          shippedOrders: settlementBySeller.reduce((acc, s) => acc + s.shippedCount, 0),
+          totalSupplyCostCny,
+        },
+        settlementBySeller,
+        orders: rows.map((o) => ({
+          id: o.id,
+          postingNumber: o.postingNumber,
+          status: o.status,
+          domesticStatus: o.domesticStatus,
+          domesticCarrier: o.domesticCarrier,
+          domesticTrackingNumber: o.domesticTrackingNumber,
+          catalogSkuCodes: o.purchaseOrderId,
+          supplyCostCny: Number(o.purchaseAmount ?? 0),
+          totalAmount: Number(o.totalAmount ?? 0),
+          currency: o.currency,
+          items: Array.isArray(o.items) ? o.items : [],
+          shopName: o.shop?.name || '',
+          sellerId: o.shop?.user?.id || o.shop?.userId || '',
+          sellerName: o.shop?.user?.nickname || o.shop?.user?.email || '',
+          createdAt: o.createdAt,
+        })),
+      },
+    };
+  });
+
+  app.post('/admin/fulfillment-orders/:orderId/ship', { preHandler: [requireRole('ADMIN')] }, async (request, reply) => {
+    const { orderId } = request.params as { orderId: string };
+    const parsed = adminShipFulfillmentSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message || '参数错误' });
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { id: true, purchasePlatform: true, domesticStatus: true },
+    });
+    if (!order) return reply.status(404).send({ code: 0, msg: '订单不存在' });
+    if (order.purchasePlatform !== 'platform_catalog') {
+      return reply.status(400).send({ code: 0, msg: '仅支持对平台官方货盘代发订单录入代发物流' });
+    }
+
+    const nextDomesticStatus = order.domesticStatus === 'received' ? 'received' : 'shipped';
+    await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        domesticCarrier: parsed.data.domesticCarrier,
+        domesticTrackingNumber: parsed.data.domesticTrackingNumber,
+        domesticStatus: nextDomesticStatus,
+      },
+    });
+
+    await prisma.orderTrackingEvent.upsert({
+      where: { orderId_substatus: { orderId: order.id, substatus: 'platform_catalog_shipped' } },
+      create: {
+        orderId: order.id,
+        substatus: 'platform_catalog_shipped',
+        statusText: `官方货盘仓已发货（${parsed.data.domesticCarrier} ${parsed.data.domesticTrackingNumber}）`,
+        source: 'platform_catalog',
+        occurredAt: new Date(),
+      },
+      update: {
+        statusText: `官方货盘仓已发货（${parsed.data.domesticCarrier} ${parsed.data.domesticTrackingNumber}）`,
+        occurredAt: new Date(),
+      },
+    });
+
+    return reply.send({
+      code: 1,
+      msg: '已回填官方代发国内快递单号',
+      data: {
+        orderId: order.id,
+        domesticCarrier: parsed.data.domesticCarrier,
+        domesticTrackingNumber: parsed.data.domesticTrackingNumber,
+        domesticStatus: nextDomesticStatus,
+      },
+    });
   });
 }

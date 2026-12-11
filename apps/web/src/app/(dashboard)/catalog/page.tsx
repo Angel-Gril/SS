@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Loader2, Package, Rocket, Search, Store } from 'lucide-react';
+import { CheckCircle2, Loader2, Package, RefreshCw, Rocket, Search, Store } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -86,6 +86,7 @@ export default function PlatformCatalogPlazaPage() {
   const [customPrice, setCustomPrice] = useState('');
   const [offerPrefix, setOfferPrefix] = useState('');
   const [publishing, setPublishing] = useState(false);
+  const [refreshingMy, setRefreshingMy] = useState(false);
 
   useEffect(() => {
     api.get<Shop[]>('/api/shops').then((res) => {
@@ -120,6 +121,18 @@ export default function PlatformCatalogPlazaPage() {
     const res = await api.get<MyDistributionRow[]>('/api/catalog/my-listings');
     if (res.code === 1 && res.data) setMyRows(res.data);
     setLoading(false);
+  }
+
+  async function handleRefreshMyListings() {
+    setRefreshingMy(true);
+    const res = await api.post('/api/catalog/my-listings/refresh', {});
+    setRefreshingMy(false);
+    if (res.code === 1) {
+      toast({ title: res.msg || '状态已刷新' });
+      void loadMyListings();
+    } else {
+      toast({ title: '刷新失败', description: res.msg, variant: 'destructive' });
+    }
   }
 
   function openPublishDialog(item: CatalogItem) {
@@ -296,7 +309,14 @@ export default function PlatformCatalogPlazaPage() {
           )}
         </>
       ) : (
-        <Card>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs text-muted-foreground">系统后台会自动回查 Ozon 审核并写入初始库存；也可手动一键刷新</p>
+            <Button size="sm" variant="outline" onClick={handleRefreshMyListings} disabled={refreshingMy}>
+              <RefreshCw className={`h-3.5 w-3.5 mr-1 ${refreshingMy ? 'animate-spin' : ''}`} /> 刷新状态并自动开售
+            </Button>
+          </div>
+          <Card>
           <CardContent className="p-0 overflow-x-auto">
             <Table>
               <TableHeader>
@@ -324,9 +344,10 @@ export default function PlatformCatalogPlazaPage() {
                     <TableCell className="text-right tabular-nums">¥{row.lockedSupplyPriceCny.toFixed(2)}</TableCell>
                     <TableCell className="text-right tabular-nums font-medium">¥{row.sellPriceCny.toFixed(2)}</TableCell>
                     <TableCell>
-                      <Badge variant={row.status === 'failed' ? 'destructive' : 'success'}>
-                        {row.status === 'failed' ? '失败' : '已提交 Ozon'}
+                      <Badge variant={row.status === 'failed' ? 'destructive' : row.status === 'active' ? 'success' : 'secondary'}>
+                        {row.status === 'active' ? '已在售' : row.status === 'imported_no_warehouse' ? '待配仓开售' : row.status === 'failed' ? '失败' : '已提交审核'}
                       </Badge>
+                      {row.errorMessage && <div className="text-[11px] text-destructive mt-0.5 max-w-[220px] truncate" title={row.errorMessage}>{row.errorMessage}</div>}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">{new Date(row.createdAt).toLocaleString('zh-CN')}</TableCell>
                   </TableRow>
@@ -334,7 +355,8 @@ export default function PlatformCatalogPlazaPage() {
               </TableBody>
             </Table>
           </CardContent>
-        </Card>
+          </Card>
+        </div>
       )}
 
       <Dialog open={!!publishItem} onOpenChange={(open) => { if (!open) setPublishItem(null); }}>

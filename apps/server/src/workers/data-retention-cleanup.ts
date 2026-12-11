@@ -154,6 +154,33 @@ export async function cleanupOnce(): Promise<DataRetentionCleanupResult> {
     }
   }
 
+  // 6b. Expired Ozon shared analytics & attribute dictionary caches
+  const cacheNow = new Date();
+  const analyticsCache = (prisma as any).ozonAnalyticsCache;
+  if (analyticsCache && typeof analyticsCache.count === 'function') {
+    const expiredAnalyticsCount = await analyticsCache.count({
+      where: { expiresAt: { lt: cacheNow } },
+    });
+    if (expiredAnalyticsCount > 0) {
+      if (!cfg.dryRun) {
+        await analyticsCache.deleteMany({ where: { expiresAt: { lt: cacheNow } } });
+      }
+      console.log(`${prefix} ozon_analytics_cache=${expiredAnalyticsCount}`);
+    }
+  }
+  const dictCache = (prisma as any).ozonAttributeDictionaryCache;
+  if (dictCache && typeof dictCache.count === 'function') {
+    const expiredDictCount = await dictCache.count({
+      where: { expiresAt: { lt: cacheNow } },
+    });
+    if (expiredDictCount > 0) {
+      if (!cfg.dryRun) {
+        await dictCache.deleteMany({ where: { expiresAt: { lt: cacheNow } } });
+      }
+      console.log(`${prefix} ozon_attribute_dictionary_cache=${expiredDictCount}`);
+    }
+  }
+
   // 7. Temp images (local filesystem)
   const tempDirs = ['public/watermarked', 'public/resized', 'public/uploads/tmp'];
   const tempCutoff = daysAgo(cfg.tempImagesDays);
