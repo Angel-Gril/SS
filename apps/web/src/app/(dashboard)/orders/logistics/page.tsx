@@ -681,6 +681,32 @@ function LogisticsDetailDialog({ order, onClose }: {
                 </div>
               </div>
             </div>
+
+            {Array.isArray(detail.trackingEvents) && detail.trackingEvents.length > 0 && (
+              <div className="border rounded-md">
+                <div className="px-3 py-2 text-xs font-medium border-b bg-muted/40 flex items-center justify-between">
+                  <span>物流轨迹时间线</span>
+                  <span className="text-muted-foreground">{detail.trackingEvents.length} 条</span>
+                </div>
+                <div className="p-3 space-y-2 max-h-52 overflow-y-auto text-xs">
+                  {detail.trackingEvents.map((ev: any) => (
+                    <div key={ev.id} className="flex items-start justify-between gap-2 border-b last:border-b-0 pb-1.5 last:pb-0">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant={ev.source === 'cainiao' ? 'outline' : 'secondary'} className="text-[10px]">
+                            {ev.source === 'cainiao' ? '国内菜鸟' : ev.source || 'OZON'}
+                          </Badge>
+                          <span className="font-medium text-foreground">{ev.statusText}</span>
+                        </div>
+                      </div>
+                      <span className="text-muted-foreground tabular-nums shrink-0">
+                        {ev.occurredAt ? new Date(ev.occurredAt).toLocaleString('zh-CN') : '-'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ) : null}
       </DialogContent>
@@ -694,10 +720,12 @@ function LogisticsStatusBadge({ order }: { order: Order }) {
 }
 
 function DomesticStatusBadge({ status }: { status: string | null }) {
-  const map: Record<string, { label: string; variant: 'success' | 'warning' | 'secondary' }> = {
+  const map: Record<string, { label: string; variant: 'success' | 'warning' | 'secondary' | 'destructive' }> = {
     pending: { label: '待发货', variant: 'secondary' },
     shipped: { label: '已发出', variant: 'warning' },
+    in_transit: { label: '运输中', variant: 'warning' },
     received: { label: '已签收', variant: 'success' },
+    exception: { label: '物流异常', variant: 'destructive' },
   };
   const info = map[status || 'pending'] || { label: status || '-', variant: 'secondary' as const };
   return <Badge variant={info.variant}>{info.label}</Badge>;

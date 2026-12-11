@@ -625,6 +625,8 @@ export async function orderRoutes(app: FastifyInstance) {
       data: {
         postingNumber: order.postingNumber,
         trackingNumber: order.trackingNumber,
+        domesticTrackingNumber: order.domesticTrackingNumber,
+        domesticStatus: order.domesticStatus,
         internationalTrackingNumber: order.internationalTrackingNumber,
         currentStatus: order.subStatus,
         events,
@@ -1149,11 +1151,18 @@ export async function orderRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 0, msg: '订单不存在' });
     }
 
-    const warehouseLogs = await prisma.warehouseLog.findMany({
-      where: { orderId: id, operationType: { in: ['scan_in', 'scan_out', 'label_print'] } },
-      orderBy: { createdAt: 'desc' },
-      select: { operationType: true, createdAt: true },
-    });
+    const [warehouseLogs, trackingEvents] = await Promise.all([
+      prisma.warehouseLog.findMany({
+        where: { orderId: id, operationType: { in: ['scan_in', 'scan_out', 'label_print'] } },
+        orderBy: { createdAt: 'desc' },
+        select: { operationType: true, createdAt: true },
+      }),
+      prisma.orderTrackingEvent.findMany({
+        where: { orderId: id },
+        orderBy: { occurredAt: 'desc' },
+        take: 20,
+      }),
+    ]);
     const warehouseScanInAt = warehouseLogs.find((log) => log.operationType === 'scan_in')?.createdAt ?? null;
     const warehouseScanOutAt = warehouseLogs.find((log) => log.operationType === 'scan_out')?.createdAt ?? null;
     const labelPrintedAt = warehouseLogs.find((log) => log.operationType === 'label_print')?.createdAt ?? null;
@@ -1203,6 +1212,7 @@ export async function orderRoutes(app: FastifyInstance) {
           trackingNumber: order.trackingNumber,
           shippingMethod: order.shippingMethod,
         },
+        trackingEvents,
       },
     });
   });
