@@ -666,3 +666,64 @@ export async function collectBatchForOwner(input: {
     },
   };
 }
+
+/** 批量按父 SKU / sourceProductId / 子变体 SKU 一次查回完整可见的已采集商品。 */
+export async function findCollectedGoodsBySkus(userId: string, rawSkus: unknown[]) {
+  const skus = Array.from(new Set(rawSkus.map((s) => String(s || '').trim()).filter(Boolean))).slice(0, 200);
+  if (!skus.length) return { skus: [] as string[], rows: [] as any[], matchedBySku: {} as Record<string, string> };
+
+  const skuSet = new Set(skus);
+  const directCandidates = await prisma.supplyGoods.findMany({
+    where: {
+      userId,
+      OR: [{ sku: { in: skus } }, { sourceProductId: { in: skus } }],
+    },
+    orderBy: { updatedAt: 'desc' },
+    take: Math.min(skus.length * 3, 600),
+  });
+
+  const matchedBySku: Record<string, string> = {};
+  const orderedRows: any[] = [];
+  const seenIds = new Set<string>();
+
+  const registerRow = (row: any) => {
+    if (isEphemeralListingMetadata(row.metadata)) return;
+    let hit = false;
+    const parentKeys = [String(row.sku || '').trim(), String(row.sourceProductId || '').trim()].filter(Boolean);
+    for (const key of parentKeys) {
+      if (skuSet.has(key) && !matchedBySku[key]) {
+        matchedBySku[key] = row.id;
+        hit = true;
+      }
+    }
+    if (Array.isArray(row.variants)) {
+      for (const variant of row.variants) {
+        const vSku = String((variant as any)?.sku || (variant as any)?.productId || '').trim();
+        if (vSku && skuSet.has(vSku) && !matchedBySku[vSku]) {
+          matchedBySku[vSku] = row.id;
+          hit = true;
+        }
+      }
+    }
+    if (hit && !seenIds.has(row.id)) {
+      seenIds.add(row.id);
+      orderedRows.push(collectItemResponse(row));
+    }
+  };
+
+  for (const row of directCandidates) registerRow(row);
+
+  if (Object.keys(matchedBySku).length < skus.length) {
+    const recentOzon = await prisma.supplyGoods.findMany({
+      where: { userId, sourcePlatform: 'ozon' },
+      orderBy: { updatedAt: 'desc' },
+      take: 250,
+    });
+    for (const row of recentOzon) {
+      registerRow(row);
+      if (Object.keys(matchedBySku).length >= skus.length) break;
+    }
+  }
+
+  return { skus, rows: orderedRows, matchedBySku };
+}

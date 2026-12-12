@@ -3521,7 +3521,46 @@ globalThis.__testAttrs = async function(pid) {
   }
 };
 
-async function getOzonPublicTab() {
+async function waitForTabCompleteEvent(tabId, timeoutMs = 20000) {
+  if (!tabId || !chrome.tabs || !chrome.tabs.onUpdated) return false;
+  return new Promise((resolve) => {
+    let settled = false;
+    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(timeoutMs)
+      : null;
+    const cleanup = (ok) => {
+      if (settled) return;
+      settled = true;
+      try { chrome.tabs.onUpdated.removeListener(onUpdated); } catch (_e) {}
+      try { chrome.tabs.onRemoved.removeListener(onRemoved); } catch (_e) {}
+      if (signal) signal.removeEventListener("abort", onAbort);
+      resolve(ok);
+    };
+    const onUpdated = (updatedId, changeInfo) => {
+      if (updatedId === tabId && changeInfo && changeInfo.status === "complete") {
+        cleanup(true);
+      }
+    };
+    const onRemoved = (removedId) => {
+      if (removedId === tabId) cleanup(false);
+    };
+    const onAbort = () => cleanup(false);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    if (chrome.tabs.onRemoved) chrome.tabs.onRemoved.addListener(onRemoved);
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    chrome.tabs.get(tabId).then((tab) => {
+      if (tab && tab.status === "complete") cleanup(true);
+    }).catch(() => cleanup(false));
+  });
+}
+
+async function getOzonPublicTab(options = {}) {
+  if (options && options.ozonPublicTab && options.ozonPublicTab.id) {
+    try {
+      const existing = await chrome.tabs.get(options.ozonPublicTab.id);
+      if (existing && existing.id) return existing;
+    } catch (_e) {}
+  }
   const tabs = await chrome.tabs.query({ url: "https://www.ozon.ru/*" });
   if (tabs.length) {
     return tabs.find((t) => t.active) || tabs[0];
@@ -3530,6 +3569,17 @@ async function getOzonPublicTab() {
   if (kzTabs.length) return kzTabs[0];
   const byTabs = await chrome.tabs.query({ url: "https://www.ozon.by/*" });
   if (byTabs.length) return byTabs[0];
+
+  if (options && options.autoCreate === true && chrome.tabs && typeof chrome.tabs.create === "function") {
+    try {
+      const created = await chrome.tabs.create({ url: "https://www.ozon.ru/", active: false });
+      if (created && created.id) {
+        await waitForTabCompleteEvent(created.id, 20000);
+        created.__ssErpAutoCreated = true;
+        return created;
+      }
+    } catch (_e) {}
+  }
   return null;
 }
 
@@ -5063,15 +5113,24 @@ function withOzonRussianCookies(run) {
 }
 
 async function fetchOzonProductViaTab(productId, productPath, options = {}) {
-  var tab = await getOzonPublicTab();
+  var tab = await getOzonPublicTab({
+    ozonPublicTab: options && options.ozonPublicTab,
+    autoCreate: options && options.autoCreatePublicTab !== false,
+  });
   if (!tab || !tab.id) {
-    return { ok: false, error: "请先打开 www.ozon.ru 任意页面（需要登录状态）" };
+    return { ok: false, error: "无法访问 www.ozon.ru 页面，请检查网络或手动打开 www.ozon.ru 后重试" };
   }
   var collectPolicy = resolveOzonCollectionPolicy(options);
 
-  return withOzonRussianCookies(() => doFetchOzonProductViaTab(tab, productId, productPath, {
-    fetchDescriptionDetails: !!collectPolicy.fetchDescriptionDetails,
-  }));
+  try {
+    return await withOzonRussianCookies(() => doFetchOzonProductViaTab(tab, productId, productPath, {
+      fetchDescriptionDetails: !!collectPolicy.fetchDescriptionDetails,
+    }));
+  } finally {
+    if (tab.__ssErpAutoCreated && !(options && options.ozonPublicTab)) {
+      chrome.tabs.remove(tab.id).catch(() => {});
+    }
+  }
 }
 
 async function switchOzonLanguageCookies(targetLang) {
@@ -5883,9 +5942,12 @@ async function discoverOzonVariantsRecursively(productData, rootProductId, optio
   queue.forEach((ref) => queuedKeys.add(ref.fetchId || ref.sku || ref.productId));
   diagnostics.queuedPageCount = queue.length;
 
-  const tab = await getOzonPublicTab();
+  const tab = await getOzonPublicTab({
+    ozonPublicTab: options && options.ozonPublicTab,
+    autoCreate: options && options.autoCreatePublicTab !== false,
+  });
   if (!tab || !tab.id) {
-    diagnostics.errors.push({ error: "请先打开 www.ozon.ru 任意页面（需要登录状态）" });
+    diagnostics.errors.push({ error: "无法访问 www.ozon.ru 页面，请检查网络或手动打开 www.ozon.ru 后重试" });
     attachOzonVariantDiscoveryDiagnostics(productData, diagnostics);
     return productData;
   }
@@ -6022,11 +6084,27 @@ async function collectOzonProductsToErp(productIds, options = {}) {
     return { ok: false, error: "请先配置 ERP 连接" };
   }
 
+  const emitProgress = (progress) => {
+    if (!options || !options.senderTabId || !options.requestId || !chrome.tabs || typeof chrome.tabs.sendMessage !== "function") return;
+    chrome.tabs.sendMessage(options.senderTabId, {
+      type: "ss-erp:extension-progress",
+      requestId: options.requestId,
+      progress,
+    }).catch(() => {});
+  };
+
+  let sharedPublicTab = null;
+  try {
+    sharedPublicTab = await getOzonPublicTab({ autoCreate: true });
+  } catch (_e) {}
+
   let sellerCompanyId = null;
   try { sellerCompanyId = await getSellerCompanyId(); } catch (e) {}
   const collectPolicy = resolveOzonCollectionPolicy(options);
   const collectionRunOptions = {
     ...collectPolicy,
+    ozonPublicTab: sharedPublicTab,
+    autoCreatePublicTab: true,
     fetchVariantDescriptionDetails: options.fetchVariantDescriptionDetails === true,
   };
 
@@ -6034,9 +6112,18 @@ async function collectOzonProductsToErp(productIds, options = {}) {
   const errors = [];
   const productTimeoutMs = Number(options.productTimeoutMs) || 0;
   const variantTimeoutMs = Number(options.variantTimeoutMs) || 0;
+  try {
   for (let i = 0; i < inputs.length; i++) {
     const pid = inputs[i].productId;
     const sourceUrl = inputs[i].sourceUrl;
+    emitProgress({
+      current: i + 1,
+      total: inputs.length,
+      sku: pid,
+      phase: "fetching",
+      succeeded: collected.length,
+      failed: errors.length,
+    });
     let r = null;
     try {
       r = productTimeoutMs > 0
@@ -6047,11 +6134,29 @@ async function collectOzonProductsToErp(productIds, options = {}) {
     }
     if (!r.ok) {
       errors.push({ productId: pid, error: r.error || "OZON 公开数据获取失败" });
+      emitProgress({
+        current: i + 1,
+        total: inputs.length,
+        sku: pid,
+        phase: "error",
+        error: r.error || "OZON 公开数据获取失败",
+        succeeded: collected.length,
+        failed: errors.length,
+      });
       if (i < inputs.length - 1) await new Promise((resolve) => setTimeout(resolve, 800));
       continue;
     }
 
     const productData = r.data;
+    emitProgress({
+      current: i + 1,
+      total: inputs.length,
+      sku: pid,
+      phase: "variants",
+      variantCount: Array.isArray(productData.variants) ? productData.variants.length : 0,
+      succeeded: collected.length,
+      failed: errors.length,
+    });
     try {
       if (variantTimeoutMs > 0) {
         await withTimeout(completeOzonProductVariantsForCollection(productData, pid, collectionRunOptions), variantTimeoutMs);
@@ -6136,7 +6241,21 @@ async function collectOzonProductsToErp(productIds, options = {}) {
     }
 
     collected.push(productData);
+    emitProgress({
+      current: i + 1,
+      total: inputs.length,
+      sku: pid,
+      phase: "done",
+      variantCount: Array.isArray(productData.variants) ? productData.variants.length : 0,
+      succeeded: collected.length,
+      failed: errors.length,
+    });
     if (collectPolicy.rootProductDelayMs > 0 && i < inputs.length - 1) await new Promise((resolve) => setTimeout(resolve, collectPolicy.rootProductDelayMs));
+  }
+  } finally {
+    if (sharedPublicTab && sharedPublicTab.__ssErpAutoCreated && sharedPublicTab.id) {
+      chrome.tabs.remove(sharedPublicTab.id).catch(() => {});
+    }
   }
 
   if (!collected.length) {
@@ -6242,10 +6361,10 @@ async function syncShopAnalyticsToErp(shopId, companyIdInput) {
   } catch (e) {
     const messageText = e.message || String(e);
     if (isOzonCompanyPermissionError(messageText)) return { ok: false, error: messageText };
-    return { ok: false, error: "获取分析数据失败。请确认已登录 seller.ozon.ru 并打开了卖家后台页面。错误: " + messageText };
+    return { ok: false, error: "获取分析数据失败。请确认已登录 seller.lotmi.cn / seller.ozon.ru 并打开了卖家后台页面。错误: " + messageText };
   }
 
-  if (!analyticsItems.length) return { ok: false, error: "未获取到分析数据，请确认已登录 seller.ozon.ru" };
+  if (!analyticsItems.length) return { ok: false, error: "未获取到分析数据，请确认已登录 seller.lotmi.cn / seller.ozon.ru" };
   const writeResult = await writeShopAnalyticsSnapshotToErp(shopId, "analytics", {
     items: analyticsItems,
     period: "30d"
@@ -6590,6 +6709,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           productUrls: message.productUrls,
           fetchVariantDescriptionDetails: message.fetchVariantDescriptionDetails === true,
           mode: message.mode || message.collectMode || "complete",
+          requestId: message.requestId,
+          senderTabId: sender && sender.tab && sender.tab.id,
         });
       }
     }

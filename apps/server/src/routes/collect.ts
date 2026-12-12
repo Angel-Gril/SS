@@ -288,6 +288,7 @@ import {
   collectBatchForOwner,
   collectItemResponse,
   ensureSourceProductProfileForListRow,
+  findCollectedGoodsBySkus,
   findVisibleSupplyGoodsIdsBySku,
   findVisibleSupplyGoodsPage,
   getCollectedRichDescriptionJson,
@@ -542,6 +543,15 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
     }
 
     return reply.send({ code: 1, data: result });
+  });
+
+  // 批量按 SKU（含父 SKU、sourceProductId 与子变体 SKU）一次查回完整已采集记录，替代前端 N 次串行搜索
+  app.post('/by-skus', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const body = request.body as { skus?: unknown[] };
+    const result = await findCollectedGoodsBySkus(userId, Array.isArray(body?.skus) ? body.skus : []);
+    if (!result.skus.length) return reply.status(400).send({ code: 0, msg: '请提供有效的 SKU 列表' });
+    return reply.send({ code: 1, data: { rows: result.rows, matchedBySku: result.matchedBySku } });
   });
 
   app.get('/randomize-config', async () => {
