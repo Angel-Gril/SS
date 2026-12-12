@@ -31,8 +31,11 @@ function verify(extensionDir, target) {
 try {
   cpSync(sourceExtensionDir, sourceDir, { recursive: true });
 
-  // Archived source is kept for comparison/rollback; it must not reach either
-  // installable target. Retained calculator and execution owners remain present.
+  // Retired workbench UI files are permanently deleted from source and must not
+  // reach any installable target. Retained calculator and execution owners remain present.
+  for (const file of retiredFiles) {
+    assert.equal(existsSync(path.join(sourceDir, file)), false, `source extension must not retain retired UI: ${file}`);
+  }
   for (const target of ['cloud', 'local']) {
     const build = spawnSync(process.execPath, ['scripts/build-extension-package.mjs', target], {
       cwd: repoRoot,
@@ -81,7 +84,7 @@ try {
     css: ['content/source-listing-workbench.css'],
   });
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  for (const file of retiredFiles) cpSync(path.join(sourceDir, file), path.join(extensionDir, file));
+  for (const file of retiredFiles) writeFileSync(path.join(extensionDir, file), '/* retired workbench UI */\n');
   writeFileSync(path.join(extensionDir, 'pages/precision-workbench.html'), '<!doctype html><title>retired</title>\n');
 
   const result = verify(extensionDir, 'cloud');

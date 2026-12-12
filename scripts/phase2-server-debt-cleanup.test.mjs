@@ -64,3 +64,16 @@ test('Phase 2: extension manifest baseline version is aligned to at least 1.0.49
     `manifest version should be >= 1.0.499, got ${manifest.version}`,
   );
 });
+
+test('Phase 3 cleanup: retired content/source-listing-workbench.js/.css are removed and permanently banned', () => {
+  for (const rel of [
+    'extensions/ss-erp/content/source-listing-workbench.js',
+    'extensions/ss-erp/content/source-listing-workbench.css',
+    'scripts/extension-source-listing-workbench.test.mjs',
+  ]) {
+    assert.equal(fs.existsSync(path.join(repoRoot, rel)), false, `${rel} should be deleted`);
+  }
+  const verifier = read('scripts/verify-extension-package.mjs');
+  assert.match(verifier, /'content\/source-listing-workbench\.js'/u);
+  assert.match(verifier, /'content\/source-listing-workbench\.css'/u);
+});
