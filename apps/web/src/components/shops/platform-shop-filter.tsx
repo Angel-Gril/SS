@@ -59,6 +59,8 @@ export function PlatformShopFilter({
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const distinctPlatforms = Array.from(new Set(shops.map((shop) => shop.platform.toUpperCase()).filter(Boolean)));
+  const showPlatformSelect = distinctPlatforms.length > 1 || Boolean(platform);
   const visibleShops = platform ? shops.filter((shop) => shop.platform.toUpperCase() === platform) : shops;
   const selectedShop = visibleShops.find(shop => shop.id === shopId);
   const allLabel = platform ? `全部${shopPlatformLabel(platform)}店铺` : shopPlaceholder;
@@ -102,17 +104,19 @@ export function PlatformShopFilter({
         <Store className="h-3.5 w-3.5" aria-hidden="true" />
         <span className="sr-only">平台</span>
       </div>
-      <select
-        aria-label="平台"
-        value={platform}
-        onChange={(event) => handlePlatformChange(event.target.value as ShopPlatformFilter)}
-        className={cn(selectClass, compact ? 'min-w-[120px]' : 'min-w-[142px]')}
-        disabled={disabled}
-      >
-        {SHOP_PLATFORM_OPTIONS.filter((option) => option.value === '' || shops.some((shop) => shop.platform.toUpperCase() === option.value)).map((option) => (
-          <option key={option.value || 'all'} value={option.value}>{option.label}</option>
-        ))}
-      </select>
+      {showPlatformSelect && (
+        <select
+          aria-label="平台"
+          value={platform}
+          onChange={(event) => handlePlatformChange(event.target.value as ShopPlatformFilter)}
+          className={cn(selectClass, compact ? 'min-w-[120px]' : 'min-w-[142px]')}
+          disabled={disabled}
+        >
+          {SHOP_PLATFORM_OPTIONS.filter((option) => option.value === '' || shops.some((shop) => shop.platform.toUpperCase() === option.value)).map((option) => (
+            <option key={option.value || 'all'} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      )}
       <div className="relative min-w-0 max-w-full">
       <button
         ref={trigger}
@@ -127,7 +131,7 @@ export function PlatformShopFilter({
         <span className="truncate">{selectedShop?.name || (allowAllShops ? allLabel : '选择店铺')}</span>
         <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       </button>
-      {open && <div role="dialog" aria-label="选择店铺" className="absolute left-0 top-full z-40 mt-1 w-[min(320px,calc(100vw-48px))] rounded-md border bg-background p-2 shadow-lg">
+      {open && <div role="dialog" aria-label="选择店铺" className="absolute left-0 top-full z-50 mt-1 w-[min(320px,calc(100vw-48px))] rounded-md border border-border bg-card p-2 shadow-xl">
         <input ref={searchInput} aria-label="搜索店铺" placeholder="搜索店铺名称" value={search} onChange={event => setSearch(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         <div className="mt-1 max-h-64 overflow-y-auto">
           {allowAllShops && !search && <button type="button" className="w-full rounded px-2 py-2 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={() => choose('')}>{allLabel}</button>}

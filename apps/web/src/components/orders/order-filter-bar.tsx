@@ -147,8 +147,8 @@ export const OrderFilterBar = memo(function OrderFilterBar({
 
   return (
     <Card>
-      <CardContent className="p-4 space-y-4">
-        <div className="flex items-center gap-3 flex-wrap">
+      <CardContent className="p-4 space-y-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <PlatformShopFilter
             shops={shops}
             platform={platform}
@@ -157,27 +157,29 @@ export const OrderFilterBar = memo(function OrderFilterBar({
             onShopChange={onShopChange}
           />
 
-          <Input
-            type="date"
-            value={startDate}
-            onChange={(e) => onStartDateChange(e.target.value)}
-            className="h-9 w-36"
-            title="开始日期"
-          />
-          <span className="text-muted-foreground text-sm">至</span>
-          <Input
-            type="date"
-            value={endDate}
-            onChange={(e) => onEndDateChange(e.target.value)}
-            className="h-9 w-36"
-            title="结束日期"
-          />
+          <div className="flex items-center gap-1.5">
+            <Input
+              type="date"
+              value={startDate}
+              onChange={(e) => onStartDateChange(e.target.value)}
+              className="h-9 w-[138px]"
+              title="开始日期"
+            />
+            <span className="text-muted-foreground text-xs">至</span>
+            <Input
+              type="date"
+              value={endDate}
+              onChange={(e) => onEndDateChange(e.target.value)}
+              className="h-9 w-[138px]"
+              title="结束日期"
+            />
+          </div>
 
-          <form onSubmit={handleSearch} className="flex items-center gap-1 flex-1 max-w-md">
+          <form onSubmit={handleSearch} className="flex items-center gap-1.5 flex-1 min-w-[260px] max-w-lg">
             <select
               value={searchField}
               onChange={(e) => onSearchFieldChange(e.target.value as OrderSearchField)}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              className="h-9 rounded-md border border-input bg-background px-2 text-sm shrink-0"
               title="搜索范围"
             >
               <option value="all">全字段</option>
@@ -205,15 +207,17 @@ export const OrderFilterBar = memo(function OrderFilterBar({
               onChange={(e) => setSearchInput(e.target.value)}
               className="h-9"
             />
-            <Button type="submit" size="sm" variant="outline">
+            <Button type="submit" size="sm" variant="outline" className="shrink-0">
               搜索
             </Button>
           </form>
+        </div>
 
+        <div className="flex items-center gap-2 flex-wrap border-t border-border/60 pt-2.5">
           <select
             value={userColorTagId}
             onChange={(e) => onUserColorTagChange(e.target.value)}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs"
             title="按个人标记筛选"
           >
             <option value="">个人标记</option>
@@ -227,7 +231,7 @@ export const OrderFilterBar = memo(function OrderFilterBar({
           <select
             value={serviceTagId}
             onChange={(e) => onServiceTagChange(e.target.value)}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs"
             title="按服务标签筛选"
           >
             <option value="">服务标签</option>
@@ -241,7 +245,7 @@ export const OrderFilterBar = memo(function OrderFilterBar({
           <select
             value={shipmentUrgency}
             onChange={(e) => onShipmentUrgencyChange(e.target.value as ShipmentUrgencyFilter)}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs"
             title="发货截止"
           >
             <option value="">发货截止</option>
@@ -254,7 +258,7 @@ export const OrderFilterBar = memo(function OrderFilterBar({
           <select
             value={hasTracking}
             onChange={(e) => onHasTrackingChange(e.target.value as HasTrackingFilter)}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs"
             title="物流单号"
           >
             <option value="">物流单号</option>
@@ -268,13 +272,14 @@ export const OrderFilterBar = memo(function OrderFilterBar({
             variant={advancedOpen ? 'secondary' : 'outline'}
             onClick={() => setAdvancedOpen((value) => !value)}
             aria-expanded={advancedOpen}
+            className="h-8 text-xs"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
             高级筛选
             <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', advancedOpen && 'rotate-180')} />
           </Button>
 
-          <span className="ml-auto text-sm text-muted-foreground">共 {total} 条</span>
+          <span className="ml-auto text-xs text-muted-foreground tabular-nums">共 {total} 条</span>
         </div>
 
         {advancedOpen && (

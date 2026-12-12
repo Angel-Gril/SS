@@ -28,7 +28,7 @@ import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import { OzonApiCapabilities } from '@/components/shops/ozon-api-capabilities';
-import { InvalidShopKeyBanner } from '@/components/shops/invalid-shop-key-banner';
+import { InvalidShopKeyBanner, detectInvalidKeyShops } from '@/components/shops/invalid-shop-key-banner';
 
 interface Shop {
   id: string;
@@ -172,14 +172,16 @@ export default function OzonShopsPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                shops.map((shop) => (
+                shops.map((shop) => {
+                  const hasInvalidKey = detectInvalidKeyShops([shop]).length > 0;
+                  return (
                   <TableRow key={shop.id}>
                     <TableCell className="font-medium">{shop.name}</TableCell>
                     <TableCell className="text-muted-foreground font-mono text-xs">
                       {shop.clientId}
                     </TableCell>
                     <TableCell>
-                      <StatusBadge status={shop.status} message={shop.errorMessage} />
+                      <StatusBadge status={shop.status} message={shop.errorMessage} hasInvalidKey={hasInvalidKey} />
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{shop.productCount}</TableCell>
                     <TableCell className="text-right tabular-nums">{shop.orderCount}</TableCell>
@@ -187,63 +189,74 @@ export default function OzonShopsPage() {
                       {shop.lastSyncAt ? formatDate(shop.lastSyncAt) : '从未同步'}
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-1 justify-end">
+                      <div className="flex items-center gap-1.5 justify-end flex-wrap">
                         <Button
                           size="sm"
-                          variant="ghost"
+                          variant={hasInvalidKey ? 'destructive' : 'outline'}
+                          className="h-7 px-2 text-xs gap-1"
                           onClick={() => setEditShopId(shop.id)}
-                          title="编辑店铺"
+                          title="编辑店铺名称、Client ID 或 API Key"
                         >
-                          <Pencil className="h-3.5 w-3.5" />
+                          <Pencil className="h-3 w-3" />
+                          编辑凭证
                         </Button>
                         <Button
                           size="sm"
-                          variant="ghost"
+                          variant="outline"
+                          className="h-7 px-2 text-xs gap-1"
                           onClick={() => handleTest(shop.id)}
                           disabled={!!actionLoading[shop.id]}
-                          title="测试连接"
+                          title="测试 OZON API 连接是否有效"
                         >
                           {actionLoading[shop.id] === 'test' ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <Loader2 className="h-3 w-3 animate-spin" />
                           ) : (
-                            <TestTube2 className="h-3.5 w-3.5" />
+                            <TestTube2 className="h-3 w-3" />
                           )}
+                          测试连接
                         </Button>
                         <Button
                           size="sm"
-                          variant="ghost"
+                          variant="outline"
+                          className="h-7 px-2 text-xs gap-1"
                           onClick={() => handleSync(shop.id)}
                           disabled={!!actionLoading[shop.id] || shop.status !== 'ACTIVE'}
-                          title="同步商品"
+                          title="同步店铺商品与库存"
                         >
                           {actionLoading[shop.id] === 'sync' ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <Loader2 className="h-3 w-3 animate-spin" />
                           ) : (
-                            <RefreshCw className="h-3.5 w-3.5" />
+                            <RefreshCw className="h-3 w-3" />
                           )}
+                          同步
                         </Button>
                         <Button
                           size="sm"
                           variant="ghost"
+                          className="h-7 px-2 text-xs gap-1"
                           asChild
-                          title="查看商品"
+                          title="查看该店铺商品"
                         >
                           <a href={`/products?shopId=${shop.id}`}>
-                            <Package className="h-3.5 w-3.5" />
+                            <Package className="h-3 w-3" />
+                            商品
                           </a>
                         </Button>
                         <Button
                           size="sm"
                           variant="ghost"
+                          className="h-7 px-2 text-xs gap-1 text-destructive hover:text-destructive"
                           onClick={() => handleDelete(shop.id)}
-                          title="停用店铺"
+                          title="停用该店铺"
                         >
-                          <CircleOff className="h-3.5 w-3.5 text-destructive" />
+                          <CircleOff className="h-3 w-3" />
+                          停用
                         </Button>
                       </div>
                     </TableCell>
                   </TableRow>
-                ))
+                  );
+                })
               )}
             </TableBody>
           </Table>
@@ -256,7 +269,29 @@ export default function OzonShopsPage() {
   );
 }
 
-function StatusBadge({ status, message }: { status: string; message: string | null }) {
+function StatusBadge({
+  status,
+  message,
+  hasInvalidKey = false,
+}: {
+  status: string;
+  message: string | null;
+  hasInvalidKey?: boolean;
+}) {
+  if (hasInvalidKey) {
+    return (
+      <div className="space-y-0.5">
+        <Badge variant="destructive" title={message || 'API Key 失效或连接异常'}>
+          凭证异常
+        </Badge>
+        {message && (
+          <div className="max-w-[200px] truncate text-[11px] text-destructive" title={message}>
+            {message}
+          </div>
+        )}
+      </div>
+    );
+  }
   if (status === 'ACTIVE') return <Badge variant="success">正常</Badge>;
   if (status === 'ERROR')
     return (

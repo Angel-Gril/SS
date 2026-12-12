@@ -246,6 +246,15 @@ export default function SelectionPoolPage() {
     router.push(`/collect?poolSkus=${encodeURIComponent(skus.join('\n'))}`);
   }
 
+  function goToBatchCollect() {
+    const skus = (selectedItems.length ? selectedItems : items).map((item) => item.sku).filter(Boolean);
+    if (!skus.length) {
+      toast({ title: '没有可交接的 SKU', variant: 'destructive' });
+      return;
+    }
+    router.push(`/collect/batch?poolSkus=${encodeURIComponent(skus.join('\n'))}`);
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 rounded-lg border border-l-4 border-l-primary bg-card py-3 pl-4 pr-4 md:flex-row md:items-center md:justify-between">
@@ -262,9 +271,13 @@ export default function SelectionPoolPage() {
             {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             导出Excel
           </Button>
-          <Button size="sm" onClick={goToCollect} disabled={items.length === 0}>
+          <Button variant="outline" size="sm" onClick={goToCollect} disabled={items.length === 0}>
             <Upload className="h-4 w-4" />
             去采集上架
+          </Button>
+          <Button size="sm" onClick={goToBatchCollect} disabled={items.length === 0}>
+            <Upload className="h-4 w-4" />
+            批量改款上架
           </Button>
         </div>
       </div>

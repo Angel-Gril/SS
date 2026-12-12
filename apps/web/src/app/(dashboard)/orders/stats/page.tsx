@@ -159,6 +159,8 @@ export default function OrderStatsPage() {
   const [data, setData] = useState<AccountStatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [recomputing, setRecomputing] = useState(false);
+  const [batchRecomputing, setBatchRecomputing] = useState(false);
+  const [recomputingMonth, setRecomputingMonth] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [expandedShops, setExpandedShops] = useState<Set<string>>(new Set());
 
@@ -181,15 +183,42 @@ export default function OrderStatsPage() {
     setLoading(false);
   }
 
-  async function handleRecompute() {
+  async function handleRecompute(targetMonth = yearMonth) {
+    if (!targetMonth) return;
     setRecomputing(true);
-    const res = await api.post<{ shopCount: number }>('/api/orders/analytics/recompute', { yearMonth });
+    setRecomputingMonth(targetMonth);
+    const res = await api.post<{ shopCount: number }>('/api/orders/analytics/recompute', { yearMonth: targetMonth });
     if (res.code === 1) {
-      toast({ title: '重算任务已提交', description: `${res.data?.shopCount} 个店铺，预计 1-3 分钟后查看结果` });
+      toast({ title: `${targetMonth} 核算任务已提交`, description: `${res.data?.shopCount} 个店铺，预计 1-3 分钟后刷新查看结果` });
     } else {
       toast({ title: '提交失败', description: res.msg, variant: 'destructive' });
     }
     setRecomputing(false);
+    setRecomputingMonth(null);
+  }
+
+  async function handleBatchRecompute() {
+    const targets = monthsRows
+      .filter((row) => row.profitCny == null && row.validOrders > 0)
+      .map((row) => row.yearMonth);
+    const queue = targets.length ? targets : [yearMonth];
+    setBatchRecomputing(true);
+    let okCount = 0;
+    let lastError = '';
+    for (const ym of queue) {
+      const res = await api.post<{ shopCount: number }>('/api/orders/analytics/recompute', { yearMonth: ym });
+      if (res.code === 1) okCount += 1;
+      else lastError = res.msg || '提交失败';
+    }
+    setBatchRecomputing(false);
+    if (okCount > 0) {
+      toast({
+        title: `已提交 ${okCount}/${queue.length} 个月的核算任务`,
+        description: '后台正在拉取财务并汇总利润，预计 1-3 分钟后刷新生效',
+      });
+    } else {
+      toast({ title: '批量核算提交失败', description: lastError, variant: 'destructive' });
+    }
   }
 
   async function handleFinanceSync() {
@@ -279,9 +308,13 @@ export default function OrderStatsPage() {
             {syncing ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}
             同步财务流水
           </Button>
-          <Button size="sm" variant="outline" onClick={handleRecompute} disabled={recomputing}>
+          <Button size="sm" variant="outline" onClick={() => void handleRecompute(yearMonth)} disabled={recomputing || batchRecomputing}>
             {recomputing ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}
             重算 {yearMonth}
+          </Button>
+          <Button size="sm" onClick={handleBatchRecompute} disabled={batchRecomputing || recomputing}>
+            {batchRecomputing ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}
+            一键核算全部未算月份
           </Button>
         </div>
       </div>
@@ -367,7 +400,24 @@ export default function OrderStatsPage() {
                           <td className="text-right px-3 py-2 tabular-nums">{row.cancelRate.toFixed(2)}%</td>
                           <td className="text-right px-3 py-2 tabular-nums">{fmt(row.validRevenue)}</td>
                           <td className={`text-right px-3 py-2 tabular-nums ${row.profitCny == null ? 'text-muted-foreground' : row.profitCny >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                            {row.profitCny != null ? fmt(row.profitCny) : '未核算'}
+                            {row.profitCny != null ? (
+                              fmt(row.profitCny)
+                            ) : row.validOrders > 0 ? (
+                              <button
+                                type="button"
+                                disabled={recomputing || batchRecomputing}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void handleRecompute(row.yearMonth);
+                                }}
+                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+                                title={`提交 ${row.yearMonth} 财务利润核算`}
+                              >
+                                {recomputingMonth === row.yearMonth ? '核算中...' : '未核算 · 点击核算'}
+                              </button>
+                            ) : (
+                              '无有效单'
+                            )}
                           </td>
                           <td className="text-right px-3 py-2 tabular-nums text-muted-foreground">
                             {row.marginPct != null ? `${row.marginPct.toFixed(2)}%` : '—'}

@@ -84,6 +84,17 @@ export default function BatchCollectPage() {
     setAutoPublishAfterCollect(saved.autoPublishAfterCollect);
     setPrefsLoaded(true);
 
+    if (typeof window !== 'undefined') {
+      const poolSkus = new URLSearchParams(window.location.search).get('poolSkus')?.trim() || '';
+      if (poolSkus) {
+        const lines = poolSkus.split(/[\r\n,;\s]+/).map((s) => s.trim()).filter(Boolean);
+        if (lines.length) {
+          setSkuInput(lines.join('\n'));
+          toast({ title: `已从选品池带入 ${lines.length} 个 SKU` });
+        }
+      }
+    }
+
     (async () => {
       const [sRes, wRes, rRes] = await Promise.all([
         api.get<BatchShop[]>('/api/shops'),
