@@ -71,22 +71,29 @@ export interface CatalogItemForImport {
   depthMm: number;
 }
 
-/** 将平台精选货盘转为标准 Ozon /v3/product/import 载荷（零生图等待，秒级直发）。 */
+/** 将平台精选货盘转为标准 Ozon /v3/product/import 载荷（零生图等待，秒级直发；支持按店铺轮换首图防跨店撞款）。 */
 export function buildCatalogOzonImportItem(input: {
   item: CatalogItemForImport;
   offerId: string;
   sellPriceCny: number;
   oldPriceCny: number;
   currency?: string;
+  imageRotateOffset?: number;
 }): OzonImportItem {
   const { item, offerId, sellPriceCny, oldPriceCny } = input;
-  const images = (Array.isArray(item.images) ? item.images : [])
+  const rawImages = (Array.isArray(item.images) ? item.images : [])
     .map((u) => String(u || '').trim())
     .filter((u) => /^https?:\/\//i.test(u))
     .slice(0, 15);
-  if (!images.length) {
+  if (!rawImages.length) {
     throw new Error('货盘商品缺少公网主图，无法直接上架到 Ozon');
   }
+  const offset = rawImages.length > 1 && Number.isFinite(Number(input.imageRotateOffset))
+    ? ((Math.floor(Number(input.imageRotateOffset)) % rawImages.length) + rawImages.length) % rawImages.length
+    : 0;
+  const images = offset > 0
+    ? [...rawImages.slice(offset), ...rawImages.slice(0, offset)]
+    : rawImages;
 
   const rawAttrs = Array.isArray(item.ozonAttributes) ? item.ozonAttributes : [];
   const attributes: NonNullable<OzonImportItem['attributes']> = rawAttrs
@@ -182,8 +189,20 @@ export async function matchCatalogDistributionForPosting(
 
 export interface CatalogRefreshClient {
   getImportInfo: (taskId: number | string) => Promise<any>;
+  getProductInfoList?: (productIds: number[]) => Promise<any[]>;
   getWarehouseList?: () => Promise<Array<{ warehouse_id: number; status?: string }>>;
   updateStock: (stocks: { offer_id: string; product_id: number; stock: number; warehouse_id: number }[]) => Promise<{ result: unknown[] }>;
+}
+
+const TRANSIENT_STOCK_ERROR_RE = /PRODUCT_IS_NOT_CREATED|TOO_FREQUENT|Stock is updated too frequently|RATE_LIMIT|TEMPORARILY_UNAVAILABLE|PRODUCT_NOT_FOUND|not created|try again/i;
+
+/** 识别 Ozon 刚建品后约 60~90 秒冷却期内的瞬态库存写入错误（应保持 submitted 自动重试，而非标成无仓终态）。 */
+export function isTransientOzonStockWriteError(errors: unknown): boolean {
+  if (!Array.isArray(errors) || !errors.length) return false;
+  return errors.some((entry: any) => {
+    const text = `${String(entry?.code || '')} ${String(entry?.message || '')}`.trim();
+    return Boolean(text && TRANSIENT_STOCK_ERROR_RE.test(text));
+  });
 }
 
 export interface RefreshSubmittedCatalogListingsResult {
@@ -317,6 +336,50 @@ export async function refreshSubmittedCatalogListings(params: {
 
       const productId = Number(item.product_id) || Number(row.ozonProductId) || 0;
       if (item.status === 'imported' && productId > 0) {
+        if (typeof client.getProductInfoList === 'function') {
+          try {
+            const liveDetails = await client.getProductInfoList([productId]);
+            const detail = Array.isArray(liveDetails) ? liveDetails[0] : null;
+            if (detail) {
+              const liveErrors = Array.isArray(detail.errors) ? detail.errors : [];
+              const fatalErrors = liveErrors.filter((e: any) => String(e?.level || '').toUpperCase() === 'ERROR_LEVEL_ERROR');
+              if (fatalErrors.length > 0) {
+                const fatalMsg = fatalErrors
+                  .map((e: any) => e?.texts?.description || e?.message || e?.code)
+                  .filter(Boolean)
+                  .join('；') || 'Ozon 审核拒绝';
+                await db.catalogDistributionListing.update({
+                  where: { id: row.id },
+                  data: {
+                    ozonProductId: String(productId),
+                    status: 'failed',
+                    errorMessage: fatalMsg.slice(0, 400),
+                  },
+                });
+                summary.failed += 1;
+                continue;
+              }
+              const hasMintedSku = Number(detail.sku) > 0
+                || (Array.isArray(detail.sources) && detail.sources.some((s: any) => Number(s?.sku) > 0))
+                || ['Готов к продаже', 'Продаётся'].includes(String(detail?.statuses?.status_name || ''));
+              if (!hasMintedSku) {
+                await db.catalogDistributionListing.update({
+                  where: { id: row.id },
+                  data: {
+                    ozonProductId: String(productId),
+                    status: 'submitted',
+                    errorMessage: 'Ozon 已建品，正在审核生成 SKU，完成后将自动写库存开售',
+                  },
+                });
+                summary.pending += 1;
+                continue;
+              }
+            }
+          } catch {
+            // 读取商品详情瞬态异常时不阻断后续库存探测
+          }
+        }
+
         const warehouseId = await resolveWarehouseId(shop.id, client);
         if (!warehouseId) {
           await db.catalogDistributionListing.update({
@@ -343,8 +406,20 @@ export async function refreshSubmittedCatalogListings(params: {
         }]);
         const stockEntry = Array.isArray(stockResp?.result) ? (stockResp.result[0] as any) : null;
         const stockErrors = Array.isArray(stockEntry?.errors) ? stockEntry.errors : [];
-        if (stockErrors.length > 0) {
-          const stockMsg = stockErrors.map((e: any) => e?.message || e?.code).filter(Boolean).join('；');
+        if (stockErrors.length > 0 || stockEntry?.updated === false) {
+          const stockMsg = stockErrors.map((e: any) => e?.message || e?.code).filter(Boolean).join('；') || 'Ozon 库存尚未就绪';
+          if (isTransientOzonStockWriteError(stockErrors) || (stockEntry?.updated === false && stockErrors.length === 0)) {
+            await db.catalogDistributionListing.update({
+              where: { id: row.id },
+              data: {
+                ozonProductId: String(productId),
+                status: 'submitted',
+                errorMessage: `Ozon 已建品，等待冷却期后自动补库存：${stockMsg}`.slice(0, 400),
+              },
+            });
+            summary.pending += 1;
+            continue;
+          }
           await db.catalogDistributionListing.update({
             where: { id: row.id },
             data: {

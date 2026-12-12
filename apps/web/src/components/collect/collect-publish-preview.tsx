@@ -128,9 +128,11 @@ interface CollectBrandRiskCardProps {
   publishMode: 'follow' | 'clone';
   publishBrandMode: 'none' | 'own' | 'source';
   publishCustomBrand: string;
+  copySourceRichMedia: boolean;
   onModeChange: (mode: 'follow' | 'clone') => void;
   onBrandModeChange: (mode: 'none' | 'own' | 'source') => void;
   onCustomBrandChange: (value: string) => void;
+  onCopySourceRichMediaChange: (value: boolean) => void;
 }
 
 export function CollectBrandRiskCard({
@@ -138,9 +140,11 @@ export function CollectBrandRiskCard({
   publishMode,
   publishBrandMode,
   publishCustomBrand,
+  copySourceRichMedia,
   onModeChange,
   onBrandModeChange,
   onCustomBrandChange,
+  onCopySourceRichMediaChange,
 }: CollectBrandRiskCardProps) {
   const rawImgCount = selectedItems.filter(
     (i) => !(Array.isArray(i.metadata?.watermarkedImages) && i.metadata.watermarkedImages.length > 0),
@@ -198,6 +202,15 @@ export function CollectBrandRiskCard({
               className="h-8 text-xs"
             />
           )}
+          <label className="flex items-center gap-2 pt-1 text-xs cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={copySourceRichMedia}
+              onChange={(e) => onCopySourceRichMediaChange(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-input"
+            />
+            <span>复制源商品富文本内容（自动清洗富文本中的源品牌词）</span>
+          </label>
         </div>
       )}
 
@@ -210,10 +223,10 @@ export function CollectBrandRiskCard({
             <div>• 高风险警告：强行保留竞品源品牌极易触发 Ozon「违反复制禁令」或品牌方侵权投诉，仅限持有官方授权书时使用。</div>
           )}
           {publishBrandMode === 'own' && (
-            <div>• 自有品牌模式：将剥离源商品品牌并替换为「{publishCustomBrand.trim() || '未填写，将回退无品牌'}」，同时跳过竞品富内容与视频。</div>
+            <div>• 自有品牌模式：将剥离源商品品牌并替换为「{publishCustomBrand.trim() || '未填写，将回退无品牌'}」{copySourceRichMedia ? '，保留富文本并自动清洗其中的源品牌词' : '，并跳过竞品富文本与视频'}。</div>
           )}
           {publishBrandMode === 'none' && (
-            <div>• 已开启无品牌保护：自动剥离源品牌属性（31/85）并清洗标题/简介中的源品牌词，统一写入 Нет бренда / Без бренда，且不照搬竞品富内容与视频。</div>
+            <div>• 已开启无品牌保护：自动剥离源品牌属性（31/85）并清洗标题/简介{copySourceRichMedia ? '/富文本' : ''}中的源品牌词，统一写入 Нет бренда / Без бренда{copySourceRichMedia ? '' : '，且不复制竞品富文本与视频'}。</div>
           )}
           {rawImgCount > 0 && (
             <div>• 提示：{rawImgCount}/{selectedItems.length} 件商品尚未经过水印或改图重构；对竞品采集商品建议先做「批量打水印」或用扩展精铺 AI 重绘主图再上架。</div>

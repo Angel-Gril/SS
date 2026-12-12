@@ -45,6 +45,7 @@ export function buildPublishOzonPayload(params: {
   publishMode: 'follow' | 'clone';
   publishBrandMode: 'none' | 'own' | 'source';
   publishCustomBrand: string;
+  copySourceRichMedia?: boolean;
   randomOfferIdEnabled: boolean;
   useItemCategory: boolean;
 }) {
@@ -65,6 +66,7 @@ export function buildPublishOzonPayload(params: {
     publishMode,
     publishBrandMode,
     publishCustomBrand,
+    copySourceRichMedia = true,
     randomOfferIdEnabled,
     useItemCategory,
   } = params;
@@ -110,6 +112,7 @@ export function buildPublishOzonPayload(params: {
     brandMode: publishBrandMode,
     ...(publishBrandMode === 'own' && publishCustomBrand.trim() ? { customBrand: publishCustomBrand.trim() } : {}),
     followBrand: publishBrandMode === 'source',
+    copySourceRichMedia,
     randomOfferId: randomOfferIdEnabled,
     useItemCategory,
     source: 'collect-page',

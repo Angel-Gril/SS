@@ -37,6 +37,7 @@ import {
   resolveBrandPublishPolicy,
   shouldCopySourceRichMedia,
   shouldSkipOzonPublishAttr,
+  stripSourceBrandFromRichContentJson,
   stripSourceBrandFromText,
 } from '../services/ozon-attributes.js';
 import {
@@ -2046,8 +2047,12 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       const itemDescription = followBrand ? rawItemDescription : stripSourceBrandFromText(rawItemDescription, sourceBrands);
       const sourcePlatform = item.sourcePlatform || metadataRecord(item.metadata).sourcePlatform;
       const copyRichMedia = shouldCopySourceRichMedia({ sourcePlatform, copySourceRichMedia: body.copySourceRichMedia });
-      const sourceRichDescriptionJson = copyRichMedia ? getCollectedRichDescriptionJson(item) : '';
-      let sourceVideos = copyRichMedia ? getCollectedSourceVideos(item) : [];
+      const rawSourceRichDescriptionJson = copyRichMedia ? getCollectedRichDescriptionJson(item) : '';
+      const sourceRichDescriptionJson = rawSourceRichDescriptionJson && !followBrand && sourceBrands.length
+        ? stripSourceBrandFromRichContentJson(rawSourceRichDescriptionJson, sourceBrands)
+        : rawSourceRichDescriptionJson;
+      const copySourceVideos = isDomesticCollectedSource(sourcePlatform) || body.copySourceRichMedia === true;
+      let sourceVideos = copySourceVideos ? getCollectedSourceVideos(item) : [];
       let sourceVideoTransferDiagnostic: any = null;
       if (sourceVideos.length && isDomesticCollectedSource(sourcePlatform)) {
         const videoTransfer = await transferSourceProductVideos({

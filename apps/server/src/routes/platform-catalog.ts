@@ -251,8 +251,12 @@ export async function platformCatalogRoutes(app: FastifyInstance) {
       }
     }
     let succeeded = 0;
+    const baseRotateSeed = ownedShops[0]
+      ? Array.from(String(ownedShops[0].clientId || ownedShops[0].id)).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) >>> 0, 0)
+      : 0;
 
-    for (const shop of ownedShops) {
+    for (let shopIdx = 0; shopIdx < ownedShops.length; shopIdx += 1) {
+      const shop = ownedShops[shopIdx]!;
       const shopTag = String(shop.clientId || shop.id).slice(-4);
       const prefix = parsed.data.offerPrefix ? `${parsed.data.offerPrefix}-` : '';
       const offerId = `${prefix}${item.skuCode}-${shopTag}`.slice(0, 96);
@@ -269,6 +273,7 @@ export async function platformCatalogRoutes(app: FastifyInstance) {
           sellPriceCny: pricing.sellPriceCny,
           oldPriceCny: pricing.oldPriceCny,
           currency: 'CNY',
+          imageRotateOffset: baseRotateSeed + shopIdx,
         });
         const client = new OzonClient({
           clientId: shop.clientId,

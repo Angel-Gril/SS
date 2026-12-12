@@ -124,7 +124,51 @@ export function stripSourceBrandFromText(rawText: string, brandNames: string[]):
   return cleaned.length >= 3 ? cleaned : original;
 }
 
-/** Ozon 竞品采集商品默认不照搬源商品富内容与视频（防复制禁令）；国内货源 ERP 自生成富内容照常保留。 */
+const RICH_CONTENT_URL_KEYS = new Set([
+  'src',
+  'srcMobile',
+  'srcDesktop',
+  'url',
+  'link',
+  'href',
+  'cover',
+  'coverUrl',
+  'poster',
+  'videoUrl',
+  'image',
+  'imageUrl',
+]);
+
+/** 清洗 Ozon 富文本 JSON 中出现的源品牌词，严格保留图片与视频 URL 字段不被破坏。 */
+export function stripSourceBrandFromRichContentJson(richJson: string, brandNames: string[]): string {
+  const raw = String(richJson || '').trim();
+  if (!raw || !brandNames.length) return raw;
+  try {
+    const parsed = JSON.parse(raw);
+    const walk = (node: unknown, keyName = ''): unknown => {
+      if (typeof node === 'string') {
+        if (RICH_CONTENT_URL_KEYS.has(keyName) || /^https?:\/\//i.test(node.trim())) return node;
+        return stripSourceBrandFromText(node, brandNames);
+      }
+      if (Array.isArray(node)) {
+        return node.map((child) => walk(child, keyName));
+      }
+      if (node && typeof node === 'object') {
+        const out: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+          out[k] = walk(v, k);
+        }
+        return out;
+      }
+      return node;
+    };
+    return JSON.stringify(walk(parsed));
+  } catch {
+    return raw;
+  }
+}
+
+/** Ozon 与国内货源商品默认允许复制富文本（自动清洗源品牌词）；显式传 copySourceRichMedia=false 时关闭。 */
 export function shouldCopySourceRichMedia(options: {
   sourcePlatform?: unknown;
   copySourceRichMedia?: unknown;
@@ -133,7 +177,7 @@ export function shouldCopySourceRichMedia(options: {
   if (options.copySourceRichMedia === false) return false;
   const platform = String(options.sourcePlatform || '').trim().toLowerCase();
   if (!platform) return false;
-  return DOMESTIC_SOURCE_PLATFORMS.has(platform);
+  return platform === 'ozon' || DOMESTIC_SOURCE_PLATFORMS.has(platform);
 }
 
 export type BrandPublishMode = 'none' | 'own' | 'source';

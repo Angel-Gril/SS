@@ -194,8 +194,9 @@ describe('Ozon attribute conversion', () => {
       .toBe('Honey Kitchen');
   });
 
-  it('disables copying competitor Ozon rich media by default while preserving domestic ERP-generated rich content', () => {
-    expect(shouldCopySourceRichMedia({ sourcePlatform: 'ozon', copySourceRichMedia: undefined })).toBe(false);
+  it('enables copying Ozon and domestic rich content by default while honoring explicit disable', () => {
+    expect(shouldCopySourceRichMedia({ sourcePlatform: 'ozon', copySourceRichMedia: undefined })).toBe(true);
+    expect(shouldCopySourceRichMedia({ sourcePlatform: 'ozon', copySourceRichMedia: false })).toBe(false);
     expect(shouldCopySourceRichMedia({ sourcePlatform: 'ozon', copySourceRichMedia: true })).toBe(true);
     expect(shouldCopySourceRichMedia({ sourcePlatform: '1688', copySourceRichMedia: undefined })).toBe(true);
     expect(shouldCopySourceRichMedia({ sourcePlatform: 'pinduoduo', copySourceRichMedia: undefined })).toBe(true);

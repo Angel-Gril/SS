@@ -99,6 +99,7 @@ export default function CollectPage() {
   const [publishMode, setPublishMode] = useState<'follow' | 'clone'>('clone');
   const [publishBrandMode, setPublishBrandMode] = useState<'none' | 'own' | 'source'>('none');
   const [publishCustomBrand, setPublishCustomBrand] = useState('');
+  const [copySourceRichMedia, setCopySourceRichMedia] = useState(true);
   const [pricePreviewExpanded, setPricePreviewExpanded] = useState(false);
   const [publishDiagnosticsExpanded, setPublishDiagnosticsExpanded] = useState(false);
   const [randomizeConfig, setRandomizeConfig] = useState<RandomizeConfig | null>(null);
@@ -443,6 +444,7 @@ export default function CollectPage() {
       publishMode,
       publishBrandMode,
       publishCustomBrand,
+      copySourceRichMedia,
       randomOfferIdEnabled,
       useItemCategory: hideManualOzonCategoryControls || publishUseItemCategory,
     });
@@ -787,9 +789,11 @@ export default function CollectPage() {
                   publishMode={publishMode}
                   publishBrandMode={publishBrandMode}
                   publishCustomBrand={publishCustomBrand}
+                  copySourceRichMedia={copySourceRichMedia}
                   onModeChange={setPublishMode}
                   onBrandModeChange={setPublishBrandMode}
                   onCustomBrandChange={setPublishCustomBrand}
+                  onCopySourceRichMediaChange={setCopySourceRichMedia}
                 />
 
                 <Button
