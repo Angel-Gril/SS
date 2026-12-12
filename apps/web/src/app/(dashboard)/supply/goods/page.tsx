@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Package, Loader2, Plus, Search, Trash2, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -78,14 +79,27 @@ export default function SupplyGoodsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">货源管理</h1>
-          <p className="text-muted-foreground text-sm mt-1">管理采购货源、供应商信息和价格对比</p>
+          <h1 className="text-2xl font-semibold tracking-tight">供货台账</h1>
+          <p className="text-muted-foreground text-sm mt-1">记录采购价、供应商信息与精铺已同步货号台账</p>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4" /> 添加货源
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border bg-muted/40 p-0.5 text-xs">
+            <Link
+              href="/collect/source"
+              className="rounded-md px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              1688商品采集
+            </Link>
+            <span className="rounded-md bg-background px-2.5 py-1 font-medium text-primary shadow-sm">
+              供货采购台账
+            </span>
+          </div>
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4" /> 添加货源
+          </Button>
+        </div>
       </div>
 
       <Card>

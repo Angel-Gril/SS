@@ -705,11 +705,53 @@ export function sourceHasEditedImages(item: SourceCollectItem): boolean {
   return hasMetadataValue(item, ['editedImages', 'processedImages', 'sourceEditedImages', 'imageProcessingResult']);
 }
 
+export interface SourceDirectListingInfo {
+  listed: boolean;
+  itemCount: number;
+  shopId: string;
+  syncedAt: string;
+  firstOfferId: string;
+  firstPrice: string;
+  firstCurrency: string;
+}
+
+export function sourceDirectListingInfo(item: SourceCollectItem): SourceDirectListingInfo {
+  const dl = sourceRecord(item.metadata?.directListing);
+  const rawItems = Array.isArray(dl.items)
+    ? dl.items.filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object')
+    : [];
+  const itemCount = Math.max(Number(dl.itemCount) || 0, rawItems.length);
+  const first = rawItems[0];
+  const listed = itemCount > 0;
+  return {
+    listed,
+    itemCount,
+    shopId: String(dl.shopId || '').trim(),
+    syncedAt: String(dl.syncedAt || '').trim(),
+    firstOfferId: String(first?.offerId || '').trim(),
+    firstPrice: String(first?.price || '').trim(),
+    firstCurrency: String(first?.currency || 'CNY').trim(),
+  };
+}
+
 export function sourceReadinessBadges(item: SourceCollectItem): ReadinessBadge[] {
-  const readiness = evaluateSourceListingReadiness(item);
+  const direct = sourceDirectListingInfo(item);
   const skuCount = variantCount(item);
-  const attrs = sourceAttributeCount(item);
   const previewCount = sourcePreviewImages(item).length;
+  if (direct.listed) {
+    const offerHint = direct.firstOfferId
+      ? `首货号 ${direct.firstOfferId}${direct.firstPrice ? ` · ${direct.firstPrice} ${direct.firstCurrency}` : ''}`
+      : '已通过精铺扩展直连同步上架至 Ozon';
+    const badges: ReadinessBadge[] = [
+      { label: `精铺已上架 ${direct.itemCount} 货号`, tone: 'ok' as const, title: offerHint },
+    ];
+    if (previewCount > 0) badges.push({ label: `图 ${previewCount}`, tone: 'info' as const });
+    if (skuCount > 0) badges.push({ label: `SKU ${skuCount}`, tone: 'ok' as const });
+    return badges;
+  }
+
+  const readiness = evaluateSourceListingReadiness(item);
+  const attrs = sourceAttributeCount(item);
   const detailImageCount = sourceDetailPreviewImages(item).length;
   const richDraft = sourceRichContentDraft(item);
   return [

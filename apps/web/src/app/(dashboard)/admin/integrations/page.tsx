@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  Download,
   ExternalLink,
   Loader2,
   Package,
@@ -138,8 +137,6 @@ export default function AdminIntegrationsPage() {
         </p>
       </div>
 
-      <ExtensionReleaseCard release={extensionRelease} />
-
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -172,67 +169,32 @@ export default function AdminIntegrationsPage() {
       </Card>
 
       {lastTest && <IntegrationTestDetails result={lastTest} />}
+
+      <ExtensionReleaseCard release={extensionRelease} />
     </div>
   );
 }
 
 function ExtensionReleaseCard({ release }: { release: ExtensionRelease | null }) {
-  const cloudHref = apiUrl(
-    release?.targets.cloud.downloadUrl || '/api/extensions/download/cloud',
-  );
-  const localHref = release?.targets.local ? apiUrl(release.targets.local.downloadUrl) : '';
+  const latestManifestHref = apiUrl('/api/extensions/latest');
   const publicDownloadHref = toAppHref('/download');
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10">
-              <Package className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <h2 className="font-medium">浏览器扩展发布</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                当前扩展包由已部署代码自动打包生成；更新扩展逻辑需要提交代码并重新部署，不通过公告热更新
-                JS。
-              </p>
-            </div>
-          </div>
-          <Badge variant="outline">v{release?.version || '-'}</Badge>
-        </div>
-      </CardHeader>
-      <CardContent className="grid gap-3 md:grid-cols-[1fr_auto] md:items-center">
-        <div className="grid gap-2 text-xs text-muted-foreground md:grid-cols-2">
-          <InfoLine
-            label="云端扩展包"
-            value={release?.targets.cloud.filename || 'ss-erp-cloud.zip'}
-          />
-          <InfoLine label="本地扩展包" value={release?.targets.local?.filename || '暂未发布'} />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild size="sm" className="gap-1.5">
-            <a href={cloudHref}>
-              <Download className="h-3.5 w-3.5" />
-              下载云端包
-            </a>
-          </Button>
-          {localHref && (
-            <Button asChild size="sm" variant="outline" className="gap-1.5">
-              <a href={localHref}>
-                <Download className="h-3.5 w-3.5" />
-                下载本地包
-              </a>
-            </Button>
-          )}
-          <Button asChild size="sm" variant="ghost" className="gap-1.5">
-            <a href={publicDownloadHref}>
-              <ExternalLink className="h-3.5 w-3.5" />
-              公开下载页
-            </a>
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 text-xs">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <Package className="h-4 w-4 text-primary shrink-0" />
+        <span className="font-medium text-foreground">当前已发布浏览器扩展</span>
+        <Badge variant="outline">v{release?.version || '-'}</Badge>
+        <span className="text-muted-foreground hidden sm:inline truncate">
+          扩展安装包已收口至统一公开下载页，运维接口可在 {latestManifestHref} 查看清单
+        </span>
+      </div>
+      <Button asChild size="sm" variant="outline" className="h-7 gap-1.5 text-xs">
+        <a href={publicDownloadHref}>
+          <ExternalLink className="h-3.5 w-3.5" />
+          前往扩展下载页
+        </a>
+      </Button>
+    </div>
   );
 }
 

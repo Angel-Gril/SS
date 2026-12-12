@@ -26,6 +26,7 @@ import {
   sourceCategoryText,
   sourceDetailImageCount,
   sourceDetailPreviewImages,
+  sourceDirectListingInfo,
   sourceDisplayTitle,
   sourceHasEditedImages,
   sourceHasTranslation,
@@ -51,7 +52,8 @@ export const SourceProductRow = memo(function SourceProductRow({
   onDelete: (item: SourceCollectItem) => void;
 }) {
   const preview = sourceMainPreviewImage(item);
-  const missing = sourceMissingFields(item);
+  const directListing = sourceDirectListingInfo(item);
+  const missing = directListing.listed ? [] : sourceMissingFields(item);
   const badges = sourceReadinessBadges(item);
   const translated = sourceHasTranslation(item);
   const watermarked = sourceHasWatermark(item);
@@ -123,7 +125,15 @@ export const SourceProductRow = memo(function SourceProductRow({
               <span>视频 {sourceVideoCount(item)}</span>
               <span>SKU {variantCount(item)}</span>
               <span>属性 {sourceAttributeCount(item)}</span>
-              {missing.length ? <span>缺失 {missing.length}</span> : <span>上架检查通过</span>}
+              {directListing.listed ? (
+                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                  精铺已同步 Ozon{directListing.firstOfferId ? ` · 货号 ${directListing.firstOfferId}` : ''}
+                </span>
+              ) : missing.length ? (
+                <span>缺失 {missing.length}</span>
+              ) : (
+                <span>上架检查通过</span>
+              )}
             </div>
             <div className="flex items-center gap-1">
               <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => onDetail(item)} title="查看采集详情">

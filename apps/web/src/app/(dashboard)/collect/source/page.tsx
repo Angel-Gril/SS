@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Loader2, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -192,12 +193,27 @@ function SourceCollectPageContent() {
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">1688商品采集</h1>
-          <div className="text-sm text-muted-foreground mt-1">货源商品采集、翻译、类目映射和上架准备</div>
+          <div className="text-sm text-muted-foreground mt-1">
+            查看插件采集的 1688/淘宝/拼多多货源、精铺直连上架状态及待加工商品
+          </div>
         </div>
-        <Button variant="outline" onClick={() => void loadItems()} disabled={loading}>
-          {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
-          刷新
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border bg-muted/40 p-0.5 text-xs">
+            <span className="rounded-md bg-background px-2.5 py-1 font-medium text-primary shadow-sm">
+              1688商品采集
+            </span>
+            <Link
+              href="/supply/goods"
+              className="rounded-md px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              供货采购台账
+            </Link>
+          </div>
+          <Button variant="outline" onClick={() => void loadItems()} disabled={loading}>
+            {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
+            刷新
+          </Button>
+        </div>
       </div>
 
       <Card>

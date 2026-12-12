@@ -16,6 +16,7 @@ import {
   MessageCircle,
   Megaphone,
   User,
+  Download,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
@@ -70,11 +71,11 @@ const navigation: NavItem[] = [
       { label: 'OZON 店铺', href: '/shops/ozon' },
       { label: '店铺分析', href: '/shops/ozon/analytics' },
       { label: 'OZON 同步中心', href: '/shops/ozon/sync-center' },
-      { label: 'Yandex 店铺', href: '/shops/yandex' },
-      { label: 'Kaspi 店铺', href: '/shops/kaspi' },
-      { label: 'Wildberries 店铺', href: '/shops/wildberries' },
       { label: '产品管理', href: '/products' },
       { label: '仓库管理', href: '/warehouses' },
+      { label: 'Yandex 店铺', href: '/shops/yandex', collapsibleGroup: '其他平台（待启用）' },
+      { label: 'Kaspi 店铺', href: '/shops/kaspi', collapsibleGroup: '其他平台（待启用）' },
+      { label: 'Wildberries 店铺', href: '/shops/wildberries', collapsibleGroup: '其他平台（待启用）' },
     ],
   },
   {
@@ -151,6 +152,7 @@ const navigation: NavItem[] = [
     roles: ['ADMIN', 'USER'],
     children: [{ label: '库存列表', href: '/inventory' }],
   },
+  { label: '扩展下载', icon: Download, href: '/download' },
   { label: '帮助中心', icon: HelpCircle, href: '/help' },
   { label: '公告', icon: Megaphone, href: '/announcements' },
   {

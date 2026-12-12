@@ -47,9 +47,11 @@ export default function ImageProcessingPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold flex items-center gap-2">
-          <ImageIcon className="h-6 w-6" /> 图片处理
+          <ImageIcon className="h-6 w-6 text-primary" /> 图片与水印
         </h1>
-        <p className="text-sm text-muted-foreground mt-1">水印、批量改分辨率与 AI 生图等图片处理功能</p>
+        <p className="text-sm text-muted-foreground mt-1">
+          日常铺货优先使用水印模板与批量改分辨率；AI 生图/改图需先在系统设置中配置生图 API Key
+        </p>
       </div>
 
       <div className="border-b flex gap-1">
@@ -71,11 +73,12 @@ export default function ImageProcessingPage() {
         </button>
         <button
           onClick={() => setActiveTab('ai')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px ${
+          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px inline-flex items-center gap-1.5 ${
             activeTab === 'ai' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'
           }`}
         >
-          <Sparkles className="h-4 w-4 inline mr-1" /> AI 生图/改图
+          <Sparkles className="h-4 w-4 inline" /> AI 生图/改图
+          <Badge variant="outline" className="text-[10px] font-normal px-1.5 py-0">需配置 API</Badge>
         </button>
       </div>
 
