@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
@@ -8,61 +7,32 @@ import { UploadLimiterUnavailableError, uploadLimiter } from '../lib/upload-limi
 import { PrismaAiImageJobRepository } from '../repositories/ai-image-job-repository.js';
 import { PrismaAiMediaWorkflowRepository } from '../repositories/ai-media-workflow-repository.js';
 import { getAiImageOperationProviderRuntimeConfig } from '../services/ai-image-operation-runtime-config.js';
-import { AiImageJobError, createAiImageJob, findAiImageJobReplay, type AiImageJobRepository, type AiImageJobRecord } from '../services/ai-image-jobs.js';
+import { AiImageJobError, createAiImageJob, findAiImageJobReplay, type AiImageJobRecord } from '../services/ai-image-jobs.js';
 import {
   AiMediaWorkflowError,
   createAiMediaWorkflowService,
   type AiMediaWorkflowService,
 } from '../services/ai-media-workflows.js';
-import {
-  AiMediaContextError,
-  createAiMediaContextService,
-  type AiMediaContextService,
-} from '../services/ai-media-context.js';
-import {
-  AiImageApplicationError,
-  applyAiImageAssets,
-  type ApplyAiImageAssetsInput,
-  type ApplyAiImageAssetsResult,
-} from '../services/ai-image-application.js';
-import {
-  getAiMediaRolloutDecision,
-  type AiMediaRolloutDecision,
-} from '../services/ai-media-rollout.js';
-import {
-  sourceWorkflowFeatureFlags,
-  type SourceWorkflowFeatureFlagEvaluator,
-} from '../services/source-workflow-feature-flags.js';
+import { AiMediaContextError, createAiMediaContextService } from '../services/ai-media-context.js';
+import { applyAiImageAssets, type ApplyAiImageAssetsInput } from '../services/ai-image-application.js';
+import { getAiMediaRolloutDecision, type AiMediaRolloutDecision } from '../services/ai-media-rollout.js';
+import { sourceWorkflowFeatureFlags } from '../services/source-workflow-feature-flags.js';
 import { getRuntimeConfigForStorage } from '../adapters/runtime-config.js';
 import { getStorageBackend } from '../services/image-storage.js';
-import {
-  resolveAiImageTranslationStorageReadiness,
-  type AiImageTranslationStorageReadiness,
-} from '../services/ai-image-translation-storage.js';
+import { resolveAiImageTranslationStorageReadiness } from '../services/ai-image-translation-storage.js';
 import { resolveAiImageTranslationGlossary } from '../services/ai-image-translation-glossary.js';
-import {
-  resolveAiImageEditStorageReadiness,
-  type AiImageEditStorageReadiness,
-} from '../services/ai-image-edit-storage.js';
-import {
-  resolveAiImageProviderCapability,
-} from '../services/ai-image-provider-capabilities.js';
+import { resolveAiImageEditStorageReadiness } from '../services/ai-image-edit-storage.js';
+import { resolveAiImageProviderCapability } from '../services/ai-image-provider-capabilities.js';
 import { canRunAiImageProviderOperation } from '../services/ai-image-provider-admission.js';
 import { isOpenAiCompatibleImageEditSizeSupported } from '../services/ai-image-providers.js';
 import {
   isAiImageEditProviderCanvasSupported,
   isGptImage2CountHostedProvider,
-  isWanxHostedEdit,
   resolveAiImageEditProviderContract,
 } from '../services/ai-image-edit-provider-contract.js';
 import { buildAiImageGenerationQuote } from '../services/ai-image-generation-quote.js';
 import { getPublicAiImageTaskPrice } from '../services/ai-image-task-cost.js';
 import { getAiImageEditProviderRuntimeConfig } from '../services/ai-image-edit-runtime-config.js';
-import {
-  assertAiImageProviderRuntimeContract,
-  type AiImageProviderCredentialRevision,
-  type AiImageProviderCurrency,
-} from '../services/ai-image-provider-runtime-contract.js';
 import {
   AI_MEDIA_FULL_EDIT_TEMPLATE_KEY,
   AI_MEDIA_INPAINT_TEMPLATE_KEY,
@@ -70,13 +40,10 @@ import {
   resolveActiveAiPrompt,
   resolveActiveAiTemplate,
 } from '../services/ai-prompt-template-registry.js';
-import { AiPromptTemplateError } from '../services/ai-prompt-templates.js';
-import { AI_IMAGE_EDIT_MASK_SEMANTICS } from '../services/ai-image-compositor.js';
 import { createAiImageEditMask } from '../services/ai-image-edit.js';
 import { isAiMediaEditReadyCandidateAsset } from '../services/ai-image-edit-source.js';
 import {
   AI_MEDIA_APPLICATION_CONTRACT_VERSION,
-  AiMediaApplicationMutationError,
   applyAiMediaWorkflowApplication,
   listAiMediaTargetApplications,
   listAiMediaWorkflowApplications,
@@ -94,967 +61,59 @@ import {
   type ListAiMediaListingDraftApplicationsInput,
   type RollbackAiMediaListingDraftApplicationInput,
 } from '../services/ai-media-listing-draft-application-mutations.js';
-
-const createSchema = z.object({
-  prompt: z.string().trim().min(1).max(8000),
-  negativePrompt: z.string().trim().max(4000).nullable().optional(),
-  count: z.number().int().min(1).max(4).default(1),
-  width: z.number().int().min(256).max(4096).default(1024),
-  height: z.number().int().min(256).max(4096).default(1024),
-  idempotencyKey: z.string().trim().min(8).max(128).nullable().optional(),
-  quoteFingerprint: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
-});
-const generationQuoteSchema = z.object({
-  count: z.coerce.number().int().min(1).max(4).default(1),
-  width: z.coerce.number().int().min(256).max(4096).default(1024),
-  height: z.coerce.number().int().min(256).max(4096).default(1024),
-}).strict();
-const applySchema = z.object({
-  mode: z.enum(['append', 'replace']),
-  targetType: z.enum(['collect', 'product']),
-  targetId: z.string().trim().min(1).max(128),
-  expectedTargetUpdatedAt: z.string().datetime().nullable().optional(),
-});
-const workflowApplicationSchema = z.object({
-  mode: z.enum(['append', 'replace']),
-  operationKey: z.string().trim().min(8).max(128),
-  expectedWorkflowRevision: z.number().int().min(1),
-  expectedTargetUpdatedAt: z.string().datetime(),
-  replaceConfirmed: z.literal(true).optional(),
-}).strict().superRefine((value, context) => {
-  if (value.mode === 'replace' && value.replaceConfirmed !== true) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['replaceConfirmed'],
-      message: 'Replacing all publish images requires explicit confirmation',
-    });
-  }
-});
-const workflowApplicationListSchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).optional(),
-  beforeSequence: z.coerce.number().int().min(1).optional(),
-  operationKey: z.string().trim().min(8).max(128).optional(),
-}).strict();
-const targetApplicationListSchema = workflowApplicationListSchema.extend({
-  targetType: z.literal('collect'),
-  targetId: z.string().trim().min(1).max(200),
-});
-const workflowApplicationRollbackSchema = z.object({
-  operationKey: z.string().trim().min(8).max(128),
-  expectedApplicationRevision: z.number().int().min(1),
-  expectedWorkflowRevision: z.number().int().min(1),
-  expectedTargetUpdatedAt: z.string().datetime(),
-}).strict();
-const listingDraftApplicationSchema = z.object({
-  mode: z.enum(['append', 'replace']),
-  operationKey: z.string().trim().min(8).max(128),
-  expectedWorkflowRevision: z.number().int().min(1),
-  expectedTargetRevision: z.number().int().min(1),
-  expectedTargetDraftVersion: z.number().int().min(1),
-  replaceConfirmed: z.literal(true).optional(),
-}).strict().superRefine((value, context) => {
-  if (value.mode === 'replace' && value.replaceConfirmed !== true) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['replaceConfirmed'],
-      message: 'Replacing a listing draft slot requires explicit confirmation',
-    });
-  }
-});
-const listingDraftApplicationRollbackSchema = z.object({
-  operationKey: z.string().trim().min(8).max(128),
-  expectedApplicationRevision: z.number().int().min(1),
-  expectedWorkflowRevision: z.number().int().min(1),
-  expectedTargetRevision: z.number().int().min(1),
-  expectedTargetDraftVersion: z.number().int().min(1),
-}).strict();
-const listingDraftApplicationListSchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).optional(),
-  beforeSequence: z.coerce.number().int().min(1).optional(),
-  operationKey: z.string().trim().min(8).max(128).optional(),
-}).strict();
-const collectWorkflowContextSchema = z.object({
-  type: z.literal('collect'),
-  id: z.string().trim().min(1).max(200),
-  skuKey: z.string().trim().min(1).max(500).nullable().optional(),
-  slotKey: z.string().trim().min(1).max(200).nullable().optional(),
-});
-const listingDraftWorkflowContextSchema = z.object({
-  type: z.literal('listing-draft'),
-  id: z.string().trim().min(1).max(200),
-  revision: z.number().int().min(1),
-  draftVersion: z.number().int().min(1),
-  skuKey: z.string().trim().min(1).max(500).nullable().optional(),
-  slotKey: z.string().trim().min(1).max(1024).nullable().optional(),
-});
-const workflowContextSchema = z.discriminatedUnion('type', [
-  collectWorkflowContextSchema,
-  listingDraftWorkflowContextSchema,
-]);
-const imageToImageWorkflowSchema = z.object({
-  operation: z.literal('IMAGE_TO_IMAGE'),
-  sourceAssetId: z.string().trim().min(1).max(128).optional(),
-  references: z.array(z.object({
-    assetId: z.string().trim().min(1).max(128),
-  }).strict()).min(1).max(20).optional(),
-  prompt: z.string().trim().min(1).max(8000),
-  negativePrompt: z.string().trim().max(4000).nullable().optional(),
-  count: z.literal(1).default(1),
-  width: z.number().int().min(256).max(4096).default(1024),
-  height: z.number().int().min(256).max(4096).default(1024),
-  idempotencyKey: z.string().trim().min(8).max(128),
-  context: workflowContextSchema,
-});
-const imageTranslationWorkflowSchema = z.object({
-  operation: z.literal('IMAGE_TRANSLATE'),
-  sourceAssetId: z.string().trim().min(1).max(128),
-  sourceLanguage: z.string().trim().regex(/^[a-z]{2,12}(?:[-_][a-z0-9]{2,12})?$/iu).default('zh'),
-  targetLanguage: z.string().trim().regex(/^[a-z]{2,12}(?:[-_][a-z0-9]{2,12})?$/iu).default('ru'),
-  domainHint: z.string().trim().max(2_000).refine(
-    (value) => Buffer.byteLength(value, 'utf8') <= 2_000,
-    'Image translation domain hint exceeds 2000 bytes',
-  ).optional().default(''),
-  terminologies: z.array(z.object({
-    src: z.string().trim().min(1).max(120),
-    tgt: z.string().trim().min(1).max(120),
-  }).strict()).max(50).default([]),
-  idempotencyKey: z.string().trim().min(8).max(128),
-  context: workflowContextSchema,
-});
-const fullEditWorkflowSchema = z.object({
-  operation: z.literal('FULL_EDIT'),
-  sourceAssetId: z.string().trim().min(1).max(128),
-  userPrompt: z.string().trim().min(1).max(8000),
-  userNegativePrompt: z.string().trim().max(4000).optional().default(''),
-  idempotencyKey: z.string().trim().min(8).max(128),
-  context: workflowContextSchema,
-});
-const inpaintWorkflowSchema = z.object({
-  operation: z.literal('INPAINT'),
-  sourceAssetId: z.string().trim().min(1).max(128),
-  maskAssetId: z.string().trim().min(1).max(128),
-  maskSemantics: z.literal(AI_IMAGE_EDIT_MASK_SEMANTICS),
-  userPrompt: z.string().trim().min(1).max(8000),
-  userNegativePrompt: z.string().trim().max(4000).optional().default(''),
-  idempotencyKey: z.string().trim().min(8).max(128),
-  context: workflowContextSchema,
-});
-const createWorkflowSchema = z.discriminatedUnion('operation', [
-  imageToImageWorkflowSchema,
-  imageTranslationWorkflowSchema,
-  fullEditWorkflowSchema,
-  inpaintWorkflowSchema,
-]).superRefine((value, context) => {
-  if (value.operation === 'IMAGE_TO_IMAGE') {
-    if (Boolean(value.sourceAssetId) === Boolean(value.references)) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['references'],
-        message: 'Use either sourceAssetId or references',
-      });
-    }
-    return;
-  }
-  if (value.operation === 'FULL_EDIT' || value.operation === 'INPAINT') return;
-  if (value.sourceLanguage.toLowerCase() === value.targetLanguage.toLowerCase()) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['targetLanguage'],
-      message: 'Source and target languages must differ',
-    });
-  }
-  const sources = new Set<string>();
-  const targetsBySource = new Map<string, string>();
-  for (const [index, term] of value.terminologies.entries()) {
-    const key = term.src.toLocaleLowerCase();
-    const target = term.tgt.toLocaleLowerCase();
-    if (sources.has(key) && targetsBySource.get(key) !== target) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['terminologies', index, 'src'],
-        message: 'Terminology source terms must not map to conflicting targets',
-      });
-    }
-    sources.add(key);
-    targetsBySource.set(key, target);
-  }
-});
-const revisionSchema = z.object({ expectedRevision: z.number().int().min(1) });
-const retrySchema = revisionSchema.extend({ idempotencyKey: z.string().trim().min(8).max(128) });
-const reviewSchema = revisionSchema.extend({
-  outputAssetId: z.string().trim().min(1).max(128),
-  decision: z.enum(['APPROVE', 'REJECT']),
-  note: z.string().trim().max(1000).nullable().optional(),
-});
-const editMaskSchema = z.object({
-  sourceAssetId: z.string().trim().min(1).max(128),
-  skuKey: z.string().trim().min(1).max(500).nullable().optional(),
-  slotKey: z.string().trim().min(1).max(200).nullable().optional(),
-  maskSemantics: z.literal(AI_IMAGE_EDIT_MASK_SEMANTICS),
-  maskDataUrl: z.string().min(32).max(28 * 1024 * 1024),
-});
-const listingDraftEditMaskSchema = editMaskSchema.extend({
-  revision: z.number().int().min(1),
-  draftVersion: z.number().int().min(1),
-});
-
-export function isPaidAiImageEditCanvasSupported(provider: string, width: number, height: number, model = ''): boolean {
-  return isAiImageEditProviderCanvasSupported(provider, model, width, height);
-}
-
-function unsupportedPaidEditCanvas(reply: any, width: number, height: number, provider = '', model = '') {
-  return reply.status(422).send({
-    code: 'UNSUPPORTED_PROVIDER_EDIT_DIMENSIONS',
-    msg: isWanxHostedEdit(provider, model)
-      ? `Wanx hosted edits require a 1024x1024 source and mask canvas; received ${width}x${height}. No automatic resize or crop was applied; no paid quota was reserved.`
-      : `Paid image edits require a supported Provider canvas (1024x1024, 1024x1536, or 1536x1024); received ${width}x${height}. Resize or pad the source and mask before submitting; no paid quota was reserved.`,
-  });
-}
-
-interface AiImageRouteSettings {
-  enabled: boolean;
-  provider: string;
-  model: string;
-  baseUrl?: string;
-  dailyLimit: number;
-  estimatedCostCents: number;
-  currency?: AiImageProviderCurrency;
-  credentialRevision?: AiImageProviderCredentialRevision;
-  globalDailyBudgetCents?: number;
-}
-
-interface AiImageTranslationRouteSettings {
-  enabled: boolean;
-  provider: string;
-  model: string;
-  dailyLimit: number;
-  estimatedCostCents: number;
-  globalDailyBudgetCents: number;
-  categoryGlossaryJson: string;
-}
-
-interface AiImageEditRouteSettings {
-  generationEnabled: boolean;
-  imageToImageEnabled: boolean;
-  fullEditEnabled: boolean;
-  inpaintEnabled: boolean;
-  dailyLimit: number;
-  provider: string;
-  model: string;
-  baseUrl: string;
-  estimatedCostCents: number;
-  currency?: AiImageProviderCurrency;
-  globalDailyBudgetCents: number;
-  credentialRevision?: AiImageProviderCredentialRevision;
-}
-
-type EditMaskUploadLimitCheck = { allowed: true } | { allowed: false; reason: string; statusCode?: 429 | 503 };
-
-export interface AiImageOperationReadiness {
-  enabled: boolean;
-  ready: boolean;
-  reasonCode: 'READY' | 'AI_MEDIA_WORKFLOW_DISABLED' | 'AI_MEDIA_OPERATION_DISABLED'
-    | 'SOURCE_LISTING_WEB_MEDIA_DISABLED' | 'PROVIDER_NOT_READY' | 'STORAGE_NOT_READY'
-    | 'WEB_TRANSLATION_PRICE_CONFIRMATION_UNAVAILABLE';
-  reason: string;
-  testOnly?: boolean;
-}
-
-interface AiImageRouteOptions {
-  repository?: AiImageJobRepository;
-  enqueue?: (jobId: string) => Promise<void>;
-  enqueueTranslation?: (jobId: string) => Promise<void>;
-  enqueueEdit?: (jobId: string) => Promise<void>;
-  authenticate?: (request: FastifyRequest, reply: any) => Promise<unknown>;
-  getSettings?: (operation?: 'TEXT_TO_IMAGE' | 'IMAGE_TO_IMAGE') => Promise<AiImageRouteSettings>;
-  resolveProviderCapability?: typeof resolveAiImageProviderCapability;
-  getTranslationSettings?: () => Promise<AiImageTranslationRouteSettings>;
-  getTranslationCategory?: (input: {
-    ownerUserId: string;
-    context: z.infer<typeof workflowContextSchema>;
-  }) => Promise<{ categoryId: number; typeId: number } | null>;
-  getTranslationStorageReadiness?: () => Promise<AiImageTranslationStorageReadiness>;
-  getEditSettings?: () => Promise<AiImageEditRouteSettings>;
-  getGlobalDailyBudgetCents?: () => Promise<number>;
-  getEditStorageReadiness?: () => Promise<AiImageEditStorageReadiness>;
-  getOwnedAssetDimensions?: (
-    ownerUserId: string,
-    assetId: string,
-  ) => Promise<{ width: number; height: number } | null>;
-  getSourceListingWebMediaEnabled?: () => Promise<boolean>;
-  sourceWorkflowFeatureFlags?: SourceWorkflowFeatureFlagEvaluator;
-  production?: boolean;
-  resolvePrompt?: (input: {
-    templateKey: string;
-    userPrompt: string;
-    userNegativePrompt: string;
-  }) => Promise<{
-    templateKey: string;
-    release: { id: string; revisionId: string; sequence: number };
-    checksum: string;
-    snapshot: Record<string, unknown>;
-    resolvedPrompt: string;
-    resolvedNegativePrompt: string;
-  }>;
-  resolveTranslationPrompt?: typeof resolveActiveAiTemplate;
-  resolveEditPrompt?: typeof resolveActiveAiTemplate;
-  mediaWorkflowService?: AiMediaWorkflowService;
-  mediaContextService?: AiMediaContextService;
-  getMediaWorkflowDecision?: (ownerUserId: string) => Promise<AiMediaRolloutDecision>;
-  getMediaWorkflowEnabled?: (ownerUserId: string) => Promise<boolean>;
-  applyAssets?: (input: ApplyAiImageAssetsInput) => Promise<ApplyAiImageAssetsResult>;
-  applyWorkflowApplication?: (input: ApplyAiMediaWorkflowApplicationInput) => Promise<any>;
-  listTargetApplications?: (input: ListAiMediaTargetApplicationsInput) => Promise<any>;
-  listWorkflowApplications?: (input: ListAiMediaWorkflowApplicationsInput) => Promise<any>;
-  rollbackWorkflowApplication?: (input: RollbackAiMediaWorkflowApplicationInput) => Promise<any>;
-  applyListingDraftApplication?: (input: ApplyAiMediaListingDraftApplicationInput) => Promise<any>;
-  listListingDraftApplications?: (input: ListAiMediaListingDraftApplicationsInput) => Promise<any>;
-  rollbackListingDraftApplication?: (input: RollbackAiMediaListingDraftApplicationInput) => Promise<any>;
-  createEditMask?: typeof createAiImageEditMask;
-  checkEditMaskRequestRate?: (ownerUserId: string) => Promise<EditMaskUploadLimitCheck>;
-  checkEditMaskUploadQuota?: (ownerUserId: string, bytes: number) => Promise<EditMaskUploadLimitCheck>;
-}
+import {
+  applySchema,
+  createSchema,
+  createWorkflowSchema,
+  editMaskSchema,
+  generationQuoteSchema,
+  listingDraftApplicationListSchema,
+  listingDraftApplicationRollbackSchema,
+  listingDraftApplicationSchema,
+  listingDraftEditMaskSchema,
+  retrySchema,
+  reviewSchema,
+  revisionSchema,
+  targetApplicationListSchema,
+  workflowApplicationListSchema,
+  workflowApplicationRollbackSchema,
+  workflowApplicationSchema,
+  type AiImageEditRouteSettings,
+  type AiImageOperationReadiness,
+  type AiImageRouteOptions,
+  type AiImageRouteSettings,
+  type AiImageTranslationRouteSettings,
+  type EditMaskUploadLimitCheck,
+} from './ai-images/schemas.js';
+export type { AiImageOperationReadiness } from './ai-images/schemas.js';
+import {
+  actor,
+  assertStandaloneWorkflow,
+  buildPublicWorkflow,
+  compileTranslationProviderPolicy,
+  createAiImageRequestFingerprint,
+  decodePngDataUrl,
+  gateReadinessByWebMedia,
+  isPaidAiImageEditCanvasSupported,
+  resolveAiImageEditReadiness,
+  resolveAiImageToImageReadiness,
+  resolveAiImageTranslationReadiness,
+  retryProviderConfigMatches,
+  sendError,
+  unsupportedPaidEditCanvas,
+} from './ai-images/readiness-and-formatters.js';
+export {
+  createAiImageRequestFingerprint,
+  isPaidAiImageEditCanvasSupported,
+  resolveAiImageEditReadiness,
+  resolveAiImageToImageReadiness,
+  resolveAiImageTranslationReadiness,
+} from './ai-images/readiness-and-formatters.js';
 
 const DEFAULT_TEMPLATE_KEY = 'text-to-image.base';
 
-function actor(request: FastifyRequest) {
-  const auth = (request as any).user || {};
-  return {
-    ownerUserId: auth.effectiveUserId || auth.userId,
-    actorUserId: auth.actorUserId || auth.userId,
-  };
-}
-
-function sendError(reply: any, error: unknown) {
-  if (error instanceof UploadLimiterUnavailableError) {
-    return reply.status(503).send({
-      code: error.code,
-      msg: 'Upload rate limiting is temporarily unavailable',
-    });
-  }
-  if (error instanceof AiMediaWorkflowError) {
-    const status = error.code === 'NOT_FOUND'
-      ? 404
-      : error.code === 'IDEMPOTENCY_KEY_CONFLICT'
-        || error.code === 'WORKFLOW_CONFLICT'
-        || error.code === 'RECOVERY_REQUIRED'
-        || error.code === 'PROVIDER_CONFIG_CHANGED'
-        || error.code === 'STALE_MEDIA_WORKFLOW'
-        ? 409
-        : error.code === 'IMAGE_TRANSLATION_QUOTA_EXCEEDED'
-          || error.code === 'AI_IMAGE_EDIT_QUOTA_EXCEEDED'
-          || error.code === 'AI_IMAGE_GENERATION_QUOTA_EXCEEDED'
-          || error.code === 'BUDGET_EXCEEDED'
-          ? 429
-        : error.code === 'AI_MEDIA_OPERATION_DISABLED'
-          || error.code === 'AI_MEDIA_WORKFLOW_DISABLED'
-          || error.code === 'SOURCE_LISTING_WEB_MEDIA_DISABLED'
-          || error.code === 'PROVIDER_NOT_READY'
-          || error.code === 'STORAGE_NOT_READY'
-          ? 503
-          : 400;
-    return reply.status(status).send({ code: error.code, msg: error.message });
-  }
-  if (error instanceof AiMediaContextError) {
-    return reply.status(error.statusCode).send({ code: error.code, msg: error.message });
-  }
-  if (error instanceof AiImageApplicationError) {
-    const status = error.code === 'NOT_FOUND' || error.code === 'TARGET_NOT_FOUND'
-      ? 404
-      : error.code === 'PROVIDER_NOT_READY'
-        ? 503
-      : error.code === 'ALREADY_APPLIED'
-        || error.code === 'TARGET_CONFLICT'
-        || error.code === 'STALE_MEDIA_WORKFLOW'
-        ? 409
-        : 400;
-    return reply.status(status).send({ code: error.code, msg: error.message, data: error.data });
-  }
-  if (error instanceof AiMediaApplicationMutationError) {
-    const status = error.code === 'NOT_FOUND' || error.code === 'TARGET_NOT_FOUND'
-      ? 404
-      : error.code === 'PROVIDER_NOT_READY'
-        ? 503
-      : [
-        'IDEMPOTENCY_KEY_CONFLICT',
-        'WORKFLOW_CONFLICT',
-        'TARGET_CONFLICT',
-        'APPLICATION_CONFLICT',
-        'APPLICATION_NO_CHANGE',
-        'LEGACY_APPLICATION',
-        'ALREADY_ROLLED_BACK',
-        'ROLLBACK_ORDER_CONFLICT',
-        'ROLLBACK_TARGET_CHANGED',
-        'STALE_MEDIA_WORKFLOW',
-      ].includes(error.code)
-        ? 409
-        : 400;
-    return reply.status(status).send({ code: error.code, msg: error.message, data: error.data });
-  }
-  if (error instanceof AiImageJobError) {
-    const status = error.code === 'NOT_FOUND' || error.code === 'SOURCE_ASSET_NOT_FOUND'
-      ? 404
-      : error.code === 'IDEMPOTENCY_KEY_CONFLICT'
-        || error.code === 'QUOTE_CHANGED'
-        || error.code === 'STALE_MEDIA_WORKFLOW'
-        || error.code === 'APPLICATION_MUTATION_REQUIRED'
-        ? 409
-      : error.code === 'QUOTA_EXCEEDED'
-          || error.code === 'BUDGET_EXCEEDED'
-          || error.code === 'EDIT_RESOURCE_QUOTA_EXCEEDED'
-          ? 429
-          : error.code === 'PROVIDER_DISABLED'
-            || error.code === 'PROVIDER_NOT_READY'
-            || error.code === 'EDIT_STORAGE_NOT_READY'
-            || error.code === 'EDIT_PERSISTENCE_NOT_READY'
-            ? 503
-            : 400;
-    return reply.status(status).send({ code: error.code, msg: error.message });
-  }
-  if (error instanceof AiPromptTemplateError) {
-    if (error.code === 'PROMPT_PROFILE_LIMIT_EXCEEDED' || error.code === 'INVALID_PROMPT_PROFILE_INPUT') {
-      return reply.status(400).send({ code: error.code, msg: error.message });
-    }
-    return reply.status(503).send({
-      code: 'PROMPT_TEMPLATE_UNAVAILABLE',
-      msg: 'AI image prompt template is temporarily unavailable',
-    });
-  }
-  throw error;
-}
-
-function decodePngDataUrl(value: string) {
-  const matched = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/u.exec(value);
-  if (!matched) throw new AiImageJobError('INVALID_MEDIA_INPUT', 'Edit mask must be a canonical PNG data URL');
-  const buffer = Buffer.from(matched[1]!, 'base64');
-  if (!buffer.length || buffer.toString('base64') !== matched[1]) {
-    throw new AiImageJobError('INVALID_MEDIA_INPUT', 'Edit mask base64 payload is invalid');
-  }
-  return buffer;
-}
-
-export function resolveAiImageTranslationReadiness(
-  settings: AiImageTranslationRouteSettings,
-  options: {
-    workflowEnabled?: boolean;
-    production?: boolean;
-    storageReadiness?: AiImageTranslationStorageReadiness;
-    resolveCapability?: typeof resolveAiImageProviderCapability;
-  } = {},
-): AiImageOperationReadiness {
-  if (options.workflowEnabled === false) {
-    return {
-      enabled: false,
-      ready: false,
-      reasonCode: 'AI_MEDIA_WORKFLOW_DISABLED',
-      reason: 'AI media workflow is not enabled for this account',
-    };
-  }
-  if (!settings.enabled || settings.provider === 'disabled') {
-    return {
-      enabled: false,
-      ready: false,
-      reasonCode: 'AI_MEDIA_OPERATION_DISABLED',
-      reason: 'AI image translation is disabled',
-    };
-  }
-  if (!['fake', 'dashscope-qwen-mt-image'].includes(settings.provider)) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'PROVIDER_NOT_READY',
-      reason: 'AI image translation provider adapter is not enabled yet',
-    };
-  }
-  if (settings.provider === 'fake' && (options.production ?? process.env.NODE_ENV === 'production')) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'PROVIDER_NOT_READY',
-      reason: 'The fake image translation provider is test-only',
-      testOnly: true,
-    };
-  }
-  const storage = options.storageReadiness;
-  if (settings.provider !== 'fake' && (
-    !storage
-    || !storage.ready
-    || storage.backend !== 'oss'
-    || storage.publicHttps !== true
-  )) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'STORAGE_NOT_READY',
-      reason: storage?.reason || 'Paid image translation requires an owned OSS/CDN URL reachable over public HTTPS',
-    };
-  }
-  const capability = (options.resolveCapability || resolveAiImageProviderCapability)(settings.provider, settings.model);
-  if (settings.provider !== 'fake' && capability?.evidenceLevel !== 'sandbox-verified') {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'PROVIDER_NOT_READY',
-      reason: 'AI image translation provider has not passed its sandbox capability gate',
-    };
-  }
-  if (settings.provider !== 'fake' && settings.estimatedCostCents <= 0) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'PROVIDER_NOT_READY',
-      reason: 'A verified positive image translation cost is required before paid dispatch',
-    };
-  }
-  if (options.storageReadiness && !options.storageReadiness.ready) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'STORAGE_NOT_READY',
-      reason: options.storageReadiness.reason,
-      ...(settings.provider === 'fake' ? { testOnly: true } : {}),
-    };
-  }
-  // The Web caller currently has no price-confirmation contract. Promoting a
-  // Provider for the extension must not advertise a Web path that cannot freeze
-  // the same confirmed credential and per-image quote before reserving costs.
-  if (settings.provider !== 'fake') return {
-    enabled: true,
-    ready: false,
-    reasonCode: 'WEB_TRANSLATION_PRICE_CONFIRMATION_UNAVAILABLE',
-    reason: 'Web image translation requires an explicit frozen-price confirmation; use the extension workbench',
-  };
-  return {
-    enabled: true,
-    ready: true,
-    reasonCode: 'READY',
-    reason: 'AI image translation is ready',
-    ...(settings.provider === 'fake' ? { testOnly: true } : {}),
-  };
-}
-
-export function resolveAiImageToImageReadiness(
-  options: {
-    enabled?: boolean;
-    workflowEnabled?: boolean;
-    production?: boolean;
-    provider?: string;
-    model?: string;
-    baseUrl?: string;
-    estimatedCostCents?: number;
-    storageReadiness?: AiImageEditStorageReadiness;
-    resolveCapability?: typeof resolveAiImageProviderCapability;
-  } = {},
-): AiImageOperationReadiness {
-  if (options.workflowEnabled === false) {
-    return {
-      enabled: false,
-      ready: false,
-      reasonCode: 'AI_MEDIA_WORKFLOW_DISABLED',
-      reason: 'AI media workflow is not enabled for this account',
-    };
-  }
-  if (options.enabled !== true) {
-    return {
-      enabled: false,
-      ready: false,
-      reasonCode: 'AI_MEDIA_OPERATION_DISABLED',
-      reason: 'AI image-to-image is disabled',
-    };
-  }
-  const provider = options.provider || 'fake';
-  const model = provider === 'fake'
-    ? 'fake-image-to-image-v1'
-    : options.model || '';
-  const capability = (options.resolveCapability || resolveAiImageProviderCapability)(
-    provider,
-    model,
-  );
-  if (!capability?.operations.includes('IMAGE_TO_IMAGE')) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'PROVIDER_NOT_READY',
-      reason: 'AI image-to-image Provider/model is not supported',
-    };
-  }
-  if (provider === 'fake') {
-    if (options.production ?? process.env.NODE_ENV === 'production') {
-      return {
-        enabled: true,
-        ready: false,
-        reasonCode: 'PROVIDER_NOT_READY',
-        reason: 'The fake image-to-image Provider is test-only',
-        testOnly: true,
-      };
-    }
-    if (options.storageReadiness && !options.storageReadiness.ready) {
-      return {
-        enabled: true,
-        ready: false,
-        reasonCode: 'STORAGE_NOT_READY',
-        reason: options.storageReadiness.reason,
-        testOnly: true,
-      };
-    }
-    return {
-      enabled: true,
-      ready: true,
-      reasonCode: 'READY',
-      reason: 'AI image-to-image workflow is ready',
-      testOnly: true,
-    };
-  }
-  const referenceContract = resolveAiImageEditProviderContract(provider, model, options.baseUrl || '');
-  if (!referenceContract || !canRunAiImageProviderOperation({
-    capability,
-    provider,
-    model,
-    baseUrl: options.baseUrl || '',
-    operation: 'IMAGE_TO_IMAGE',
-    inputTransport: referenceContract.inputTransport,
-    resultMode: referenceContract.resultMode,
-  })) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'PROVIDER_NOT_READY',
-      reason: 'AI image-to-image Provider endpoint or request protocol is not supported',
-    };
-  }
-  if (!Number.isSafeInteger(options.estimatedCostCents) || Number(options.estimatedCostCents) < 1) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'PROVIDER_NOT_READY',
-      reason: 'A verified positive image-to-image cost is required before paid dispatch',
-    };
-  }
-  if (!options.storageReadiness?.ready) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'STORAGE_NOT_READY',
-      reason: options.storageReadiness?.reason || 'AI image-to-image requires owned local or OSS storage',
-    };
-  }
-  return {
-    enabled: true,
-    ready: true,
-    reasonCode: 'READY',
-    reason: 'AI image-to-image workflow is ready',
-  };
-}
-
-export function resolveAiImageEditReadiness(
-  operation: 'FULL_EDIT' | 'INPAINT',
-  settings: {
-    generationEnabled?: boolean;
-    fullEditEnabled: boolean;
-    inpaintEnabled: boolean;
-    provider?: string;
-    model?: string;
-    baseUrl?: string;
-    estimatedCostCents?: number;
-  },
-  options: {
-    workflowEnabled?: boolean;
-    production?: boolean;
-    storageReadiness?: AiImageEditStorageReadiness;
-    resolveCapability?: typeof resolveAiImageProviderCapability;
-  } = {},
-): AiImageOperationReadiness {
-  if (options.workflowEnabled === false) {
-    return {
-      enabled: false,
-      ready: false,
-      reasonCode: 'AI_MEDIA_WORKFLOW_DISABLED',
-      reason: 'AI media workflow is not enabled for this account',
-    };
-  }
-  if (settings.generationEnabled !== true) {
-    return {
-      enabled: false,
-      ready: false,
-      reasonCode: 'AI_MEDIA_OPERATION_DISABLED',
-      reason: 'AI image generation is disabled',
-    };
-  }
-  const enabled = operation === 'FULL_EDIT'
-    ? settings.fullEditEnabled
-    : settings.inpaintEnabled;
-  if (!enabled) {
-    return {
-      enabled: false,
-      ready: false,
-      reasonCode: 'AI_MEDIA_OPERATION_DISABLED',
-      reason: operation === 'FULL_EDIT' ? 'Full-image edit is disabled' : 'Masked inpaint is disabled',
-      testOnly: true,
-    };
-  }
-  const provider = settings.provider || 'fake';
-  const model = provider === 'fake'
-    ? 'fake-image-edit-v1'
-    : settings.model || '';
-  const editContract = resolveAiImageEditProviderContract(provider, model, settings.baseUrl || '');
-  const capability = (options.resolveCapability || resolveAiImageProviderCapability)(
-    provider,
-    model,
-  );
-  if (!capability?.operations.includes(operation)) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'PROVIDER_NOT_READY',
-      reason: 'AI image edit Provider/model is not supported',
-    };
-  }
-  if (provider === 'fake' && (options.production ?? process.env.NODE_ENV === 'production')) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'PROVIDER_NOT_READY',
-      reason: 'The fake image edit Provider is test-only',
-      testOnly: true,
-    };
-  }
-  if (provider !== 'fake' && (!editContract || !canRunAiImageProviderOperation({
-    capability,
-    provider,
-    model,
-    baseUrl: settings.baseUrl || '',
-    operation,
-    inputTransport: editContract.inputTransport,
-    resultMode: editContract.resultMode,
-  }))) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'PROVIDER_NOT_READY',
-      reason: 'AI image edit Provider endpoint or request protocol is not supported',
-    };
-  }
-  if (provider !== 'fake' && (
-    !Number.isSafeInteger(settings.estimatedCostCents)
-    || Number(settings.estimatedCostCents) < 1
-  )) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'PROVIDER_NOT_READY',
-      reason: 'A verified positive image edit cost is required before paid dispatch',
-    };
-  }
-  if (options.storageReadiness && !options.storageReadiness.ready) {
-    return {
-      enabled: true,
-      ready: false,
-      reasonCode: 'STORAGE_NOT_READY',
-      reason: options.storageReadiness.reason,
-      ...(provider === 'fake' ? { testOnly: true } : {}),
-    };
-  }
-  return {
-    enabled: true,
-    ready: true,
-    reasonCode: 'READY',
-    reason: operation === 'FULL_EDIT' ? 'Full-image edit is ready' : 'Masked inpaint is ready',
-    ...(provider === 'fake' ? { testOnly: true } : {}),
-  };
-}
-
-function gateReadinessByWebMedia(
-  readiness: AiImageOperationReadiness,
-  webMediaEnabled: boolean,
-): AiImageOperationReadiness {
-  if (webMediaEnabled) return readiness;
-  return {
-    enabled: false,
-    ready: false,
-    reasonCode: 'SOURCE_LISTING_WEB_MEDIA_DISABLED',
-    reason: 'Web AI media tools are not enabled for this account',
-    ...(readiness.testOnly ? { testOnly: readiness.testOnly } : {}),
-  };
-}
-
-function compileTranslationProviderPolicy(resolvedPrompt: string, resolvedNegativePrompt: string) {
-  return [
-    resolvedPrompt.trim(),
-    resolvedNegativePrompt.trim()
-      ? `Frozen terminology and platform constraints:\n${resolvedNegativePrompt.trim()}`
-      : '',
-  ].filter(Boolean).join('\n\n');
-}
-
-function publicWorkflowApplication(workflow: any) {
-  const listingDraftMutation = Array.isArray(workflow.listingDraftApplicationMutations)
-    ? workflow.listingDraftApplicationMutations[0]
-    : null;
-  if (listingDraftMutation?.id) {
-    const rollback = listingDraftMutation.rolledBackBy || null;
-    return {
-      id: String(listingDraftMutation.id),
-      revision: rollback ? 2 : 1,
-      state: rollback ? 'ROLLED_BACK' : 'APPLIED',
-      mode: listingDraftMutation.mode === 'REPLACE' ? 'replace' : 'append',
-      workflowId: String(listingDraftMutation.workflowId),
-      jobId: String(listingDraftMutation.jobId),
-      outputAssetId: String(listingDraftMutation.assetId),
-      targetType: 'listing-draft',
-      targetId: String(listingDraftMutation.targetId),
-      contextSkuKey: listingDraftMutation.contextSkuKey || null,
-      contextSlotKey: listingDraftMutation.contextSlotKey || null,
-      appliedAt: listingDraftMutation.createdAt,
-      rolledBackAt: rollback?.createdAt || null,
-      targetUpdatedAt: rollback?.createdAt || listingDraftMutation.createdAt,
-      legacy: false,
-    };
-  }
-  const mutation = Array.isArray(workflow.applicationMutations)
-    ? workflow.applicationMutations[0]
-    : null;
-  if (mutation?.id) {
-    const rollback = mutation.rolledBackBy || null;
-    return {
-      id: String(mutation.id),
-      revision: rollback ? 2 : 1,
-      state: rollback ? 'ROLLED_BACK' : 'APPLIED',
-      mode: mutation.mode === 'REPLACE' ? 'replace' : 'append',
-      workflowId: String(mutation.workflowId),
-      jobId: String(mutation.jobId),
-      outputAssetId: String(mutation.assetId),
-      targetType: 'collect',
-      targetId: String(mutation.targetId),
-      contextSkuKey: mutation.contextSkuKey || null,
-      contextSlotKey: mutation.contextSlotKey || null,
-      appliedAt: mutation.createdAt,
-      rolledBackAt: rollback?.createdAt || null,
-      targetUpdatedAt: rollback?.targetVersionAfter || mutation.targetVersionAfter,
-      legacy: false,
-    };
-  }
-  const currentJob = Array.isArray(workflow.jobs) ? workflow.jobs.at(-1) : null;
-  if (!currentJob?.appliedAt || !currentJob.applyTargetId || !currentJob.appliedMode) return null;
-  return {
-    id: null,
-    revision: 1,
-    state: 'APPLIED',
-    mode: currentJob.appliedMode === 'replace' ? 'replace' : 'append',
-    workflowId: String(workflow.id),
-    jobId: String(currentJob.id),
-    outputAssetId: workflow.selectedOutputAssetId || '',
-    targetType: currentJob.applyTargetType === 'collect' ? 'collect' : currentJob.applyTargetType,
-    targetId: String(currentJob.applyTargetId),
-    contextSkuKey: workflow.contextSkuKey || null,
-    contextSlotKey: workflow.contextSlotKey || null,
-    appliedAt: currentJob.appliedAt,
-    rolledBackAt: null,
-    targetUpdatedAt: currentJob.appliedAt,
-    legacy: true,
-    rollbackEligible: false,
-    rollbackIneligibilityReason: 'LEGACY_NO_LEDGER',
-  };
-}
-
 function publicWorkflow(workflow: any) {
-  return {
-    id: workflow.id,
-    operation: workflow.operation,
-    status: workflow.status,
-    reviewStatus: workflow.reviewStatus,
-    revision: workflow.revision,
-    currentAttempt: workflow.currentAttempt,
-    contextType: workflow.contextType,
-    contextId: workflow.contextId,
-    contextSkuKey: workflow.contextSkuKey,
-    contextSlotKey: workflow.contextSlotKey,
-    contextDraftRevision: workflow.contextDraftRevision ?? null,
-    contextDraftVersion: workflow.contextDraftVersion ?? null,
-    selectedOutputAssetId: workflow.selectedOutputAssetId,
-    reviewedAt: workflow.reviewedAt,
-    completedAt: workflow.completedAt,
-    createdAt: workflow.createdAt,
-    updatedAt: workflow.updatedAt,
-    application: publicWorkflowApplication(workflow),
-    inputs: Array.isArray(workflow.inputs) ? workflow.inputs.map((input: any) => ({
-      id: input.id,
-      assetId: input.assetId,
-      role: input.role,
-      ordinal: input.ordinal,
-      url: input.assetUrl || input.asset?.url,
-      mimeType: input.mimeType || input.asset?.mimeType,
-      width: input.width ?? input.asset?.width,
-      height: input.height ?? input.asset?.height,
-      kind: input.kind || input.asset?.kind,
-      sourceCaptureSnapshotId: input.sourceCaptureSnapshotId || input.asset?.sourceCaptureSnapshotId,
-    })) : [],
-    jobs: Array.isArray(workflow.jobs) ? workflow.jobs.map((job: any) => publicJob(job, workflow)) : [],
-    events: Array.isArray(workflow.events) ? workflow.events.map((event: any) => ({
-      id: event.id,
-      eventType: event.eventType,
-      jobId: event.jobId,
-      assetId: event.assetId,
-      createdAt: event.createdAt,
-    })) : [],
-  };
-}
-
-function assertStandaloneWorkflow(workflow: { suiteId?: string | null }): void {
-  if (workflow.suiteId) {
-    throw new AiMediaWorkflowError(
-      'WORKFLOW_CONFLICT',
-      'Suite child workflows are controlled by the suite operation',
-    );
-  }
-}
-
-function retryProviderConfigMatches(
-  job: Record<string, unknown> | undefined,
-  operation: 'IMAGE_TO_IMAGE' | 'FULL_EDIT' | 'INPAINT',
-  settings: AiImageEditRouteSettings,
-): boolean {
-  if (!job) return false;
-  const provider = String(job.provider || '');
-  const model = String(job.model || '');
-  const count = Number(job.requestedImageCount || 0);
-  const width = Number(job.width || 0);
-  const height = Number(job.height || 0);
-  const estimatedCostCents = Number(job.estimatedCostCents || 0);
-  const activeModel = settings.provider === 'fake'
-    ? operation === 'IMAGE_TO_IMAGE' ? 'fake-image-to-image-v1' : 'fake-image-edit-v1'
-    : settings.model;
-  if (provider !== settings.provider || model !== activeModel) return false;
-  if (provider === 'fake') {
-    return estimatedCostCents === 0 && count === 1 && width > 0 && height > 0;
-  }
-  // A paid edit must be rejected before retry reserves quota or budget when
-  // its historical canvas could never be accepted by the Provider adapter.
-  // This protects legacy jobs created before the create-time canvas guard.
-  if (!isOpenAiCompatibleImageEditSizeSupported(width, height)) return false;
-  const operationConfig = job.operationConfig;
-  const runtime = operation === 'IMAGE_TO_IMAGE'
-    ? operationConfig
-    : operationConfig && typeof operationConfig === 'object' && !Array.isArray(operationConfig)
-      ? (operationConfig as Record<string, unknown>).providerRuntime
-      : null;
-  try {
-    assertAiImageProviderRuntimeContract(runtime, {
-      provider: settings.provider,
-      model: settings.model,
-      baseUrl: settings.baseUrl,
-      costPerImageCents: settings.estimatedCostCents,
-      currency: settings.currency,
-      credentialRevision: settings.credentialRevision,
-    }, {
-      count,
-      width,
-      height,
-      estimatedCostCents,
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  return buildPublicWorkflow(workflow, publicJob);
 }
 
 function publicJob(job: Record<string, unknown>, workflow?: Record<string, unknown>) {
@@ -1161,17 +220,6 @@ function publicJob(job: Record<string, unknown>, workflow?: Record<string, unkno
       ),
       })) : [],
   };
-}
-
-export function createAiImageRequestFingerprint(input: {
-  prompt: string;
-  negativePrompt: string;
-  count: number;
-  width: number;
-  height: number;
-  templateKey: string;
-}) {
-  return createHash('sha256').update(JSON.stringify(input)).digest('hex');
 }
 
 export async function aiImageRoutes(app: FastifyInstance, options: AiImageRouteOptions = {}) {
