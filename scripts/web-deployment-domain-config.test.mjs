@@ -86,10 +86,10 @@ test('login, download and settings surfaces do not embed an international deploy
   assert.doesNotMatch(downloadPage, /Chrome Web Store|商店安装/u);
 });
 
-test('middleware preserves admin paths and marketing routes in a single-domain deployment', () => {
+test('middleware preserves admin paths on app host and consolidates legacy admin host', () => {
   assert.match(deploymentHosts, /splitAdmin:[\s\S]*adminHostname !== deploymentHosts\.userHostname/);
   assert.match(deploymentHosts, /splitMarketing:[\s\S]*marketingHostname !== deploymentHosts\.userHostname/);
-  assert.match(middleware, /deploymentHostMode\.splitAdmin && pathname\.startsWith\('\/admin'\)/);
+  assert.match(middleware, /deploymentHostMode\.splitAdmin && hostMatches\(host, ADMIN_HOSTNAME\)/);
   assert.match(middleware, /deploymentHostMode\.splitMarketing && MARKETING_HOSTNAMES\.includes/);
 });
 

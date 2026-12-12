@@ -248,9 +248,9 @@ export default function SelectionPoolPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 border-l-4 border-orange-500 bg-orange-50/40 py-2 pl-3 pr-3 dark:bg-orange-950/20 md:flex-row md:items-center md:justify-between">
+      <div className="flex flex-col gap-3 rounded-lg border border-l-4 border-l-primary bg-card py-3 pl-4 pr-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-orange-700 dark:text-orange-400">ERP 选品池</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">ERP 选品池</h1>
           <p className="mt-1 text-sm text-muted-foreground">扩展规则命中的 Ozon SKU 会进入这里，统一筛选、导出和交接上架。</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -262,7 +262,7 @@ export default function SelectionPoolPage() {
             {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             导出Excel
           </Button>
-          <Button size="sm" className="bg-orange-600 text-white hover:bg-orange-700" onClick={goToCollect} disabled={items.length === 0}>
+          <Button size="sm" onClick={goToCollect} disabled={items.length === 0}>
             <Upload className="h-4 w-4" />
             去采集上架
           </Button>

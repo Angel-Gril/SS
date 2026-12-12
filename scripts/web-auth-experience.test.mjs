@@ -47,11 +47,11 @@ test('forgot-password flow uses SMS, the shared human challenge and purpose-spec
   assert.match(forgotPassword, /confirmPassword/);
 });
 
-test('authentication pages use the short operator brand and warm product surface', () => {
+test('authentication pages use the short operator brand and unified slate-blue product surface', () => {
   for (const page of [login, register, setup, forgotPassword]) {
     assert.match(page, /厦门常青藤上云/);
-    assert.match(page, /bg-\[#fff7f0\]/);
+    assert.match(page, /from-slate-100/);
+    assert.doesNotMatch(page, /bg-\[#fff7f0\]/);
     assert.doesNotMatch(page, /常青藤上云（厦门）网络科技有限公司/);
-    assert.doesNotMatch(page, /from-blue-50/);
   }
 });

@@ -10,10 +10,10 @@ const products = [
 const sidebar = readFileSync('apps/web/src/components/layout/sidebar.tsx', 'utf8');
 const badge = readFileSync('apps/web/src/components/ui/badge.tsx', 'utf8');
 
-assert.match(globals, /--primary:\s*247 82% 58%;/, 'light theme primary should use unified lavender-frost token');
-assert.match(globals, /--ring:\s*247 82% 58%;/, 'light theme ring should follow unified lavender-frost token');
-assert.match(globals, /--primary:\s*247 86% 68%;/, 'dark theme primary should use unified lavender-frost token');
-assert.match(globals, /--ring:\s*247 86% 68%;/, 'dark theme ring should follow unified lavender-frost token');
+assert.match(globals, /--primary:\s*221 83% 53%;/, 'light theme primary should use business slate-blue token');
+assert.match(globals, /--ring:\s*221 83% 53%;/, 'light theme ring should follow business slate-blue token');
+assert.match(globals, /--primary:\s*217 91% 60%;/, 'dark theme primary should use business slate-blue token');
+assert.match(globals, /--ring:\s*217 91% 60%;/, 'dark theme ring should follow business slate-blue token');
 
 assert.doesNotMatch(products, /text-blue-600/, 'products page should not use blue for product or price row actions');
 assert.match(
@@ -70,15 +70,15 @@ assert.doesNotMatch(sidebar, /bg-primary\/10/, 'sidebar active surface should be
 assert.doesNotMatch(sidebar, /shadow-\[inset_2px_0_0_hsl/, 'rounded sidebar active items should not use inset shadows that curve around the corner');
 assert.match(
   sidebar,
-  /bg-primary\/5 text-primary/,
-  'sidebar active items should use a lighter primary surface',
+  /bg-\[hsl\(var\(--sidebar\)\)\]/,
+  'sidebar should use the deep slate semantic sidebar surface',
 );
 assert.match(
   sidebar,
-  /absolute left-2 top-1\/2 h-4 w-0\.5 -translate-y-1\/2 rounded-full bg-primary\/60/,
+  /absolute left-1 top-1\/2 h-4 w-0\.5 -translate-y-1\/2 rounded-full bg-primary/,
   'sidebar active rail should be an independent pill element, not a rounded item border',
 );
-assert.match(sidebar, /border-border/, 'sidebar child rail should use the semantic border token');
+assert.match(sidebar, /border-slate-800/, 'sidebar child rail should use a deep slate border');
 
 assert.match(badge, /success:\s*'border-transparent bg-emerald-50 text-emerald-700/, 'success badge should use a lighter semantic surface');
 assert.match(badge, /warning:\s*'border-transparent bg-amber-50 text-amber-700/, 'warning badge should use a lighter semantic surface');

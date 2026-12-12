@@ -100,14 +100,19 @@ export default function AdminLoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 to-slate-700 p-4">
-      <Card className="w-full max-w-md shadow-xl border-slate-700">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-100 via-slate-50 to-blue-50/70 p-4 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
+      <Card className="w-full max-w-md border-slate-200/80 shadow-lg dark:border-slate-800">
         <CardHeader className="text-center space-y-2">
-          <div className="mx-auto w-12 h-12 bg-slate-900 rounded-xl flex items-center justify-center mb-2">
-            <span className="text-2xl font-bold text-white">A</span>
+          <div className="mx-auto w-12 h-12 bg-primary rounded-xl flex items-center justify-center mb-2 shadow-sm">
+            <span className="text-2xl font-bold text-primary-foreground">SS</span>
           </div>
-          <CardTitle className="text-2xl">管理员登录</CardTitle>
-          <CardDescription>仅限授权管理员访问</CardDescription>
+          <div className="inline-flex items-center justify-center">
+            <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+              管理员入口
+            </span>
+          </div>
+          <CardTitle className="text-2xl tracking-tight">松鼠跨境 ERP 后台管理</CardTitle>
+          <CardDescription>同域统一鉴权 · 仅限授权管理员访问</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">

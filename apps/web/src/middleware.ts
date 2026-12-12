@@ -57,25 +57,19 @@ export function middleware(request: NextRequest) {
     return redirectToHost(request, MARKETING_HOSTNAME, pathname === '/landing' ? '/' : pathname, 301);
   }
 
-  // 管理员独立域名。单域部署时保留 /admin 路径，不做跨域隔离。
+  // 旧独立管理员域名统一收口到主应用域名，消除跨子域 Cookie 隔离导致的反复跳登录。
   if (deploymentHostMode.splitAdmin && hostMatches(host, ADMIN_HOSTNAME)) {
-    if (pathname === '/') {
-      return redirectTo(request, '/admin/login');
+    if (pathname.startsWith('/api')) {
+      return NextResponse.next();
     }
-    if (pathname === '/login' || pathname === '/register' || pathname === '/landing') {
-      return redirectTo(request, '/admin/login');
+    if (pathname.startsWith('/admin')) {
+      return redirectToHost(request, USER_HOSTNAME, pathname);
     }
-    if (!pathname.startsWith('/admin') && !pathname.startsWith('/api')) {
-      return redirectTo(request, '/admin/login');
-    }
+    return redirectToHost(request, USER_HOSTNAME, '/admin/login');
   }
 
-  // 用户域名。
+  // 主应用域名：普通页面与 /admin/* 同域直出，由前端布局与后端 requireRole 统一鉴权。
   if (hostMatches(host, USER_HOSTNAME)) {
-    // 管理员页面只在独立管理员域呈现，避免两个登录入口互相覆盖。
-    if (deploymentHostMode.splitAdmin && pathname.startsWith('/admin')) {
-      return redirectToHost(request, ADMIN_HOSTNAME, pathname);
-    }
     // 已登录时让根路由呈现 ERP 首页；未登录时直接进入普通登录页。
     if (pathname === '/') {
       const hasAuthCookie = request.cookies.has('sserp_token');
@@ -86,8 +80,8 @@ export function middleware(request: NextRequest) {
   // 独立官网域名。
   // 根路径直接渲染官网首页，避免公开 URL 出现 /landing。
   if (deploymentHostMode.splitMarketing && MARKETING_HOSTNAMES.includes(normalizedHost)) {
-    if (deploymentHostMode.splitAdmin && pathname.startsWith('/admin')) {
-      return redirectToHost(request, ADMIN_HOSTNAME, pathname);
+    if (pathname.startsWith('/admin')) {
+      return redirectToHost(request, USER_HOSTNAME, pathname);
     }
     if (pathname === '/') {
       return rewriteTo(request, '/landing');

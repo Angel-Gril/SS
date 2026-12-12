@@ -47,7 +47,8 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <section className="container mx-auto px-4 py-16 lg:py-24">
+      <section className="bg-gradient-to-b from-slate-100/70 via-background to-background dark:from-slate-900/40">
+        <div className="container mx-auto px-4 py-16 lg:py-24">
         <div className="mx-auto max-w-4xl space-y-6 text-center">
           <div className="mb-4 inline-block rounded-full bg-primary/10 px-3 py-1 text-sm font-medium text-primary">
             为 OZON 跨境卖家设计
@@ -74,6 +75,7 @@ export default function LandingPage() {
 
         <div className="mx-auto mt-16 max-w-5xl">
           <DashboardPreview />
+        </div>
         </div>
       </section>
 
@@ -183,9 +185,9 @@ function DashboardPreview() {
         </div>
       </div>
       <div className="grid gap-0 lg:grid-cols-[180px_1fr]">
-        <aside className="hidden border-r bg-muted/20 p-4 lg:block">
+        <aside className="hidden border-r border-slate-800 bg-slate-900 p-4 lg:block">
           {['今日订单', '采集商品', '图片处理', '上架任务', '利润统计'].map((item, index) => (
-            <div key={item} className={`mb-2 rounded-md px-3 py-2 text-sm ${index === 1 ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}>
+            <div key={item} className={`mb-2 rounded-md px-3 py-2 text-sm ${index === 1 ? 'bg-primary text-primary-foreground font-medium' : 'text-slate-300'}`}>
               {item}
             </div>
           ))}

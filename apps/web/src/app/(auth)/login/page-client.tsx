@@ -35,8 +35,8 @@ const DEFAULT_CHALLENGE_CONFIG: HumanChallengeConfig = {
 function resolveAdminLoginHref(hostname: string): string {
   return resolveCrossDeploymentHref(
     hostname,
-    deploymentHosts.userHostname,
     deploymentHosts.adminHostname,
+    deploymentHosts.userHostname,
     '/admin/login',
   );
 }
@@ -222,13 +222,13 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#fff7f0] p-4 dark:bg-gray-950">
-      <Card className="w-full max-w-md shadow-xl">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-100 via-slate-50 to-blue-50/70 p-4 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
+      <Card className="w-full max-w-md border-slate-200/80 shadow-lg dark:border-slate-800">
         <CardHeader className="text-center space-y-2">
-          <div className="mx-auto w-12 h-12 bg-primary rounded-xl flex items-center justify-center mb-2">
+          <div className="mx-auto w-12 h-12 bg-primary rounded-xl flex items-center justify-center mb-2 shadow-sm">
             <span className="text-2xl font-bold text-primary-foreground">SS</span>
           </div>
-          <CardTitle className="text-2xl">松鼠跨境 ERP</CardTitle>
+          <CardTitle className="text-2xl tracking-tight">松鼠跨境 ERP</CardTitle>
           <CardDescription>厦门常青藤上云 · 登录您的账号</CardDescription>
         </CardHeader>
         <CardContent>

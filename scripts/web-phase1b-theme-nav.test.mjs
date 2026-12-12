@@ -9,13 +9,15 @@ const collectPage = fs.readFileSync('apps/web/src/app/(dashboard)/collect/page.t
 const batchPage = fs.readFileSync('apps/web/src/app/(dashboard)/collect/batch/page.tsx', 'utf8');
 const listingPage = fs.readFileSync('apps/web/src/app/(dashboard)/listing/page.tsx', 'utf8');
 
-test('globals.css uses unified lavender-frost palette matching the extension', () => {
-  assert.match(globals, /--primary:\s*247 82% 58%;/);
-  assert.match(globals, /--ring:\s*247 82% 58%;/);
-  assert.match(globals, /--sidebar:\s*248 60% 98%;/);
-  assert.match(globals, /--primary:\s*247 86% 68%;/);
-  assert.match(globals, /--sidebar:\s*247 22% 11%;/);
+test('globals.css uses unified business slate-blue palette (#2563EB + deep slate sidebar)', () => {
+  assert.match(globals, /--primary:\s*221 83% 53%;/);
+  assert.match(globals, /--ring:\s*221 83% 53%;/);
+  assert.match(globals, /--background:\s*210 40% 98%;/);
+  assert.match(globals, /--sidebar:\s*222 47% 11%;/);
+  assert.match(globals, /--primary:\s*217 91% 60%;/);
+  assert.match(globals, /--sidebar:\s*222 47% 9%;/);
   assert.doesNotMatch(globals, /--primary:\s*24 80%/);
+  assert.doesNotMatch(globals, /--primary:\s*247 82% 58%/);
 });
 
 test('sidebar consolidates fragmented collection/listing/supply links into 采集与上架', () => {

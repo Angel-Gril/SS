@@ -258,7 +258,7 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'fixed inset-y-0 z-50 flex h-screen w-64 flex-col border-r glass-effect transition-[left,width] duration-300 md:sticky md:top-0 md:left-0',
+        'fixed inset-y-0 z-50 flex h-screen w-64 flex-col border-r border-slate-800/80 bg-[hsl(var(--sidebar))] text-[hsl(var(--sidebar-foreground))] transition-[left,width] duration-300 md:sticky md:top-0 md:left-0',
         mobileOpen ? 'left-0 visible' : '-left-64 invisible md:visible',
         shouldExpand ? 'md:w-64' : collapsed ? 'md:w-16' : 'md:w-64',
       )}
@@ -275,21 +275,24 @@ export function Sidebar({
         }
       }}
     >
-      <div className="h-16 flex items-center justify-center border-b border-border/50 shrink-0">
+      <div className="h-16 flex items-center justify-center border-b border-slate-800/80 shrink-0 px-3">
         {renderCollapsed ? (
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground font-bold text-lg shadow-sm">
+          <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold text-base shadow-sm">
             SS
           </div>
         ) : (
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold shadow-sm">
+          <div className="flex items-center gap-2.5 w-full px-1">
+            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold shadow-sm shrink-0">
               SS
             </div>
-            <span className="text-lg font-semibold tracking-tight text-primary">松鼠跨境 ERP</span>
+            <div className="min-w-0 leading-tight">
+              <div className="text-[15px] font-semibold tracking-tight text-white truncate">松鼠跨境 ERP</div>
+              <div className="text-[10px] text-slate-400 truncate">OZON 运营工作台</div>
+            </div>
           </div>
         )}
       </div>
-      <nav className="flex-1 overflow-y-auto scrollbar-thin py-4 px-2">
+      <nav className="flex-1 overflow-y-auto scrollbar-thin py-3 px-2.5">
         {visibleNav.map((item) => (
           <NavGroup
             key={item.label}
@@ -333,20 +336,14 @@ function NavGroup({
         href={item.href!}
         onClick={onMobileClose}
         className={cn(
-          'dock-item flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-sm font-medium transition-all',
+          'dock-item flex items-center gap-3 px-3.5 py-2.5 mb-1 rounded-lg text-sm font-medium',
           pathname === item.href
-            ? 'bg-primary/5 text-primary'
-            : 'text-foreground/70 hover:bg-muted hover:text-foreground',
-          collapsed && 'justify-center px-0 w-12 h-12 mx-auto',
+            ? 'bg-primary text-white shadow-sm'
+            : 'text-slate-300 hover:bg-slate-800/80 hover:text-white',
+          collapsed && 'justify-center px-0 w-11 h-11 mx-auto',
         )}
       >
-        {pathname === item.href && (
-          <span
-            aria-hidden
-            className="absolute left-2 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary/60"
-          />
-        )}
-        <item.icon className={cn('shrink-0', collapsed ? 'h-5 w-5' : 'h-4.5 w-4.5')} />
+        <item.icon className={cn('shrink-0', collapsed ? 'h-5 w-5' : 'h-4 w-4')} />
         {!collapsed && <span>{item.label}</span>}
       </Link>
     );
@@ -366,29 +363,29 @@ function NavGroup({
       <button
         onClick={() => setOpen(!open)}
         className={cn(
-          'dock-item w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all',
+          'dock-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium',
           isActive
-            ? 'bg-primary/5 text-primary'
-            : 'text-foreground/70 hover:bg-muted hover:text-foreground',
-          collapsed && 'justify-center px-0 w-12 h-12 mx-auto',
+            ? 'bg-slate-800/90 text-white'
+            : 'text-slate-300 hover:bg-slate-800/70 hover:text-white',
+          collapsed && 'justify-center px-0 w-11 h-11 mx-auto',
         )}
       >
-        {isActive && (
+        {isActive && !collapsed && (
           <span
             aria-hidden
-            className="absolute left-2 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary/60"
+            className="absolute left-1 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary"
           />
         )}
-        <item.icon className={cn('shrink-0', collapsed ? 'h-5 w-5' : 'h-4.5 w-4.5')} />
+        <item.icon className={cn('shrink-0', collapsed ? 'h-5 w-5' : 'h-4 w-4', isActive && 'text-blue-400')} />
         {!collapsed && (
           <>
             <span className="flex-1 text-left">{item.label}</span>
-            <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} />
+            <ChevronDown className={cn('h-3.5 w-3.5 text-slate-400 transition-transform', open && 'rotate-180')} />
           </>
         )}
       </button>
       {!collapsed && open && (
-        <div className="ml-4 pl-4 border-l-2 border-border space-y-1 mt-1">
+        <div className="ml-4 pl-3 border-l border-slate-800 space-y-0.5 mt-1">
           {directChildren.map((child) => {
             const childActive = isChildActive(child);
             return (
@@ -398,18 +395,12 @@ function NavGroup({
                 onMouseEnter={() => prefetchRouteData(child.href)}
                 onClick={onMobileClose}
                 className={cn(
-                  'dock-item block px-3 py-2.5 rounded-lg text-sm font-medium transition-all',
+                  'dock-item block px-3 py-2 rounded-md text-[13px] font-medium',
                   childActive
-                    ? 'bg-primary/5 text-primary'
-                    : 'text-foreground/60 hover:bg-muted hover:text-foreground',
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100',
                 )}
               >
-                {childActive && (
-                  <span
-                    aria-hidden
-                    className="absolute left-2 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary/60"
-                  />
-                )}
                 {child.label}
               </Link>
             );
@@ -454,10 +445,10 @@ function CollapsibleSubGroup({
         onClick={() => setExpanded((prev) => !prev)}
         aria-expanded={expanded}
         className={cn(
-          'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors',
+          'w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors',
           hasActiveChild
-            ? 'text-primary bg-primary/5'
-            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+            ? 'text-blue-300 bg-slate-800/80'
+            : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200',
         )}
       >
         <span className="truncate">{label}（{childrenItems.length}）</span>
@@ -474,18 +465,12 @@ function CollapsibleSubGroup({
                 onMouseEnter={() => prefetchRouteData(child.href)}
                 onClick={onMobileClose}
                 className={cn(
-                  'dock-item block px-3 py-2 rounded-lg text-xs font-medium transition-all',
+                  'dock-item block px-3 py-1.5 rounded-md text-xs font-medium',
                   childActive
-                    ? 'bg-primary/5 text-primary'
-                    : 'text-foreground/60 hover:bg-muted hover:text-foreground',
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100',
                 )}
               >
-                {childActive && (
-                  <span
-                    aria-hidden
-                    className="absolute left-2 top-1/2 h-3.5 w-0.5 -translate-y-1/2 rounded-full bg-primary/60"
-                  />
-                )}
                 {child.label}
               </Link>
             );

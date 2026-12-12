@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { api, tokenStore } from '@/lib/api';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { formatDate } from '@/lib/utils';
 import { GlobalSearch } from '@/components/global-search';
 import { ExtensionTokenDialog } from '@/components/extension-token-dialog';
 import { ExtensionDeviceAutoConnect } from '@/components/extension-device-auto-connect';
@@ -92,7 +92,7 @@ export function Topbar({ user, onToggle }: TopbarProps) {
   }
 
   return (
-    <header className="h-16 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 flex items-center justify-between px-4 shrink-0 sticky top-0 z-30">
+    <header className="h-16 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 flex items-center justify-between px-4 shrink-0 sticky top-0 z-30">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={onToggle} aria-label="切换导航菜单">
           <Menu className="h-5 w-5" />
@@ -102,9 +102,6 @@ export function Topbar({ user, onToggle }: TopbarProps) {
 
       <div className="flex items-center gap-2">
         <ExtensionDeviceAutoConnect />
-        <span className="text-sm text-muted-foreground hidden sm:inline">
-          余额: <span className="font-medium text-foreground">{formatCurrency(user.balance)}</span>
-        </span>
 
         {(user as any).role === 'USER' && (user as any).isTransitProvider && (
           <PortalSwitcher activePortal={(user as any).activePortal || 'user'} />
@@ -112,8 +109,9 @@ export function Topbar({ user, onToggle }: TopbarProps) {
 
         <ExtensionTokenDialog
           trigger={
-            <Button variant="ghost" size="icon" title="扩展连接 Token">
-              <Key className="h-4.5 w-4.5" />
+            <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs font-medium" title="管理浏览器扩展连接与 Token">
+              <Key className="h-3.5 w-3.5 text-primary" />
+              <span className="hidden sm:inline">连接扩展</span>
             </Button>
           }
         />
@@ -226,7 +224,7 @@ function PortalSwitcher({ activePortal }: { activePortal: string }) {
       size="sm"
       onClick={toggle}
       disabled={switching}
-      className={`text-xs gap-1.5 ${portal === 'warehouse' ? 'bg-orange-50 border-orange-300 text-orange-700' : ''}`}
+      className={`text-xs gap-1.5 ${portal === 'warehouse' ? 'bg-primary/10 border-primary/30 text-primary' : ''}`}
     >
       <ArrowLeftRight className="h-3.5 w-3.5" />
       {portal === 'user' ? '用户端' : '仓库端'}

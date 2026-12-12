@@ -54,20 +54,21 @@ assert.equal(marketingRoot.status, 200);
 assert.equal(marketingRoot.rewrite, 'https://ss-erp.cn/landing');
 expectRedirect('www.ss-erp.cn', '/', 'https://ss-erp.cn/', 301);
 expectRedirect('ss-erp.cn', '/login', 'https://app.ss-erp.cn/login');
-expectRedirect('ss-erp.cn', '/admin/login', 'https://admin.ss-erp.cn/admin/login');
+expectRedirect('ss-erp.cn', '/admin/login', 'https://app.ss-erp.cn/admin/login');
 
 expectRedirect('app.ss-erp.cn', '/', 'https://app.ss-erp.cn/login');
 expectNext('app.ss-erp.cn', '/', 'sserp_token=active-session');
-expectRedirect('app.ss-erp.cn', '/admin/login', 'https://admin.ss-erp.cn/admin/login');
-expectRedirect(
-  'app.ss-erp.cn',
-  '/admin/users?status=active',
-  'https://admin.ss-erp.cn/admin/users?status=active',
-);
+expectNext('app.ss-erp.cn', '/admin/login');
+expectNext('app.ss-erp.cn', '/admin/users?status=active', 'sserp_token=active-session');
 
-expectRedirect('admin.ss-erp.cn', '/', 'https://admin.ss-erp.cn/admin/login');
-expectRedirect('admin.ss-erp.cn', '/login', 'https://admin.ss-erp.cn/admin/login');
-expectNext('admin.ss-erp.cn', '/admin/login');
+expectRedirect('admin.ss-erp.cn', '/', 'https://app.ss-erp.cn/admin/login');
+expectRedirect('admin.ss-erp.cn', '/login', 'https://app.ss-erp.cn/admin/login');
+expectRedirect('admin.ss-erp.cn', '/admin/login', 'https://app.ss-erp.cn/admin/login');
+expectRedirect(
+  'admin.ss-erp.cn',
+  '/admin/users?status=active',
+  'https://app.ss-erp.cn/admin/users?status=active',
+);
 
 expectNext('localhost', '/');
 expectNext('localhost', '/landing');

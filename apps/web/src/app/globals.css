@@ -4,37 +4,37 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
+    /* 专业商务蓝灰主题：浅灰内容画布 + 纯白卡片 + 商务蓝主色 (#2563EB) */
+    --background: 210 40% 98%;
     --foreground: 222 47% 11%;
     --card: 0 0% 100%;
     --card-foreground: 222 47% 11%;
-    /* 统一薰衣草紫霜主题（与精铺扩展视觉体系一致 #6654f5） */
-    --primary: 247 82% 58%;
+    --primary: 221 83% 53%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 248 35% 96%;
+    --secondary: 214 32% 95%;
     --secondary-foreground: 222 47% 11%;
-    --muted: 248 25% 96%;
-    --muted-foreground: 215 16% 47%;
-    --accent: 248 35% 96%;
+    --muted: 214 32% 94%;
+    --muted-foreground: 215 16% 45%;
+    --accent: 214 32% 95%;
     --accent-foreground: 222 47% 11%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 247 82% 58%;
-    --radius: 0.75rem;
-    /* 轻透薰衣草紫霜侧边栏 */
-    --sidebar: 248 60% 98%;
-    --sidebar-foreground: 222 47% 11%;
-    --sidebar-accent: 247 82% 58%;
+    --border: 214 32% 90%;
+    --input: 214 32% 88%;
+    --ring: 221 83% 53%;
+    --radius: 0.5rem;
+    /* 深石板蓝专业侧边栏 (#0F172A) */
+    --sidebar: 222 47% 11%;
+    --sidebar-foreground: 213 31% 91%;
+    --sidebar-accent: 221 83% 53%;
   }
 
   .dark {
-    --background: 222 47% 6%;
+    --background: 222 47% 7%;
     --foreground: 210 40% 98%;
-    --card: 222 47% 9%;
+    --card: 222 41% 11%;
     --card-foreground: 210 40% 98%;
-    --primary: 247 86% 68%;
+    --primary: 217 91% 60%;
     --primary-foreground: 0 0% 100%;
     --secondary: 217 33% 17%;
     --secondary-foreground: 210 40% 98%;
@@ -44,13 +44,13 @@
     --accent-foreground: 210 40% 98%;
     --destructive: 0 73% 55%;
     --destructive-foreground: 0 0% 100%;
-    --border: 217 33% 17%;
-    --input: 217 33% 17%;
-    --ring: 247 86% 68%;
-    /* 深色薰衣草紫霜侧边栏 */
-    --sidebar: 247 22% 11%;
+    --border: 217 33% 18%;
+    --input: 217 33% 20%;
+    --ring: 217 91% 60%;
+    /* 深色模式石板蓝侧边栏 */
+    --sidebar: 222 47% 9%;
     --sidebar-foreground: 210 40% 98%;
-    --sidebar-accent: 247 86% 68%;
+    --sidebar-accent: 217 91% 60%;
   }
 }
 
@@ -81,36 +81,13 @@
   background: transparent;
 }
 
-/* iOS Dock 风格菜单项 */
+/* 商务侧栏菜单项（取消浮夸缩放动画，保持干练点击反馈） */
 .dock-item {
   position: relative;
-  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.dock-item:hover {
-  transform: scale(1.05) translateY(-2px);
-}
-
-.dock-item::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 0.75rem;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 100%);
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.dock-item:hover::before {
-  opacity: 1;
-}
-
-/* iOS 毛玻璃效果 - 优化性能 */
+/* 侧边栏面板效果 */
 .glass-effect {
-  backdrop-filter: blur(10px) saturate(150%);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
-  background-color: hsl(var(--sidebar) / 0.85);
-  /* 性能优化：使用 GPU 加速 */
-  transform: translateZ(0);
-  will-change: transform;
+  background-color: hsl(var(--sidebar));
 }
