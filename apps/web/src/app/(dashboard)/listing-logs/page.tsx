@@ -107,53 +107,58 @@ function ListingLogsContent() {
             统一查看 SKU 采集改款、精铺直连上架与精选货盘铺货的全部上架记录
           </p>
         </div>
-        {channel === 'collect' && (
-          <div className="flex items-center gap-1" role="group" aria-label="上架模式筛选">
-            {(['all', 'follow', 'clone'] as const).map((m) => (
-              <Button
-                key={m}
-                size="sm"
-                variant={filter === m ? 'default' : 'outline'}
-                onClick={() => setFilter(m)}
-                aria-pressed={filter === m}
-                className="h-8 text-xs"
-              >
-                {m === 'all' ? '全部' : m === 'follow' ? '跟卖' : '复制'}
-              </Button>
-            ))}
-          </div>
-        )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1 border-b">
-        <button
-          type="button"
-          onClick={() => setChannel('collect')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-            channel === 'collect' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          SKU 采集与改款
-        </button>
-        <button
-          type="button"
-          onClick={() => setChannel('jingpu')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-            channel === 'jingpu' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          精铺直连上架
-        </button>
-        <button
-          type="button"
-          onClick={() => setChannel('catalog')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-            channel === 'catalog' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          精选货盘铺货
-        </button>
-      </div>
+      <Card>
+        <CardContent className="p-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1">
+            <button
+              type="button"
+              onClick={() => setChannel('collect')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                channel === 'collect' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              SKU 采集与改款
+            </button>
+            <button
+              type="button"
+              onClick={() => setChannel('jingpu')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                channel === 'jingpu' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              精铺直连上架
+            </button>
+            <button
+              type="button"
+              onClick={() => setChannel('catalog')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                channel === 'catalog' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              精选货盘铺货
+            </button>
+          </div>
+
+          {channel === 'collect' && (
+            <div className="flex items-center gap-1" role="group" aria-label="上架模式筛选">
+              {(['all', 'follow', 'clone'] as const).map((m) => (
+                <Button
+                  key={m}
+                  size="sm"
+                  variant={filter === m ? 'default' : 'outline'}
+                  onClick={() => setFilter(m)}
+                  aria-pressed={filter === m}
+                  className="h-8 text-xs"
+                >
+                  {m === 'all' ? '全部' : m === 'follow' ? '跟卖' : '复制'}
+                </Button>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {channel === 'collect' && (
         <ListingJobList

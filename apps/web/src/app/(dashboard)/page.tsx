@@ -29,6 +29,7 @@ import { api } from '@/lib/api';
 import { formatCurrency, convertToCny } from '@/lib/utils';
 import { OrderChart } from '@/components/dashboard/order-chart';
 import { NoticeList } from '@/components/dashboard/notice-list';
+import { RecentActivityCard } from '@/components/dashboard/recent-activity-card';
 import { InvalidShopKeyBanner, type ShopHealthSummary } from '@/components/shops/invalid-shop-key-banner';
 import { cn } from '@/lib/utils';
 
@@ -286,9 +287,12 @@ export default function DashboardPage() {
       </section>
 
       <section className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(340px,1fr)]">
-        <OrderChart />
+        <div className="space-y-4 min-w-0">
+          <OrderChart />
+          <RecentActivityCard />
+        </div>
 
-        <div className="space-y-4">
+        <div className="space-y-4 min-w-0">
           <QuickLinks links={content.links} />
           <NoticeList />
         </div>
