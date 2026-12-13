@@ -1274,17 +1274,6 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
         msg: '仅店铺所有者可提交 Ozon 发布任务',
       });
     }
-    const assertCurrentLegacyPublish = () => assertLegacySourceOzonPublishAllowed(featureFlags, {
-      ownerUserId: userId,
-      shopId: shop.id,
-      platform: String(shop.platform || ''),
-    });
-    try {
-      await assertCurrentLegacyPublish();
-    } catch (caught) {
-      return sendSourceWorkflowLegacyPublishError(reply, caught);
-    }
-
     const existingPublishJob = body.jobId ? await prisma.syncJob.findFirst({
       where: { id: body.jobId, type: 'PRODUCT_PUSH', shopId: body.shopId },
       include: { shop: { select: { userId: true } } },
@@ -1307,6 +1296,27 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
     let items = await prisma.supplyGoods.findMany({
       where: { id: { in: body.ids }, userId },
     });
+
+    const isPureOzonFollowOrClonePublish = items.length > 0
+      && body.draftRefs === undefined
+      && !isBrowserOneClickPublishJob
+      && items.every((item) => {
+        const platform = String(item.sourcePlatform || metadataRecord(item.metadata).sourcePlatform || '').trim().toLowerCase();
+        return platform === 'ozon';
+      });
+
+    const assertCurrentLegacyPublish = () => assertLegacySourceOzonPublishAllowed(featureFlags, {
+      ownerUserId: userId,
+      shopId: shop.id,
+      platform: String(shop.platform || ''),
+    });
+    if (!isPureOzonFollowOrClonePublish) {
+      try {
+        await assertCurrentLegacyPublish();
+      } catch (caught) {
+        return sendSourceWorkflowLegacyPublishError(reply, caught);
+      }
+    }
 
     if (!items.length) {
       return reply.send({ code: 0, msg: '未找到有效商品' });
@@ -1337,16 +1347,24 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       });
     }
 
-    const sourceListingCompatibility = await resolveLegacySourceListingCompatibility({
-      featureFlags,
-      adapter: sourceListingWorkflowAdapter,
-      ownerUserId: userId,
-      actorUserId,
-      shopId: shop.id,
-      platform: String(shop.platform || ''),
-      supplyGoodsIds: items.map((item) => item.id),
-      legacyFallback: body.legacyWorkflowFallback,
-    });
+    const sourceListingCompatibility = isPureOzonFollowOrClonePublish
+      ? {
+        stage: 'off' as const,
+        rolloutRevision: null,
+        drafts: [],
+        failures: [],
+        legacyFallback: false,
+      }
+      : await resolveLegacySourceListingCompatibility({
+        featureFlags,
+        adapter: sourceListingWorkflowAdapter,
+        ownerUserId: userId,
+        actorUserId,
+        shopId: shop.id,
+        platform: String(shop.platform || ''),
+        supplyGoodsIds: items.map((item) => item.id),
+        legacyFallback: body.legacyWorkflowFallback,
+      });
     if (['dual_read', 'v2_only'].includes(sourceListingCompatibility.stage)
       || body.draftRefs !== undefined) {
       try {
@@ -1455,6 +1473,9 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       }
     };
     const assertObservedLegacyPublish = async () => {
+      if (isPureOzonFollowOrClonePublish) {
+        return { enabled: false, legacyAllowed: true, reason: 'ozon_follow_clone', revision: null };
+      }
       const decision = await assertCurrentLegacyPublish();
       if (decision.revision !== sourceListingCompatibility.rolloutRevision) {
         throw new SourceWorkflowLegacyPublishError({

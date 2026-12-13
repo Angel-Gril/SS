@@ -12,6 +12,7 @@ import { ExtensionTokenDialog } from '@/components/extension-token-dialog';
 import { ExtensionDeviceAutoConnect } from '@/components/extension-device-auto-connect';
 import { AccentThemeSwitcher } from '@/components/layout/accent-theme-switcher';
 import { sendToExtension } from '@/lib/extension-device-bridge';
+import { isSemverOlder } from '@/lib/semver';
 import type { AuthUser } from 'shared';
 
 interface TopbarProps {
@@ -56,7 +57,7 @@ export function Topbar({ user, onToggle }: TopbarProps) {
       if (extRes.ok && extRes.data?.state === 'paired') {
         setExtensionConnected(true);
         const installed = String(extRes.data.version || '').trim().replace(/^v/i, '');
-        if (installed && latestVer && installed !== latestVer) {
+        if (installed && latestVer && isSemverOlder(installed, latestVer)) {
           setExtensionOutdated(true);
         }
       }

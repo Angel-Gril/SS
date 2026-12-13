@@ -530,6 +530,18 @@ describe('collectRoutes batch upsert', () => {
       clientId: 'client-id',
       apiKeyEncrypted: 'encrypted-key',
     });
+    mocks.supplyGoodsFindMany.mockResolvedValueOnce([{
+      id: 'source-1',
+      userId: 'user-1',
+      sourcePlatform: '1688',
+      sku: '1688-1',
+      title: 'Source 1688 item',
+      currency: 'CNY',
+      purchasePrice: 20,
+      metadata: {},
+      images: [],
+      variants: [],
+    }] as any);
     mocks.featureEvaluate.mockResolvedValue({
       enabled: true,
       legacyAllowed: false,
@@ -552,7 +564,53 @@ describe('collectRoutes batch upsert', () => {
         code: 0,
         errorCode: 'source_ozon_publisher_v2_required',
       });
-      expect(mocks.supplyGoodsFindMany).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('allows pure Ozon-to-Ozon collected items on v2_only shops without source_ozon_publisher_v2_required', async () => {
+    mocks.shopFindFirst.mockResolvedValue({
+      id: 'shop-1',
+      userId: 'user-1',
+      platform: 'OZON',
+      status: 'ACTIVE',
+      clientId: 'client-id',
+      apiKeyEncrypted: 'encrypted-key',
+    });
+    mocks.supplyGoodsFindMany.mockResolvedValueOnce([{
+      id: 'ozon-1',
+      userId: 'user-1',
+      sourcePlatform: 'ozon',
+      sku: '4469230029',
+      title: 'Краб для волос',
+      currency: 'RUB',
+      purchasePrice: 150,
+      metadata: { sourcePlatform: 'ozon' },
+      images: [],
+      variants: [],
+    }] as any);
+    mocks.featureEvaluate.mockResolvedValue({
+      enabled: true,
+      legacyAllowed: false,
+      captureStage: null,
+      listingStage: 'v2_only',
+      reason: 'pilot_match',
+      revision: 'pilot-1',
+    });
+
+    const app = await buildApp();
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/collect/publish-ozon',
+        payload: { ids: ['ozon-1'], shopId: 'shop-1' },
+      });
+
+      // Should pass the v2_only domestic source gate and reach downstream CNY currency validation instead of 409
+      expect(response.statusCode).not.toBe(409);
+      expect(response.json()?.errorCode).not.toBe('source_ozon_publisher_v2_required');
+      expect(mocks.featureEvaluate).not.toHaveBeenCalled();
     } finally {
       await app.close();
     }

@@ -21,6 +21,7 @@ import {
   equalStringSets,
   extensionPairingSelectionLocked,
 } from '@/lib/extension-device-pairing';
+import { isSemverOlder } from '@/lib/semver';
 
 interface ExtensionTokenDialogProps {
   trigger?: React.ReactNode;
@@ -837,7 +838,7 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                 </Button>
               </div>
               {extensionDeviceStatus?.version && latestExtVersion
-                && extensionDeviceStatus.version.trim().replace(/^v/i, '') !== latestExtVersion.trim().replace(/^v/i, '') ? (
+                && isSemverOlder(extensionDeviceStatus.version, latestExtVersion) ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                   <span>
                     当前浏览器扩展为 v{extensionDeviceStatus.version}，线上最新版为 v{latestExtVersion}，建议更新以获得静默后台采集等新能力。
