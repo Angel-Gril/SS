@@ -132,6 +132,7 @@ const navigation: NavItem[] = [
       { label: '店铺分析', href: '/shops/ozon/analytics' },
       { label: '智能经营诊断', href: '/business-insights' },
       { label: '促销防守', href: '/promotions' },
+      { label: 'Agent / MCP', href: '/agent' },
       { label: 'OZON 同步中心', href: '/shops/ozon/sync-center' },
       { label: '仓库管理', href: '/warehouses' },
       { label: '库存列表', href: '/inventory' },
