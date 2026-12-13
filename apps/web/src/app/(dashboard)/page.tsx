@@ -106,15 +106,14 @@ const fallbackStepGroups: StepGroup[] = [
 ];
 
 const fallbackQuickLinks: QuickLinkItem[] = [
-  { label: 'Ozon 店铺', href: '/shops/ozon', description: '授权、Cookie、API', icon: 'store' },
-  { label: 'Ozon 同步中心', href: '/shops/ozon/sync-center', description: '通知触发、同步记录', icon: 'sync' },
-  { label: '商品管理', href: '/products', description: '同步、价格、库存', icon: 'package' },
-  { label: 'SKU采集跟卖', href: '/collect', description: '采集、改款、上架', icon: 'sparkles' },
-  { label: '店铺分析', href: '/shops/ozon/analytics', description: '分析、图表、促销', icon: 'chart' },
-  { label: '发运点查询', href: '/ozon-pickup-points', description: '按城市/承运商筛选', icon: 'truck' },
-  { label: '图片处理', href: '/image-processing', description: '水印和分辨率', icon: 'play' },
-  { label: '订单处理', href: '/orders', description: '打包发货和售后', icon: 'orders' },
-  { label: '公告更新', href: '/announcements', description: '系统通知和版本更新', icon: 'book' },
+  { label: 'OZON 店铺', href: '/shops/ozon', description: '凭证体检与授权管理', icon: 'store' },
+  { label: 'SKU 批量采集', href: '/collect/batch', description: '静默采集、改款与水印', icon: 'sparkles' },
+  { label: '在售商品', href: '/products', description: '库存同步与快速改价', icon: 'package' },
+  { label: '打包发货', href: '/orders/ship', description: '批量备货与合并面单', icon: 'orders' },
+  { label: '上架日志', href: '/listing-logs', description: '三通道实时刊登追踪', icon: 'sync' },
+  { label: '订单统计', href: '/orders/stats', description: '12 个月营收与毛利', icon: 'chart' },
+  { label: '利润分析', href: '/finance/profit', description: '按单跨币种利润精算', icon: 'play' },
+  { label: '图片与水印', href: '/image-processing', description: '防雷同水印模板管理', icon: 'truck' },
 ];
 
 const fallbackTutorials: TutorialItem[] = [

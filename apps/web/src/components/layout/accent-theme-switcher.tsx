@@ -1,52 +1,110 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Palette } from 'lucide-react';
+import { useTheme } from 'next-themes';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-export type AccentTheme = 'ink' | 'emerald' | 'blue';
+export type ThemePreset = 'minimal' | 'cyber' | 'forest';
 
-const STORAGE_KEY = 'ss-erp:accent-theme';
+const STORAGE_KEY = 'ss-erp:theme-preset';
 
-const ACCENT_OPTIONS: Array<{
-  id: AccentTheme;
+const THEME_PRESETS: Array<{
+  id: ThemePreset;
   label: string;
-  swatch: string;
-  description: string;
+  subtitle: string;
+  mode: 'light' | 'dark';
+  previewBg: string;
+  previewSidebar: string;
+  previewAccent: string;
 }> = [
-  { id: 'ink', label: '极简墨黑', swatch: '#18181B', description: 'A · 极简墨黑（Vercel / Linear 质感）' },
-  { id: 'emerald', label: '翡翠松绿', swatch: '#0F766E', description: 'B · 翡翠松绿（Shopify 护眼商管风）' },
-  { id: 'blue', label: '飞书克制蓝', swatch: '#2553C7', description: 'C · 飞书克制蓝（商务蓝灰风）' },
+  {
+    id: 'minimal',
+    label: '极简白昼',
+    subtitle: '纯白侧栏 · 浅云灰底 · 深炭黑极简风',
+    mode: 'light',
+    previewBg: '#F6F7F9',
+    previewSidebar: '#FFFFFF',
+    previewAccent: '#18181B',
+  },
+  {
+    id: 'cyber',
+    label: '深空科技',
+    subtitle: '午夜深空暗面 · 微光边框 · 电光蓝高对比',
+    mode: 'dark',
+    previewBg: '#070B14',
+    previewSidebar: '#0A0F1D',
+    previewAccent: '#38BDF8',
+  },
+  {
+    id: 'forest',
+    label: '温润商管',
+    subtitle: '暖灰纸感 · 柔和圆角 · 翡翠松绿护眼风',
+    mode: 'light',
+    previewBg: '#F4F6F5',
+    previewSidebar: '#FCFDFC',
+    previewAccent: '#0F766E',
+  },
 ];
 
-function applyAccent(next: AccentTheme) {
+function applyPresetDom(preset: ThemePreset) {
   if (typeof document === 'undefined') return;
-  if (next === 'ink') {
-    document.documentElement.removeAttribute('data-accent');
+  const root = document.documentElement;
+  if (preset === 'minimal') {
+    root.removeAttribute('data-theme-preset');
+    root.removeAttribute('data-accent');
+  } else if (preset === 'forest') {
+    root.dataset.themePreset = 'forest';
+    root.dataset.accent = 'emerald';
   } else {
-    document.documentElement.dataset.accent = next;
+    root.dataset.themePreset = 'cyber';
+    root.removeAttribute('data-accent');
   }
 }
 
 export function AccentThemeSwitcher() {
-  const [accent, setAccent] = useState<AccentTheme>('ink');
+  const { setTheme } = useTheme();
+  const [preset, setPreset] = useState<ThemePreset>('minimal');
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(STORAGE_KEY) as AccentTheme | null;
-      if (saved === 'ink' || saved === 'emerald' || saved === 'blue') {
-        setAccent(saved);
-        applyAccent(saved);
+      const saved = window.localStorage.getItem(STORAGE_KEY) as ThemePreset | null;
+      if (saved === 'minimal' || saved === 'cyber' || saved === 'forest') {
+        setPreset(saved);
+        applyPresetDom(saved);
+        setTheme(saved === 'cyber' ? 'dark' : 'light');
         return;
       }
     } catch {
       // ignore storage errors
     }
-    applyAccent('ink');
-  }, []);
+    applyPresetDom('minimal');
+  }, [setTheme]);
 
-  function selectAccent(next: AccentTheme) {
-    setAccent(next);
-    applyAccent(next);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onOutside = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onEsc);
+    };
+  }, [open]);
+
+  function selectPreset(next: ThemePreset) {
+    setPreset(next);
+    applyPresetDom(next);
+    setTheme(next === 'cyber' ? 'dark' : 'light');
+    setOpen(false);
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
@@ -54,30 +112,70 @@ export function AccentThemeSwitcher() {
     }
   }
 
+  const active = THEME_PRESETS.find((item) => item.id === preset) || THEME_PRESETS[0]!;
+
   return (
-    <div
-      className="hidden sm:inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-1.5 py-1"
-      role="group"
-      aria-label="切换主题配色"
-    >
-      {ACCENT_OPTIONS.map((opt) => {
-        const active = accent === opt.id;
-        return (
-          <button
-            key={opt.id}
-            type="button"
-            onClick={() => selectAccent(opt.id)}
-            aria-label={opt.description}
-            aria-pressed={active}
-            title={opt.description}
-            className={cn(
-              'h-4 w-4 rounded-full transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              active ? 'scale-110 ring-2 ring-offset-1 ring-foreground/60' : 'opacity-70 hover:opacity-100 hover:scale-105',
-            )}
-            style={{ backgroundColor: opt.swatch }}
-          />
-        );
-      })}
+    <div ref={rootRef} className="relative">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="切换工作台外观主题"
+        className="h-8 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+      >
+        <Palette className="h-3.5 w-3.5" />
+        <span className="hidden md:inline">{active.label}</span>
+      </Button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label="选择工作台主题"
+          className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-border bg-card p-2 shadow-xl"
+        >
+          <div className="px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+            工作台视觉主题
+          </div>
+          <div className="space-y-1">
+            {THEME_PRESETS.map((opt) => {
+              const isSelected = preset === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isSelected}
+                  onClick={() => selectPreset(opt.id)}
+                  className={cn(
+                    'flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors',
+                    isSelected ? 'bg-primary/[0.08]' : 'hover:bg-muted/70',
+                  )}
+                >
+                  <div
+                    className="flex h-9 w-12 shrink-0 overflow-hidden rounded-md border border-border shadow-xs"
+                    style={{ backgroundColor: opt.previewBg }}
+                    aria-hidden
+                  >
+                    <div className="w-3.5 h-full border-r border-black/10" style={{ backgroundColor: opt.previewSidebar }} />
+                    <div className="flex-1 p-1.5 flex flex-col justify-between">
+                      <div className="h-1.5 w-5 rounded-full" style={{ backgroundColor: opt.previewAccent }} />
+                      <div className="h-1.5 w-full rounded-sm opacity-25" style={{ backgroundColor: opt.previewAccent }} />
+                    </div>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-foreground">{opt.label}</div>
+                    <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{opt.subtitle}</div>
+                  </div>
+                  {isSelected && <Check className="h-4 w-4 shrink-0 text-primary" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

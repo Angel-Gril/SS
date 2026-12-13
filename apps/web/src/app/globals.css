@@ -29,20 +29,52 @@
     --sidebar-accent: 240 6% 10%;
   }
 
-  /* 方案 B：翡翠松绿（Shopify 商家后台质感，久盯护眼） */
-  :root[data-accent='emerald'] {
+  /* 方案 B / 温润商管（Shopify 商家后台质感：暖白纸感画布 + 微圆角柔影卡片 + 翡翠松绿） */
+  :root[data-accent='emerald'],
+  :root[data-theme-preset='forest'] {
+    --background: 150 10% 96%;
+    --card: 0 0% 100%;
+    --sidebar: 150 14% 99%;
+    --border: 150 10% 89%;
+    --muted: 150 10% 93%;
+    --secondary: 150 10% 94%;
     --primary: 173 80% 28%;
     --primary-foreground: 0 0% 100%;
     --ring: 173 80% 28%;
     --sidebar-accent: 173 80% 28%;
+    --radius: 0.625rem;
   }
 
-  /* 方案 C：飞书克制蓝（商务蓝灰质感） */
+  /* 方案 C：飞书克制蓝 */
   :root[data-accent='blue'] {
     --primary: 221 68% 46%;
     --primary-foreground: 0 0% 100%;
     --ring: 221 68% 46%;
     --sidebar-accent: 221 68% 46%;
+  }
+
+  /* 深空科技（Cyber Obsidian：深邃午夜画布 + 微光石板卡片 + 电光蓝高对比） */
+  .dark[data-theme-preset='cyber'],
+  :root[data-theme-preset='cyber'] {
+    --background: 224 48% 5%;
+    --foreground: 210 40% 98%;
+    --card: 223 38% 9%;
+    --card-foreground: 210 40% 98%;
+    --primary: 212 96% 56%;
+    --primary-foreground: 224 48% 6%;
+    --secondary: 222 30% 14%;
+    --secondary-foreground: 210 40% 98%;
+    --muted: 222 28% 14%;
+    --muted-foreground: 215 20% 64%;
+    --accent: 222 30% 16%;
+    --accent-foreground: 210 40% 98%;
+    --border: 222 28% 17%;
+    --input: 222 28% 19%;
+    --ring: 212 96% 56%;
+    --sidebar: 224 44% 7%;
+    --sidebar-foreground: 210 38% 94%;
+    --sidebar-accent: 212 96% 56%;
+    --radius: 0.5rem;
   }
 
   .dark {

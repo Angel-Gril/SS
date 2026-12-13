@@ -24,26 +24,31 @@ export function NoticeList() {
     });
   }, []);
 
+  if (items.length === 0) {
+    return (
+      <div className="flex items-center justify-between rounded-lg border bg-card px-4 py-2.5 text-xs text-muted-foreground">
+        <span>系统公告：暂无未读公告</span>
+        <Link href="/announcements" className="text-primary hover:underline">查看历史</Link>
+      </div>
+    );
+  }
+
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-base">系统公告</CardTitle>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+        <CardTitle className="text-sm font-semibold">系统公告</CardTitle>
         <Link href="/announcements" className="text-xs text-primary hover:underline">全部</Link>
       </CardHeader>
       <CardContent className="space-y-3">
-        {items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">暂无公告</p>
-        ) : (
-          items.map((n) => (
-            <div key={n.id} className="flex items-start gap-2">
-              <LevelBadge type={n.type} priority={n.priority} isRead={n.isRead} />
-              <div className="flex-1 min-w-0">
-                <p className="text-sm truncate">{n.title}</p>
-                <p className="text-xs text-muted-foreground">{n.publishedAt.slice(0, 10)}</p>
-              </div>
+        {items.map((n) => (
+          <div key={n.id} className="flex items-start gap-2">
+            <LevelBadge type={n.type} priority={n.priority} isRead={n.isRead} />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm truncate">{n.title}</p>
+              <p className="text-xs text-muted-foreground">{n.publishedAt.slice(0, 10)}</p>
             </div>
-          ))
-        )}
+          </div>
+        ))}
       </CardContent>
     </Card>
   );

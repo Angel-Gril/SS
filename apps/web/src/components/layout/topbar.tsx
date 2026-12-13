@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { Menu, Bell, LogOut, User, Moon, Sun, ArrowLeftRight, Key, Megaphone } from 'lucide-react';
-import { useTheme } from 'next-themes';
+import { Menu, Bell, LogOut, User, ArrowLeftRight, Key, Megaphone } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -32,7 +31,6 @@ interface NotifItem {
 }
 
 export function Topbar({ user, onToggle }: TopbarProps) {
-  const { theme, setTheme } = useTheme();
   const router = useRouter();
   const [unreadCount, setUnreadCount] = useState(0);
   const [announcementUnread, setAnnouncementUnread] = useState(0);
@@ -51,11 +49,13 @@ export function Topbar({ user, onToggle }: TopbarProps) {
       api.get<{ version?: string }>('/api/extensions/latest').catch(() => ({ code: 0, data: undefined })),
     ]).then(([extRes, latestRes]) => {
       if (cancelled) return;
-      const latestVer = latestRes.code === 1 && latestRes.data?.version ? String(latestRes.data.version) : '';
+      const latestVer = latestRes.code === 1 && latestRes.data?.version
+        ? String(latestRes.data.version).trim().replace(/^v/i, '')
+        : '';
       if (latestVer) setLatestExtVersion(latestVer);
       if (extRes.ok && extRes.data?.state === 'paired') {
         setExtensionConnected(true);
-        const installed = String(extRes.data.version || '').trim();
+        const installed = String(extRes.data.version || '').trim().replace(/^v/i, '');
         if (installed && latestVer && installed !== latestVer) {
           setExtensionOutdated(true);
         }
@@ -207,15 +207,6 @@ export function Topbar({ user, onToggle }: TopbarProps) {
             </div>
           )}
         </div>
-
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-        >
-          <Sun className="h-4.5 w-4.5 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-          <Moon className="absolute h-4.5 w-4.5 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
-        </Button>
 
         <div className="flex items-center gap-2 ml-2 pl-2 border-l">
           <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
