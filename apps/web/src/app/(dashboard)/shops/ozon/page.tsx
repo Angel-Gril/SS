@@ -60,6 +60,7 @@ export default function OzonShopsPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [editShopId, setEditShopId] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<Record<string, string>>({});
+  const [testingAll, setTestingAll] = useState(false);
 
   async function loadShops() {
     setLoading(true);
@@ -125,17 +126,43 @@ export default function OzonShopsPage() {
     setActionLoading((s) => { const { [id]: _, ...rest } = s; return rest; });
   }
 
+  async function handleTestAll() {
+    const targets = shops.filter((s) => s.status !== 'DISABLED');
+    if (!targets.length) return;
+    setTestingAll(true);
+    let okCount = 0;
+    let failCount = 0;
+    for (const shop of targets) {
+      const res = await api.post<{ name?: string }>(`/api/shops/${shop.id}/test`);
+      if (res.code === 1) okCount += 1;
+      else failCount += 1;
+    }
+    setTestingAll(false);
+    await loadShops();
+    toast({
+      title: `已完成 ${targets.length} 家店铺凭证检测`,
+      description: failCount > 0 ? `${okCount} 家正常，${failCount} 家凭证异常已标红` : `全部 ${okCount} 家连接正常`,
+      variant: failCount > 0 ? 'destructive' : 'default',
+    });
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">OZON 店铺管理</h1>
           <p className="text-muted-foreground mt-1">管理您的 OZON 卖家店铺，同步商品和订单</p>
         </div>
-        <Button onClick={() => setAddOpen(true)}>
-          <Plus className="h-4 w-4" />
-          添加店铺
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={handleTestAll} disabled={testingAll || loading || shops.length === 0}>
+            {testingAll ? <Loader2 className="h-4 w-4 animate-spin" /> : <TestTube2 className="h-4 w-4" />}
+            检测全部凭证
+          </Button>
+          <Button onClick={() => setAddOpen(true)}>
+            <Plus className="h-4 w-4" />
+            添加店铺
+          </Button>
+        </div>
       </div>
 
       <InvalidShopKeyBanner shops={shops} onEditShop={(id) => setEditShopId(id)} />

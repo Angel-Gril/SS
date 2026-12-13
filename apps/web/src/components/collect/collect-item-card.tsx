@@ -141,7 +141,7 @@ export const CollectItemCard = memo(function CollectItemCard({
                 <button
                   type="button"
                   onClick={() => setVariantsExpanded((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded border border-orange-300 text-orange-700 bg-orange-50 hover:bg-orange-100 transition-colors"
+                  className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded border border-primary/30 text-primary bg-primary/5 hover:bg-primary/10 transition-colors"
                   title={item.modelId ? `model_id: ${item.modelId}` : '多变体商品'}
                 >
                   <Layers className="h-3 w-3" />
@@ -162,13 +162,13 @@ export const CollectItemCard = memo(function CollectItemCard({
                 <Badge variant="outline" className="text-xs border-blue-300 text-blue-600">水印</Badge>
               )}
               {item.metadata?.ozonAttributes && (
-                <Badge variant="outline" className="text-xs border-orange-300 text-orange-600">属性完整</Badge>
+                <Badge variant="outline" className="text-xs border-emerald-200 bg-emerald-50/70 text-emerald-700">属性完整</Badge>
               )}
               {hasCollectedDescription(item) && (
-                <Badge variant="outline" className="text-xs border-sky-300 text-sky-700">简介</Badge>
+                <Badge variant="outline" className="text-xs border-sky-200 bg-sky-50/70 text-sky-700">简介</Badge>
               )}
               {hasCollectedRichContent(item) && (
-                <Badge variant="outline" className="text-xs border-violet-300 text-violet-700">富内容</Badge>
+                <Badge variant="outline" className="text-xs border-primary/30 bg-primary/5 text-primary">富内容</Badge>
               )}
               {collectedVideoCount(item) > 0 && (
                 <Badge variant="outline" className="text-xs border-rose-300 text-rose-700">
@@ -215,7 +215,7 @@ export const CollectItemCard = memo(function CollectItemCard({
                     <>
                       RMB {item.purchasePrice}
                       {item.priceNeedsReview && (
-                        <span className="ml-1 text-[10px] px-1 rounded bg-orange-100 text-orange-700">待核价</span>
+                        <span className="ml-1 text-[10px] px-1 rounded bg-amber-100 text-amber-700">待核价</span>
                       )}
                       {item.originalCurrency && item.originalCurrency !== 'CNY' && !item.priceNeedsReview && (
                         <span className="ml-1 text-[10px] text-muted-foreground">

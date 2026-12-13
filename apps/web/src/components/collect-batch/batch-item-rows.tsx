@@ -135,9 +135,9 @@ export const BatchItemRows = React.memo(function BatchItemRows({
                 <span className="font-mono">{item.sku || '-'}</span>
                 <span>· {displayImages.length}图</span>
                 {item.metadata?.watermarkApplied && <Badge variant="outline" className="text-[10px] border-blue-300 text-blue-600 px-1 py-0">水印</Badge>}
-                {item.metadata?.ozonAttributes && <Badge variant="outline" className="text-[10px] border-orange-300 text-orange-600 px-1 py-0">属性</Badge>}
-                {hasCollectedDescription(item) && <Badge variant="outline" className="text-[10px] border-sky-300 text-sky-700 px-1 py-0">简介</Badge>}
-                {hasCollectedRichContent(item) && <Badge variant="outline" className="text-[10px] border-violet-300 text-violet-700 px-1 py-0">富文本</Badge>}
+                {item.metadata?.ozonAttributes && <Badge variant="outline" className="text-[10px] border-emerald-200 bg-emerald-50/70 text-emerald-700 px-1 py-0">属性</Badge>}
+                {hasCollectedDescription(item) && <Badge variant="outline" className="text-[10px] border-sky-200 bg-sky-50/70 text-sky-700 px-1 py-0">简介</Badge>}
+                {hasCollectedRichContent(item) && <Badge variant="outline" className="text-[10px] border-primary/30 bg-primary/5 text-primary px-1 py-0">富文本</Badge>}
                 {collectedVideoCount(item) > 0 && <Badge variant="outline" className="text-[10px] border-rose-300 text-rose-700 px-1 py-0">视频 {collectedVideoCount(item)}</Badge>}
                 {hasSourceCategory(item) ? (
                   <Badge variant="outline" className="text-[10px] border-green-300 text-green-700 px-1 py-0">源分类</Badge>

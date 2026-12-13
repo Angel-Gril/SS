@@ -262,12 +262,12 @@ export default function ListingPage() {
             </div>
             <div className="space-y-1 flex items-end">
               <label className="flex items-center gap-2 text-xs cursor-pointer">
-                <input type="checkbox" checked={followBrand} onChange={(e) => setFollowBrand(e.target.checked)} className="accent-orange-600" />
+                <input type="checkbox" checked={followBrand} onChange={(e) => setFollowBrand(e.target.checked)} className="accent-primary" />
                 复制源品牌字段
               </label>
             </div>
           </div>
-          <Button onClick={handleSubmit} disabled={submitting || !shopId} className="w-full h-9 bg-orange-600 hover:bg-orange-700 text-white">
+          <Button onClick={handleSubmit} disabled={submitting || !shopId} className="w-full h-9">
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
             <span className="ml-1.5">提交上架（{items.length} 件商品）</span>
           </Button>
@@ -320,7 +320,7 @@ export default function ListingPage() {
                 <div className="space-y-1">
                   <Label className="text-xs">
                     分类 ID (description_category_id) <span className="text-destructive">*</span>
-                    {inheritCategory && <span className="ml-2 text-orange-600 text-[10px]">已从源继承</span>}
+                    {inheritCategory && <span className="ml-2 text-primary text-[10px]">已从源继承</span>}
                   </Label>
                   <Input
                     type="number"
@@ -334,7 +334,7 @@ export default function ListingPage() {
                 <div className="space-y-1">
                   <Label className="text-xs">
                     类型 ID (type_id) <span className="text-destructive">*</span>
-                    {inheritCategory && <span className="ml-2 text-orange-600 text-[10px]">已从源继承</span>}
+                    {inheritCategory && <span className="ml-2 text-primary text-[10px]">已从源继承</span>}
                   </Label>
                   <Input
                     type="number"

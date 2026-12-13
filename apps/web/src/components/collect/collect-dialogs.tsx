@@ -131,7 +131,7 @@ export function CollectExtFetchDialog({
             </div>
           )}
           {results && (
-            <div className="p-3 rounded border bg-orange-50 text-orange-800 text-sm">
+            <div className="p-3 rounded border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm">
               已成功采集 {results.length} 件商品并保存到采集列表
             </div>
           )}
@@ -227,7 +227,7 @@ export function CollectOzonFetchDialog({
 
           {results && results.length > 0 && (
             <div className="space-y-2 max-h-60 overflow-y-auto">
-              <p className="text-sm font-medium text-orange-700">已采集 {results.length} 件商品:</p>
+              <p className="text-sm font-medium text-emerald-700">已采集 {results.length} 件商品:</p>
               {results.map((p) => (
                 <div key={p.id} className="flex items-center gap-3 p-2 rounded border bg-muted/30">
                   {p.images?.[0] ? (

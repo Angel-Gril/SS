@@ -123,7 +123,7 @@ export default function DomesticAddressesPage() {
   function sourceBadge(a: AddressTemplate) {
     if (a.hostUserId === null) return <Badge variant="outline" className="text-blue-600 border-blue-300">平台下发</Badge>;
     if (a.hostUserId === me?.id) return <Badge variant="outline" className="text-green-600 border-green-300">我发布</Badge>;
-    return <Badge variant="outline" className="text-purple-600 border-purple-300">上级仓主</Badge>;
+    return <Badge variant="outline" className="text-primary border-primary/30">上级仓主</Badge>;
   }
 
   function canMutate(a: AddressTemplate) {
@@ -167,7 +167,7 @@ export default function DomesticAddressesPage() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-medium">{a.name}</span>
                       {sourceBadge(a)}
-                      {a.isDefault && <Badge className="bg-orange-500"><Star className="h-3 w-3 mr-1" />默认</Badge>}
+                      {a.isDefault && <Badge><Star className="h-3 w-3 mr-1" />默认</Badge>}
                     </div>
                     <div className="text-sm mt-1">
                       <div>{a.recipient} · {a.phone}</div>

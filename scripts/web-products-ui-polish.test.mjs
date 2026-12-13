@@ -10,10 +10,10 @@ const products = [
 const sidebar = readFileSync('apps/web/src/components/layout/sidebar.tsx', 'utf8');
 const badge = readFileSync('apps/web/src/components/ui/badge.tsx', 'utf8');
 
-assert.match(globals, /--primary:\s*221 83% 53%;/, 'light theme primary should use business slate-blue token');
-assert.match(globals, /--ring:\s*221 83% 53%;/, 'light theme ring should follow business slate-blue token');
-assert.match(globals, /--primary:\s*217 91% 60%;/, 'dark theme primary should use business slate-blue token');
-assert.match(globals, /--ring:\s*217 91% 60%;/, 'dark theme ring should follow business slate-blue token');
+assert.match(globals, /--primary:\s*221 68% 46%;/, 'light theme primary should use restrained cobalt token');
+assert.match(globals, /--ring:\s*221 68% 46%;/, 'light theme ring should follow restrained cobalt token');
+assert.match(globals, /--primary:\s*217 80% 62%;/, 'dark theme primary should use restrained cobalt token');
+assert.match(globals, /--ring:\s*217 80% 62%;/, 'dark theme ring should follow restrained cobalt token');
 
 assert.doesNotMatch(products, /text-blue-600/, 'products page should not use blue for product or price row actions');
 assert.match(
@@ -71,14 +71,14 @@ assert.doesNotMatch(sidebar, /shadow-\[inset_2px_0_0_hsl/, 'rounded sidebar acti
 assert.match(
   sidebar,
   /bg-\[hsl\(var\(--sidebar\)\)\]/,
-  'sidebar should use the deep slate semantic sidebar surface',
+  'sidebar should use the semantic sidebar surface',
 );
 assert.match(
   sidebar,
   /absolute left-1 top-1\/2 h-4 w-0\.5 -translate-y-1\/2 rounded-full bg-primary/,
   'sidebar active rail should be an independent pill element, not a rounded item border',
 );
-assert.match(sidebar, /border-slate-800/, 'sidebar child rail should use a deep slate border');
+assert.match(sidebar, /border-border/, 'sidebar child rail should use the semantic border token');
 
 assert.match(badge, /success:\s*'border-transparent bg-emerald-50 text-emerald-700/, 'success badge should use a lighter semantic surface');
 assert.match(badge, /warning:\s*'border-transparent bg-amber-50 text-amber-700/, 'warning badge should use a lighter semantic surface');

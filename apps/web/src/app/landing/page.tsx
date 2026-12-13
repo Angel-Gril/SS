@@ -185,9 +185,9 @@ function DashboardPreview() {
         </div>
       </div>
       <div className="grid gap-0 lg:grid-cols-[180px_1fr]">
-        <aside className="hidden border-r border-slate-800 bg-slate-900 p-4 lg:block">
+        <aside className="hidden border-r border-border bg-card p-4 lg:block">
           {['今日订单', '采集商品', '图片处理', '上架任务', '利润统计'].map((item, index) => (
-            <div key={item} className={`mb-2 rounded-md px-3 py-2 text-sm ${index === 1 ? 'bg-primary text-primary-foreground font-medium' : 'text-slate-300'}`}>
+            <div key={item} className={`mb-2 rounded-md px-3 py-2 text-sm ${index === 1 ? 'bg-primary/[0.08] text-primary font-semibold' : 'text-muted-foreground'}`}>
               {item}
             </div>
           ))}

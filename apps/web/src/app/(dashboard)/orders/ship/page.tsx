@@ -65,7 +65,7 @@ interface CainiaoPackage {
 type PipelineStage = 'awaiting_packaging' | 'awaiting_deliver' | 'delivering' | 'cancelled';
 
 const PIPELINE_STAGES = [
-  { key: 'awaiting_packaging' as const, label: '待备货', icon: Clock, color: 'bg-orange-100 text-orange-600' },
+  { key: 'awaiting_packaging' as const, label: '待备货', icon: Clock, color: 'bg-amber-50 text-amber-700' },
   { key: 'awaiting_deliver' as const, label: '待发货', icon: Printer, color: 'bg-blue-100 text-blue-600' },
   { key: 'delivering' as const, label: '运输中', icon: Truck, color: 'bg-green-100 text-green-600' },
   { key: 'cancelled' as const, label: '异常/取消', icon: AlertTriangle, color: 'bg-red-100 text-red-600' },
@@ -412,7 +412,7 @@ export default function ShipOrdersPage() {
                     <div className="text-xs space-y-0.5">
                       <div>下单: {formatDate(order.createdAt)}</div>
                       {order.shipmentDate && (
-                        <div className={`font-medium ${getShipmentCountdown(order.shipmentDate) === '已超时' ? 'text-red-500' : 'text-orange-500'}`}>
+                        <div className={`font-medium ${getShipmentCountdown(order.shipmentDate) === '已超时' ? 'text-red-500' : 'text-amber-600'}`}>
                           剩余: {getShipmentCountdown(order.shipmentDate)}
                         </div>
                       )}

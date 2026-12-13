@@ -9,13 +9,13 @@ const collectPage = fs.readFileSync('apps/web/src/app/(dashboard)/collect/page.t
 const batchPage = fs.readFileSync('apps/web/src/app/(dashboard)/collect/batch/page.tsx', 'utf8');
 const listingPage = fs.readFileSync('apps/web/src/app/(dashboard)/listing/page.tsx', 'utf8');
 
-test('globals.css uses unified business slate-blue palette (#2563EB + deep slate sidebar)', () => {
-  assert.match(globals, /--primary:\s*221 83% 53%;/);
-  assert.match(globals, /--ring:\s*221 83% 53%;/);
-  assert.match(globals, /--background:\s*210 40% 98%;/);
-  assert.match(globals, /--sidebar:\s*222 47% 11%;/);
-  assert.match(globals, /--primary:\s*217 91% 60%;/);
-  assert.match(globals, /--sidebar:\s*222 47% 9%;/);
+test('globals.css uses unified airy light palette (white sidebar + soft paper canvas + restrained cobalt)', () => {
+  assert.match(globals, /--primary:\s*221 68% 46%;/);
+  assert.match(globals, /--ring:\s*221 68% 46%;/);
+  assert.match(globals, /--background:\s*220 20% 97%;/);
+  assert.match(globals, /--sidebar:\s*0 0% 100%;/);
+  assert.match(globals, /--primary:\s*217 80% 62%;/);
+  assert.match(globals, /--sidebar:\s*224 24% 9%;/);
   assert.doesNotMatch(globals, /--primary:\s*24 80%/);
   assert.doesNotMatch(globals, /--primary:\s*247 82% 58%/);
 });

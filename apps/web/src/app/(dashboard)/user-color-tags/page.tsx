@@ -84,9 +84,9 @@ export default function UserColorTagsPage() {
       </div>
 
       {!enabled && (
-        <Card className="border-orange-300 bg-orange-50">
+        <Card className="border-amber-200 bg-amber-50/70">
           <CardContent className="py-4 flex items-center gap-3">
-            <AlertCircle className="h-5 w-5 text-orange-600 shrink-0" />
+            <AlertCircle className="h-5 w-5 text-amber-600 shrink-0" />
             <div className="text-sm">
               <div className="font-medium">未开通自定义颜色权限</div>
               <div className="text-muted-foreground mt-0.5">请联系管理员为您的账号开通"允许自定义颜色标签"权限</div>

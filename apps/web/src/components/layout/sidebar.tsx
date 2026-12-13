@@ -229,8 +229,17 @@ export function Sidebar({
   onMobileClose,
 }: SidebarProps) {
   const [isHovered, setIsHovered] = useState(false);
+  const [workspaceMode, setWorkspaceMode] = useState<'ops' | 'admin'>(
+    pathname.startsWith('/admin') ? 'admin' : 'ops',
+  );
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const visibleNav = navigation
+
+  useEffect(() => {
+    if (role !== 'ADMIN') return;
+    setWorkspaceMode(pathname.startsWith('/admin') ? 'admin' : 'ops');
+  }, [pathname, role]);
+
+  const roleFilteredNav = navigation
     .filter((item) => !item.roles || item.roles.includes(role))
     .map((item) => {
       if (!item.children) return item;
@@ -244,6 +253,12 @@ export function Sidebar({
       };
     })
     .filter((item) => item.href || item.children?.length);
+
+  const visibleNav = role === 'ADMIN'
+    ? roleFilteredNav.filter((item) =>
+        workspaceMode === 'admin' ? item.label === '系统管理' : item.label !== '系统管理',
+      )
+    : roleFilteredNav;
 
   // 当侧边栏折叠时，鼠标悬停自动展开
   const shouldExpand = collapsed && isHovered;
@@ -260,7 +275,7 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'fixed inset-y-0 z-50 flex h-screen w-64 flex-col border-r border-slate-800/80 bg-[hsl(var(--sidebar))] text-[hsl(var(--sidebar-foreground))] transition-[left,width] duration-300 md:sticky md:top-0 md:left-0',
+        'fixed inset-y-0 z-50 flex h-screen w-64 flex-col border-r border-border bg-[hsl(var(--sidebar))] text-[hsl(var(--sidebar-foreground))] transition-[left,width] duration-300 md:sticky md:top-0 md:left-0',
         mobileOpen ? 'left-0 visible' : '-left-64 invisible md:visible',
         shouldExpand ? 'md:w-64' : collapsed ? 'md:w-16' : 'md:w-64',
       )}
@@ -277,7 +292,7 @@ export function Sidebar({
         }
       }}
     >
-      <div className="h-16 flex items-center justify-center border-b border-slate-800/80 shrink-0 px-3">
+      <div className="h-16 flex items-center justify-center border-b border-border shrink-0 px-3">
         {renderCollapsed ? (
           <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold text-base shadow-sm">
             SS
@@ -288,12 +303,44 @@ export function Sidebar({
               SS
             </div>
             <div className="min-w-0 leading-tight">
-              <div className="text-[15px] font-semibold tracking-tight text-white truncate">松鼠跨境 ERP</div>
-              <div className="text-[10px] text-slate-400 truncate">OZON 运营工作台</div>
+              <div className="text-[15px] font-semibold tracking-tight text-foreground truncate">松鼠跨境 ERP</div>
+              <div className="text-[10px] text-muted-foreground truncate">OZON 运营工作台</div>
             </div>
           </div>
         )}
       </div>
+
+      {role === 'ADMIN' && !renderCollapsed && (
+        <div className="px-3 pt-3 pb-1 shrink-0">
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted/70 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('ops')}
+              className={cn(
+                'rounded-md py-1.5 font-medium transition-colors',
+                workspaceMode === 'ops'
+                  ? 'bg-card text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              运营工作台
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('admin')}
+              className={cn(
+                'rounded-md py-1.5 font-medium transition-colors',
+                workspaceMode === 'admin'
+                  ? 'bg-card text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              系统管理
+            </button>
+          </div>
+        </div>
+      )}
+
       <nav className="flex-1 overflow-y-auto scrollbar-thin py-3 px-2.5">
         {visibleNav.map((item) => (
           <NavGroup
@@ -301,6 +348,7 @@ export function Sidebar({
             item={item}
             collapsed={renderCollapsed}
             pathname={pathname}
+            defaultExpanded={role === 'ADMIN' && workspaceMode === 'admin' && item.label === '系统管理'}
             onMobileClose={onMobileClose}
           />
         ))}
@@ -313,11 +361,13 @@ function NavGroup({
   item,
   collapsed,
   pathname,
+  defaultExpanded = false,
   onMobileClose,
 }: {
   item: NavItem;
   collapsed: boolean;
   pathname: string;
+  defaultExpanded?: boolean;
   onMobileClose: () => void;
 }) {
   const hasChildren = !!item.children?.length;
@@ -326,11 +376,11 @@ function NavGroup({
   const isActive =
     item.href === pathname ||
     item.children?.some((c) => pathname.startsWith(c.href) || isChildActive(c));
-  const [open, setOpen] = useState(isActive);
+  const [open, setOpen] = useState(isActive || defaultExpanded);
 
   useEffect(() => {
-    if (isActive) setOpen(true);
-  }, [isActive]);
+    if (isActive || defaultExpanded) setOpen(true);
+  }, [isActive, defaultExpanded]);
 
   if (!hasChildren) {
     return (
@@ -338,13 +388,19 @@ function NavGroup({
         href={item.href!}
         onClick={onMobileClose}
         className={cn(
-          'dock-item flex items-center gap-3 px-3.5 py-2.5 mb-1 rounded-lg text-sm font-medium',
+          'dock-item flex items-center gap-3 px-3.5 py-2.5 mb-0.5 rounded-lg text-sm font-medium',
           pathname === item.href
-            ? 'bg-primary text-white shadow-sm'
-            : 'text-slate-300 hover:bg-slate-800/80 hover:text-white',
+            ? 'bg-primary/[0.08] text-primary font-semibold'
+            : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
           collapsed && 'justify-center px-0 w-11 h-11 mx-auto',
         )}
       >
+        {pathname === item.href && !collapsed && (
+          <span
+            aria-hidden
+            className="absolute left-1 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary"
+          />
+        )}
         <item.icon className={cn('shrink-0', collapsed ? 'h-5 w-5' : 'h-4 w-4')} />
         {!collapsed && <span>{item.label}</span>}
       </Link>
@@ -361,14 +417,14 @@ function NavGroup({
   }
 
   return (
-    <div className="mb-1">
+    <div className="mb-0.5">
       <button
         onClick={() => setOpen(!open)}
         className={cn(
           'dock-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium',
           isActive
-            ? 'bg-slate-800/90 text-white'
-            : 'text-slate-300 hover:bg-slate-800/70 hover:text-white',
+            ? 'bg-primary/[0.06] text-foreground font-semibold'
+            : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
           collapsed && 'justify-center px-0 w-11 h-11 mx-auto',
         )}
       >
@@ -378,16 +434,16 @@ function NavGroup({
             className="absolute left-1 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary"
           />
         )}
-        <item.icon className={cn('shrink-0', collapsed ? 'h-5 w-5' : 'h-4 w-4', isActive && 'text-blue-400')} />
+        <item.icon className={cn('shrink-0', collapsed ? 'h-5 w-5' : 'h-4 w-4', isActive && 'text-primary')} />
         {!collapsed && (
           <>
             <span className="flex-1 text-left">{item.label}</span>
-            <ChevronDown className={cn('h-3.5 w-3.5 text-slate-400 transition-transform', open && 'rotate-180')} />
+            <ChevronDown className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', open && 'rotate-180')} />
           </>
         )}
       </button>
       {!collapsed && open && (
-        <div className="ml-4 pl-3 border-l border-slate-800 space-y-0.5 mt-1">
+        <div className="ml-4 pl-3 border-l border-border space-y-0.5 mt-1">
           {directChildren.map((child) => {
             const childActive = isChildActive(child);
             return (
@@ -397,10 +453,10 @@ function NavGroup({
                 onMouseEnter={() => prefetchRouteData(child.href)}
                 onClick={onMobileClose}
                 className={cn(
-                  'dock-item block px-3 py-2 rounded-md text-[13px] font-medium',
+                  'dock-item block px-3 py-2 rounded-md text-[13px]',
                   childActive
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100',
+                    ? 'bg-primary/[0.08] text-primary font-semibold'
+                    : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground font-medium',
                 )}
               >
                 {child.label}
@@ -449,8 +505,8 @@ function CollapsibleSubGroup({
         className={cn(
           'w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors',
           hasActiveChild
-            ? 'text-blue-300 bg-slate-800/80'
-            : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200',
+            ? 'text-primary bg-primary/[0.06]'
+            : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
         )}
       >
         <span className="truncate">{label}（{childrenItems.length}）</span>
@@ -467,10 +523,10 @@ function CollapsibleSubGroup({
                 onMouseEnter={() => prefetchRouteData(child.href)}
                 onClick={onMobileClose}
                 className={cn(
-                  'dock-item block px-3 py-1.5 rounded-md text-xs font-medium',
+                  'dock-item block px-3 py-1.5 rounded-md text-xs',
                   childActive
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100',
+                    ? 'bg-primary/[0.08] text-primary font-semibold'
+                    : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground font-medium',
                 )}
               >
                 {child.label}

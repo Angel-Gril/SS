@@ -261,7 +261,7 @@ function DispatchDialog({ onClose, onSuccess }: { onClose: () => void; onSuccess
                 <Label>选择店铺（已选 {selectedShops.length}/{shops.length}）</Label>
                 <button
                   type="button"
-                  className="text-xs text-orange-600 hover:underline"
+                  className="text-xs text-primary hover:underline"
                   onClick={() => setSelectedShops(selectedShops.length === shops.length ? [] : shops.map((s) => s.id))}
                 >
                   {selectedShops.length === shops.length ? '取消全选' : '全选'}

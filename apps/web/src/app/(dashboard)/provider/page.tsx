@@ -49,8 +49,8 @@ export default function ProviderPage() {
       </div>
 
       {pendingInvites.length > 0 && (
-        <Card className="border-orange-200">
-          <CardHeader><CardTitle className="text-base text-orange-700">待接受邀请（{pendingInvites.length}）</CardTitle></CardHeader>
+        <Card className="border-amber-200">
+          <CardHeader><CardTitle className="text-base text-amber-700">待接受邀请（{pendingInvites.length}）</CardTitle></CardHeader>
           <CardContent className="space-y-2">
             {pendingInvites.map((c) => (
               <div key={c.id} className="flex items-center gap-3 p-2 rounded border">
@@ -77,7 +77,7 @@ export default function ProviderPage() {
                   <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0" />
                   <div className="flex-1">
                     <span className="font-medium">{c.client?.nickname || c.client?.phone || c.clientId}</span>
-                    {c.feeOverride && <span className="text-sm text-orange-600 ml-2">费率: ¥{c.feeOverride}/单</span>}
+                    {c.feeOverride && <span className="text-sm text-primary ml-2">费率: ¥{c.feeOverride}/单</span>}
                   </div>
                   <span className="text-xs text-muted-foreground">{new Date(c.createdAt).toLocaleDateString()}</span>
                 </div>

@@ -435,7 +435,7 @@ function PlatformWarehousesTab() {
                               {wh.status === 'created' ? '活跃' : wh.status || '-'}
                             </Badge>
                             {wh.isRfbs && <Badge className="text-xs bg-blue-100 text-blue-700">rFBS</Badge>}
-                            {wh.isKgt && <Badge className="text-xs bg-purple-100 text-purple-700">大件</Badge>}
+                            {wh.isKgt && <Badge className="text-xs bg-slate-100 text-slate-700">大件</Badge>}
                           </div>
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-1 mt-2 text-xs text-muted-foreground">
                             <span>ID: {wh.platformWarehouseId}</span>

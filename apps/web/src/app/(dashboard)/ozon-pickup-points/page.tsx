@@ -309,8 +309,8 @@ export default function OzonPickupPointsPage() {
               {ranked.map((it) => {
                 const hit = cityMatched(it);
                 return (
-                  <div key={it.id} className={`flex items-start gap-3 p-3 rounded-lg border ${hit ? 'border-orange-300 bg-orange-50/30' : ''}`}>
-                    <MapPin className={`h-4 w-4 shrink-0 mt-0.5 ${hit ? 'text-orange-600' : 'text-muted-foreground'}`} />
+                  <div key={it.id} className={`flex items-start gap-3 p-3 rounded-lg border ${hit ? 'border-primary/40 bg-primary/5' : ''}`}>
+                    <MapPin className={`h-4 w-4 shrink-0 mt-0.5 ${hit ? 'text-primary' : 'text-muted-foreground'}`} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-medium">{it.name}</span>
@@ -319,7 +319,7 @@ export default function OzonPickupPointsPage() {
                         <Badge variant="outline">{sourceLabel(it.source)}</Badge>
                         {it.carriers.slice(0, 3).map((carrier) => <Badge key={carrier} variant="outline">{carrier}</Badge>)}
                         <Badge variant="outline">{it.serviceCount} 个服务</Badge>
-                        {hit && <Badge variant="outline" className="text-orange-600 border-orange-300">同城</Badge>}
+                        {hit && <Badge variant="outline" className="text-primary border-primary/40">同城</Badge>}
                       </div>
                       <div className="text-sm text-muted-foreground mt-1">{it.address}</div>
                       <div className="text-xs text-muted-foreground mt-1 flex gap-3 flex-wrap">

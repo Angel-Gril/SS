@@ -4,53 +4,52 @@
 
 @layer base {
   :root {
-    /* 专业商务蓝灰主题：浅灰内容画布 + 纯白卡片 + 商务蓝主色 (#2563EB) */
-    --background: 210 40% 98%;
+    /* 清爽现代极简浅色系（飞书 / Linear 风格）：纯白侧栏 + 浅云灰画布 + 克制石板钴蓝 */
+    --background: 220 20% 97%;
     --foreground: 222 47% 11%;
     --card: 0 0% 100%;
     --card-foreground: 222 47% 11%;
-    --primary: 221 83% 53%;
+    --primary: 221 68% 46%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 214 32% 95%;
+    --secondary: 220 18% 95%;
     --secondary-foreground: 222 47% 11%;
-    --muted: 214 32% 94%;
+    --muted: 220 16% 94%;
     --muted-foreground: 215 16% 45%;
-    --accent: 214 32% 95%;
+    --accent: 220 20% 95%;
     --accent-foreground: 222 47% 11%;
-    --destructive: 0 84% 60%;
+    --destructive: 0 84% 58%;
     --destructive-foreground: 0 0% 100%;
-    --border: 214 32% 90%;
-    --input: 214 32% 88%;
-    --ring: 221 83% 53%;
+    --border: 220 16% 90%;
+    --input: 220 16% 87%;
+    --ring: 221 68% 46%;
     --radius: 0.5rem;
-    /* 深石板蓝专业侧边栏 (#0F172A) */
-    --sidebar: 222 47% 11%;
-    --sidebar-foreground: 213 31% 91%;
-    --sidebar-accent: 221 83% 53%;
+    /* 通透纯白浅色侧边栏，1px 细腻边框分隔 */
+    --sidebar: 0 0% 100%;
+    --sidebar-foreground: 222 30% 22%;
+    --sidebar-accent: 221 68% 46%;
   }
 
   .dark {
-    --background: 222 47% 7%;
+    --background: 224 24% 8%;
     --foreground: 210 40% 98%;
-    --card: 222 41% 11%;
+    --card: 224 22% 11%;
     --card-foreground: 210 40% 98%;
-    --primary: 217 91% 60%;
+    --primary: 217 80% 62%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 217 33% 17%;
+    --secondary: 220 20% 16%;
     --secondary-foreground: 210 40% 98%;
-    --muted: 217 33% 17%;
-    --muted-foreground: 215 20% 65%;
-    --accent: 217 33% 17%;
+    --muted: 220 20% 16%;
+    --muted-foreground: 215 18% 64%;
+    --accent: 220 20% 16%;
     --accent-foreground: 210 40% 98%;
     --destructive: 0 73% 55%;
     --destructive-foreground: 0 0% 100%;
-    --border: 217 33% 18%;
-    --input: 217 33% 20%;
-    --ring: 217 91% 60%;
-    /* 深色模式石板蓝侧边栏 */
-    --sidebar: 222 47% 9%;
-    --sidebar-foreground: 210 40% 98%;
-    --sidebar-accent: 217 91% 60%;
+    --border: 220 20% 18%;
+    --input: 220 20% 20%;
+    --ring: 217 80% 62%;
+    --sidebar: 224 24% 9%;
+    --sidebar-foreground: 210 40% 96%;
+    --sidebar-accent: 217 80% 62%;
   }
 }
 

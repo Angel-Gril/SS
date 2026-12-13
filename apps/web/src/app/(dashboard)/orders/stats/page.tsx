@@ -73,6 +73,8 @@ interface MonthlySummaryRow {
   validRevenue: number;
   cancelledRevenue: number;
   cancelRate: number;
+  purchaseCostCny?: number;
+  estimatedGrossProfitCny?: number | null;
   saleAmountCny: number | null;
   profitCny: number | null;
   marginPct: number | null;
@@ -403,18 +405,29 @@ export default function OrderStatsPage() {
                             {row.profitCny != null ? (
                               fmt(row.profitCny)
                             ) : row.validOrders > 0 ? (
-                              <button
-                                type="button"
-                                disabled={recomputing || batchRecomputing}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  void handleRecompute(row.yearMonth);
-                                }}
-                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
-                                title={`提交 ${row.yearMonth} 财务利润核算`}
-                              >
-                                {recomputingMonth === row.yearMonth ? '核算中...' : '未核算 · 点击核算'}
-                              </button>
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {row.estimatedGrossProfitCny != null && (
+                                  <span className="text-foreground" title={`实时订单预估毛利（有效销售额 - 已录采购成本 ${fmt(row.purchaseCostCny ?? 0)}，未扣平台佣金物流）`}>
+                                    预估毛利 {fmt(row.estimatedGrossProfitCny)}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={recomputing || batchRecomputing}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void handleRecompute(row.yearMonth);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+                                  title={`提交 ${row.yearMonth} 财务利润核算`}
+                                >
+                                  {recomputingMonth === row.yearMonth
+                                    ? '核算中...'
+                                    : row.estimatedGrossProfitCny != null
+                                      ? '精算'
+                                      : '未核算 · 点击核算'}
+                                </button>
+                              </div>
                             ) : (
                               '无有效单'
                             )}

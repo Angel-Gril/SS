@@ -36,7 +36,7 @@ interface Command {
 }
 
 const STATUS_CONFIG: Record<string, { label: string; variant: 'default' | 'secondary' | 'destructive'; icon: any; color: string }> = {
-  pending: { label: '待确认', variant: 'secondary', icon: Clock, color: 'text-orange-600' },
+  pending: { label: '待确认', variant: 'secondary', icon: Clock, color: 'text-amber-600' },
   running: { label: '执行中', variant: 'default', icon: Loader, color: 'text-blue-600' },
   success: { label: '成功', variant: 'default', icon: CheckCircle2, color: 'text-green-600' },
   failed: { label: '失败', variant: 'destructive', icon: XCircle, color: 'text-red-600' },
@@ -114,10 +114,10 @@ export default function WarehouseCommandsUserPage() {
       </div>
 
       {pending.length > 0 && (
-        <Card className="border-orange-300 bg-orange-50/50">
+        <Card className="border-amber-200 bg-amber-50/50">
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 text-orange-600" />
+              <AlertCircle className="h-4 w-4 text-amber-600" />
               有 {pending.length} 条待确认指令
             </CardTitle>
           </CardHeader>
@@ -147,7 +147,6 @@ export default function WarehouseCommandsUserPage() {
                     <Button
                       onClick={() => handleAccept(c.id)}
                       disabled={acceptingId === c.id}
-                      className="bg-orange-600 hover:bg-orange-700"
                     >
                       {acceptingId === c.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CheckCircle2 className="h-4 w-4 mr-1" />一键同步</>}
                     </Button>
@@ -253,7 +252,7 @@ function CompareDialog({ shopId, onClose }: { shopId: string; onClose: () => voi
             </div>
             {data.unmatchedOzon?.length > 0 && (
               <div>
-                <h3 className="font-medium mb-2 text-orange-600">未匹配模板的 OZON 仓库</h3>
+                <h3 className="font-medium mb-2 text-amber-700">未匹配模板的 OZON 仓库</h3>
                 <div className="space-y-1">
                   {data.unmatchedOzon.map((w: any) => (
                     <div key={w.warehouse_id} className="p-2 rounded border text-sm text-muted-foreground">

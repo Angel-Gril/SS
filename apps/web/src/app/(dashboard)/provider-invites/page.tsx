@@ -103,7 +103,7 @@ export default function ProviderInvitesPage() {
                     </div>
                     <div className="text-sm text-muted-foreground">
                       代理费率：<span className="text-foreground font-medium">¥{fee}</span> / 单
-                      {inv.feeOverride && <span className="ml-2 text-orange-600 text-xs">（专属费率）</span>}
+                      {inv.feeOverride && <span className="ml-2 text-primary text-xs">（专属费率）</span>}
                     </div>
                     <div className="text-xs text-muted-foreground">
                       邀请时间：{formatDate(inv.createdAt)}

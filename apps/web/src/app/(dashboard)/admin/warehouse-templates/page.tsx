@@ -108,7 +108,7 @@ export default function WarehouseTemplatesPage() {
                       <Badge variant="secondary" className="text-xs">
                         {t.warehouseType === 'aggregator' ? 'Ozon Partners' : t.warehouseType === 'fbs' ? 'rFBS（自送/第三方）' : '自送/第三方'}
                       </Badge>
-                      {t.isRecommended && <Badge className="bg-orange-500"><Star className="h-3 w-3 mr-1" />推荐</Badge>}
+                      {t.isRecommended && <Badge><Star className="h-3 w-3 mr-1" />推荐</Badge>}
                     </div>
                     <div className="text-xs text-muted-foreground mt-1 flex flex-wrap gap-3">
                       <span>电话: {t.phone}</span>

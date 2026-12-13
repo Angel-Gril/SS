@@ -89,7 +89,7 @@ export default function SoloBillingPage() {
         <Card>
           <CardContent className="pt-4">
             <div className="text-sm text-muted-foreground">总服务费</div>
-            <div className="text-2xl font-bold mt-1 text-orange-600">¥{totalFee.toFixed(2)}</div>
+            <div className="text-2xl font-bold mt-1 text-primary">¥{totalFee.toFixed(2)}</div>
           </CardContent>
         </Card>
       </div>

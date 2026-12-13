@@ -108,7 +108,7 @@ export default function WarehouseDashboardPage() {
         <Card>
           <CardContent className="pt-6">
             <div className="flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-orange-100 text-orange-600">
+              <div className="p-3 rounded-xl bg-amber-50 text-amber-600">
                 <PackageMinus className="h-6 w-6" />
               </div>
               <div>
@@ -121,7 +121,7 @@ export default function WarehouseDashboardPage() {
         <Card>
           <CardContent className="pt-6">
             <div className="flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-purple-100 text-purple-600">
+              <div className="p-3 rounded-xl bg-primary/10 text-primary">
                 <Activity className="h-6 w-6" />
               </div>
               <div>

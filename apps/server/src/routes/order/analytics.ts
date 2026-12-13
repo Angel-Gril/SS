@@ -281,6 +281,8 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
       validRevenue: 0,
       cancelledRevenue: 0,
       cancelRate: 0,
+      purchaseCostCny: 0,
+      estimatedGrossProfitCny: null as number | null,
       saleAmountCny: null as number | null,
       profitCny: null as number | null,
       marginPct: null as number | null,
@@ -290,7 +292,7 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
       const [orders, statsRows] = await Promise.all([
         prisma.order.findMany({
           where: { shopId: { in: scopedShopIds }, createdAt: { gte: startDate } },
-          select: { createdAt: true, totalAmount: true, status: true, shopId: true },
+          select: { createdAt: true, totalAmount: true, purchaseAmount: true, status: true, shopId: true },
         }),
         prisma.accountMonthlyStat.findMany({
           where: {
@@ -307,6 +309,7 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
         const bucket = bucketMap.get(key);
         if (!bucket) continue;
         const amount = Number(order.totalAmount || 0);
+        const purchaseAmt = Number(order.purchaseAmount || 0);
         bucket.totalOrders += 1;
         if (order.status === 'cancelled') {
           bucket.cancelledOrders += 1;
@@ -314,6 +317,7 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
         } else {
           bucket.validOrders += 1;
           bucket.validRevenue += amount;
+          if (purchaseAmt > 0) bucket.purchaseCostCny += purchaseAmt;
           if (order.status === 'delivered') bucket.deliveredOrders += 1;
         }
       }
@@ -335,6 +339,10 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
       const b = bucketMap.get(ym)!;
       b.validRevenue = Math.round(b.validRevenue * 100) / 100;
       b.cancelledRevenue = Math.round(b.cancelledRevenue * 100) / 100;
+      b.purchaseCostCny = Math.round(b.purchaseCostCny * 100) / 100;
+      b.estimatedGrossProfitCny = b.purchaseCostCny > 0
+        ? Math.round((b.validRevenue - b.purchaseCostCny) * 100) / 100
+        : null;
       b.cancelRate = b.totalOrders > 0 ? Math.round((b.cancelledOrders / b.totalOrders) * 10000) / 100 : 0;
       return b;
     });

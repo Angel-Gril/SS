@@ -72,10 +72,10 @@ export const OrderPipelineBar = memo(function OrderPipelineBar({
                         <span
                           className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] flex items-center justify-center rounded-full text-[10px] font-bold px-1 ${
                             isActive
-                              ? 'bg-blue-600 text-white'
+                              ? 'bg-primary text-primary-foreground'
                               : stage.key === 'abnormal'
                                 ? 'bg-red-500 text-white'
-                                : 'bg-orange-500 text-white'
+                                : 'bg-slate-600 text-white'
                           }`}
                         >
                           {stage.count > 99 ? '99+' : stage.count}

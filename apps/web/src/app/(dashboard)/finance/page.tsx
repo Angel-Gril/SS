@@ -256,7 +256,7 @@ export default function FinancePage() {
                   <TableRow key={txn.id}>
                     <TableCell><TxnTypeBadge type={txn.type} /></TableCell>
                     <TableCell className="text-right tabular-nums font-medium">
-                      <span className={Number(txn.amount) < 0 ? 'text-destructive' : 'text-orange-600'}>
+                      <span className={Number(txn.amount) < 0 ? 'text-destructive' : 'text-emerald-600'}>
                         {Number(txn.amount) > 0 ? '+' : ''}{txn.amount}
                       </span>
                     </TableCell>

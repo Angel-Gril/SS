@@ -11,6 +11,7 @@ import { formatDate } from '@/lib/utils';
 import { GlobalSearch } from '@/components/global-search';
 import { ExtensionTokenDialog } from '@/components/extension-token-dialog';
 import { ExtensionDeviceAutoConnect } from '@/components/extension-device-auto-connect';
+import { sendToExtension } from '@/lib/extension-device-bridge';
 import type { AuthUser } from 'shared';
 
 interface TopbarProps {
@@ -36,8 +37,21 @@ export function Topbar({ user, onToggle }: TopbarProps) {
   const [announcementUnread, setAnnouncementUnread] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
   const [recentNotifs, setRecentNotifs] = useState<NotifItem[]>([]);
+  const [extensionConnected, setExtensionConnected] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const stableAccountLabel = user.accountCode || `ID ${user.id.slice(0, 8)}`;
+
+  useEffect(() => {
+    let cancelled = false;
+    void sendToExtension<{ state?: string }>({ type: 'ss-erp:extension-device-status' }, 2500)
+      .then((res) => {
+        if (!cancelled && res.ok && res.data?.state === 'paired') {
+          setExtensionConnected(true);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const refreshBadges = () => {
@@ -109,9 +123,18 @@ export function Topbar({ user, onToggle }: TopbarProps) {
 
         <ExtensionTokenDialog
           trigger={
-            <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs font-medium" title="管理浏览器扩展连接与 Token">
-              <Key className="h-3.5 w-3.5 text-primary" />
-              <span className="hidden sm:inline">连接扩展</span>
+            <Button
+              variant="outline"
+              size="sm"
+              className={`h-8 gap-1.5 text-xs font-medium ${extensionConnected ? 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300' : ''}`}
+              title="管理浏览器扩展连接与 Token"
+            >
+              {extensionConnected ? (
+                <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" aria-hidden />
+              ) : (
+                <Key className="h-3.5 w-3.5 text-primary" />
+              )}
+              <span className="hidden sm:inline">{extensionConnected ? '扩展已连' : '连接扩展'}</span>
             </Button>
           }
         />

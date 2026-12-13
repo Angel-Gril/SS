@@ -14,8 +14,8 @@ export function LegalDocumentLayout({
   children: ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-[#fffaf6] text-slate-900">
-      <header className="border-b border-orange-100 bg-white/90 backdrop-blur">
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <header className="border-b border-slate-200/80 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4 sm:px-8">
           <a href="/login" className="flex items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary font-bold text-primary-foreground shadow-sm">SS</span>
@@ -24,14 +24,14 @@ export function LegalDocumentLayout({
               <span className="block text-xs text-slate-500">{profile.operatorDisplayName}</span>
             </span>
           </a>
-          <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-medium text-orange-700">
+          <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
             {profile.deploymentLabel}
           </span>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-14">
-        <article className="overflow-hidden rounded-2xl border border-orange-100 bg-white shadow-[0_18px_60px_-35px_rgba(124,45,18,0.35)]">
+        <article className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
           <div className="border-b border-slate-100 px-6 py-8 sm:px-10">
             <p className="mb-2 text-sm font-medium text-primary">{profile.platformName}</p>
             <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
