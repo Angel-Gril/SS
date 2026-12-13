@@ -19,10 +19,10 @@ const contents = Object.fromEntries(
   await Promise.all(Object.entries(files).map(async ([key, path]) => [key, await readFile(path, 'utf8')])),
 );
 
-assert.match(contents.tokens, /--ss-brand:\s*#6654f5/i, 'tokens.css must define the shared lavender primary #6654f5');
+assert.match(contents.tokens, /--ss-brand:\s*#18181b/i, 'tokens.css must define the shared minimalist obsidian-ink primary #18181b');
 
 for (const [name, source] of Object.entries(contents)) {
-  assert.match(source, /#6654f5|--ss-brand/i, `${name} must use the shared lavender token/palette (#6654f5 / --ss-brand)`);
+  assert.match(source, /#18181b|--ss-brand/i, `${name} must use the shared minimalist obsidian-ink token/palette (#18181b / --ss-brand)`);
   assert.doesNotMatch(
     source,
     /#0f766e|#0b5d57|#115e59|#134e4a|#ea580c|#f97316|#9a3412|#c4511c|#d85f20|rgba\(234,\s*88,\s*12|rgba\(15,\s*118,\s*110/i,

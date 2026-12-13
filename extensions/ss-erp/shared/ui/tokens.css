@@ -13,56 +13,56 @@
  */
 :root,
 :host {
-  /* 品牌：淡紫用于底色与选中态，深紫用于按钮与强调文字（淡紫底上白字对比度不够） */
-  --ss-brand: #6654f5;
-  --ss-brand-strong: #5443d6;
-  --ss-brand-2: #9b8cfa;
-  --ss-brand-soft: #f1eeff;
-  --ss-brand-softer: #f8f6ff;
-  --ss-brand-line: #d9d2fb;
-  --ss-brand-ring: rgba(102, 84, 245, 0.28);
-  --ss-brand-gradient: linear-gradient(135deg, #6654f5, #9b8cfa);
-  --ss-brand-wash: linear-gradient(90deg, rgba(102, 84, 245, 0.10), rgba(155, 140, 250, 0.03));
+  /* 品牌：极简炭黑墨色（与 Web ERP 现代极简视觉体系一致 #18181b） */
+  --ss-brand: #18181b;
+  --ss-brand-strong: #09090b;
+  --ss-brand-2: #3f3f46;
+  --ss-brand-soft: #f4f4f5;
+  --ss-brand-softer: #fafafa;
+  --ss-brand-line: #e4e4e7;
+  --ss-brand-ring: rgba(24, 24, 27, 0.22);
+  --ss-brand-gradient: linear-gradient(135deg, #18181b, #3f3f46);
+  --ss-brand-wash: linear-gradient(90deg, rgba(24, 24, 27, 0.06), rgba(63, 63, 70, 0.02));
 
   /* 文字 */
-  --ss-text: #1b1a2e;
-  --ss-text-2: #3d3b55;
-  --ss-muted: #6b6a85;
+  --ss-text: #111827;
+  --ss-text-2: #374151;
+  --ss-muted: #6b7280;
   --ss-on-brand: #ffffff;
 
   /* 线条与中性面 */
-  --ss-line: #e3def5;
-  --ss-line-strong: #cfc8ee;
-  --ss-neutral-soft: #f6f5fb;
+  --ss-line: #e4e4e7;
+  --ss-line-strong: #d4d4d8;
+  --ss-neutral-soft: #f8fafc;
 
   /* 语义色 */
-  --ss-ok: #118a57;
-  --ss-ok-soft: #e8f7ef;
-  --ss-warn: #b7791f;
-  --ss-warn-soft: #fdf4e3;
-  --ss-err: #c93d4b;
-  --ss-err-soft: #fdecee;
+  --ss-ok: #15803d;
+  --ss-ok-soft: #ecfdf5;
+  --ss-warn: #b45309;
+  --ss-warn-soft: #fffbeb;
+  --ss-err: #dc2626;
+  --ss-err-soft: #fef2f2;
 
   /*
    * 磨砂面：外壳/工具栏/页脚更透并带模糊；内容卡片保持高不透明度，
    * 因为来源页背景很花，卡片太透会看不清字。
    */
-  --ss-glass-shell: rgba(255, 255, 255, 0.82);
-  --ss-glass-bar: rgba(250, 248, 255, 0.72);
-  --ss-glass-card: rgba(255, 255, 255, 0.94);
-  --ss-glass-border: rgba(255, 255, 255, 0.65);
-  --ss-glass-blur: blur(18px) saturate(1.25);
+  --ss-glass-shell: rgba(255, 255, 255, 0.90);
+  --ss-glass-bar: rgba(250, 250, 250, 0.86);
+  --ss-glass-card: rgba(255, 255, 255, 0.96);
+  --ss-glass-border: rgba(228, 228, 231, 0.85);
+  --ss-glass-blur: blur(18px) saturate(1.2);
   --ss-glass-blur-soft: blur(10px) saturate(1.1);
-  --ss-backdrop: rgba(30, 24, 68, 0.28);
+  --ss-backdrop: rgba(15, 23, 42, 0.36);
 
   /* 形状与层次 */
-  --ss-radius-lg: 22px;
-  --ss-radius-md: 14px;
-  --ss-radius-sm: 9px;
+  --ss-radius-lg: 18px;
+  --ss-radius-md: 12px;
+  --ss-radius-sm: 8px;
   --ss-radius-pill: 999px;
-  --ss-shadow-lg: 0 26px 90px rgba(46, 32, 120, 0.22);
-  --ss-shadow-md: 0 12px 30px rgba(46, 32, 120, 0.12);
-  --ss-shadow-sm: 0 4px 12px rgba(46, 32, 120, 0.08);
+  --ss-shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.18);
+  --ss-shadow-md: 0 10px 28px rgba(15, 23, 42, 0.10);
+  --ss-shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
 
   /* 字体 */
   --ss-font: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;

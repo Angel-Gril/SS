@@ -70,7 +70,7 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   // 1. 标签出现，皮肤变量由 manifest 注入
   await until(() => evaluate(centerOf('#ss-erp-jingpu-tab')), '「精铺上架」标签');
   assert.equal(await evaluate(`${tab}.textContent`), '精铺上架');
-  assert.equal(await evaluate('getComputedStyle(document.documentElement).getPropertyValue("--ss-brand").trim()'), '#6654f5',
+  assert.equal(await evaluate('getComputedStyle(document.documentElement).getPropertyValue("--ss-brand").trim()'), '#18181b',
     '皮肤变量来自 shared/ui/tokens.css');
 
   // 2. 宿主页脚本模拟的点击打不开：点击处理是同步的，click() 返回时就能看到结果

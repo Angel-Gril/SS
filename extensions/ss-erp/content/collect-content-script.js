@@ -9,18 +9,18 @@
   const OZON_PANEL_ID = "spb-self-hosted-ozon-panel";
   const OZON_QUICK_ACTIONS_ID = "ss-erp-ozon-quick-actions";
   const SS_ERP_PRODUCT_THEME = {
-    primary: "#6654f5",
-    primaryDark: "#5443d6",
-    primaryDarker: "#3b2db0",
-    primarySoft: "#f1eeff",
-    border: "#e3def5",
-    borderStrong: "#d9d2fb",
-    blue: "#6654f5",
-    surface: "#f8f6ff",
-    surfaceAlt: "#f6f5fb",
-    text: "#1b1a2e",
-    muted: "#6b6a85",
-    headerGradient: "#6654f5",
+    primary: "#18181b",
+    primaryDark: "#09090b",
+    primaryDarker: "#18181b",
+    primarySoft: "#f4f4f5",
+    border: "#e4e4e7",
+    borderStrong: "#d4d4d8",
+    blue: "#2553c7",
+    surface: "#ffffff",
+    surfaceAlt: "#f8fafc",
+    text: "#111827",
+    muted: "#64748b",
+    headerGradient: "#18181b",
   };
   const SourceProductCore = globalThis.SS_ERP_SOURCE_PRODUCT_CORE || {};
   const detectPlatform = SourceProductCore.detectPlatform;
