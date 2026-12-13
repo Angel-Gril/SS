@@ -22,11 +22,11 @@ const THEME_PRESETS: Array<{
   {
     id: 'minimal',
     label: '极简白昼',
-    subtitle: '纯白侧栏 · 浅云灰底 · 深炭黑极简风',
+    subtitle: '纯白侧栏 · 浅云灰底 · 现代商务蓝',
     mode: 'light',
-    previewBg: '#F6F7F9',
+    previewBg: '#F5F7FB',
     previewSidebar: '#FFFFFF',
-    previewAccent: '#18181B',
+    previewAccent: '#2563EB',
   },
   {
     id: 'cyber',

@@ -85,7 +85,6 @@ const DEVICE_SCOPE_OPTIONS = [
   { value: 'listing:write', label: '草稿编辑' },
   { value: 'listing:review', label: '草稿审核' },
   { value: 'media:execute', label: 'AI 媒体执行' },
-  { value: 'byok:media:ingest', label: 'BYOK 图片接收' },
   { value: 'listing:publish', label: 'Ozon 发布', highRisk: true },
 ] as const;
 
@@ -302,6 +301,9 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
         );
       } else {
         showConnectedExtension(response.data, generation);
+        window.dispatchEvent(new CustomEvent('ss-erp:extension-status-updated', {
+          detail: { state: 'paired', version: response.data.version || '' },
+        }));
       }
     } else if (response.data.state === 'invalid') {
       setExtensionConnection('error');
@@ -848,11 +850,43 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                   </Button>
                 </div>
               ) : null}
+              <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px] text-muted-foreground">
+                <div className="flex items-center gap-1.5 rounded-md bg-background/80 px-2.5 py-1.5 border border-border/60">
+                  <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span className="truncate">Ozon / 1688 一键采集</span>
+                </div>
+                <div className="flex items-center gap-1.5 rounded-md bg-background/80 px-2.5 py-1.5 border border-border/60">
+                  <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span className="truncate">多变体核价与水印直传</span>
+                </div>
+                <div className="flex items-center gap-1.5 rounded-md bg-background/80 px-2.5 py-1.5 border border-border/60">
+                  <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span className="truncate">选品规则筛选入池</span>
+                </div>
+                <div className="flex items-center gap-1.5 rounded-md bg-background/80 px-2.5 py-1.5 border border-border/60">
+                  <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span className="truncate">登录 ERP 自动静默配对</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] text-muted-foreground">
+                  {extensionDeviceStatus?.version ? `当前版本 v${extensionDeviceStatus.version.replace(/^v/i, '')}` : '未检测到本地扩展'}
+                  {latestExtVersion ? ` · 线上 v${latestExtVersion}` : ''}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button asChild size="sm" variant="outline" className="h-7 px-2.5 text-xs">
+                    <a href="/help">安装教程</a>
+                  </Button>
+                  <Button asChild size="sm" className="h-7 px-2.5 text-xs">
+                    <a href="/download">下载 / 更新扩展</a>
+                  </Button>
+                </div>
+              </div>
             </section>
 
             <details
               className="group rounded-lg border bg-card"
-              open={extensionConnection !== 'paired' || extensionNeedsAuthorization || Boolean(pairing)}
+              open={extensionConnection !== 'paired' || Boolean(pairing)}
             >
               <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-muted-foreground select-none hover:text-foreground">
                 <span>

@@ -130,6 +130,9 @@ export async function runAutoConnect(cancelled: () => boolean): Promise<void> {
       && equalStringSets(claimedSession.shopIds, shopIds)
       && equalStringSets(claimedSession.scopes, AUTO_CONNECT_SCOPES)) {
       window.dispatchEvent(new CustomEvent('ss-erp:extension-device-connected'));
+      window.dispatchEvent(new CustomEvent('ss-erp:extension-status-updated', {
+        detail: { state: 'paired', version: (claimedStatus as any)?.version || '' },
+      }));
     }
   } finally {
     await cancelPairingCode(pairing.id);

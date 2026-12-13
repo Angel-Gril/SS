@@ -3,35 +3,30 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
-  BarChart3,
-  BookOpen,
   CheckCircle2,
-  ChevronDown,
-  ClipboardList,
-  Download,
-  ExternalLink,
-  Loader2,
+  Clock,
+  DollarSign,
   Package,
-  PlayCircle,
   RefreshCw,
   ShoppingCart,
-  Sparkles,
   Store,
+  TrendingDown,
   TrendingUp,
-  Truck,
   Upload,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
-import { formatCurrency, convertToCny } from '@/lib/utils';
+import { formatCurrency } from '@/lib/utils';
 import { OrderChart } from '@/components/dashboard/order-chart';
 import { NoticeList } from '@/components/dashboard/notice-list';
 import { RecentActivityCard } from '@/components/dashboard/recent-activity-card';
+import { ProfitRankingCard } from '@/components/dashboard/profit-ranking-card';
+import { EcosystemGridCard } from '@/components/dashboard/ecosystem-grid-card';
 import { InvalidShopKeyBanner, type ShopHealthSummary } from '@/components/shops/invalid-shop-key-banner';
-import { cn } from '@/lib/utils';
 
 interface DashboardStats {
   shopCount: number;
@@ -42,177 +37,209 @@ interface DashboardStats {
   failedListingJobs?: number;
   runningListingJobs?: number;
   todayRevenue: string;
+  monthOrderCount?: number;
+  prevMonthOrderCount?: number;
+  monthOverdueOrders?: number;
+  prevMonthOverdueOrders?: number;
+  monthRevenueCny?: number;
+  prevMonthRevenueCny?: number;
+  monthPurchaseCostCny?: number;
+  monthEstimatedProfitCny?: number;
+  avgOrderValueCny?: number;
 }
 
-interface DashboardContentBlock {
-  id: string;
-  key: string;
-  type: 'BANNER' | 'QUICK_LINKS' | 'STEP_GROUP' | 'TUTORIALS' | 'UPDATE_CARD' | 'SUPPORT_LINKS' | 'CHECKLIST';
-  title: string;
-  subtitle?: string | null;
-  content: Record<string, unknown>;
-  sortOrder: number;
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return '早上好';
+  if (hour < 18) return '下午好';
+  return '晚上好';
 }
 
-interface QuickLinkItem {
-  label: string;
-  href: string;
-  description?: string;
-  icon?: string;
-  external?: boolean;
-}
-
-interface StepGroup {
-  title: string;
-  tone?: 'blue' | 'violet' | 'orange' | 'green';
-  items: Array<{ title: string; href?: string; description?: string } | string>;
-}
-
-interface TutorialItem {
-  title: string;
-  href: string;
-  description?: string;
-  duration?: string;
-}
-
-const fallbackStepGroups: StepGroup[] = [
-  {
-    title: '开店前',
-    tone: 'blue',
-    items: [
-      { title: '绑定 Ozon 店铺', href: '/shops/ozon' },
-      { title: '同步 Cookie / companyId', href: '/shops/ozon' },
-      { title: '配置仓库和发运点', href: '/warehouses' },
-    ],
-  },
-  {
-    title: '出单前',
-    tone: 'violet',
-    items: [
-      { title: '采集商品并定价', href: '/collect' },
-      { title: '处理图片和水印', href: '/image-processing' },
-      { title: '发布并查看上架日志', href: '/listing-logs' },
-    ],
-  },
-  {
-    title: '出单后',
-    tone: 'orange',
-    items: [
-      { title: '处理订单和物流', href: '/orders' },
-      { title: '打包发货', href: '/orders/ship' },
-      { title: '复盘利润和活动', href: '/finance/profit' },
-    ],
-  },
-];
-
-const fallbackQuickLinks: QuickLinkItem[] = [
-  { label: 'OZON 店铺', href: '/shops/ozon', description: '凭证体检与授权管理', icon: 'store' },
-  { label: 'SKU 批量采集', href: '/collect/batch', description: '静默采集、改款与水印', icon: 'sparkles' },
-  { label: '在售商品', href: '/products', description: '库存同步与快速改价', icon: 'package' },
-  { label: '打包发货', href: '/orders/ship', description: '批量备货与合并面单', icon: 'orders' },
-  { label: '上架日志', href: '/listing-logs', description: '三通道实时刊登追踪', icon: 'sync' },
-  { label: '订单统计', href: '/orders/stats', description: '12 个月营收与毛利', icon: 'chart' },
-  { label: '利润分析', href: '/finance/profit', description: '按单跨币种利润精算', icon: 'play' },
-  { label: '图片与水印', href: '/image-processing', description: '防雷同水印模板管理', icon: 'truck' },
-];
-
-const fallbackTutorials: TutorialItem[] = [
-  { title: '插件安装与连接检查', href: '/help', description: '确认 ERP 后端、Ozon 登录态和扩展状态' },
-  { title: 'Ozon 上品基本流程', href: '/listing', description: '从采集、图片、水印到发布日志' },
-  { title: '发运点池同步与查询', href: '/ozon-pickup-points', description: '管理员同步，用户查询附近可用点' },
-];
-
-function arrayContent<T>(block: DashboardContentBlock | undefined, key: string, fallback: T[]): T[] {
-  const value = block?.content?.[key];
-  return Array.isArray(value) && value.length ? value as T[] : fallback;
-}
-
-function iconFor(name?: string) {
-  switch (name) {
-    case 'store': return Store;
-    case 'chart': return BarChart3;
-    case 'truck': return Truck;
-    case 'orders': return ShoppingCart;
-    case 'book': return BookOpen;
-    case 'play': return PlayCircle;
-    case 'sparkles': return Sparkles;
-    case 'sync': return RefreshCw;
-    case 'package':
-    default: return Package;
-  }
+function formatMomDelta(current: number, previous: number): { label: string; positive: boolean } | null {
+  if (previous <= 0 && current <= 0) return null;
+  if (previous <= 0) return { label: '+100% 较上月', positive: true };
+  const pct = ((current - previous) / previous) * 100;
+  const sign = pct >= 0 ? '+' : '';
+  return { label: `${sign}${pct.toFixed(1)}% 较上月`, positive: pct >= 0 };
 }
 
 export default function DashboardPage() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [blocks, setBlocks] = useState<DashboardContentBlock[]>([]);
   const [shops, setShops] = useState<ShopHealthSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
+  async function loadAll() {
+    setLoading(true);
+    const [statsRes, shopsRes] = await Promise.all([
       api.get<DashboardStats>('/api/dashboard/stats'),
-      api.get<{ items: DashboardContentBlock[] }>('/api/dashboard-content'),
-      api.get<ShopHealthSummary[] | { items?: ShopHealthSummary[] }>('/api/shops'),
-    ]).then(([statsRes, contentRes, shopsRes]) => {
-      if (cancelled) return;
-      if (statsRes.code === 1 && statsRes.data) setStats(statsRes.data);
-      if (contentRes.code === 1 && contentRes.data?.items) setBlocks(contentRes.data.items);
-      if (shopsRes.code === 1 && shopsRes.data) {
-        const list = Array.isArray(shopsRes.data) ? shopsRes.data : (shopsRes.data.items || []);
-        setShops(list);
-      }
-    }).finally(() => {
-      if (!cancelled) setLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, []);
-
-  const content = useMemo(() => {
-    const byType = new Map<string, DashboardContentBlock>();
-    for (const block of blocks) if (!byType.has(block.type)) byType.set(block.type, block);
-    const banner = byType.get('BANNER');
-    return {
-      banner,
-      steps: arrayContent<StepGroup>(byType.get('STEP_GROUP'), 'groups', fallbackStepGroups),
-      links: arrayContent<QuickLinkItem>(byType.get('QUICK_LINKS'), 'links', fallbackQuickLinks),
-      tutorials: arrayContent<TutorialItem>(byType.get('TUTORIALS'), 'items', fallbackTutorials),
-    };
-  }, [blocks]);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    );
+      api.get<ShopHealthSummary[]>('/api/shops'),
+    ]);
+    if (statsRes.code === 1 && statsRes.data) setStats(statsRes.data);
+    if (shopsRes.code === 1 && Array.isArray(shopsRes.data)) setShops(shopsRes.data);
+    setLoading(false);
   }
 
+  useEffect(() => {
+    void loadAll();
+  }, []);
+
+  const todayLabel = useMemo(() => {
+    const d = new Date();
+    return new Intl.DateTimeFormat('zh-CN', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      weekday: 'long',
+    }).format(d);
+  }, []);
+
+  const invalidShops = useMemo(
+    () => shops.filter((s) => s.status === 'ERROR' || /401|403|deactivated|invalid/i.test(String(s.errorMessage || ''))),
+    [shops],
+  );
+
+  const overdueOrders = stats?.overdueOrders ?? 0;
+  const pendingOrders = stats?.pendingOrders ?? 0;
+  const failedListingJobs = stats?.failedListingJobs ?? 0;
+  const runningListingJobs = stats?.runningListingJobs ?? 0;
+  const monthOrders = stats?.monthOrderCount ?? stats?.orderCount ?? 0;
+  const monthRevenueCny = stats?.monthRevenueCny ?? 0;
+  const monthCostCny = stats?.monthPurchaseCostCny ?? 0;
+  const monthProfitCny = stats?.monthEstimatedProfitCny ?? 0;
+
+  const orderDelta = formatMomDelta(monthOrders, stats?.prevMonthOrderCount ?? 0);
+  const revenueDelta = formatMomDelta(monthRevenueCny, stats?.prevMonthRevenueCny ?? 0);
+
+  const todoItems = useMemo(() => {
+    const list: Array<{
+      key: string;
+      title: string;
+      detail: string;
+      href: string;
+      actionLabel: string;
+      tone: 'danger' | 'warn' | 'info';
+    }> = [];
+    if (overdueOrders > 0) {
+      list.push({
+        key: 'overdue',
+        title: `${overdueOrders} 笔超期未发订单`,
+        detail: '已超过最晚发货时间，请优先打包发运避免平台罚分',
+        href: '/orders/ship',
+        actionLabel: '立即发货',
+        tone: 'danger',
+      });
+    }
+    if (invalidShops.length > 0) {
+      list.push({
+        key: 'invalid-shops',
+        title: `${invalidShops.length} 个店铺凭证异常`,
+        detail: `${invalidShops.slice(0, 2).map((s) => s.name).join('、')} 需要重新检测或更新 API Key`,
+        href: '/shops/ozon',
+        actionLabel: '去修复',
+        tone: 'danger',
+      });
+    }
+    if (failedListingJobs > 0) {
+      list.push({
+        key: 'failed-listing',
+        title: `近 24 小时有 ${failedListingJobs} 条上架失败`,
+        detail: '点击查看详细报错并一键重新提交',
+        href: '/listing-logs',
+        actionLabel: '查日志',
+        tone: 'warn',
+      });
+    }
+    if (pendingOrders > 0) {
+      list.push({
+        key: 'pending-ship',
+        title: `${pendingOrders} 笔待备货 / 待发货订单`,
+        detail: '支持多店合并打单与快速回传物流单号',
+        href: '/orders/ship',
+        actionLabel: '去处理',
+        tone: 'info',
+      });
+    }
+    if (runningListingJobs > 0) {
+      list.push({
+        key: 'running-listing',
+        title: `${runningListingJobs} 条上架任务执行中`,
+        detail: '系统正在向 Ozon 推送并等待审核结果',
+        href: '/listing-logs',
+        actionLabel: '看进度',
+        tone: 'info',
+      });
+    }
+    return list;
+  }, [failedListingJobs, invalidShops, overdueOrders, pendingOrders, runningListingJobs]);
+
+  const kpiCards = [
+    {
+      label: '本月订单量',
+      value: loading ? '-' : monthOrders.toLocaleString(),
+      sub: `累计订单 ${(stats?.orderCount ?? 0).toLocaleString()} · 授权 ${stats?.shopCount ?? 0} 店`,
+      delta: orderDelta,
+      icon: ShoppingCart,
+      iconBg: 'bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400',
+      href: '/orders',
+    },
+    {
+      label: '待发货 / 超期单',
+      value: loading ? '-' : pendingOrders.toLocaleString(),
+      sub: overdueOrders > 0 ? `其中 ${overdueOrders} 笔已超期，需优先处理` : '当前无超期发货风险',
+      delta: null,
+      icon: Clock,
+      iconBg: overdueOrders > 0
+        ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400'
+        : 'bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400',
+      href: '/orders/ship',
+    },
+    {
+      label: '本月销售额 (CNY)',
+      value: loading ? '-' : formatCurrency(monthRevenueCny, 'CNY'),
+      sub: `客单价 ${formatCurrency(stats?.avgOrderValueCny ?? 0, 'CNY')} · 在售 ${(stats?.productCount ?? 0).toLocaleString()} 品`,
+      delta: revenueDelta,
+      icon: DollarSign,
+      iconBg: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400',
+      href: '/orders/stats',
+    },
+    {
+      label: '本月预估毛利 (CNY)',
+      value: loading ? '-' : formatCurrency(monthProfitCny, 'CNY'),
+      sub: `采购成本 ${formatCurrency(monthCostCny, 'CNY')}`,
+      delta: null,
+      icon: TrendingUp,
+      iconBg: 'bg-cyan-50 text-cyan-600 dark:bg-cyan-950/50 dark:text-cyan-400',
+      href: '/finance/profit',
+    },
+  ];
+
   return (
-    <div className="min-w-0 max-w-full space-y-5">
+    <div className="space-y-6">
+      {/* 顶部问候与快捷入口 */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight">
-              {content.banner?.title || 'Ozon 运营驾驶舱'}
-            </h1>
-            <Badge variant="secondary" className="text-[10px]">SS ERP</Badge>
-          </div>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            {content.banner?.subtitle || '实时查看店铺健康、订单趋势与核心操作入口。'}
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            {getGreeting()}，欢迎回到松鼠跨境工作台
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {todayLabel} · 实时掌握多店订单履约、跨币种毛利与刊登状态
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button asChild size="sm" className="h-8 gap-1.5">
-            <Link href="/collect/batch">
-              <Upload className="h-3.5 w-3.5" />
-              批量采集上架
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+            刷新数据
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/products">
+              <Package className="h-3.5 w-3.5 mr-1.5" />
+              在售商品
             </Link>
           </Button>
-          <Button asChild variant="outline" size="sm" className="h-8 gap-1.5">
-            <Link href="/download">
-              <Download className="h-3.5 w-3.5" />
-              下载浏览器扩展
+          <Button asChild size="sm">
+            <Link href="/collect/batch">
+              <Upload className="h-3.5 w-3.5 mr-1.5" />
+              SKU 批量采集
             </Link>
           </Button>
         </div>
@@ -220,246 +247,130 @@ export default function DashboardPage() {
 
       <InvalidShopKeyBanner shops={shops} />
 
-      {((stats?.overdueOrders ?? 0) > 0 || (stats?.failedListingJobs ?? 0) > 0 || (stats?.runningListingJobs ?? 0) > 0) && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-4 py-2.5 text-xs">
-          <span className="font-medium text-muted-foreground">待办提醒：</span>
-          {(stats?.overdueOrders ?? 0) > 0 && (
-            <Link
-              href="/orders/ship"
-              className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 font-medium text-red-700 hover:bg-red-100/70"
-            >
-              <span>超期未发订单 {stats?.overdueOrders} 单</span>
-              <ArrowRight className="h-3 w-3" />
+      {/* 4 张柔影彩底环比 KPI 卡 */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <Link key={card.label} href={card.href} className="group block">
+              <Card className="h-full border-border/60 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_6px_18px_rgba(15,23,42,0.03)] transition-all group-hover:border-primary/30 group-hover:shadow-[0_4px_20px_rgba(37,99,235,0.08)]">
+                <CardContent className="p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-muted-foreground">{card.label}</p>
+                      <p className="mt-2 text-2xl font-bold tracking-tight tabular-nums text-foreground">
+                        {card.value}
+                      </p>
+                    </div>
+                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${card.iconBg}`}>
+                      <Icon className="h-5 w-5" />
+                    </span>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate text-muted-foreground">{card.sub}</span>
+                    {card.delta && (
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          card.delta.positive
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            : 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
+                        }`}
+                      >
+                        {card.delta.positive ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+                        {card.delta.label}
+                      </span>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
             </Link>
-          )}
-          {(stats?.failedListingJobs ?? 0) > 0 && (
-            <Link
-              href="/listing-logs"
-              className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium text-amber-800 hover:bg-amber-100/70"
-            >
-              <span>近 24h 失败上架任务 {stats?.failedListingJobs} 条</span>
-              <ArrowRight className="h-3 w-3" />
-            </Link>
-          )}
-          {(stats?.runningListingJobs ?? 0) > 0 && (
-            <Link
-              href="/listing-logs"
-              className="inline-flex items-center gap-1.5 rounded-md border border-primary/20 bg-primary/5 px-2.5 py-1 font-medium text-primary hover:bg-primary/10"
-            >
-              <span>进行中上架任务 {stats?.runningListingJobs} 条</span>
-              <ArrowRight className="h-3 w-3" />
-            </Link>
-          )}
-        </div>
-      )}
+          );
+        })}
+      </div>
 
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KpiCard
-          label="授权店铺"
-          value={stats?.shopCount ?? 0}
-          href="/shops/ozon"
-          icon={Store}
-          hint="查看店铺授权与凭证"
-        />
-        <KpiCard
-          label="管理商品"
-          value={stats?.productCount ?? 0}
-          href="/products"
-          icon={Package}
-          hint="同步库存与价格"
-        />
-        <KpiCard
-          label="待发货订单"
-          value={stats?.pendingOrders ?? 0}
-          href="/orders"
-          icon={ShoppingCart}
-          tone="warn"
-          hint="前往打包与发货"
-        />
-        <KpiCard
-          label="今日销售额"
-          value={formatCurrency(convertToCny(stats?.todayRevenue ?? '0', 'RUB'), 'CNY')}
-          href="/orders/stats"
-          icon={TrendingUp}
-          hint="查看订单统计报表"
-        />
-      </section>
-
-      <section className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(340px,1fr)]">
-        <div className="space-y-4 min-w-0">
+      {/* 中部 2:1：双轴趋势图 + 今日待办中心 */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <div className="lg:col-span-2">
           <OrderChart />
+        </div>
+
+        <Card className="border-border/60 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_6px_18px_rgba(15,23,42,0.03)] flex flex-col">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-base font-semibold">今日待办中心</CardTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">需优先关注的履约、店铺与刊登事项</p>
+              </div>
+              <Badge variant={todoItems.length > 0 ? 'secondary' : 'outline'} className="text-xs">
+                {todoItems.length} 项
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="flex-1 flex flex-col justify-between gap-3">
+            {todoItems.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 py-10 px-4 text-center">
+                <CheckCircle2 className="h-8 w-8 text-emerald-600 mb-2" />
+                <p className="text-sm font-medium text-foreground">一切运转正常</p>
+                <p className="mt-1 text-xs text-muted-foreground">暂无超期订单、异常店铺或失败上架任务</p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {todoItems.map((todo) => (
+                  <Link
+                    key={todo.key}
+                    href={todo.href}
+                    className={`flex items-start justify-between gap-3 rounded-xl border p-3 transition-colors hover:bg-muted/40 ${
+                      todo.tone === 'danger'
+                        ? 'border-rose-200/80 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20'
+                        : todo.tone === 'warn'
+                          ? 'border-amber-200/80 bg-amber-50/40 dark:border-amber-900/60 dark:bg-amber-950/20'
+                          : 'border-border/70 bg-muted/20'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <AlertTriangle
+                        className={`h-4 w-4 shrink-0 mt-0.5 ${
+                          todo.tone === 'danger' ? 'text-rose-600' : todo.tone === 'warn' ? 'text-amber-600' : 'text-primary'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-foreground">{todo.title}</div>
+                        <div className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{todo.detail}</div>
+                      </div>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-primary whitespace-nowrap">
+                      {todo.actionLabel}
+                      <ArrowRight className="h-3 w-3" />
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-2 border-t flex items-center justify-between text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <Store className="h-3.5 w-3.5 text-primary" />
+                活跃授权店铺：{shops.filter((s) => s.status === 'ACTIVE').length} / {shops.length}
+              </span>
+              <Link href="/shops/ozon" className="text-primary hover:underline">管理店铺</Link>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* 下部 2:1：近 30 天赚钱王/亏钱王 TOP 5 + 5×2 Ozon 生态快捷宫格 */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <ProfitRankingCard />
+        <EcosystemGridCard />
+      </div>
+
+      {/* 底部：三通道实时刊登动态 + 系统公告 */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <div className="lg:col-span-2">
           <RecentActivityCard />
         </div>
-
-        <div className="space-y-4 min-w-0">
-          <QuickLinks links={content.links} />
-          <NoticeList />
-        </div>
-      </section>
-
-      <details className="group rounded-lg border bg-card">
-        <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium select-none hover:bg-muted/40">
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-primary" />
-            <span>新手引导与排查手册</span>
-            <span className="text-xs font-normal text-muted-foreground">（开店前 · 出单前 · 出单后 · 常见排查）</span>
-          </div>
-          <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
-        </summary>
-        <div className="border-t p-4 space-y-4">
-          <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-3">
-            {content.steps.map((group, index) => (
-              <StepPanel key={`${group.title}-${index}`} group={group} index={index} />
-            ))}
-          </div>
-          <TutorialList tutorials={content.tutorials} />
-        </div>
-      </details>
+        <NoticeList />
+      </div>
     </div>
-  );
-}
-
-function KpiCard({
-  label,
-  value,
-  href,
-  icon: Icon,
-  tone,
-  hint,
-}: {
-  label: string;
-  value: string | number;
-  href: string;
-  icon: React.ElementType;
-  tone?: 'warn';
-  hint: string;
-}) {
-  const highlightWarn = tone === 'warn' && Number(value) > 0;
-  return (
-    <Link href={href} className="group block">
-      <Card className="h-full transition-colors hover:border-primary/50">
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground">{label}</span>
-            <div className={cn(
-              'flex h-8 w-8 items-center justify-center rounded-md',
-              highlightWarn ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400' : 'bg-primary/10 text-primary',
-            )}>
-              <Icon className="h-4 w-4" />
-            </div>
-          </div>
-          <div className={cn('mt-2 text-2xl font-semibold tracking-tight tabular-nums', highlightWarn && 'text-amber-600 dark:text-amber-400')}>
-            {value}
-          </div>
-          <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>{hint}</span>
-            <ArrowRight className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100 text-primary" />
-          </div>
-        </CardContent>
-      </Card>
-    </Link>
-  );
-}
-
-function StepPanel({ group, index }: { group: StepGroup; index: number }) {
-  const toneClass = {
-    blue: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800',
-    violet: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800',
-    orange: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
-    green: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
-  }[group.tone || 'blue'];
-
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-          <span className={cn('inline-flex h-5 w-5 items-center justify-center rounded-full border text-xs', toneClass)}>
-            {index + 1}
-          </span>
-          {group.title}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        {group.items.map((raw, itemIndex) => {
-          const item = typeof raw === 'string' ? { title: raw } : raw;
-          const row = (
-            <div className="flex items-start gap-2 text-sm">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-              <div className="min-w-0">
-                <div className="font-medium leading-5">{item.title}</div>
-                {item.description && <div className="text-xs text-muted-foreground">{item.description}</div>}
-              </div>
-            </div>
-          );
-          return item.href ? (
-            <Link key={`${item.title}-${itemIndex}`} href={item.href} className="block rounded-md px-1 py-0.5 hover:bg-muted">
-              {row}
-            </Link>
-          ) : (
-            <div key={`${item.title}-${itemIndex}`}>{row}</div>
-          );
-        })}
-      </CardContent>
-    </Card>
-  );
-}
-
-function QuickLinks({ links }: { links: QuickLinkItem[] }) {
-  return (
-    <Card>
-      <CardHeader className="pb-2.5">
-        <CardTitle className="text-sm font-semibold">高频快捷入口</CardTitle>
-      </CardHeader>
-      <CardContent className="grid grid-cols-2 gap-2">
-        {links.slice(0, 8).map((item) => {
-          const Icon = iconFor(item.icon);
-          const content = (
-            <div className="group flex items-center gap-2.5 rounded-md border px-2.5 py-2 transition-colors hover:border-primary/50 hover:bg-muted/40">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-primary/10 text-primary">
-                <Icon className="h-3.5 w-3.5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium">{item.label}</div>
-                {item.description && <div className="truncate text-[11px] text-muted-foreground">{item.description}</div>}
-              </div>
-              {item.external ? (
-                <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground" />
-              ) : (
-                <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100 group-hover:text-primary" />
-              )}
-            </div>
-          );
-          return item.external ? (
-            <a key={item.label} href={item.href} target="_blank" rel="noreferrer">{content}</a>
-          ) : (
-            <Link key={item.label} href={item.href}>{content}</Link>
-          );
-        })}
-      </CardContent>
-    </Card>
-  );
-}
-
-function TutorialList({ tutorials }: { tutorials: TutorialItem[] }) {
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">教程与排查</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {tutorials.slice(0, 5).map((item) => (
-          <Link key={item.title} href={item.href} className="flex items-start gap-3 rounded-md p-2 hover:bg-muted">
-            <ClipboardList className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-sm font-medium">{item.title}</span>
-                {item.duration && <Badge variant="outline" className="text-[10px]">{item.duration}</Badge>}
-              </div>
-              {item.description && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{item.description}</div>}
-            </div>
-          </Link>
-        ))}
-      </CardContent>
-    </Card>
   );
 }

@@ -6,14 +6,12 @@ import test from 'node:test';
 const repoRoot = process.cwd();
 const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
 
-test('V1-a: public landing page removes weird color-dot widget and upgrades to high-tech futuristic obsidian hero + Bento Grid', () => {
+test('V1-a: public landing page removes weird color-dot widget and upgrades to clean commercial hero + SVG chart + footer', () => {
   const landing = read('apps/web/src/app/landing/page.tsx');
   assert.doesNotMatch(landing, /AccentThemeSwitcher/u);
-  assert.match(landing, /#060913/u);
   assert.match(landing, /新一代跨境智能 ERP/u);
-  assert.match(landing, /lg:col-span-7/u);
   assert.match(landing, /<footer\b/u);
-  assert.match(landing, /<svg\b[\s\S]{0,600}<path\b/u);
+  assert.match(landing, /<svg\b[\s\S]{0,2000}<path\b/u);
 });
 
 test('V1-b: ERP topbar replaces 3 floating dots with a formal 3-theme preset selector (极简白昼 / 深空科技 / 温润商管)', () => {

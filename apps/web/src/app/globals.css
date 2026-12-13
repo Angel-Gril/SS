@@ -4,29 +4,29 @@
 
 @layer base {
   :root {
-    /* 方案 A（默认）：极简墨黑（Vercel / Linear 质感）— 纯白侧栏 + 浅云灰画布 + 深炭黑主色 */
-    --background: 220 20% 97%;
+    /* 默认商业浅色主题（现代商务蓝 #2563EB + 浅云灰画布 #F5F7FB + 柔影白卡） */
+    --background: 220 33% 97%;
     --foreground: 222 47% 11%;
     --card: 0 0% 100%;
     --card-foreground: 222 47% 11%;
-    --primary: 240 6% 10%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 220 18% 95%;
+    --primary: 221 83% 53%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 26% 95%;
     --secondary-foreground: 222 47% 11%;
-    --muted: 220 16% 94%;
+    --muted: 220 22% 94%;
     --muted-foreground: 215 16% 45%;
-    --accent: 220 20% 95%;
-    --accent-foreground: 222 47% 11%;
+    --accent: 217 91% 96%;
+    --accent-foreground: 221 83% 45%;
     --destructive: 0 84% 58%;
     --destructive-foreground: 0 0% 100%;
-    --border: 220 16% 90%;
-    --input: 220 16% 87%;
-    --ring: 240 6% 10%;
-    --radius: 0.5rem;
+    --border: 220 20% 91%;
+    --input: 220 18% 88%;
+    --ring: 221 83% 53%;
+    --radius: 0.75rem;
     /* 通透纯白浅色侧边栏，1px 细腻边框分隔 */
     --sidebar: 0 0% 100%;
     --sidebar-foreground: 222 30% 22%;
-    --sidebar-accent: 240 6% 10%;
+    --sidebar-accent: 221 83% 53%;
   }
 
   /* 方案 B / 温润商管（Shopify 商家后台质感：暖白纸感画布 + 微圆角柔影卡片 + 翡翠松绿） */

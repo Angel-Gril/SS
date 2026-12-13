@@ -45,24 +45,49 @@ export function Topbar({ user, onToggle }: TopbarProps) {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([
-      sendToExtension<{ state?: string; version?: string }>({ type: 'ss-erp:extension-device-status' }, 2500).catch(() => ({ ok: false, data: undefined })),
-      api.get<{ version?: string }>('/api/extensions/latest').catch(() => ({ code: 0, data: undefined })),
-    ]).then(([extRes, latestRes]) => {
-      if (cancelled) return;
-      const latestVer = latestRes.code === 1 && latestRes.data?.version
-        ? String(latestRes.data.version).trim().replace(/^v/i, '')
-        : '';
-      if (latestVer) setLatestExtVersion(latestVer);
-      if (extRes.ok && extRes.data?.state === 'paired') {
-        setExtensionConnected(true);
-        const installed = String(extRes.data.version || '').trim().replace(/^v/i, '');
-        if (installed && latestVer && isSemverOlder(installed, latestVer)) {
-          setExtensionOutdated(true);
+    let latestCached = '';
+    const checkStatus = () => {
+      void Promise.all([
+        sendToExtension<{ state?: string; version?: string }>({ type: 'ss-erp:extension-device-status' }, 2500).catch(() => ({ ok: false, data: undefined })),
+        latestCached
+          ? Promise.resolve({ code: 1, data: { version: latestCached } })
+          : api.get<{ version?: string }>('/api/extensions/latest').catch(() => ({ code: 0, data: undefined })),
+      ]).then(([extRes, latestRes]) => {
+        if (cancelled) return;
+        const latestVer = latestRes.code === 1 && latestRes.data?.version
+          ? String(latestRes.data.version).trim().replace(/^v/i, '')
+          : '';
+        if (latestVer) {
+          latestCached = latestVer;
+          setLatestExtVersion(latestVer);
         }
+        if (extRes.ok && extRes.data?.state === 'paired') {
+          setExtensionConnected(true);
+          const installed = String(extRes.data.version || '').trim().replace(/^v/i, '');
+          setExtensionOutdated(Boolean(installed && latestVer && isSemverOlder(installed, latestVer)));
+        }
+      });
+    };
+    const onStatusUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ state?: string; version?: string }>).detail;
+      if (detail?.state === 'paired') {
+        setExtensionConnected(true);
+        const installed = String(detail.version || '').trim().replace(/^v/i, '');
+        if (installed && latestCached) {
+          setExtensionOutdated(isSemverOlder(installed, latestCached));
+        }
+      } else {
+        checkStatus();
       }
-    });
-    return () => { cancelled = true; };
+    };
+    checkStatus();
+    window.addEventListener('ss-erp:extension-status-updated', onStatusUpdated);
+    window.addEventListener('ss-erp:extension-device-connected', checkStatus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('ss-erp:extension-status-updated', onStatusUpdated);
+      window.removeEventListener('ss-erp:extension-device-connected', checkStatus);
+    };
   }, []);
 
   useEffect(() => {
@@ -118,15 +143,17 @@ export function Topbar({ user, onToggle }: TopbarProps) {
   }
 
   return (
-    <header className="h-16 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 flex items-center justify-between px-4 shrink-0 sticky top-0 z-30">
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={onToggle} aria-label="切换导航菜单">
+    <header className="h-16 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 flex items-center justify-between gap-3 px-4 shrink-0 sticky top-0 z-30">
+      <div className="flex items-center gap-3 min-w-0 flex-1 max-w-md">
+        <Button variant="ghost" size="icon" className="shrink-0" onClick={onToggle} aria-label="切换导航菜单">
           <Menu className="h-5 w-5" />
         </Button>
-        <GlobalSearch />
+        <div className="min-w-0 flex-1 whitespace-nowrap">
+          <GlobalSearch />
+        </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
         <ExtensionDeviceAutoConnect />
 
         {(user as any).role === 'USER' && (user as any).isTransitProvider && (
@@ -209,12 +236,12 @@ export function Topbar({ user, onToggle }: TopbarProps) {
           )}
         </div>
 
-        <div className="flex items-center gap-2 ml-2 pl-2 border-l">
-          <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
+        <div className="flex items-center gap-2 ml-2 pl-2 border-l shrink-0">
+          <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
             <User className="h-4 w-4 text-primary" />
           </div>
-          <div className="hidden md:flex flex-col leading-tight">
-            <span className="text-sm font-medium">
+          <div className="hidden lg:flex flex-col leading-tight min-w-0 max-w-[170px]">
+            <span className="text-sm font-medium truncate">
               {user.nickname || user.phone}
               {user.accountCode && (
                 <span className="ml-1.5 text-[10px] font-mono px-1 py-0.5 rounded bg-muted text-muted-foreground">
@@ -222,16 +249,16 @@ export function Topbar({ user, onToggle }: TopbarProps) {
                 </span>
               )}
             </span>
-            <span className="text-[10px] text-muted-foreground">
+            <span className="text-[10px] text-muted-foreground truncate">
               {user.phone} · {stableAccountLabel}
             </span>
             {user.isSubAccount && user.parentAccountCode && (
-              <span className="text-[10px] text-muted-foreground">
+              <span className="text-[10px] text-muted-foreground truncate">
                 子账号 · 主账号 {user.parentAccountCode}{user.parentNickname ? `（${user.parentNickname}）` : ''}
               </span>
             )}
           </div>
-          <Button variant="ghost" size="icon" onClick={handleLogout} title="退出登录">
+          <Button variant="ghost" size="icon" className="shrink-0" onClick={handleLogout} title="退出登录">
             <LogOut className="h-4 w-4" />
           </Button>
         </div>
