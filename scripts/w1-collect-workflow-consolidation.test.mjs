@@ -8,10 +8,10 @@ const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
 
 test('W1-a: CollectWorkflowTabs unifies all 4 Ozon collect/listing surfaces including selection-pool', () => {
   const tabs = read('apps/web/src/components/collect-workflow-tabs.tsx');
-  const pool = read('apps/web/src/app/(dashboard)/selection-pool/page.tsx');
-  assert.match(tabs, /href:\s*'\/selection-pool'/u);
+  const poolPanel = read('apps/web/src/components/collect/selection-pool-panel.tsx');
+  assert.match(tabs, /href:\s*'\/collect\?tab=pool'/u);
   assert.match(tabs, /active:\s*WorkflowTab/u);
-  assert.match(pool, /<CollectWorkflowTabs active="pool"/u);
+  assert.match(poolPanel, /<CollectWorkflowTabs active="pool"/u);
 });
 
 test('W1-b: /listing eliminates dead-end empty page by allowing direct in-page selection of collected Ozon items', () => {

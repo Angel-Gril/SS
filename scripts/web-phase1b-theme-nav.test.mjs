@@ -35,7 +35,7 @@ test('collect, batch, and listing pages share the CollectWorkflowTabs switcher',
   assert.match(tabs, /href:\s*'\/collect'/);
   assert.match(tabs, /href:\s*'\/collect\/batch'/);
   assert.match(tabs, /href:\s*'\/listing'/);
-  assert.match(collectPage, /<CollectWorkflowTabs active="collect"/);
+  assert.match(collectPage, /<CollectWorkflowTabs active=("collect"|\{activeTab\})/);
   assert.match(batchPage, /<CollectWorkflowTabs active="batch"/);
   assert.match(listingPage, /<CollectWorkflowTabs active="listing"/);
   assert.doesNotMatch(listingPage, /border-orange-500|text-orange-700/);

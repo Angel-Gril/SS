@@ -1,6 +1,6 @@
 import sharp, { type OverlayOptions } from 'sharp';
-import { createHash } from 'crypto';
-import { existsSync, mkdirSync } from 'fs';
+import { createHash, randomBytes } from 'crypto';
+import { existsSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import {
   IMAGE_PROCESSING_MAX_PIXELS,
@@ -186,8 +186,19 @@ export async function applyWatermark(imageUrl: string, itemId: string, index: nu
   const hash = createHash('md5').update(imageUrl + JSON.stringify(safeConfig)).digest('hex').slice(0, 8);
   const filename = `${safeItemId}_${index}_${hash}.jpg`;
   const filepath = join(WATERMARK_DIR, filename);
+  const tmpPath = `${filepath}.tmp.${process.pid}.${randomBytes(4).toString('hex')}`;
 
-  await sharp(result).toFile(filepath);
+  try {
+    writeFileSync(tmpPath, result, { mode: 0o644 });
+    renameSync(tmpPath, filepath);
+  } catch (err) {
+    try {
+      if (existsSync(tmpPath)) unlinkSync(tmpPath);
+    } catch {
+      /* ignore temp cleanup errors */
+    }
+    throw err;
+  }
 
   return `/watermarked/${filename}`;
 }

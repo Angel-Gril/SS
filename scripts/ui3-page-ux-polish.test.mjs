@@ -29,7 +29,7 @@ test('UI-3c: /orders/stats provides batch recompute for uncomputed months and in
 });
 
 test('UI-3d: /selection-pool hands off SKUs directly to /collect/batch and /collect/batch pre-fills poolSkus', () => {
-  const pool = read('apps/web/src/app/(dashboard)/selection-pool/page.tsx');
+  const pool = read('apps/web/src/components/collect/selection-pool-panel.tsx');
   const batch = read('apps/web/src/app/(dashboard)/collect/batch/page.tsx');
   assert.match(pool, /\/collect\/batch\?poolSkus=/u);
   assert.match(pool, /批量改款上架/u);

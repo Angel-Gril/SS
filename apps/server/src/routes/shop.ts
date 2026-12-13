@@ -4,11 +4,8 @@ import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { encrypt, decrypt } from '../lib/crypto.js';
-import {
-  getOzonWarehouseCoordinates,
-  normalizeOzonWarehouseAddressEvidence,
-  OzonClient,
-} from '../services/ozon-client.js';
+import { OzonClient } from '../services/ozon-client.js';
+import { syncOzonShopWarehouses } from '../services/ozon-warehouse-sync.js';
 import {
   buildProductStatusCounts,
   getProductSyncCategory,
@@ -35,7 +32,6 @@ import {
 } from '../services/ozon-video-upload-probe.js';
 import {
   invalidateShopLogisticsForCredentialChange,
-  deliveryMethodLogisticsScopeChanged,
   invalidateWarehouseLogisticsScope,
   warehouseLogisticsScopeChanged,
   retireShopLogisticsScope,
@@ -324,10 +320,35 @@ export async function shopRoutes(app: FastifyInstance) {
       },
     });
 
+    let status = shop.status;
+    let warehousesSynced = 0;
+    if (platform === 'OZON') {
+      try {
+        const client = new OzonClient({ clientId, apiKey });
+        const testRes = await client.testConnection();
+        if (testRes.success) {
+          await prisma.shop.update({
+            where: { id: shop.id },
+            data: { status: 'ACTIVE', errorMessage: null },
+          });
+          status = 'ACTIVE';
+          const synced = await syncOzonShopWarehouses({
+            shopId: shop.id,
+            userId,
+            clientId,
+            apiKey,
+          });
+          warehousesSynced = synced.warehouses.length;
+        }
+      } catch (err: any) {
+        console.warn('[Shop Create Auto-Sync Warehouses]', err?.message?.slice(0, 200));
+      }
+    }
+
     return reply.status(201).send({
       code: 1,
-      msg: '店铺添加成功',
-      data: { id: shop.id, platform: shop.platform, name: shop.name, status: shop.status },
+      msg: warehousesSynced > 0 ? `店铺添加成功，已自动同步 ${warehousesSynced} 个仓库` : '店铺添加成功',
+      data: { id: shop.id, platform: shop.platform, name: shop.name, status, warehousesSynced },
     });
   });
 
@@ -344,9 +365,10 @@ export async function shopRoutes(app: FastifyInstance) {
       return reply.send({ code: 0, msg: '暂只支持 OZON 连接测试' });
     }
 
+    const decryptedApiKey = decrypt(shop.apiKeyEncrypted);
     const client = new OzonClient({
       clientId: shop.clientId!,
-      apiKey: decrypt(shop.apiKeyEncrypted),
+      apiKey: decryptedApiKey,
     });
 
     const result = await client.testConnection();
@@ -355,7 +377,25 @@ export async function shopRoutes(app: FastifyInstance) {
         where: { id },
         data: { status: 'ACTIVE', errorMessage: null },
       });
-      return reply.send({ code: 1, msg: '连接成功', data: { name: result.name } });
+      let warehousesSynced = 0;
+      let deliveryMethodsSynced = 0;
+      try {
+        const synced = await syncOzonShopWarehouses({
+          shopId: id,
+          userId,
+          clientId: shop.clientId!,
+          apiKey: decryptedApiKey,
+        });
+        warehousesSynced = synced.warehouses.length;
+        deliveryMethodsSynced = synced.deliveryMethodsCount;
+      } catch (err: any) {
+        console.warn('[Shop Test Auto-Sync Warehouses]', err?.message?.slice(0, 200));
+      }
+      return reply.send({
+        code: 1,
+        msg: warehousesSynced > 0 ? `连接成功，已自动同步 ${warehousesSynced} 个仓库` : '连接成功',
+        data: { name: result.name, warehousesSynced, deliveryMethodsSynced },
+      });
     }
 
     await prisma.shop.update({
@@ -469,186 +509,17 @@ export async function shopRoutes(app: FastifyInstance) {
       return reply.send({ code: 0, msg: '请先测试连接确保店铺状态正常' });
     }
 
-    const client = new OzonClient({
-      clientId: shop.clientId!,
-      apiKey: decrypt(shop.apiKeyEncrypted),
-    });
-
     try {
-      // OZON /v2/delivery-method/list 限制 limit ∈ (0, 100]，分页拉取
-      async function fetchAllDeliveryMethods() {
-        const all: any[] = [];
-        let offset = 0;
-        const pageSize = 50;
-        for (let i = 0; i < 20; i++) {
-          const page = await client.listDeliveryMethods({ limit: pageSize, offset });
-          all.push(...page);
-          if (page.length < pageSize) break;
-          offset += pageSize;
-        }
-        return all;
-      }
-      const [warehouses, deliveryMethods] = await Promise.all([
-        client.getWarehouseList(),
-        fetchAllDeliveryMethods(),
-      ]);
-
-      const upserted = [];
-      for (const wh of warehouses) {
-        const fm = wh.first_mile_type;
-        const coordinates = getOzonWarehouseCoordinates(wh);
-        const normalizedAddress = normalizeOzonWarehouseAddressEvidence(
-          wh,
-          String(wh.warehouse_id),
-        );
-        const normalizedAddressData = normalizedAddress === undefined
-          ? {}
-          : normalizedAddress === null
-            ? { countryCode: null, city: null, zipCode: null }
-            : normalizedAddress;
-        const warehouseWhere = {
-          shopId_platformWarehouseId: {
-            shopId: id,
-            platformWarehouseId: String(wh.warehouse_id),
-          },
-        };
-        const warehouseData = {
-          name: wh.name,
-          type: wh.warehouse_type || (wh.is_rfbs ? 'RFBS' : 'FBS'),
-          status: wh.status,
-          isRfbs: wh.is_rfbs ?? false,
-          isKgt: wh.is_kgt ?? false,
-          firstMileType: fm?.first_mile_type || null,
-          dropOffPointId: fm?.dropoff_point_id || null,
-          dropOffTimeslotId: fm?.dropoff_timeslot_id || null,
-          workingDays: wh.working_days as any,
-          latitude: coordinates.latitude,
-          longitude: coordinates.longitude,
-          ...normalizedAddressData,
-          phone: wh.phone || null,
-          rawData: wh as any,
-        };
-        const whMethods = deliveryMethods.filter(
-          (dm) => String(dm.warehouse_id) === String(wh.warehouse_id),
-        );
-        const record = await prisma.$transaction(async (tx) => {
-          const previousWarehouse = await tx.warehouse.findUnique({
-            where: warehouseWhere,
-            select: {
-              id: true, platformWarehouseId: true, name: true, status: true, type: true,
-              countryCode: true, city: true, street: true, zipCode: true,
-              latitude: true, longitude: true, firstMileType: true, dropOffPointId: true,
-              isRfbs: true, isKgt: true,
-            },
-          });
-          const current = await tx.warehouse.upsert({
-            where: warehouseWhere,
-            update: warehouseData,
-            create: {
-              shopId: id,
-              platformWarehouseId: String(wh.warehouse_id),
-              ...warehouseData,
-            },
-          });
-          const existingMethods = await tx.shopDeliveryMethod.findMany({
-            where: { warehouseId: current.id },
-            select: { platformMethodId: true, status: true },
-          });
-          let methodScopeChanged = false;
-
-          for (const dm of whMethods) {
-            const deliveryMethodWhere = {
-              warehouseId_platformMethodId: {
-                warehouseId: current.id,
-                platformMethodId: dm.id,
-              },
-            };
-            const deliveryMethodData = {
-              name: dm.name,
-              status: dm.status,
-              providerId: dm.provider_id,
-              providerName: dm.provider_name || null,
-              tplDropoffPointId: dm.tpl_dropoff_point_id != null
-                ? String(dm.tpl_dropoff_point_id)
-                : (dm.tpl_dropoff_point?.code ? String(dm.tpl_dropoff_point.code) : null),
-              cutoff: dm.cutoff || null,
-              slaCutIn: dm.sla_cut_in || null,
-              tplIntegrationType: dm.tpl_integration_type || null,
-              dropOffPointAddress: dm.tpl_dropoff_point?.address || null,
-              dropOffPointName: dm.tpl_dropoff_point?.name || null,
-              rawData: dm as any,
-            };
-            const previousMethod = await tx.shopDeliveryMethod.findUnique({
-              where: deliveryMethodWhere,
-              select: {
-                name: true,
-                status: true,
-                providerId: true,
-                providerName: true,
-                tplDropoffPointId: true,
-                cutoff: true,
-                slaCutIn: true,
-                tplIntegrationType: true,
-                dropOffPointAddress: true,
-                dropOffPointName: true,
-              },
-            });
-            await tx.shopDeliveryMethod.upsert({
-              where: deliveryMethodWhere,
-              update: deliveryMethodData,
-              create: {
-                warehouseId: current.id,
-                platformMethodId: dm.id,
-                ...deliveryMethodData,
-              },
-            });
-            methodScopeChanged ||= Boolean(
-              previousMethod &&
-              deliveryMethodLogisticsScopeChanged(previousMethod, deliveryMethodData),
-            );
-          }
-
-          const returnedMethodIds = new Set(whMethods.map((dm) => Number(dm.id)));
-          const missingMethodIds = existingMethods
-            .filter((method) =>
-              !returnedMethodIds.has(method.platformMethodId) &&
-              String(method.status || '').trim().toLowerCase() !== 'missing')
-            .map((method) => method.platformMethodId);
-          if (missingMethodIds.length > 0) {
-            await tx.shopDeliveryMethod.updateMany({
-              where: {
-                warehouseId: current.id,
-                platformMethodId: { in: missingMethodIds },
-              },
-              data: { status: 'missing' },
-            });
-            methodScopeChanged = true;
-          }
-
-          const originScopeChanged = Boolean(
-            previousWarehouse &&
-            warehouseLogisticsScopeChanged(
-              { ...warehouseData, ...previousWarehouse },
-              { ...previousWarehouse, ...warehouseData },
-            ),
-          );
-          if (originScopeChanged || methodScopeChanged) {
-            await invalidateWarehouseLogisticsScope(tx, {
-              tenantId: userId,
-              shopId: id,
-              warehouseId: current.id,
-              invalidateOriginBinding: originScopeChanged,
-              now: new Date(),
-            });
-          }
-          return current;
-        }, { isolationLevel: 'Serializable' });
-        upserted.push(record);
-      }
+      const { warehouses: upserted, deliveryMethodsCount } = await syncOzonShopWarehouses({
+        shopId: id,
+        userId,
+        clientId: shop.clientId!,
+        apiKey: decrypt(shop.apiKeyEncrypted),
+      });
 
       return reply.send({
         code: 1,
-        msg: `成功同步 ${upserted.length} 个仓库、${deliveryMethods.length} 个物流方式`,
+        msg: `成功同步 ${upserted.length} 个仓库、${deliveryMethodsCount} 个物流方式`,
         data: upserted,
       });
     } catch (e: any) {
@@ -656,7 +527,7 @@ export async function shopRoutes(app: FastifyInstance) {
     }
   });
 
-  // List warehouses from local DB
+  // List warehouses from local DB (auto-sync once if ACTIVE OZON shop has empty local cache)
   app.get('/:id/warehouses', async (request, reply) => {
     const { userId } = (request as any).user;
     const { id } = request.params as { id: string };
@@ -666,11 +537,29 @@ export async function shopRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 0, msg: '店铺不存在' });
     }
 
-    const warehouses = await prisma.warehouse.findMany({
+    let warehouses = await prisma.warehouse.findMany({
       where: { shopId: id },
       include: { deliveryMethods: true },
       orderBy: { createdAt: 'asc' },
     });
+
+    if (warehouses.length === 0 && shop.platform === 'OZON' && shop.status === 'ACTIVE' && shop.clientId && shop.apiKeyEncrypted) {
+      try {
+        await syncOzonShopWarehouses({
+          shopId: id,
+          userId,
+          clientId: shop.clientId,
+          apiKey: decrypt(shop.apiKeyEncrypted),
+        });
+        warehouses = await prisma.warehouse.findMany({
+          where: { shopId: id },
+          include: { deliveryMethods: true },
+          orderBy: { createdAt: 'asc' },
+        });
+      } catch (err: any) {
+        console.warn('[Shop Warehouses On-Demand Sync]', err?.message?.slice(0, 200));
+      }
+    }
 
     return reply.send({ code: 1, msg: 'ok', data: warehouses });
   });

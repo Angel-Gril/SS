@@ -1,11 +1,12 @@
 'use client';
 
-import { ChevronDown, ChevronUp, ShoppingCart, Shuffle } from 'lucide-react';
+import { ChevronDown, ChevronUp, Loader2, RefreshCw, Search, ShoppingCart, Shuffle } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatPreviewPrice } from '@/lib/collect-publish-pricing';
-import type { CollectedItem, PublishPreviewRow, RandomizeConfig } from './collect-types';
+import type { CollectedItem, OzonCategoryCatalogEntry, PublishPreviewRow, RandomizeConfig } from './collect-types';
 
 export function CollectPublishThumbStrip({
   selectedItems,
@@ -400,5 +401,85 @@ export function CollectPublishPreviewAside({
         </div>
       </div>
     </aside>
+  );
+}
+
+export function CollectCategoryCatalogBox({
+  query,
+  total,
+  results,
+  searching,
+  refreshing,
+  error,
+  selectedPath,
+  disabled,
+  onQueryChange,
+  onSearch,
+  onSelect,
+}: {
+  query: string;
+  total: number;
+  results: OzonCategoryCatalogEntry[];
+  searching: boolean;
+  refreshing: boolean;
+  error: string;
+  selectedPath: string;
+  disabled: boolean;
+  onQueryChange: (val: string) => void;
+  onSearch: (refresh: boolean) => void;
+  onSelect: (entry: OzonCategoryCatalogEntry) => void;
+}) {
+  return (
+    <div className="rounded-md border bg-muted/20 p-3 space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <Label className="text-xs">OZON 类目目录</Label>
+          <p className="mt-1 text-[11px] text-muted-foreground">按中文/俄文关键词搜索，点选后自动填入分类和类型。</p>
+        </div>
+        {total > 0 && (
+          <Badge variant="secondary" className="h-5 text-[11px]">{total} 条</Badge>
+        )}
+      </div>
+      <div className="flex gap-2">
+        <Input
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearch(false); } }}
+          placeholder="如：牛仔裤 / футболка / 类目ID"
+          className="h-8 text-sm"
+        />
+        <Button type="button" variant="outline" size="sm" className="h-8 px-2" onClick={() => onSearch(false)} disabled={searching || refreshing || disabled}>
+          {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+        </Button>
+        <Button type="button" variant="outline" size="sm" className="h-8 px-2" onClick={() => onSearch(true)} disabled={searching || refreshing || disabled}>
+          {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+        </Button>
+      </div>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+      {selectedPath && (
+        <p className="rounded border bg-background px-2 py-1.5 text-xs text-muted-foreground">
+          已选择：{selectedPath}
+        </p>
+      )}
+      {results.length > 0 && (
+        <div className="max-h-44 space-y-1 overflow-y-auto pr-1">
+          {results.map((entry) => (
+            <button
+              key={`${entry.descriptionCategoryId}:${entry.typeId}`}
+              type="button"
+              onClick={() => onSelect(entry)}
+              className="w-full rounded-md border bg-background px-2 py-2 text-left transition hover:border-primary/60 hover:bg-primary/5"
+            >
+              <div className="line-clamp-1 text-xs font-medium">{entry.displayPathZh || entry.displayPathRu}</div>
+              <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+                <span>category {entry.descriptionCategoryId}</span>
+                <span>type {entry.typeId}</span>
+                {entry.typeNameRu && <span className="line-clamp-1">{entry.typeNameRu}</span>}
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

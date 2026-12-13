@@ -8,8 +8,8 @@ type WorkflowTab = 'batch' | 'collect' | 'listing' | 'pool';
 const TABS: { key: WorkflowTab; label: string; href: string }[] = [
   { key: 'batch', label: 'SKU 批量采集', href: '/collect/batch' },
   { key: 'collect', label: '已采集商品库', href: '/collect' },
+  { key: 'pool', label: '选品候选池', href: '/collect?tab=pool' },
   { key: 'listing', label: 'SKU 改款工作台', href: '/listing' },
-  { key: 'pool', label: '选品候选池', href: '/selection-pool' },
 ];
 
 export function CollectWorkflowTabs({ active }: { active: WorkflowTab }) {

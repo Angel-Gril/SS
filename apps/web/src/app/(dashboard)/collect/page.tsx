@@ -7,13 +7,10 @@ import {
   Download,
   Image as ImageIcon,
   Loader2,
-  RefreshCw,
-  Search,
   ShoppingCart,
   Sparkles,
   Upload,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -39,10 +36,12 @@ import { CollectFilterBar } from '@/components/collect/collect-filter-bar';
 import { CollectItemCard } from '@/components/collect/collect-item-card';
 import {
   CollectBrandRiskCard,
+  CollectCategoryCatalogBox,
   CollectPublishPreviewAside,
   CollectPublishPricingSection,
   CollectPublishThumbStrip,
 } from '@/components/collect/collect-publish-preview';
+import { SelectionPoolPanel } from '@/components/collect/selection-pool-panel';
 import {
   buildPublishPreviewRows,
   formatErpCollectTargetLabel,
@@ -70,6 +69,7 @@ const EMPTY_PRICE_OVERRIDES: Record<string, string> = {};
 export default function CollectPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const activeTab = searchParams.get('tab') === 'pool' ? 'pool' : 'collect';
   const systemDialog = useSystemDialog();
   const poolSkusAppliedRef = useRef(false);
   const defaultCollectSourceGroup = 'ozon';
@@ -660,7 +660,7 @@ export default function CollectPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <CollectWorkflowTabs active="collect" />
+            <CollectWorkflowTabs active={activeTab} />
             <Button variant="default" size="sm" onClick={() => setShowExtFetch(true)}>
               <Download className="h-4 w-4 mr-1" />扩展采集
             </Button>
@@ -670,7 +670,7 @@ export default function CollectPage() {
           </div>
         </div>
 
-        {selectedIds.size > 0 && (
+        {activeTab === 'collect' && selectedIds.size > 0 && (
           <Card className="mt-3 border-primary/25 bg-primary/5 shadow-sm">
             <CardContent className="pt-3 pb-3">
               <div className="flex items-center gap-3 flex-wrap">
@@ -703,6 +703,18 @@ export default function CollectPage() {
         )}
       </div>
 
+      {activeTab === 'pool' ? (
+        <SelectionPoolPanel
+          embedded
+          onHandoffToCollect={(skus) => {
+            const normalized = skus.join('\n');
+            setOzonFetchInput(normalized);
+            setShowOzonFetch(true);
+            router.replace('/collect');
+            toast({ title: `已从选品池带入 ${skus.length} 个 SKU` });
+          }}
+        />
+      ) : (
       <Card>
         <CardHeader className="pb-3">
           <CollectFilterBar
@@ -760,6 +772,7 @@ export default function CollectPage() {
           )}
         </CardContent>
       </Card>
+      )}
 
       {showPublishDialog && (
         <Dialog open={showPublishDialog} onOpenChange={setShowPublishDialog}>
@@ -813,57 +826,19 @@ export default function CollectPage() {
 
                 {!hideManualOzonCategoryControls && (
                   <>
-                    <div className="rounded-md border bg-muted/20 p-3 space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <Label className="text-xs">OZON 类目目录</Label>
-                          <p className="mt-1 text-[11px] text-muted-foreground">按中文/俄文关键词搜索，点选后自动填入分类和类型。</p>
-                        </div>
-                        {categoryCatalogTotal > 0 && (
-                          <Badge variant="secondary" className="h-5 text-[11px]">{categoryCatalogTotal} 条</Badge>
-                        )}
-                      </div>
-                      <div className="flex gap-2">
-                        <Input
-                          value={categoryCatalogQuery}
-                          onChange={(e) => setCategoryCatalogQuery(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSearchOzonCategoryCatalog(false); } }}
-                          placeholder="如：牛仔裤 / футболка / 类目ID"
-                          className="h-8 text-sm"
-                        />
-                        <Button type="button" variant="outline" size="sm" className="h-8 px-2" onClick={() => handleSearchOzonCategoryCatalog(false)} disabled={categoryCatalogSearching || categoryCatalogRefreshing || !publishShopId}>
-                          {categoryCatalogSearching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
-                        </Button>
-                        <Button type="button" variant="outline" size="sm" className="h-8 px-2" onClick={() => handleSearchOzonCategoryCatalog(true)} disabled={categoryCatalogSearching || categoryCatalogRefreshing || !publishShopId}>
-                          {categoryCatalogRefreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-                        </Button>
-                      </div>
-                      {categoryCatalogError && <p className="text-xs text-destructive">{categoryCatalogError}</p>}
-                      {selectedOzonCategoryPath && (
-                        <p className="rounded border bg-background px-2 py-1.5 text-xs text-muted-foreground">
-                          已选择：{selectedOzonCategoryPath}
-                        </p>
-                      )}
-                      {categoryCatalogResults.length > 0 && (
-                        <div className="max-h-44 space-y-1 overflow-y-auto pr-1">
-                          {categoryCatalogResults.map((entry) => (
-                            <button
-                              key={`${entry.descriptionCategoryId}:${entry.typeId}`}
-                              type="button"
-                              onClick={() => applyOzonCategoryCatalogEntry(entry)}
-                              className="w-full rounded-md border bg-background px-2 py-2 text-left transition hover:border-primary/60 hover:bg-primary/5"
-                            >
-                              <div className="line-clamp-1 text-xs font-medium">{entry.displayPathZh || entry.displayPathRu}</div>
-                              <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
-                                <span>category {entry.descriptionCategoryId}</span>
-                                <span>type {entry.typeId}</span>
-                                {entry.typeNameRu && <span className="line-clamp-1">{entry.typeNameRu}</span>}
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                    <CollectCategoryCatalogBox
+                      query={categoryCatalogQuery}
+                      total={categoryCatalogTotal}
+                      results={categoryCatalogResults}
+                      searching={categoryCatalogSearching}
+                      refreshing={categoryCatalogRefreshing}
+                      error={categoryCatalogError}
+                      selectedPath={selectedOzonCategoryPath}
+                      disabled={!publishShopId}
+                      onQueryChange={setCategoryCatalogQuery}
+                      onSearch={handleSearchOzonCategoryCatalog}
+                      onSelect={applyOzonCategoryCatalogEntry}
+                    />
 
                     <div className="space-y-2">
                       <Label>OZON 分类 ID *</Label>

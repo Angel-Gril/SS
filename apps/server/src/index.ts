@@ -3222,11 +3222,23 @@ function setPublicImageHeaders(reply: any) {
   reply.header('Cross-Origin-Resource-Policy', 'cross-origin');
 }
 
+function setNoStoreHeaders(reply: any) {
+  reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+  reply.header('CDN-Cache-Control', 'no-store');
+  reply.header('Cloudflare-CDN-Cache-Control', 'no-store');
+}
+
 app.get('/watermarked/:filename', async (request, reply) => {
   const { filename } = request.params as { filename: string };
-  if (!isSafeFilename(filename)) return reply.status(400).send('invalid');
+  if (!isSafeFilename(filename)) {
+    setNoStoreHeaders(reply);
+    return reply.status(400).send('invalid');
+  }
   const filepath = join(process.cwd(), 'public', 'watermarked', filename);
-  if (!existsSync(filepath)) return reply.status(404).send('not found');
+  if (!existsSync(filepath)) {
+    setNoStoreHeaders(reply);
+    return reply.status(404).send('not found');
+  }
   setPublicImageHeaders(reply);
   reply.type('image/jpeg');
   return reply.send(createReadStream(filepath));
@@ -3234,9 +3246,15 @@ app.get('/watermarked/:filename', async (request, reply) => {
 
 app.get('/uploads/:filename', async (request, reply) => {
   const { filename } = request.params as { filename: string };
-  if (!isSafeFilename(filename)) return reply.status(400).send('invalid');
+  if (!isSafeFilename(filename)) {
+    setNoStoreHeaders(reply);
+    return reply.status(400).send('invalid');
+  }
   const filepath = join(process.cwd(), 'public', 'uploads', filename);
-  if (!existsSync(filepath)) return reply.status(404).send('not found');
+  if (!existsSync(filepath)) {
+    setNoStoreHeaders(reply);
+    return reply.status(404).send('not found');
+  }
   const ext = filename.toLowerCase().split('.').pop();
   setPublicImageHeaders(reply);
   reply.type(ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg');
@@ -3245,9 +3263,15 @@ app.get('/uploads/:filename', async (request, reply) => {
 
 app.get('/resized/:filename', async (request, reply) => {
   const { filename } = request.params as { filename: string };
-  if (!isSafeFilename(filename)) return reply.status(400).send('invalid');
+  if (!isSafeFilename(filename)) {
+    setNoStoreHeaders(reply);
+    return reply.status(400).send('invalid');
+  }
   const filepath = join(process.cwd(), 'public', 'resized', filename);
-  if (!existsSync(filepath)) return reply.status(404).send('not found');
+  if (!existsSync(filepath)) {
+    setNoStoreHeaders(reply);
+    return reply.status(404).send('not found');
+  }
   setPublicImageHeaders(reply);
   reply.type('image/jpeg');
   return reply.send(createReadStream(filepath));

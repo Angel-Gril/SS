@@ -3,7 +3,10 @@ import fs from 'node:fs';
 
 const sidebar = fs.readFileSync('apps/web/src/components/layout/sidebar.tsx', 'utf8');
 const pagePath = 'apps/web/src/app/(dashboard)/selection-pool/page.tsx';
-const page = fs.existsSync(pagePath) ? fs.readFileSync(pagePath, 'utf8') : '';
+const panelPath = 'apps/web/src/components/collect/selection-pool-panel.tsx';
+const page = (fs.existsSync(pagePath) ? fs.readFileSync(pagePath, 'utf8') : '')
+  + '\n'
+  + (fs.existsSync(panelPath) ? fs.readFileSync(panelPath, 'utf8') : '');
 const collectPage = fs.readFileSync('apps/web/src/app/(dashboard)/collect/page.tsx', 'utf8');
 
 assert.match(
