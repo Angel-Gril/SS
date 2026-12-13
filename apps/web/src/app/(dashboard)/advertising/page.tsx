@@ -1,0 +1,249 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Download, Key, Loader2, Megaphone, RefreshCw } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { toast } from '@/components/ui/use-toast';
+import { api } from '@/lib/api';
+
+interface ShopAdState {
+  shopId: string;
+  shopName: string;
+  configured: boolean;
+  performanceClientId: string | null;
+  syncedAt: string | null;
+}
+
+interface AdTotals {
+  impressions: number;
+  clicks: number;
+  spend: number;
+  orders: number;
+  revenue: number;
+  ctrPct: number;
+  cpc: number;
+  roi: number;
+  acosPct: number;
+}
+
+interface CampaignRow extends AdTotals {
+  id: string;
+  shopId: string;
+  shopName: string;
+  title: string;
+  state: string;
+  advObjectType: string;
+  dailyBudget: number;
+}
+
+export default function AdvertisingPage() {
+  const [shops, setShops] = useState<ShopAdState[]>([]);
+  const [totals, setTotals] = useState<AdTotals>({
+    impressions: 0, clicks: 0, spend: 0, orders: 0, revenue: 0, ctrPct: 0, cpc: 0, roi: 0, acosPct: 0,
+  });
+  const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
+  const [selectedShopId, setSelectedShopId] = useState('');
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  async function loadSummary() {
+    setLoading(true);
+    const res = await api.get<{ shops: ShopAdState[]; totals: AdTotals; campaigns: CampaignRow[] }>('/api/advertising/summary');
+    if (res.code === 1 && res.data) {
+      setShops(res.data.shops || []);
+      setTotals(res.data.totals);
+      setCampaigns(res.data.campaigns || []);
+      if (!selectedShopId && res.data.shops?.length) {
+        setSelectedShopId(res.data.shops[0]!.shopId);
+      }
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => { void loadSummary(); }, []);
+
+  async function saveCredentials() {
+    if (!selectedShopId || !clientId.trim() || !clientSecret.trim()) return;
+    setSaving(true);
+    const res = await api.put('/api/advertising/credentials', {
+      shopId: selectedShopId,
+      performanceClientId: clientId.trim(),
+      performanceClientSecret: clientSecret.trim(),
+    });
+    setSaving(false);
+    if (res.code === 1) {
+      setClientSecret('');
+      toast({ title: res.msg || '广告 API 授权已保存' });
+      void loadSummary();
+    } else {
+      toast({ title: res.msg || '保存失败', variant: 'destructive' });
+    }
+  }
+
+  async function syncShopAds(shopId: string) {
+    setSyncing(true);
+    const res = await api.post('/api/advertising/sync', { shopId });
+    setSyncing(false);
+    if (res.code === 1) {
+      toast({ title: res.msg || '广告同步完成' });
+      void loadSummary();
+    } else {
+      toast({ title: res.msg || '同步失败', variant: 'destructive' });
+    }
+  }
+
+  function exportCsv() {
+    const header = ['店铺', '计划ID', '计划名称', '状态', '曝光', '点击', 'CTR%', '消耗', 'CPC', '归因单量', '归因销售额', 'ROI', 'ACOS%'];
+    const lines = campaigns.map((c) => [
+      c.shopName, c.id, `"${c.title.replace(/"/g, '""')}"`, c.state,
+      c.impressions, c.clicks, c.ctrPct, c.spend, c.cpc, c.orders, c.revenue, c.roi, c.acosPct,
+    ].join(','));
+    const blob = new Blob(['﻿' + [header.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ozon-ads-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
+            <Megaphone className="h-6 w-6 text-primary" /> Ozon Performance 广告分析
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            独立绑定 Ozon Performance 广告 API，追踪各计划曝光、点击、CTR、CPC、ROI 与 ACOS（广告费占比）
+          </p>
+        </div>
+        <Button size="sm" variant="outline" onClick={exportCsv} disabled={campaigns.length === 0}>
+          <Download className="h-3.5 w-3.5 mr-1.5" /> 导出 CSV
+        </Button>
+      </div>
+
+      {/* 5 项汇总指标 */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+        {[
+          { k: '总曝光量', v: totals.impressions.toLocaleString(), sub: `点击 ${totals.clicks.toLocaleString()}` },
+          { k: '点击率 CTR', v: `${totals.ctrPct.toFixed(2)}%`, sub: `CPC ${totals.cpc.toFixed(2)}` },
+          { k: '广告总消耗', v: totals.spend.toLocaleString(), sub: '归因订单 ' + totals.orders },
+          { k: '归因销售额', v: totals.revenue.toLocaleString(), sub: '广告转化营收' },
+          { k: '综合 ROI / ACOS', v: `${totals.roi.toFixed(2)}x`, sub: `ACOS ${totals.acosPct.toFixed(1)}%` },
+        ].map((item) => (
+          <Card key={item.k} className="border-border/60">
+            <CardContent className="p-4">
+              <div className="text-xs text-muted-foreground">{item.k}</div>
+              <div className="mt-1 text-xl font-bold tabular-nums">{item.v}</div>
+              <div className="mt-0.5 text-[11px] text-muted-foreground">{item.sub}</div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {/* 独立广告 API 授权 */}
+      <Card className="border-border/60">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Key className="h-4 w-4 text-primary" /> 店铺 Ozon Performance 广告 API 授权（加密存储）
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end text-xs">
+            <div>
+              <label className="text-muted-foreground">目标店铺</label>
+              <select
+                value={selectedShopId}
+                onChange={(e) => setSelectedShopId(e.target.value)}
+                className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+              >
+                {shops.map((s) => (
+                  <option key={s.shopId} value={s.shopId}>
+                    {s.shopName} {s.configured ? '（已授权）' : '（未配置）'}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-muted-foreground">Performance Client ID</label>
+              <Input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="xxxx@advertising.performance.ozon.ru" className="mt-1 h-9 text-xs" />
+            </div>
+            <div>
+              <label className="text-muted-foreground">Performance Client Secret</label>
+              <Input type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} placeholder="粘贴广告 API Secret" className="mt-1 h-9 text-xs" />
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" className="h-9 flex-1" onClick={() => void saveCredentials()} disabled={saving || !selectedShopId || !clientId.trim() || !clientSecret.trim()}>
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
+                保存授权
+              </Button>
+              <Button size="sm" variant="outline" className="h-9" onClick={() => void syncShopAds(selectedShopId)} disabled={syncing || !selectedShopId}>
+                {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* 广告计划明细 */}
+      <Card className="border-border/60">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">广告计划表现明细 ({campaigns.length})</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <div className="py-10 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+          ) : campaigns.length === 0 ? (
+            <div className="py-10 text-center text-xs text-muted-foreground">
+              绑定店铺 Performance API 凭证并点击同步后，此处将展示各广告计划的 ROI 与 ACOS 数据
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/50 text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 text-left">店铺 / 计划</th>
+                    <th className="px-3 py-2 text-left">状态</th>
+                    <th className="px-3 py-2 text-right">曝光</th>
+                    <th className="px-3 py-2 text-right">点击 (CTR)</th>
+                    <th className="px-3 py-2 text-right">消耗 (CPC)</th>
+                    <th className="px-3 py-2 text-right">归因销售额</th>
+                    <th className="px-3 py-2 text-right">ROI / ACOS</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {campaigns.map((c) => (
+                    <tr key={`${c.shopId}-${c.id}`} className={c.acosPct > 25 ? 'bg-rose-50/40 dark:bg-rose-950/20' : ''}>
+                      <td className="px-3 py-2">
+                        <div className="font-medium">{c.title}</div>
+                        <div className="text-[11px] text-muted-foreground">{c.shopName} · #{c.id}</div>
+                      </td>
+                      <td className="px-3 py-2"><Badge variant="outline" className="text-[10px]">{c.state || '-'}</Badge></td>
+                      <td className="px-3 py-2 text-right tabular-nums">{c.impressions.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{c.clicks} ({c.ctrPct}%)</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{c.spend} ({c.cpc})</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-medium">{c.revenue}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        <span className="font-semibold">{c.roi}x</span>
+                        <span className={`ml-1.5 ${c.acosPct > 25 ? 'text-rose-600 font-semibold' : 'text-muted-foreground'}`}>
+                          ACOS {c.acosPct}%
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
