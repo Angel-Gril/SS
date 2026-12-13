@@ -4,6 +4,7 @@ import { memo, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Droplets,
   Edit2,
   ExternalLink,
   Image as ImageIcon,
@@ -11,6 +12,7 @@ import {
   Save,
   ShoppingCart,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,6 +36,9 @@ interface CollectItemCardProps {
   onSavePrice: (id: string, priceInput: string) => Promise<boolean>;
   onOpenEditItem: (item: CollectedItem) => void;
   onOpenEditImages: (item: CollectedItem) => void;
+  onSingleWatermark?: (item: CollectedItem) => void;
+  onSingleClone?: (item: CollectedItem) => void;
+  onSinglePublish?: (item: CollectedItem) => void;
   onDelete: (id: string) => void;
   onToggleVariantSelect: (itemId: string, sku: string | undefined, checked: boolean) => void;
   onToggleAllVariants: (item: CollectedItem, checked: boolean) => void;
@@ -51,6 +56,9 @@ export const CollectItemCard = memo(function CollectItemCard({
   onSavePrice,
   onOpenEditItem,
   onOpenEditImages,
+  onSingleWatermark,
+  onSingleClone,
+  onSinglePublish,
   onDelete,
   onToggleVariantSelect,
   onToggleAllVariants,
@@ -231,7 +239,24 @@ export const CollectItemCard = memo(function CollectItemCard({
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-1 ml-auto sm:ml-0">
+            <div className="flex flex-wrap items-center justify-end gap-1 ml-auto sm:ml-0">
+              {onSingleWatermark && (
+                <Button size="sm" variant="outline" className="h-7 px-2 text-xs gap-1" onClick={() => onSingleWatermark(item)} title="单独为该商品图片添加水印">
+                  <Droplets className="h-3 w-3" />
+                  加水印
+                </Button>
+              )}
+              {onSingleClone && (
+                <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => onSingleClone(item)} title="进入精细改款工作台">
+                  改款
+                </Button>
+              )}
+              {onSinglePublish && (
+                <Button size="sm" className="h-7 px-2 text-xs gap-1" onClick={() => onSinglePublish(item)} title="直接上架该商品到 Ozon">
+                  <Upload className="h-3 w-3" />
+                  直接上架
+                </Button>
+              )}
               <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => onOpenEditItem(item)} title="编辑商品信息">
                 <Edit2 className="h-3.5 w-3.5" />
               </Button>

@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { Download, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -89,7 +90,12 @@ export function BatchConfigCard(props: BatchConfigCardProps) {
           </div>
 
           <div className="space-y-1">
-            <Label className="text-xs">水印设置</Label>
+            <div className="flex items-center justify-between">
+              <Label className="text-xs">水印设置</Label>
+              <Link href="/image-processing" className="text-[11px] text-primary hover:underline">
+                管理模板
+              </Link>
+            </div>
             <div className="flex items-center gap-2">
               <label className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap cursor-pointer">
                 <input

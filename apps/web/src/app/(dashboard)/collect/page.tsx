@@ -736,6 +736,9 @@ export default function CollectPage() {
                   onSavePrice={handleSavePrice}
                   onOpenEditItem={setEditItem}
                   onOpenEditImages={setEditImagesItem}
+                  onSingleWatermark={(row) => { setSelectedIds(new Set([row.id])); setShowWatermarkDialog(true); }}
+                  onSingleClone={(row) => router.push(`/listing?ids=${encodeURIComponent(row.id)}`)}
+                  onSinglePublish={(row) => { setSelectedIds(new Set([row.id])); setShowPublishDialog(true); }}
                   onDelete={handleDelete}
                   onToggleVariantSelect={toggleVariantSelect}
                   onToggleAllVariants={toggleAllVariants}

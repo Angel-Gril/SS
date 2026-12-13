@@ -64,6 +64,10 @@ export default function ListingPage() {
   const [inheritCategory, setInheritCategory] = useState(true);
   const [followBrand, setFollowBrand] = useState(false);
   const [watermarkTemplates, setWatermarkTemplates] = useState<WatermarkTemplate[]>([]);
+  const [recentCollected, setRecentCollected] = useState<Array<{ id: string; title: string; sku: string | null; purchasePrice: string | null; images?: string[]; status?: string }>>([]);
+  const [recentLoading, setRecentLoading] = useState(false);
+  const [pickedIds, setPickedIds] = useState<Set<string>>(new Set());
+  const [pickQuery, setPickQuery] = useState('');
 
   useEffect(() => {
     api.get<Shop[]>('/api/shops').then((res) => {
@@ -81,6 +85,12 @@ export default function ListingPage() {
   useEffect(() => {
     if (ids.length === 0) {
       setLoading(false);
+      setRecentLoading(true);
+      api.get<{ rows?: Array<{ id: string; title: string; sku: string | null; purchasePrice: string | null; images?: string[]; status?: string }> }>('/api/collect?sourceGroup=ozon&limit=30')
+        .then((res) => {
+          if (res.code === 1 && Array.isArray(res.data?.rows)) setRecentCollected(res.data.rows);
+        })
+        .finally(() => setRecentLoading(false));
       return;
     }
     setLoading(true);
@@ -195,21 +205,90 @@ export default function ListingPage() {
   }
 
   if (ids.length === 0) {
+    const q = pickQuery.trim().toLowerCase();
+    const visibleCandidates = q
+      ? recentCollected.filter((row) => `${row.title} ${row.sku || ''}`.toLowerCase().includes(q))
+      : recentCollected;
+    const togglePick = (id: string) => {
+      setPickedIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    };
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-l-4 border-primary pl-3 py-1 bg-primary/5 rounded-r">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-primary">SKU 采集改款</h1>
-            <p className="text-muted-foreground mt-1 text-sm">基于已采集的商品改款上架（独立新品，offer_id 自动新生成）</p>
+            <h1 className="text-2xl font-semibold tracking-tight">SKU 改款工作台</h1>
+            <p className="text-muted-foreground mt-1 text-sm">直接勾选已采集的 Ozon 商品载入精细改款（独立新品，offer_id 自动新生成）</p>
           </div>
           <CollectWorkflowTabs active="listing" />
         </div>
-        <Card className="border-primary/20">
-          <CardContent className="py-12 text-center text-muted-foreground space-y-3">
-            <p className="text-sm">请先到 Ozon 采集上架 选择要改款的商品，点击「SKU 采集改款」按钮跳转</p>
-            <Button onClick={() => router.push('/collect')}>
-              <ArrowLeft className="h-4 w-4 mr-1" /> 去 Ozon 采集上架
-            </Button>
+        <Card>
+          <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-sm font-semibold">选择已采集的 Ozon 商品进入改款</CardTitle>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                value={pickQuery}
+                onChange={(e) => setPickQuery(e.target.value)}
+                placeholder="筛选标题 / SKU..."
+                className="h-8 w-52 text-xs"
+              />
+              <Button
+                size="sm"
+                className="h-8 text-xs"
+                disabled={pickedIds.size === 0}
+                onClick={() => router.push(`/listing?ids=${encodeURIComponent(Array.from(pickedIds).join(','))}`)}
+              >
+                载入改款（{pickedIds.size}）
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-0">
+            {recentLoading ? (
+              <div className="py-10 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+            ) : visibleCandidates.length === 0 ? (
+              <div className="py-10 text-center space-y-3 text-muted-foreground">
+                <p className="text-sm">暂无已采集的 Ozon 商品，先去批量采集 SKU 后即可直接在此改款</p>
+                <Button size="sm" onClick={() => router.push('/collect/batch')}>
+                  前往 SKU 批量采集
+                </Button>
+              </div>
+            ) : (
+              <div className="divide-y max-h-[420px] overflow-y-auto rounded-md border">
+                {visibleCandidates.map((row) => (
+                  <div key={row.id} className="flex items-center gap-3 px-3 py-2.5 text-sm hover:bg-muted/40">
+                    <input
+                      type="checkbox"
+                      checked={pickedIds.has(row.id)}
+                      onChange={() => togglePick(row.id)}
+                      className="h-4 w-4 rounded accent-primary shrink-0"
+                    />
+                    {row.images?.[0] ? (
+                      <img src={row.images[0]} alt="" className="h-10 w-10 rounded border object-cover shrink-0" />
+                    ) : (
+                      <div className="h-10 w-10 rounded border bg-muted shrink-0" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium text-xs">{row.title}</div>
+                      <div className="mt-0.5 text-[11px] text-muted-foreground font-mono">
+                        {row.sku || row.id.slice(0, 10)}{row.purchasePrice ? ` · ¥${row.purchasePrice}` : ''}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs shrink-0"
+                      onClick={() => router.push(`/listing?ids=${encodeURIComponent(row.id)}`)}
+                    >
+                      单品改款
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
         <ListingJobList entryFilter="listing-page" title="改款上架记录" accentEmerald limit={30} />

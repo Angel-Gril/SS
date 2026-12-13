@@ -25,6 +25,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { toast } from '@/components/ui/use-toast';
+import { CollectWorkflowTabs } from '@/components/collect-workflow-tabs';
 import { api } from '@/lib/api';
 
 interface SelectionPoolItem {
@@ -257,12 +258,13 @@ export default function SelectionPoolPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 rounded-lg border border-l-4 border-l-primary bg-card py-3 pl-4 pr-4 md:flex-row md:items-center md:justify-between">
+      <div className="flex flex-col gap-3 rounded-lg border bg-card py-3.5 px-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">ERP 选品池</h1>
-          <p className="mt-1 text-sm text-muted-foreground">扩展规则命中的 Ozon SKU 会进入这里，统一筛选、导出和交接上架。</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">选品候选池</h1>
+          <p className="mt-1 text-sm text-muted-foreground">扩展规则命中的 Ozon SKU 会沉淀到这里，可直接送入批量采集改款上架。</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <CollectWorkflowTabs active="pool" />
           <Button variant="outline" size="sm" onClick={loadItems} disabled={loading}>
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             刷新
