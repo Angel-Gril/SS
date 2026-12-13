@@ -216,12 +216,22 @@
     return data;
   }
 
-  function calculateActualPrice(blackPrice, greenPrice) {
+  function calculateActualPrice(blackPrice, greenPrice, config) {
     var black = Number(blackPrice) || 0;
     var green = Number(greenPrice) || 0;
-    if (!(black > 0)) return 0;
-    if (!(green > 0) || green > black) green = black;
-    return (black - green) * 2.25 + black;
+    var cfg = config && typeof config === 'object' ? config : {};
+    var thresholdRatio = Number(cfg.thresholdRatio) > 1 ? Number(cfg.thresholdRatio) : 1.06;
+    var lowFactor = Number.isFinite(Number(cfg.lowFactor)) ? Number(cfg.lowFactor) : 0.525;
+    var highMultiplier = Number.isFinite(Number(cfg.highMultiplier)) ? Number(cfg.highMultiplier) : 2.25;
+    var singlePriceFactor = Number.isFinite(Number(cfg.singlePriceFactor)) ? Number(cfg.singlePriceFactor) : 0.95;
+    if (black > 0 && green > 0) {
+      if (black < green * thresholdRatio) {
+        return black - (black - green) * lowFactor;
+      }
+      return black + (black - green) * highMultiplier;
+    }
+    var single = green || black;
+    return single > 0 ? single * singlePriceFactor : 0;
   }
 
   function lowestRecognizedPrice(values) {

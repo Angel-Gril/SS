@@ -37,9 +37,26 @@ export function createSettingsView({
 }) {
   const filled = { ozon: false, aliyun: false, image: false };
   const NAMES = Object.freeze({ ozon: 'Ozon 店铺', aliyun: '阿里云 API Key', image: '生图服务' });
-  const summary = ui.section?.querySelector?.('summary') || null;
+  const missingHint = ui.section?.ownerDocument?.getElementById?.('jingpu-settings-missing') || null;
   let storeState = { activeClientId: '', stores: [] };
   let currentErpConnectUrl = '';
+
+  const tabButtons = ui.section?.ownerDocument?.querySelectorAll?.('[data-settings-tab]') || [];
+  const tabPanels = ui.section?.querySelectorAll?.('[data-settings-panel]') || [];
+  const switchSettingsTab = (tabKey) => {
+    tabButtons.forEach((btn) => {
+      const active = btn.dataset.settingsTab === tabKey;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    tabPanels.forEach((panel) => {
+      panel.hidden = panel.dataset.settingsPanel !== tabKey;
+    });
+  };
+  tabButtons.forEach((btn) => {
+    btn.addEventListener('click', () => switchSettingsTab(btn.dataset.settingsTab));
+  });
+  if (tabButtons.length && tabPanels.length) switchSettingsTab('ozon');
 
   const storePicker = createStorePicker({
     root: ui.storePicker || null,
@@ -52,7 +69,11 @@ export function createSettingsView({
 
   const showMissing = () => {
     const missing = Object.keys(NAMES).filter((name) => !filled[name]).map((name) => NAMES[name]);
-    if (summary) summary.textContent = `设置 → 直连密钥${missing.length ? `（还没填：${missing.join('、')}）` : ''}`;
+    if (missingHint) {
+      missingHint.textContent = missing.length
+        ? `待完善：${missing.join('、')}（全部仅存本机浏览器，不上传明文密钥）`
+        : '全部直连配置已就绪，可直接在 1688/淘宝/拼多多 页一键精铺上架。';
+    }
     if (ui.badge) {
       ui.badge.hidden = !missing.length;
       ui.badge.textContent = missing.length ? String(missing.length) : '';

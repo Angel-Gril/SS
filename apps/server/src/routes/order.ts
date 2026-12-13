@@ -1137,6 +1137,73 @@ export async function orderRoutes(app: FastifyInstance) {
     });
   });
 
+  // 拼多多 / 1688 采购单静默回填（支持按 orderId / platformOrderId / purchaseOrderId 匹配更新采购成本与国内快递）
+  const purchaseBackfillSchema = z.object({
+    items: z.array(z.object({
+      orderId: z.string().trim().min(1).optional(),
+      platformOrderId: z.string().trim().min(1).optional(),
+      purchaseOrderId: z.string().trim().min(1),
+      purchasePlatform: z.enum(['1688', 'taobao', 'pinduoduo', 'other']).default('pinduoduo'),
+      purchaseAmount: z.number().positive().optional(),
+      domesticTrackingNumber: z.string().trim().optional(),
+      domesticCarrier: z.string().trim().max(40).optional(),
+    })).min(1).max(200),
+  });
+
+  app.post('/purchase-backfill', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const parsed = purchaseBackfillSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: parsed.error.errors[0]?.message ?? '参数错误' });
+    }
+    const userShops = await prisma.shop.findMany({
+      where: { userId, status: { not: 'DISABLED' } },
+      select: { id: true },
+    });
+    const shopIds = userShops.map((s) => s.id);
+    if (!shopIds.length) {
+      return reply.send({ code: 1, msg: '无可用店铺', data: { updated: 0, skipped: parsed.data.items.length, results: [] } });
+    }
+
+    const results: Array<{ purchaseOrderId: string; orderId: string | null; matched: boolean; msg: string }> = [];
+    let updated = 0;
+
+    for (const item of parsed.data.items) {
+      const orClauses: Record<string, unknown>[] = [];
+      if (item.orderId) orClauses.push({ id: item.orderId });
+      if (item.platformOrderId) orClauses.push({ platformOrderId: item.platformOrderId });
+      orClauses.push({ purchaseOrderId: item.purchaseOrderId });
+
+      const target = await prisma.order.findFirst({
+        where: { shopId: { in: shopIds }, OR: orClauses },
+        select: { id: true },
+      });
+      if (!target) {
+        results.push({ purchaseOrderId: item.purchaseOrderId, orderId: null, matched: false, msg: '未匹配到 Ozon 订单' });
+        continue;
+      }
+
+      await prisma.order.update({
+        where: { id: target.id },
+        data: {
+          purchaseOrderId: item.purchaseOrderId,
+          purchasePlatform: item.purchasePlatform,
+          ...(item.purchaseAmount != null ? { purchaseAmount: item.purchaseAmount } : {}),
+          ...(item.domesticTrackingNumber ? { domesticTrackingNumber: item.domesticTrackingNumber, domesticStatus: 'shipped' } : {}),
+          ...(item.domesticCarrier ? { domesticCarrier: item.domesticCarrier } : {}),
+        },
+      });
+      updated++;
+      results.push({ purchaseOrderId: item.purchaseOrderId, orderId: target.id, matched: true, msg: '已回填' });
+    }
+
+    return reply.send({
+      code: 1,
+      msg: `采购单回填完成：匹配更新 ${updated}/${parsed.data.items.length} 条`,
+      data: { updated, skipped: parsed.data.items.length - updated, results },
+    });
+  });
+
   // 获取订单完整物流信息
   app.get('/:id/logistics', async (request, reply) => {
     const { userId } = (request as any).user;

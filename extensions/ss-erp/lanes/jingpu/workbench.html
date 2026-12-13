@@ -223,15 +223,20 @@
   </dialog>
 
   <dialog id="jingpu-settings-dialog" class="jingpu-modal jingpu-settings-modal" aria-labelledby="jingpu-settings-title">
-    <div class="jingpu-modal-head">
+    <div class="jingpu-modal-head jingpu-modal-head-sticky">
       <div>
         <h2 id="jingpu-settings-title">设置 → 直连密钥</h2>
-        <p class="jingpu-hint">全部存在本机浏览器里，存过的 Key 不回显。可保存多个 Ozon 店铺并在顶栏一键切换。</p>
+        <p id="jingpu-settings-missing" class="jingpu-hint">全部存在本机浏览器里，存过的 Key 不回显。可保存多个 Ozon 店铺并在顶栏一键切换。</p>
       </div>
       <button id="jingpu-settings-close" class="jingpu-ghost" type="button">关闭</button>
     </div>
+    <div class="jingpu-settings-tabs" role="tablist" aria-label="设置分组">
+      <button type="button" class="jingpu-settings-tab is-active" role="tab" aria-selected="true" data-settings-tab="ozon">Ozon 店铺与定价</button>
+      <button type="button" class="jingpu-settings-tab" role="tab" aria-selected="false" data-settings-tab="ai">AI 文案与生图</button>
+      <button type="button" class="jingpu-settings-tab" role="tab" aria-selected="false" data-settings-tab="erp">ERP 连接</button>
+    </div>
     <div id="jingpu-settings" class="jingpu-settings-body">
-      <section id="jingpu-settings-erp" class="jingpu-settings-form" aria-label="ERP 图床与同步连接">
+      <section id="jingpu-settings-erp" class="jingpu-settings-form" data-settings-panel="erp" aria-label="ERP 图床与同步连接">
         <div class="jingpu-erp-row">
           <div>
             <h3>ERP 连接（图床转存与上架同步）</h3>
@@ -243,7 +248,7 @@
           </div>
         </div>
       </section>
-      <form id="jingpu-settings-ozon" class="jingpu-settings-form" autocomplete="off">
+      <form id="jingpu-settings-ozon" class="jingpu-settings-form" data-settings-panel="ozon" autocomplete="off">
         <h3>Ozon 店铺（支持多店切换）</h3>
         <div id="jingpu-store-list" class="jingpu-store-list" aria-label="已保存的 Ozon 店铺"></div>
         <div class="jingpu-field-grid">
@@ -252,42 +257,54 @@
           <label>Api-Key <input name="apiKey" type="password" maxlength="200"></label>
           <label>ERP 店铺 ID（可选） <input name="erpShopId" maxlength="64" placeholder="用于同步与本地兜底"></label>
         </div>
-        <button type="submit">保存并设为当前店铺</button>
-        <p class="jingpu-hint" data-status role="status"></p>
+        <div class="jingpu-form-footer">
+          <p class="jingpu-hint" data-status role="status"></p>
+          <button type="submit" class="jingpu-submit-btn">保存并设为当前店铺</button>
+        </div>
       </form>
-      <form id="jingpu-settings-aliyun" class="jingpu-settings-form" autocomplete="off">
+      <form id="jingpu-settings-aliyun" class="jingpu-settings-form" data-settings-panel="ai" autocomplete="off">
         <h3>阿里云 API Key（文案与图片翻译）</h3>
         <p class="jingpu-hint">文案与视觉共用此 Key；若填套餐 Key（sk-sp-），图片翻译会自动改用下方生图服务原地汉译俄兜底，也可在「高级」单独填按量翻译 Key（¥0.003/张）。</p>
         <label>Key <input name="apiKey" type="password" maxlength="200"></label>
         <label class="jingpu-check-row"><input name="visionEnabled" type="checkbox"> 启用第 4 步视觉分析（可选增强，默认关闭）</label>
         <details class="jingpu-settings-more">
           <summary>高级（地址、模型名与独立图片翻译 Key，留空用默认值）</summary>
-          <label>地址 <input name="baseUrl" type="url" maxlength="200"></label>
-          <label>视觉模型 <input name="visionModel" maxlength="100"></label>
-          <label>文案模型 <input name="textModel" maxlength="100"></label>
-          <label>图片翻译专用按量 Key（可选，走 qwen-mt-image） <input name="translateApiKey" type="password" maxlength="200" placeholder="留空则沿用主 Key；套餐 Key 自动用生图服务兜底"></label>
+          <div class="jingpu-field-grid">
+            <label>地址 <input name="baseUrl" type="url" maxlength="200"></label>
+            <label>图片翻译专用按量 Key（可选） <input name="translateApiKey" type="password" maxlength="200" placeholder="留空则沿用主 Key"></label>
+            <label>视觉模型 <input name="visionModel" maxlength="100"></label>
+            <label>文案模型 <input name="textModel" maxlength="100"></label>
+          </div>
         </details>
-        <button type="submit">保存</button>
-        <p class="jingpu-hint" data-status role="status"></p>
+        <div class="jingpu-form-footer">
+          <p class="jingpu-hint" data-status role="status"></p>
+          <button type="submit" class="jingpu-submit-btn">保存</button>
+        </div>
       </form>
-      <form id="jingpu-settings-image" class="jingpu-settings-form" autocomplete="off">
+      <form id="jingpu-settings-image" class="jingpu-settings-form" data-settings-panel="ai" autocomplete="off">
         <h3>生图服务（AI 套图 / AI 主图）</h3>
         <p class="jingpu-hint">OpenAI 兼容接口（有参考图时走 /images/edits）。</p>
-        <label>地址 <input name="baseUrl" type="url" maxlength="200" required></label>
+        <div class="jingpu-field-grid">
+          <label>地址 <input name="baseUrl" type="url" maxlength="200" required></label>
+          <label>模型 <input name="model" maxlength="100"></label>
+        </div>
         <label>Key <input name="apiKey" type="password" maxlength="200" required></label>
-        <label>模型 <input name="model" maxlength="100"></label>
-        <button type="submit">保存</button>
-        <p class="jingpu-hint" data-status role="status"></p>
+        <div class="jingpu-form-footer">
+          <p class="jingpu-hint" data-status role="status"></p>
+          <button type="submit" class="jingpu-submit-btn">保存</button>
+        </div>
       </form>
-      <form id="jingpu-settings-pricing" class="jingpu-settings-form" autocomplete="off">
+      <form id="jingpu-settings-pricing" class="jingpu-settings-form" data-settings-panel="ozon" autocomplete="off">
         <h3>默认定价倍率（按 1688 采集进价自动算价）</h3>
         <p class="jingpu-hint">默认售价 = 1688 进价 × 售价倍率%；默认划线原价 = 售价 × 原价倍率%（仍可在审核表按 SKU 微调）。</p>
         <div class="jingpu-field-grid">
           <label>售价倍率（%，默认 300 = 3 倍） <input name="sellPercent" type="number" min="50" max="2000" step="1" value="300" required></label>
           <label>划线原价倍率（%，默认 150） <input name="oldPricePercent" type="number" min="100" max="300" step="1" value="150" required></label>
         </div>
-        <button type="submit">保存定价倍率</button>
-        <p class="jingpu-hint" data-status role="status"></p>
+        <div class="jingpu-form-footer">
+          <p class="jingpu-hint" data-status role="status"></p>
+          <button type="submit" class="jingpu-submit-btn">保存定价倍率</button>
+        </div>
       </form>
     </div>
   </dialog>

@@ -544,4 +544,35 @@ export async function extensionConfigRoutes(app: FastifyInstance) {
       },
     });
   });
+
+  // 安全纯 JSON 云端热配置（下发易变的算价公式、VAT 参数与允许域名，零远程 JS 执行）
+  app.get('/hot-config', async (_request, reply) => {
+    return reply.send({
+      code: 1,
+      msg: 'ok',
+      data: {
+        schemaVersion: 1,
+        updatedAt: '2026-12-14T00:00:00.000Z',
+        ozonPriceFormula: {
+          thresholdRatio: 1.06,
+          lowFactor: 0.525,
+          highMultiplier: 2.25,
+          singlePriceFactor: 0.95,
+        },
+        vatDefaults: {
+          vatPct: 5,
+        },
+        ozonLocalizedCsp: {
+          enabled: true,
+          urlRegex: '^https?://([^/]*\\.)?ozon\\.(ru|kz|by)/',
+        },
+        supportedSellerDomains: [
+          'seller.ozon.ru',
+          'seller.ozonru.cn',
+          'seller.lotmi.cn',
+          'seller.lotmi-market.com',
+        ],
+      },
+    });
+  });
 }
