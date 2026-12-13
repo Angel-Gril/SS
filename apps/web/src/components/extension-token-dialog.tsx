@@ -179,6 +179,7 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
     null,
   );
   const [revokingId, setRevokingId] = useState('');
+  const [latestExtVersion, setLatestExtVersion] = useState('');
   const [token, setToken] = useState('');
   const [tokenExpiresAt, setTokenExpiresAt] = useState('');
   const [legacyBusy, setLegacyBusy] = useState(false);
@@ -404,6 +405,17 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
     nextUrl.searchParams.delete('extensionAuth');
     window.history.replaceState(window.history.state, '', nextUrl.toString());
   }, []);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let cancelled = false;
+    void api.get<{ version?: string }>('/api/extensions/latest').then((res) => {
+      if (!cancelled && res.code === 1 && res.data?.version) {
+        setLatestExtVersion(String(res.data.version));
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [open]);
 
   useEffect(() => {
     if (open && extensionDeviceAuthEnabled) {
@@ -782,7 +794,7 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
 
         {extensionDeviceAuthEnabled && view === 'pairing' ? (
           <div className="space-y-4">
-            <section aria-labelledby="extension-detection-title" className="rounded-lg border bg-muted/20 px-3 py-3">
+            <section aria-labelledby="extension-detection-title" className="rounded-lg border bg-muted/20 px-3.5 py-3 space-y-2.5">
               <div className="flex items-center gap-3">
                 <span
                   className={
@@ -799,10 +811,12 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                   <h2 id="extension-detection-title" className="text-sm font-semibold">
                     当前浏览器扩展
                   </h2>
-                  <p className="mt-1 break-words text-xs text-muted-foreground">
+                  <p className="mt-0.5 break-words text-xs text-muted-foreground">
                     {extensionNeedsAuthorization
                       ? '设备已连接，但缺少当前选择的店铺或功能权限，请点下方「更新授权」。'
-                      : extensionConnectionDetail || '正在检测当前浏览器扩展...'}
+                      : extensionConnection === 'paired'
+                        ? `已自动连接并同步当前账号授权（${extensionConnectionDetail || '就绪'}），日常使用无需重复配对。`
+                        : extensionConnectionDetail || '正在检测当前浏览器扩展...'}
                   </p>
                 </div>
                 <Button
@@ -822,8 +836,29 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                   <span className="sr-only">重新检测扩展</span>
                 </Button>
               </div>
+              {extensionDeviceStatus?.version && latestExtVersion && extensionDeviceStatus.version !== latestExtVersion ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                  <span>
+                    当前浏览器扩展为 v{extensionDeviceStatus.version}，线上最新版为 v{latestExtVersion}，建议更新以获得静默后台采集等新能力。
+                  </span>
+                  <Button asChild size="sm" variant="outline" className="h-7 px-2.5 text-xs">
+                    <a href="/download">前往更新</a>
+                  </Button>
+                </div>
+              ) : null}
             </section>
 
+            <details
+              className="group rounded-lg border bg-card"
+              open={extensionConnection !== 'paired' || extensionNeedsAuthorization || Boolean(pairing)}
+            >
+              <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-muted-foreground select-none hover:text-foreground">
+                <span>
+                  管理授权店铺与已配对设备（已选 {selectedShopIds.length}/{shops.length} 店 · {activeSessions.length} 台在线）
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="space-y-4 border-t p-3.5">
             <section aria-labelledby="pairing-scope-title" className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -879,9 +914,6 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                         disabled={pairingSelectionLocked}
                       />
                       <span className="min-w-0 flex-1 truncate">{shop.name}</span>
-                      <code className="text-[11px] text-muted-foreground">
-                        {shop.id.slice(0, 8)}
-                      </code>
                     </label>
                   ))
                 ) : (
@@ -1126,6 +1158,8 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                 )}
               </div>
             </section>
+              </div>
+            </details>
           </div>
         ) : (
           <section aria-labelledby="legacy-token-title" className="space-y-4">

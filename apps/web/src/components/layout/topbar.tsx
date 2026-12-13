@@ -11,6 +11,7 @@ import { formatDate } from '@/lib/utils';
 import { GlobalSearch } from '@/components/global-search';
 import { ExtensionTokenDialog } from '@/components/extension-token-dialog';
 import { ExtensionDeviceAutoConnect } from '@/components/extension-device-auto-connect';
+import { AccentThemeSwitcher } from '@/components/layout/accent-theme-switcher';
 import { sendToExtension } from '@/lib/extension-device-bridge';
 import type { AuthUser } from 'shared';
 
@@ -38,18 +39,28 @@ export function Topbar({ user, onToggle }: TopbarProps) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [recentNotifs, setRecentNotifs] = useState<NotifItem[]>([]);
   const [extensionConnected, setExtensionConnected] = useState(false);
+  const [extensionOutdated, setExtensionOutdated] = useState(false);
+  const [latestExtVersion, setLatestExtVersion] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
   const stableAccountLabel = user.accountCode || `ID ${user.id.slice(0, 8)}`;
 
   useEffect(() => {
     let cancelled = false;
-    void sendToExtension<{ state?: string }>({ type: 'ss-erp:extension-device-status' }, 2500)
-      .then((res) => {
-        if (!cancelled && res.ok && res.data?.state === 'paired') {
-          setExtensionConnected(true);
+    void Promise.all([
+      sendToExtension<{ state?: string; version?: string }>({ type: 'ss-erp:extension-device-status' }, 2500).catch(() => ({ ok: false, data: undefined })),
+      api.get<{ version?: string }>('/api/extensions/latest').catch(() => ({ code: 0, data: undefined })),
+    ]).then(([extRes, latestRes]) => {
+      if (cancelled) return;
+      const latestVer = latestRes.code === 1 && latestRes.data?.version ? String(latestRes.data.version) : '';
+      if (latestVer) setLatestExtVersion(latestVer);
+      if (extRes.ok && extRes.data?.state === 'paired') {
+        setExtensionConnected(true);
+        const installed = String(extRes.data.version || '').trim();
+        if (installed && latestVer && installed !== latestVer) {
+          setExtensionOutdated(true);
         }
-      })
-      .catch(() => {});
+      }
+    });
     return () => { cancelled = true; };
   }, []);
 
@@ -126,18 +137,30 @@ export function Topbar({ user, onToggle }: TopbarProps) {
             <Button
               variant="outline"
               size="sm"
-              className={`h-8 gap-1.5 text-xs font-medium ${extensionConnected ? 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300' : ''}`}
-              title="管理浏览器扩展连接与 Token"
+              className={`h-8 gap-1.5 text-xs font-medium ${
+                extensionOutdated
+                  ? 'border-amber-300 bg-amber-50/80 text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                  : extensionConnected
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : ''
+              }`}
+              title={extensionOutdated ? `发现新版扩展 v${latestExtVersion}，点击查看更新` : '查看浏览器扩展连接状态'}
             >
-              {extensionConnected ? (
+              {extensionOutdated ? (
+                <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" aria-hidden />
+              ) : extensionConnected ? (
                 <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" aria-hidden />
               ) : (
                 <Key className="h-3.5 w-3.5 text-primary" />
               )}
-              <span className="hidden sm:inline">{extensionConnected ? '扩展已连' : '连接扩展'}</span>
+              <span className="hidden sm:inline">
+                {extensionOutdated ? `扩展可更新 v${latestExtVersion}` : extensionConnected ? '扩展已连' : '连接扩展'}
+              </span>
             </Button>
           }
         />
+
+        <AccentThemeSwitcher />
 
         <Link href="/announcements" title="公告">
           <Button variant="ghost" size="icon" className="relative">

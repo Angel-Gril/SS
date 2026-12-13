@@ -4,13 +4,13 @@
 
 @layer base {
   :root {
-    /* 清爽现代极简浅色系（飞书 / Linear 风格）：纯白侧栏 + 浅云灰画布 + 克制石板钴蓝 */
+    /* 方案 A（默认）：极简墨黑（Vercel / Linear 质感）— 纯白侧栏 + 浅云灰画布 + 深炭黑主色 */
     --background: 220 20% 97%;
     --foreground: 222 47% 11%;
     --card: 0 0% 100%;
     --card-foreground: 222 47% 11%;
-    --primary: 221 68% 46%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 240 6% 10%;
+    --primary-foreground: 0 0% 98%;
     --secondary: 220 18% 95%;
     --secondary-foreground: 222 47% 11%;
     --muted: 220 16% 94%;
@@ -21,11 +21,27 @@
     --destructive-foreground: 0 0% 100%;
     --border: 220 16% 90%;
     --input: 220 16% 87%;
-    --ring: 221 68% 46%;
+    --ring: 240 6% 10%;
     --radius: 0.5rem;
     /* 通透纯白浅色侧边栏，1px 细腻边框分隔 */
     --sidebar: 0 0% 100%;
     --sidebar-foreground: 222 30% 22%;
+    --sidebar-accent: 240 6% 10%;
+  }
+
+  /* 方案 B：翡翠松绿（Shopify 商家后台质感，久盯护眼） */
+  :root[data-accent='emerald'] {
+    --primary: 173 80% 28%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 173 80% 28%;
+    --sidebar-accent: 173 80% 28%;
+  }
+
+  /* 方案 C：飞书克制蓝（商务蓝灰质感） */
+  :root[data-accent='blue'] {
+    --primary: 221 68% 46%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 221 68% 46%;
     --sidebar-accent: 221 68% 46%;
   }
 
@@ -34,8 +50,8 @@
     --foreground: 210 40% 98%;
     --card: 224 22% 11%;
     --card-foreground: 210 40% 98%;
-    --primary: 217 80% 62%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 0 0% 96%;
+    --primary-foreground: 240 6% 10%;
     --secondary: 220 20% 16%;
     --secondary-foreground: 210 40% 98%;
     --muted: 220 20% 16%;
@@ -46,9 +62,23 @@
     --destructive-foreground: 0 0% 100%;
     --border: 220 20% 18%;
     --input: 220 20% 20%;
-    --ring: 217 80% 62%;
+    --ring: 0 0% 96%;
     --sidebar: 224 24% 9%;
     --sidebar-foreground: 210 40% 96%;
+    --sidebar-accent: 0 0% 96%;
+  }
+
+  .dark[data-accent='emerald'] {
+    --primary: 171 66% 45%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 171 66% 45%;
+    --sidebar-accent: 171 66% 45%;
+  }
+
+  .dark[data-accent='blue'] {
+    --primary: 217 80% 62%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 217 80% 62%;
     --sidebar-accent: 217 80% 62%;
   }
 }

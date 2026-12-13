@@ -6,11 +6,12 @@ import test from 'node:test';
 const repoRoot = process.cwd();
 const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
 
-test('UI-5a: light modern theme uses airy white sidebar (#FFFFFF), soft paper canvas, and restrained cobalt primary (no pitch-black sidebar)', () => {
+test('UI-5a: light modern theme uses airy white sidebar (#FFFFFF), soft paper canvas, and selectable A/B/C accents (no pitch-black sidebar)', () => {
   const globals = read('apps/web/src/app/globals.css');
   const sidebar = read('apps/web/src/components/layout/sidebar.tsx');
   const landing = read('apps/web/src/app/landing/page.tsx');
 
+  assert.match(globals, /--primary:\s*240 6% 10%;/u);
   assert.match(globals, /--primary:\s*221 68% 46%;/u);
   assert.match(globals, /--background:\s*220 20% 97%;/u);
   assert.match(globals, /--sidebar:\s*0 0% 100%;/u);

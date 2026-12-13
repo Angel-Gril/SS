@@ -10,10 +10,10 @@ const products = [
 const sidebar = readFileSync('apps/web/src/components/layout/sidebar.tsx', 'utf8');
 const badge = readFileSync('apps/web/src/components/ui/badge.tsx', 'utf8');
 
-assert.match(globals, /--primary:\s*221 68% 46%;/, 'light theme primary should use restrained cobalt token');
-assert.match(globals, /--ring:\s*221 68% 46%;/, 'light theme ring should follow restrained cobalt token');
-assert.match(globals, /--primary:\s*217 80% 62%;/, 'dark theme primary should use restrained cobalt token');
-assert.match(globals, /--ring:\s*217 80% 62%;/, 'dark theme ring should follow restrained cobalt token');
+assert.match(globals, /--primary:\s*240 6% 10%;/, 'light theme default primary should use minimalist ink token');
+assert.match(globals, /--ring:\s*240 6% 10%;/, 'light theme default ring should follow minimalist ink token');
+assert.match(globals, /--primary:\s*217 80% 62%;/, 'dark blue accent should be defined');
+assert.match(globals, /--ring:\s*217 80% 62%;/, 'dark blue accent ring should be defined');
 
 assert.doesNotMatch(products, /text-blue-600/, 'products page should not use blue for product or price row actions');
 assert.match(

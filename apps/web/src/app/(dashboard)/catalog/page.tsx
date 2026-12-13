@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { CheckCircle2, Loader2, Package, RefreshCw, Rocket, Search, Store } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -196,61 +197,74 @@ export default function PlatformCatalogPlazaPage() {
             官方预验证俄文爆品，零生图等待一键上架到您的 Ozon 店铺；出单后自动识别平台代发与供货成本
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 shrink-0">
           <Button variant={tab === 'plaza' ? 'default' : 'outline'} size="sm" onClick={() => setTab('plaza')}>
             货盘广场
           </Button>
           <Button variant={tab === 'my' ? 'default' : 'outline'} size="sm" onClick={() => setTab('my')}>
-            我的分销铺货 ({myRows.length || '...'})
+            我的分销铺货{myRows.length > 0 ? ` (${myRows.length})` : ''}
           </Button>
         </div>
       </div>
 
       {tab === 'plaza' ? (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <form
-              className="flex gap-2 flex-1 min-w-[240px] max-w-md"
-              onSubmit={(e) => { e.preventDefault(); setSearch(searchInput.trim()); }}
-            >
-              <Input
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="搜索中文/俄文标题、货盘编号..."
-              />
-              <Button type="submit" variant="outline" size="sm">
-                <Search className="h-4 w-4" />
-              </Button>
-            </form>
-            <div className="flex flex-wrap gap-1.5">
-              <Button
-                size="sm"
-                variant={selectedCategory === '' ? 'secondary' : 'ghost'}
-                onClick={() => setSelectedCategory('')}
+          <Card>
+            <CardContent className="p-3.5 flex flex-wrap items-center gap-2.5">
+              <form
+                className="flex gap-2 flex-1 min-w-[240px] max-w-md"
+                onSubmit={(e) => { e.preventDefault(); setSearch(searchInput.trim()); }}
               >
-                全部类目
-              </Button>
-              {categories.map((cat) => (
-                <Button
-                  key={cat}
-                  size="sm"
-                  variant={selectedCategory === cat ? 'secondary' : 'ghost'}
-                  onClick={() => setSelectedCategory(cat)}
-                >
-                  {cat}
+                <Input
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="搜索中文/俄文标题、货盘编号..."
+                  className="h-9"
+                />
+                <Button type="submit" variant="outline" size="sm" className="h-9 shrink-0">
+                  <Search className="h-4 w-4" />
                 </Button>
-              ))}
-            </div>
-          </div>
+              </form>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  size="sm"
+                  variant={selectedCategory === '' ? 'secondary' : 'ghost'}
+                  onClick={() => setSelectedCategory('')}
+                >
+                  全部类目
+                </Button>
+                {categories.map((cat) => (
+                  <Button
+                    key={cat}
+                    size="sm"
+                    variant={selectedCategory === cat ? 'secondary' : 'ghost'}
+                    onClick={() => setSelectedCategory(cat)}
+                  >
+                    {cat}
+                  </Button>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
 
           {loading ? (
             <div className="py-20 flex justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
           ) : items.length === 0 ? (
             <Card>
-              <CardContent className="py-16 text-center text-muted-foreground space-y-2">
+              <CardContent className="py-16 text-center text-muted-foreground space-y-4">
                 <Package className="h-10 w-10 mx-auto opacity-40" />
-                <p>暂无在架的平台精选货盘</p>
-                <p className="text-xs">管理员可在「系统管理 → 平台货盘管理」中上架官方爆品</p>
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-foreground">暂无在架的平台精选货盘</p>
+                  <p className="text-xs">可直接前往「SKU 批量采集」采集 Ozon 竞品上架，或由管理员在「平台货盘管理」上架官方爆品</p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <Button asChild size="sm">
+                    <Link href="/collect/batch">前往 SKU 批量采集</Link>
+                  </Button>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href="/admin/catalog">管理官方货盘</Link>
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           ) : (

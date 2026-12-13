@@ -12,10 +12,10 @@ test('UI-1a: middleware serves /admin/* directly on app host and consolidates le
   assert.match(mw, /hostMatches\(host,\s*ADMIN_HOSTNAME\)[\s\S]{0,260}redirectToHost\(request,\s*USER_HOSTNAME/u);
 });
 
-test('UI-1b: globals.css & sidebar use airy light modern palette (white sidebar + soft paper canvas + restrained cobalt)', () => {
+test('UI-1b: globals.css & sidebar use airy light modern palette (white sidebar + soft paper canvas + 3 selectable accents)', () => {
   const globals = read('apps/web/src/app/globals.css');
   const sidebar = read('apps/web/src/components/layout/sidebar.tsx');
-  assert.match(globals, /--primary:\s*221 68% 46%;/u);
+  assert.match(globals, /--primary:\s*240 6% 10%;/u);
   assert.match(globals, /--background:\s*220 20% 97%;/u);
   assert.match(globals, /--sidebar:\s*0 0% 100%;/u);
   assert.doesNotMatch(globals, /247 82% 58%/u);

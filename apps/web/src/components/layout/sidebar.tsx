@@ -9,12 +9,10 @@ import {
   Upload,
   Truck,
   HelpCircle,
-  Package,
   LayoutDashboard,
   ChevronDown,
   Settings,
   MessageCircle,
-  Megaphone,
   User,
   Download,
 } from 'lucide-react';
@@ -56,43 +54,60 @@ interface NavItem {
   children?: NavChild[];
   /** 允许访问的角色列表，不设置则所有角色可见 */
   roles?: UserRole[];
+  /** 可选业务分区标题，用于提升侧栏信息层级 */
+  section?: string;
+  /** 固定展示在侧栏底部轻量工具区 */
+  footerUtility?: boolean;
 }
 
 const logisticsDistributionEnabled =
   process.env.NEXT_PUBLIC_LOGISTICS_DISTRIBUTION_ENABLED === 'true';
 
 const navigation: NavItem[] = [
-  { label: '首页', icon: LayoutDashboard, href: '/', roles: ['ADMIN', 'USER'] },
+  { label: '工作台', icon: LayoutDashboard, href: '/', roles: ['ADMIN', 'USER'] },
   {
-    label: '店铺管理',
-    icon: Store,
+    label: '采集与上架',
+    section: '商品与刊登',
+    icon: Upload,
     roles: ['ADMIN', 'USER'],
     children: [
-      { label: 'OZON 店铺', href: '/shops/ozon' },
-      { label: '店铺分析', href: '/shops/ozon/analytics' },
-      { label: 'OZON 同步中心', href: '/shops/ozon/sync-center' },
-      { label: '产品管理', href: '/products' },
-      { label: '仓库管理', href: '/warehouses' },
-      { label: 'Yandex 店铺', href: '/shops/yandex', collapsibleGroup: '其他平台（待启用）' },
-      { label: 'Kaspi 店铺', href: '/shops/kaspi', collapsibleGroup: '其他平台（待启用）' },
-      { label: 'Wildberries 店铺', href: '/shops/wildberries', collapsibleGroup: '其他平台（待启用）' },
+      { label: '精选货盘', href: '/catalog' },
+      { label: '选品池', href: '/selection-pool' },
+      { label: '1688商品采集', href: '/collect/source' },
+      { label: 'Ozon 采集上架', href: '/collect', extraPaths: ['/collect/batch', '/listing'] },
+      { label: '在售商品', href: '/products' },
+      { label: '图片与水印', href: '/image-processing' },
+      { label: '供货台账', href: '/supply/goods', extraPaths: ['/supply/domestic'] },
+      { label: '上架日志', href: '/listing-logs' },
     ],
   },
   {
     label: '订单管理',
+    section: '订单与履约',
     icon: ShoppingCart,
     roles: ['ADMIN', 'USER'],
     children: [
       { label: '全部订单', href: '/orders' },
-      { label: '物流绑定', href: '/orders/logistics' },
       { label: '打包发货', href: '/orders/ship' },
+      { label: '物流绑定', href: '/orders/logistics' },
       { label: '组包交仓', href: '/orders/carriage' },
       { label: '订单统计', href: '/orders/stats' },
       { label: '退货记录', href: '/orders/returns' },
     ],
   },
   {
-    label: '仓储相关',
+    label: '售后与快递',
+    section: '订单与履约',
+    icon: Truck,
+    roles: ['ADMIN', 'USER'],
+    children: [
+      { label: '退件申请', href: '/express/returns' },
+      { label: '问题处理', href: '/express/issues' },
+    ],
+  },
+  {
+    label: '国内中转仓',
+    section: '订单与履约',
     icon: Warehouse,
     roles: ['ADMIN', 'STAFF'],
     children: [
@@ -108,53 +123,39 @@ const navigation: NavItem[] = [
     ],
   },
   {
+    label: '店铺管理',
+    section: '店铺与经营',
+    icon: Store,
+    roles: ['ADMIN', 'USER'],
+    children: [
+      { label: 'OZON 店铺', href: '/shops/ozon' },
+      { label: '店铺分析', href: '/shops/ozon/analytics' },
+      { label: 'OZON 同步中心', href: '/shops/ozon/sync-center' },
+      { label: '仓库管理', href: '/warehouses' },
+      { label: '库存列表', href: '/inventory' },
+      { label: 'Yandex 店铺', href: '/shops/yandex', collapsibleGroup: '其他平台（待启用）' },
+      { label: 'Kaspi 店铺', href: '/shops/kaspi', collapsibleGroup: '其他平台（待启用）' },
+      { label: 'Wildberries 店铺', href: '/shops/wildberries', collapsibleGroup: '其他平台（待启用）' },
+    ],
+  },
+  {
     label: '财务管理',
+    section: '店铺与经营',
     icon: CreditCard,
     roles: ['ADMIN', 'USER'],
     children: [
-      { label: '余额充值', href: '/finance' },
-      { label: '物流账单', href: '/finance/logistics' },
       { label: '利润分析', href: '/finance/profit' },
+      { label: '物流账单', href: '/finance/logistics' },
+      { label: '余额充值', href: '/finance' },
     ],
   },
   {
-    label: '采集与上架',
-    icon: Upload,
-    roles: ['ADMIN', 'USER'],
-    children: [
-      { label: '精选货盘', href: '/catalog' },
-      { label: '选品池', href: '/selection-pool' },
-      { label: '1688商品采集', href: '/collect/source' },
-      { label: 'Ozon 采集上架', href: '/collect', extraPaths: ['/collect/batch', '/listing'] },
-      { label: '图片与水印', href: '/image-processing' },
-      { label: '供货台账', href: '/supply/goods', extraPaths: ['/supply/domestic'] },
-      { label: '上架日志', href: '/listing-logs' },
-    ],
-  },
-  {
-    label: '快递相关',
-    icon: Truck,
-    roles: ['ADMIN', 'USER'],
-    children: [
-      { label: '退件申请', href: '/express/returns' },
-      { label: '问题处理', href: '/express/issues' },
-    ],
-  },
-  {
-    label: '客服消息',
+    label: '买家消息',
+    section: '店铺与经营',
     icon: MessageCircle,
     href: '/chat',
     roles: ['ADMIN', 'USER'],
   },
-  {
-    label: '库存管理',
-    icon: Package,
-    roles: ['ADMIN', 'USER'],
-    children: [{ label: '库存列表', href: '/inventory' }],
-  },
-  { label: '扩展下载', icon: Download, href: '/download' },
-  { label: '帮助中心', icon: HelpCircle, href: '/help' },
-  { label: '公告', icon: Megaphone, href: '/announcements' },
   {
     label: '系统管理',
     icon: Settings,
@@ -191,6 +192,7 @@ const navigation: NavItem[] = [
   },
   {
     label: '我的仓库',
+    section: '店铺与经营',
     icon: Warehouse,
     roles: ['USER'],
     children: [
@@ -202,6 +204,7 @@ const navigation: NavItem[] = [
   },
   {
     label: '账号设置',
+    section: '店铺与经营',
     icon: User,
     roles: ['USER'],
     children: [
@@ -209,6 +212,8 @@ const navigation: NavItem[] = [
       { label: '子账号管理', href: '/settings/sub-accounts' },
     ],
   },
+  { label: '扩展下载', icon: Download, href: '/download', footerUtility: true },
+  { label: '使用手册', icon: HelpCircle, href: '/help', footerUtility: true },
 ];
 
 interface SidebarProps {
@@ -259,6 +264,9 @@ export function Sidebar({
         workspaceMode === 'admin' ? item.label === '系统管理' : item.label !== '系统管理',
       )
     : roleFilteredNav;
+
+  const primaryNav = visibleNav.filter((item) => !item.footerUtility);
+  const footerNav = roleFilteredNav.filter((item) => item.footerUtility);
 
   // 当侧边栏折叠时，鼠标悬停自动展开
   const shouldExpand = collapsed && isHovered;
@@ -341,18 +349,72 @@ export function Sidebar({
         </div>
       )}
 
-      <nav className="flex-1 overflow-y-auto scrollbar-thin py-3 px-2.5">
-        {visibleNav.map((item) => (
-          <NavGroup
-            key={item.label}
-            item={item}
-            collapsed={renderCollapsed}
-            pathname={pathname}
-            defaultExpanded={role === 'ADMIN' && workspaceMode === 'admin' && item.label === '系统管理'}
-            onMobileClose={onMobileClose}
-          />
-        ))}
+      <nav className="flex-1 overflow-y-auto scrollbar-thin py-2.5 px-2.5">
+        {primaryNav.map((item, idx) => {
+          const prevSection = idx > 0 ? primaryNav[idx - 1]?.section : undefined;
+          const showSectionHeader = !renderCollapsed && item.section && item.section !== prevSection;
+          return (
+            <div key={item.label}>
+              {showSectionHeader && (
+                <div className="px-3 pt-3.5 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground/75 select-none">
+                  {item.section}
+                </div>
+              )}
+              <NavGroup
+                item={item}
+                collapsed={renderCollapsed}
+                pathname={pathname}
+                defaultExpanded={role === 'ADMIN' && workspaceMode === 'admin' && item.label === '系统管理'}
+                onMobileClose={onMobileClose}
+              />
+            </div>
+          );
+        })}
       </nav>
+
+      {footerNav.length > 0 && (
+        <div className="shrink-0 border-t border-border px-2.5 py-2">
+          {renderCollapsed ? (
+            <div className="flex flex-col items-center gap-1">
+              {footerNav.map((item) => (
+                <Link
+                  key={item.label}
+                  href={item.href!}
+                  onClick={onMobileClose}
+                  title={item.label}
+                  className={cn(
+                    'flex h-9 w-9 items-center justify-center rounded-lg transition-colors',
+                    pathname === item.href
+                      ? 'bg-primary/[0.08] text-primary'
+                      : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+                  )}
+                >
+                  <item.icon className="h-4 w-4" />
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-1.5">
+              {footerNav.map((item) => (
+                <Link
+                  key={item.label}
+                  href={item.href!}
+                  onClick={onMobileClose}
+                  className={cn(
+                    'flex items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors',
+                    pathname === item.href
+                      ? 'border-primary/30 bg-primary/[0.08] text-primary'
+                      : 'border-transparent bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground',
+                  )}
+                >
+                  <item.icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </aside>
   );
 }

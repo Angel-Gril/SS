@@ -9,9 +9,9 @@ const collectPage = fs.readFileSync('apps/web/src/app/(dashboard)/collect/page.t
 const batchPage = fs.readFileSync('apps/web/src/app/(dashboard)/collect/batch/page.tsx', 'utf8');
 const listingPage = fs.readFileSync('apps/web/src/app/(dashboard)/listing/page.tsx', 'utf8');
 
-test('globals.css uses unified airy light palette (white sidebar + soft paper canvas + restrained cobalt)', () => {
-  assert.match(globals, /--primary:\s*221 68% 46%;/);
-  assert.match(globals, /--ring:\s*221 68% 46%;/);
+test('globals.css uses unified airy light palette (white sidebar + soft paper canvas + A/B/C accents)', () => {
+  assert.match(globals, /--primary:\s*240 6% 10%;/);
+  assert.match(globals, /--ring:\s*240 6% 10%;/);
   assert.match(globals, /--background:\s*220 20% 97%;/);
   assert.match(globals, /--sidebar:\s*0 0% 100%;/);
   assert.match(globals, /--primary:\s*217 80% 62%;/);
