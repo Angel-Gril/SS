@@ -31,6 +31,39 @@ export async function dashboardRoutes(app: FastifyInstance) {
         })
       : 0;
 
+    const now = new Date();
+    const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+    const overdueOrders = shopIds.length > 0
+      ? await prisma.order.count({
+          where: {
+            shopId: { in: shopIds },
+            status: { in: ['awaiting_packaging', 'awaiting_deliver'] },
+            shipmentDate: { lt: now },
+          },
+        })
+      : 0;
+
+    const [failedListingJobs, runningListingJobs] = shopIds.length > 0 && prisma.syncJob?.count
+      ? await Promise.all([
+          prisma.syncJob.count({
+            where: {
+              shopId: { in: shopIds },
+              type: 'PRODUCT_PUSH',
+              status: 'FAILED',
+              createdAt: { gte: last24h },
+            },
+          }),
+          prisma.syncJob.count({
+            where: {
+              shopId: { in: shopIds },
+              type: 'PRODUCT_PUSH',
+              status: { in: ['PENDING', 'RUNNING'] },
+            },
+          }),
+        ])
+      : [0, 0];
+
     const todayRevenue = shopIds.length > 0
       ? await prisma.order.aggregate({
           where: { shopId: { in: shopIds }, createdAt: { gte: today }, status: { not: 'cancelled' } },
@@ -46,6 +79,9 @@ export async function dashboardRoutes(app: FastifyInstance) {
         productCount,
         orderCount,
         pendingOrders,
+        overdueOrders,
+        failedListingJobs,
+        runningListingJobs,
         todayRevenue: todayRevenue._sum.totalAmount?.toString() ?? '0',
       },
     };

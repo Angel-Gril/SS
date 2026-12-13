@@ -39,6 +39,12 @@ const mockPrisma = vi.hoisted(() => ({
     findMany: vi.fn(),
     aggregate: vi.fn(),
   },
+  exchangeRate: {
+    findFirst: vi.fn(),
+  },
+  syncJob: {
+    count: vi.fn(),
+  },
   $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(mockPrisma) : Promise.all(arg))),
 }));
 
@@ -283,6 +289,29 @@ describe('Stage A: security, revenue accuracy, monthly stats, cross-shop labels,
       totalPurchaseCost: 888.5,
       unpricedCount: 7,
     });
+    await app.close();
+  });
+
+  it('UI-6: monthly-summary converts RUB order revenue to CNY before subtracting CNY purchase cost', async () => {
+    const app = Fastify();
+    await app.register(orderAnalyticsRoutes, { prefix: '/api/orders' });
+
+    const now = new Date();
+    const ym = now.toISOString().slice(0, 7);
+    mockPrisma.shop.findMany.mockResolvedValue([{ id: 'shop-1', name: 'Shop 1', platform: 'OZON' }]);
+    mockPrisma.exchangeRate.findFirst.mockResolvedValue({ rate: 0.08 });
+    mockPrisma.accountMonthlyStat.findMany.mockResolvedValue([]);
+    mockPrisma.order.findMany.mockResolvedValue([
+      // 1000 RUB * 0.08 = 80 CNY revenue, 50 CNY purchase -> 30 CNY estimated gross profit (NOT 950!)
+      { createdAt: now, totalAmount: 1000, currency: 'RUB', purchaseAmount: 50, status: 'delivered', shopId: 'shop-1' },
+    ]);
+
+    const res = await app.inject({ method: 'GET', url: '/api/orders/analytics/monthly-summary?months=3' });
+    expect(res.statusCode).toBe(200);
+    const current = res.json().data.months.find((m: any) => m.yearMonth === ym);
+    expect(current.validRevenueCny).toBe(80);
+    expect(current.purchaseCostCny).toBe(50);
+    expect(current.estimatedGrossProfitCny).toBe(30);
     await app.close();
   });
 });

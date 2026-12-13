@@ -40,8 +40,8 @@ export function OrderChart() {
             <AreaChart data={data} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="colorOrders" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="hsl(220, 90%, 56%)" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="hsl(220, 90%, 56%)" stopOpacity={0} />
+                  <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.22} />
+                  <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
@@ -72,7 +72,7 @@ export function OrderChart() {
               <Area
                 type="monotone"
                 dataKey="orders"
-                stroke="hsl(220, 90%, 56%)"
+                stroke="hsl(var(--primary))"
                 fillOpacity={1}
                 fill="url(#colorOrders)"
                 strokeWidth={2}

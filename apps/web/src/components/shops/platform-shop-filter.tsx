@@ -53,6 +53,7 @@ export function PlatformShopFilter({
   disabled = false,
 }: PlatformShopFilterProps) {
   const [open, setOpen] = useState(false);
+  const [platformOpen, setPlatformOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [favorites, setFavorites] = useState<string[]>([]);
   const [site, setSite] = useState('');
@@ -61,6 +62,10 @@ export function PlatformShopFilter({
   const searchInput = useRef<HTMLInputElement>(null);
   const distinctPlatforms = Array.from(new Set(shops.map((shop) => shop.platform.toUpperCase()).filter(Boolean)));
   const showPlatformSelect = distinctPlatforms.length > 1 || Boolean(platform);
+  const availablePlatformOptions = SHOP_PLATFORM_OPTIONS.filter(
+    (option) => option.value === '' || shops.some((shop) => shop.platform.toUpperCase() === option.value),
+  );
+  const currentPlatformLabel = availablePlatformOptions.find((o) => o.value === platform)?.label || '全部平台';
   const visibleShops = platform ? shops.filter((shop) => shop.platform.toUpperCase() === platform) : shops;
   const selectedShop = visibleShops.find(shop => shop.id === shopId);
   const allLabel = platform ? `全部${shopPlatformLabel(platform)}店铺` : shopPlaceholder;
@@ -74,16 +79,31 @@ export function PlatformShopFilter({
     const hostname = location.hostname;
     setSite(hostname.endsWith('ss-erp.com') ? 'COM 站点' : hostname.endsWith('ss-erp.cn') ? 'CN 站点' : '');
   }, []);
-  useEffect(() => { setOpen(false); setSearch(''); }, [platform, shopId]);
+  useEffect(() => { setOpen(false); setPlatformOpen(false); setSearch(''); }, [platform, shopId]);
   useEffect(() => {
-    if (!open) return;
-    searchInput.current?.focus();
-    const close = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); trigger.current?.focus(); } };
-    document.addEventListener('mousedown', close); document.addEventListener('keydown', escape);
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape); };
-  }, [open]);
-  function choose(id: string) { onShopChange(id); setOpen(false); setSearch(''); trigger.current?.focus(); }
+    if (!open && !platformOpen) return;
+    if (open) searchInput.current?.focus();
+    const close = (event: MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) {
+        setOpen(false);
+        setPlatformOpen(false);
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        setPlatformOpen(false);
+        trigger.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open, platformOpen]);
+  function choose(id: string) { onShopChange(id); setOpen(false); setPlatformOpen(false); setSearch(''); trigger.current?.focus(); }
   function toggleFavorite(id: string) {
     const next = favorites.includes(id) ? favorites.filter(value => value !== id) : [...favorites, id].slice(-100);
     setFavorites(next);
@@ -95,6 +115,8 @@ export function PlatformShopFilter({
   );
 
   function handlePlatformChange(next: ShopPlatformFilter) {
+    setPlatformOpen(false);
+    setOpen(false);
     onPlatformChange(next);
   }
 
@@ -105,17 +127,42 @@ export function PlatformShopFilter({
         <span className="sr-only">平台</span>
       </div>
       {showPlatformSelect && (
-        <select
-          aria-label="平台"
-          value={platform}
-          onChange={(event) => handlePlatformChange(event.target.value as ShopPlatformFilter)}
-          className={cn(selectClass, compact ? 'min-w-[120px]' : 'min-w-[142px]')}
-          disabled={disabled}
-        >
-          {SHOP_PLATFORM_OPTIONS.filter((option) => option.value === '' || shops.some((shop) => shop.platform.toUpperCase() === option.value)).map((option) => (
-            <option key={option.value || 'all'} value={option.value}>{option.label}</option>
-          ))}
-        </select>
+        <div className="relative">
+          <button
+            type="button"
+            aria-label="平台"
+            aria-haspopup="listbox"
+            aria-expanded={platformOpen}
+            disabled={disabled}
+            onClick={() => {
+              setOpen(false);
+              setPlatformOpen((value) => !value);
+            }}
+            className={cn(selectClass, 'flex items-center justify-between gap-2 text-left', compact ? 'min-w-[116px]' : 'min-w-[136px]')}
+          >
+            <span className="truncate">{currentPlatformLabel}</span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          </button>
+          {platformOpen && (
+            <div role="listbox" aria-label="选择平台" className="absolute left-0 top-full z-50 mt-1 min-w-[152px] rounded-md border border-border bg-card p-1 shadow-xl">
+              {availablePlatformOptions.map((option) => (
+                <button
+                  key={option.value || 'all'}
+                  type="button"
+                  role="option"
+                  aria-selected={platform === option.value}
+                  onClick={() => handlePlatformChange(option.value)}
+                  className={cn(
+                    'block w-full rounded px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted',
+                    platform === option.value && 'bg-primary/10 text-primary font-medium',
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
       <div className="relative min-w-0 max-w-full">
       <button
@@ -124,7 +171,7 @@ export function PlatformShopFilter({
         aria-label="店铺"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => { setSearch(''); setOpen(value => !value); }}
+        onClick={() => { setPlatformOpen(false); setSearch(''); setOpen(value => !value); }}
         className={cn(selectClass, 'flex max-w-full items-center justify-between gap-2 text-left', compact ? 'w-[170px]' : 'w-[210px]')}
         disabled={disabled || visibleShops.length === 0}
       >

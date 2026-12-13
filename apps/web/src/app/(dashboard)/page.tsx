@@ -37,6 +37,9 @@ interface DashboardStats {
   productCount: number;
   orderCount: number;
   pendingOrders: number;
+  overdueOrders?: number;
+  failedListingJobs?: number;
+  runningListingJobs?: number;
   todayRevenue: string;
 }
 
@@ -216,6 +219,39 @@ export default function DashboardPage() {
       </div>
 
       <InvalidShopKeyBanner shops={shops} />
+
+      {((stats?.overdueOrders ?? 0) > 0 || (stats?.failedListingJobs ?? 0) > 0 || (stats?.runningListingJobs ?? 0) > 0) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-4 py-2.5 text-xs">
+          <span className="font-medium text-muted-foreground">待办提醒：</span>
+          {(stats?.overdueOrders ?? 0) > 0 && (
+            <Link
+              href="/orders/ship"
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 font-medium text-red-700 hover:bg-red-100/70"
+            >
+              <span>超期未发订单 {stats?.overdueOrders} 单</span>
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          )}
+          {(stats?.failedListingJobs ?? 0) > 0 && (
+            <Link
+              href="/listing-logs"
+              className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium text-amber-800 hover:bg-amber-100/70"
+            >
+              <span>近 24h 失败上架任务 {stats?.failedListingJobs} 条</span>
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          )}
+          {(stats?.runningListingJobs ?? 0) > 0 && (
+            <Link
+              href="/listing-logs"
+              className="inline-flex items-center gap-1.5 rounded-md border border-primary/20 bg-primary/5 px-2.5 py-1 font-medium text-primary hover:bg-primary/10"
+            >
+              <span>进行中上架任务 {stats?.runningListingJobs} 条</span>
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          )}
+        </div>
+      )}
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard

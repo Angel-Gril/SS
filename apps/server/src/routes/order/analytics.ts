@@ -279,6 +279,7 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
       deliveredOrders: 0,
       cancelledOrders: 0,
       validRevenue: 0,
+      validRevenueCny: 0,
       cancelledRevenue: 0,
       cancelRate: 0,
       purchaseCostCny: 0,
@@ -289,10 +290,10 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
     }]));
 
     if (scopedShopIds.length > 0) {
-      const [orders, statsRows] = await Promise.all([
+      const [orders, statsRows, fxRow] = await Promise.all([
         prisma.order.findMany({
           where: { shopId: { in: scopedShopIds }, createdAt: { gte: startDate } },
-          select: { createdAt: true, totalAmount: true, purchaseAmount: true, status: true, shopId: true },
+          select: { createdAt: true, totalAmount: true, currency: true, purchaseAmount: true, status: true, shopId: true },
         }),
         prisma.accountMonthlyStat.findMany({
           where: {
@@ -302,13 +303,33 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
           },
           orderBy: { computedAt: 'desc' },
         }),
+        prisma.exchangeRate?.findFirst
+          ? Promise.resolve(
+              prisma.exchangeRate.findFirst({
+                where: { fromCurrency: 'RUB', toCurrency: 'CNY' },
+                orderBy: { date: 'desc' },
+                select: { rate: true },
+              }),
+            ).catch(() => null)
+          : Promise.resolve(null),
       ]);
+
+      const rubToCnyRate = Number(fxRow?.rate) > 0 ? Number(fxRow?.rate) : 0.078;
+      const toCny = (amount: number, currency: string | null | undefined) => {
+        const code = String(currency || 'CNY').trim().toUpperCase();
+        if (code === 'CNY' || code === 'RMB') return amount;
+        if (code === 'RUB') return amount * rubToCnyRate;
+        if (code === 'USD') return amount * 7.25;
+        if (code === 'KZT') return amount * 0.015;
+        return amount;
+      };
 
       for (const order of orders) {
         const key = order.createdAt.toISOString().slice(0, 7);
         const bucket = bucketMap.get(key);
         if (!bucket) continue;
         const amount = Number(order.totalAmount || 0);
+        const amountCny = toCny(amount, order.currency);
         const purchaseAmt = Number(order.purchaseAmount || 0);
         bucket.totalOrders += 1;
         if (order.status === 'cancelled') {
@@ -317,6 +338,7 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
         } else {
           bucket.validOrders += 1;
           bucket.validRevenue += amount;
+          bucket.validRevenueCny += amountCny;
           if (purchaseAmt > 0) bucket.purchaseCostCny += purchaseAmt;
           if (order.status === 'delivered') bucket.deliveredOrders += 1;
         }
@@ -338,10 +360,11 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
     const result = monthKeys.map((ym) => {
       const b = bucketMap.get(ym)!;
       b.validRevenue = Math.round(b.validRevenue * 100) / 100;
+      b.validRevenueCny = Math.round(b.validRevenueCny * 100) / 100;
       b.cancelledRevenue = Math.round(b.cancelledRevenue * 100) / 100;
       b.purchaseCostCny = Math.round(b.purchaseCostCny * 100) / 100;
       b.estimatedGrossProfitCny = b.purchaseCostCny > 0
-        ? Math.round((b.validRevenue - b.purchaseCostCny) * 100) / 100
+        ? Math.round((b.validRevenueCny - b.purchaseCostCny) * 100) / 100
         : null;
       b.cancelRate = b.totalOrders > 0 ? Math.round((b.cancelledOrders / b.totalOrders) * 10000) / 100 : 0;
       return b;

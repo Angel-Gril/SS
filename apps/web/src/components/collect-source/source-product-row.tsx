@@ -136,58 +136,87 @@ export const SourceProductRow = memo(function SourceProductRow({
               )}
             </div>
             <div className="flex items-center gap-1">
-              <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => onDetail(item)} title="查看采集详情">
-                <Eye className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className={`h-8 w-8 p-0 ${workflowActionClass(translated)}`}
-                onClick={() => onDetail(item, 'translation')}
-                title="翻译标题/描述"
-              >
-                <Languages className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className={`h-8 w-8 p-0 ${workflowActionClass(watermarked)}`}
-                onClick={() => onDetail(item, 'images')}
-                title="图片加水印"
-              >
-                <Droplets className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className={`h-8 w-8 p-0 ${workflowActionClass(edited)}`}
-                onClick={() => onDetail(item, 'images')}
-                title="改图/清洗图片"
-              >
-                <Wand2 className="h-4 w-4" />
-              </Button>
-              <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => onDetail(item, 'listing')} title="核价/上架检查">
-                <Calculator className="h-4 w-4" />
-              </Button>
-              <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => onDetail(item, 'listing')} title="上架到OZON">
-                <Upload className="h-4 w-4" />
-              </Button>
-              {item.sourceUrl ? (
-                <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
-                  <a href={item.sourceUrl} target="_blank" rel="noreferrer" title="打开来源页面">
-                    <ExternalLink className="h-4 w-4" />
-                  </a>
-                </Button>
-              ) : null}
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                onClick={() => onDelete(item)}
-                title="删除采集记录"
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
+              {directListing.listed ? (
+                <>
+                  <Button variant="outline" size="sm" className="h-7 px-2.5 text-xs gap-1" onClick={() => onDetail(item)}>
+                    <Eye className="h-3.5 w-3.5" />
+                    查看详情
+                  </Button>
+                  {item.sourceUrl ? (
+                    <Button variant="outline" size="sm" className="h-7 px-2.5 text-xs gap-1" asChild>
+                      <a href={item.sourceUrl} target="_blank" rel="noreferrer">
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        源链接
+                      </a>
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs text-destructive hover:text-destructive gap-1"
+                    onClick={() => onDelete(item)}
+                    title="删除采集记录"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    删除
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => onDetail(item)} title="查看采集详情">
+                    <Eye className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={`h-8 w-8 p-0 ${workflowActionClass(translated)}`}
+                    onClick={() => onDetail(item, 'translation')}
+                    title="翻译标题/描述"
+                  >
+                    <Languages className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={`h-8 w-8 p-0 ${workflowActionClass(watermarked)}`}
+                    onClick={() => onDetail(item, 'images')}
+                    title="图片加水印"
+                  >
+                    <Droplets className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={`h-8 w-8 p-0 ${workflowActionClass(edited)}`}
+                    onClick={() => onDetail(item, 'images')}
+                    title="改图/清洗图片"
+                  >
+                    <Wand2 className="h-4 w-4" />
+                  </Button>
+                  <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => onDetail(item, 'listing')} title="核价/上架检查">
+                    <Calculator className="h-4 w-4" />
+                  </Button>
+                  <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => onDetail(item, 'listing')} title="上架到OZON">
+                    <Upload className="h-4 w-4" />
+                  </Button>
+                  {item.sourceUrl ? (
+                    <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
+                      <a href={item.sourceUrl} target="_blank" rel="noreferrer" title="打开来源页面">
+                        <ExternalLink className="h-4 w-4" />
+                      </a>
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                    onClick={() => onDelete(item)}
+                    title="删除采集记录"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         </div>
