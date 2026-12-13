@@ -159,7 +159,11 @@ export async function financeRoutes(app: FastifyInstance) {
     const shopIds = restrictOwnedShopIds(userShops.map(shop => shop.id), scope.data.shopId);
 
     const startDate = query.startDate ? new Date(query.startDate) : new Date(Date.now() - 30 * 24 * 3600 * 1000);
-    const endDate = query.endDate ? new Date(query.endDate) : new Date();
+    const endDate = query.endDate
+      ? (/^\d{4}-\d{2}-\d{2}$/u.test(query.endDate.trim())
+          ? new Date(`${query.endDate.trim()}T23:59:59.999Z`)
+          : new Date(query.endDate))
+      : new Date();
 
     const commissionRate = Number(query.commissionRate) || 0.15;
     const exchangeRate = Number(query.exchangeRate) || 0.078;
@@ -176,6 +180,7 @@ export async function financeRoutes(app: FastifyInstance) {
         postingNumber: true,
         totalAmount: true,
         currency: true,
+        purchaseAmount: true,
         items: true,
         createdAt: true,
         shop: { select: { name: true, platform: true } },
@@ -197,11 +202,20 @@ export async function financeRoutes(app: FastifyInstance) {
 
     const rows = orders.map((order) => {
       const revenue = Number(order.totalAmount || 0);
-      const revenueCny = revenue * exchangeRate;
-      const commission = revenue * commissionRate * exchangeRate;
+      const currencyCode = String(order.currency || 'RUB').trim().toUpperCase();
+      const fx = currencyCode === 'CNY' || currencyCode === 'RMB'
+        ? 1
+        : currencyCode === 'USD'
+          ? 7.25
+          : currencyCode === 'KZT'
+            ? 0.015
+            : exchangeRate;
+      const revenueCny = revenue * fx;
+      const commission = revenueCny * commissionRate;
 
-      let purchaseCost = 0;
-      if (Array.isArray(order.items)) {
+      let purchaseCost = Number(order.purchaseAmount || 0);
+      if (!(purchaseCost > 0) && Array.isArray(order.items)) {
+        purchaseCost = 0;
         for (const item of order.items as any[]) {
           const sku = item.offer_id || item.sku || '';
           const unitCost = costMap.get(sku) || 0;

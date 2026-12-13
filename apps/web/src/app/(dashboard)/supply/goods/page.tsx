@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/use-toast';
+import { useSystemDialog } from '@/components/system-dialog-provider';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 
@@ -49,6 +50,7 @@ const PLATFORM_LABELS: Record<string, string> = {
 };
 
 export default function SupplyGoodsPage() {
+  const systemDialog = useSystemDialog();
   const [items, setItems] = useState<SupplyItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -70,6 +72,14 @@ export default function SupplyGoodsPage() {
   }
 
   async function handleDelete(id: string) {
+    const target = items.find((row) => row.id === id);
+    const confirmed = await systemDialog.confirm({
+      title: '删除货源记录',
+      message: `确定删除货源「${target?.title || id}」？`,
+      confirmText: '删除',
+      tone: 'destructive',
+    });
+    if (!confirmed) return;
     const res = await api.delete(`/api/supply/${id}`);
     if (res.code === 1) { toast({ title: '已删除' }); fetchData(); }
     else toast({ title: res.msg, variant: 'destructive' });

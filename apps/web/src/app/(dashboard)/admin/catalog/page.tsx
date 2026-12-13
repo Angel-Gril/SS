@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { toast } from '@/components/ui/use-toast';
+import { useSystemDialog } from '@/components/system-dialog-provider';
 import { api } from '@/lib/api';
 import { AdminCatalogFulfillmentTab } from '@/components/catalog/admin-fulfillment-tab';
 
@@ -62,6 +63,7 @@ const EMPTY_FORM = {
 };
 
 export default function AdminCatalogPage() {
+  const systemDialog = useSystemDialog();
   const [activeTab, setActiveTab] = useState<'items' | 'fulfillment'>('items');
   const [items, setItems] = useState<AdminCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -149,7 +151,13 @@ export default function AdminCatalogPage() {
   }
 
   async function handleDelete(item: AdminCatalogItem) {
-    if (!confirm(`确定删除官方货盘「${item.titleZh}」？`)) return;
+    const confirmed = await systemDialog.confirm({
+      title: '删除官方货盘',
+      message: `确定删除官方货盘「${item.titleZh}」？已发布至店铺的分销记录不会从 Ozon 下架。`,
+      confirmText: '删除',
+      tone: 'destructive',
+    });
+    if (!confirmed) return;
     const res = await api.delete(`/api/catalog/admin/items/${item.id}`);
     if (res.code === 1) {
       toast({ title: '已删除' });

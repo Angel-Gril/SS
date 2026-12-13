@@ -82,20 +82,26 @@ export default function OrderReturnsPage() {
   }
 
   async function handleSync() {
-    const target = shopId;
-    if (!target) {
-      toast({ title: '请选择需要同步的 Ozon 店铺', variant: 'destructive' });
+    const targets = shopId ? [shopId] : shops.map((s) => s.id);
+    if (!targets.length) {
+      toast({ title: '暂无可同步的活跃 Ozon 店铺', variant: 'destructive' });
       return;
     }
     setSyncing(true);
-    const res = await api.post('/api/returns/sync', { shopId: target });
+    let okCount = 0;
+    let lastError = '';
+    for (const id of targets) {
+      const res = await api.post('/api/returns/sync', { shopId: id });
+      if (res.code === 1) okCount += 1;
+      else lastError = res.msg || '同步失败';
+    }
     setSyncing(false);
     toast({
-      title: res.code === 1 ? '同步完成' : '同步失败',
-      description: res.msg,
-      variant: res.code === 1 ? 'default' : 'destructive',
+      title: okCount > 0 ? `已同步 ${okCount}/${targets.length} 家店铺退货数据` : '同步失败',
+      description: okCount < targets.length ? lastError : undefined,
+      variant: okCount > 0 ? 'default' : 'destructive',
     });
-    if (res.code === 1) {
+    if (okCount > 0) {
       loadStats();
       fetchData();
     }
