@@ -200,6 +200,8 @@ import {
   syncOzonCoreTextAttributes,
   syncOzonTitleAttribute,
   syncOzonVariantGroupingAttributes,
+  disambiguateOzonVariantGroupAspects,
+  isOzonCredentialAuthError,
   type SourceStandardOzonAttributeDef,
 } from './collect/ozon-attribute-helpers.js';
 export {
@@ -255,6 +257,7 @@ import {
   shouldUseProductImportForPublishItem,
   sourceVideoTransferFailureMessage,
   sourceVideoTransferFailureTraceKey,
+  stripUnsupportedClonedOzonVideoAttrs,
   type FallbackRecreateConflict,
 } from './collect/publish-media-helpers.js';
 export {
@@ -1349,8 +1352,10 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
 
     const sourceListingCompatibility = isPureOzonFollowOrClonePublish
       ? {
+        action: 'legacy' as const,
         stage: 'off' as const,
-        rolloutRevision: null,
+        rolloutRevision: '',
+        requestedSupplyGoodsIds: items.map((item) => item.id),
         drafts: [],
         failures: [],
         legacyFallback: false,
@@ -1540,7 +1545,14 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
           shopId: body.shopId,
           fetchTree: async (language) => client.getDescriptionCategoryTree({ language }),
         });
-      } catch {
+      } catch (err: any) {
+        if (isOzonCredentialAuthError(err)) {
+          return reply.status(400).send({
+            code: 0,
+            errorCode: 'ozon_shop_credentials_invalid',
+            msg: `店铺「${shop.name}」的 Ozon API Key 已失效或无权限，请先到店铺管理更新凭证后重试`,
+          });
+        }
         return reply.status(503).send({
           code: 0,
           errorCode: 'ozon_category_catalog_unavailable',
@@ -2130,6 +2142,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
           _sourceVideos: sourceVideos,
           _sourceVideoTransferDiagnostic: sourceVideoTransferDiagnostic,
           _sourceStandardAttributes: sourceStandardAttributes,
+          _isDomesticSource: isDomesticCollectedSource(sourcePlatform),
         }];
       }
 
@@ -2219,6 +2232,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
           _sourceVideos: sourceVideos,
           _sourceVideoTransferDiagnostic: sourceVideoTransferDiagnostic,
           _sourceStandardAttributes: sourceStandardAttributes,
+          _isDomesticSource: isDomesticCollectedSource(sourcePlatform),
           _isVariantItem: true,
         };
       }));
@@ -2235,7 +2249,14 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
           shopId: body.shopId,
           fetchTree: async (language) => client.getDescriptionCategoryTree({ language }),
         });
-      } catch {
+      } catch (err: any) {
+        if (isOzonCredentialAuthError(err)) {
+          return reply.status(400).send({
+            code: 0,
+            errorCode: 'ozon_shop_credentials_invalid',
+            msg: `店铺「${shop.name}」的 Ozon API Key 已失效或无权限，请先到店铺管理更新凭证后重试`,
+          });
+        }
         return reply.status(503).send({
           code: 0,
           errorCode: 'ozon_category_catalog_unavailable',
@@ -2498,6 +2519,12 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
             }
           }
 
+          // Strip cloned Ozon competitor VOD video / video-cover attributes (21837~21846) that Ozon rejects cross-seller
+          importItem.attributes = stripUnsupportedClonedOzonVideoAttrs(importItem.attributes, {
+            isDomesticSource: Boolean(importItem._isDomesticSource),
+            followBrand,
+          });
+
           const existingIds = new Set(importItem.attributes.map((a: any) => a.id));
 
           if (brandAttrDef && !existingIds.has(brandAttrDef.id) && targetBrandEntry) {
@@ -2601,6 +2628,11 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
             });
             console.log(`[publish-ozon variant] offer=${importItem.offer_id} attr#${attrDef.id}(${attrDef.name})="${aspectValue}" dict=${attrDef.dictionary_id} match=${matchLabel} values=${resolvedValues.length} category=${group.categoryId}/${group.typeId}`);
           }
+        }
+        // Ensure multi-variant items in the same merge group have unique is_aspect combinations & unified 8292/9048
+        const disambiguatedAspects = disambiguateOzonVariantGroupAspects(group.items, allAttrs);
+        if (disambiguatedAspects > 0) {
+          console.log(`[publish-ozon variant] disambiguated ${disambiguatedAspects} colliding aspect(s) in category ${group.categoryId}/${group.typeId}`);
         }
       } catch (e: any) {
         if (e instanceof OzonAttributeDefinitionsRequiredError) {

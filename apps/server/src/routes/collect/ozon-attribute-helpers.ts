@@ -612,6 +612,159 @@ export function buildSourceStandardOzonAttributePlan(
   return { candidates, missingRequired };
 }
 
+export function isOzonCredentialAuthError(err: unknown): boolean {
+  const message = String((err as any)?.message || err || '');
+  return /\b(?:401|403)\b|api-?key\s+is\s+deactivated|invalid\s+api-?key|invalid\s+client-?id|unauthorized|permission\s+denied/i.test(message);
+}
+
+export interface CategoryAspectAttrDef {
+  id: number;
+  name?: string | null;
+  is_aspect?: boolean | null;
+  dictionary_id?: number | null;
+}
+
+export function disambiguateOzonVariantGroupAspects(
+  items: Array<{
+    offer_id?: string;
+    _sourceItemId?: string | null;
+    _sourceModelId?: string | null;
+    _sourceVariantSku?: string | null;
+    _isVariantItem?: boolean;
+    _variantAttrs?: Record<string, string | undefined>;
+    attributes: Array<{ id: number; complex_id?: number; values: Array<{ value: string; dictionary_value_id?: number }> }>;
+  }>,
+  categoryAttrDefs: CategoryAspectAttrDef[],
+): number {
+  if (!Array.isArray(items) || items.length < 2) return 0;
+
+  const has8292 = categoryAttrDefs.some((a) => Number(a.id) === 8292);
+  const has9048 = categoryAttrDefs.some((a) => Number(a.id) === 9048);
+  const aspectDefs = categoryAttrDefs.filter((a) => a.is_aspect === true);
+  const aspectIds = aspectDefs.map((a) => Number(a.id)).sort((a, b) => a - b);
+
+  // Preferred free-text aspect attribute to resolve duplicate aspect combinations
+  const freeTextAspectDef =
+    aspectDefs.find((a) => Number(a.id) === 10097 && (!a.dictionary_id || Number(a.dictionary_id) === 0))
+    || aspectDefs.find((a) => Number(a.id) === 9533 && (!a.dictionary_id || Number(a.dictionary_id) === 0))
+    || aspectDefs.find((a) => !a.dictionary_id || Number(a.dictionary_id) === 0)
+    || categoryAttrDefs.find((a) => Number(a.id) === 10097 && (!a.dictionary_id || Number(a.dictionary_id) === 0))
+    || null;
+
+  // Bucket multi-variant items belonging to the same source item / merge group
+  const groups = new Map<string, typeof items>();
+  for (const item of items) {
+    if (!item._isVariantItem && !item._sourceItemId) continue;
+    const g8292 = item.attributes.find((a) => Number(a.id) === 8292)?.values?.[0]?.value?.trim();
+    const g9048 = item.attributes.find((a) => Number(a.id) === 9048)?.values?.[0]?.value?.trim();
+    const key = item._sourceItemId
+      ? `src:${item._sourceItemId}`
+      : (g8292 ? `8292:${g8292}` : (g9048 ? `9048:${g9048}` : ''));
+    if (!key) continue;
+    const bucket = groups.get(key) || [];
+    bucket.push(item);
+    groups.set(key, bucket);
+  }
+
+  let disambiguatedCount = 0;
+
+  for (const bucket of groups.values()) {
+    if (bucket.length < 2) continue;
+
+    // 1) Guarantee all items in the multi-variant group carry the exact same category-supported merge attribute (8292 / 9048)
+    const canonicalGroupId = String(
+      bucket[0]?._sourceModelId
+      || bucket.map((it) => it.attributes.find((a) => Number(a.id) === 8292)?.values?.[0]?.value?.trim()).find(Boolean)
+      || bucket.map((it) => it.attributes.find((a) => Number(a.id) === 9048)?.values?.[0]?.value?.trim()).find(Boolean)
+      || `model-${bucket[0]?._sourceItemId || 'group'}`,
+    ).trim();
+
+    if (canonicalGroupId) {
+      for (const item of bucket) {
+        if (has8292) {
+          item.attributes = item.attributes.filter((a) => Number(a.id) !== 8292);
+          item.attributes.push({ id: 8292, complex_id: 0, values: [{ value: canonicalGroupId, dictionary_value_id: 0 }] });
+        }
+        if (has9048 && !has8292) {
+          item.attributes = item.attributes.filter((a) => Number(a.id) !== 9048);
+          item.attributes.push({ id: 9048, complex_id: 0, values: [{ value: canonicalGroupId, dictionary_value_id: 0 }] });
+        }
+      }
+    }
+
+    if (!aspectIds.length || !freeTextAspectDef) continue;
+
+    const aspectSignature = (item: (typeof bucket)[number]): string =>
+      aspectIds
+        .map((id) => {
+          const found = item.attributes.find((a) => Number(a.id) === id);
+          const vals = (found?.values || [])
+            .map((v) => String(v.dictionary_value_id || v.value || '').trim().toLowerCase())
+            .filter(Boolean)
+            .sort()
+            .join(',');
+          return `${id}:${vals}`;
+        })
+        .join('|');
+
+    const seenSignatures = new Set<string>();
+    const collisionCounts = new Map<string, number>();
+
+    for (const item of bucket) {
+      const sig = aspectSignature(item);
+      if (!seenSignatures.has(sig)) {
+        seenSignatures.add(sig);
+        collisionCounts.set(sig, 1);
+        continue;
+      }
+
+      const nextIndex = (collisionCounts.get(sig) || 1) + 1;
+      collisionCounts.set(sig, nextIndex);
+
+      const targetId = Number(freeTextAspectDef.id);
+      const existingText = String(item.attributes.find((a) => Number(a.id) === targetId)?.values?.[0]?.value || '').trim();
+      const baseColorText = String(item.attributes.find((a) => Number(a.id) === 10096)?.values?.[0]?.value || '').trim();
+      const rawVariantHint = Object.values(item._variantAttrs || {})
+        .map((v) => String(v || '').trim())
+        .filter((v) => v && !/[一-鿿]/.test(v))
+        .join(' / ');
+
+      const baseLabel = existingText || rawVariantHint || baseColorText || 'вариант';
+      let candidate = rawVariantHint && rawVariantHint !== existingText && !seenSignatures.has(`${sig}#${rawVariantHint.toLowerCase()}`)
+        ? rawVariantHint
+        : `${baseLabel} (${nextIndex})`;
+
+      // Ensure final signature after injecting targetId is strictly unique within the group
+      let attempt = nextIndex;
+      while (true) {
+        const nextAttrs = item.attributes.filter((a) => Number(a.id) !== targetId);
+        nextAttrs.push({ id: targetId, complex_id: 0, values: [{ value: candidate, dictionary_value_id: 0 }] });
+        const testSig = aspectIds
+          .map((id) => {
+            const found = nextAttrs.find((a) => Number(a.id) === id);
+            const vals = (found?.values || [])
+              .map((v) => String(v.dictionary_value_id || v.value || '').trim().toLowerCase())
+              .filter(Boolean)
+              .sort()
+              .join(',');
+            return `${id}:${vals}`;
+          })
+          .join('|');
+        if (!seenSignatures.has(testSig)) {
+          item.attributes = nextAttrs;
+          seenSignatures.add(testSig);
+          disambiguatedCount++;
+          break;
+        }
+        attempt++;
+        candidate = `${baseLabel} (${attempt})`;
+      }
+    }
+  }
+
+  return disambiguatedCount;
+}
+
 export type SourceStandardOzonPublishAttributeInput = {
   standard: Record<string, any>;
   categoryAttrs: SourceStandardOzonAttributeDef[] | null | undefined;

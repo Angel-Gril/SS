@@ -336,6 +336,52 @@ export function appendCollectedOzonVideoMediaAttributes<T extends { id: number; 
   };
 }
 
+const CLONED_OZON_UNSAFE_VIDEO_URL_RE = /(?:(?:v-\d+|cdnvideo\.v)\.ozone\.ru\/vod\/|ir\.ozone\.ru\/s3\/video-)/i;
+const OZON_VIDEO_COVER_ATTR_IDS = new Set([21845, 21846]);
+
+export function stripUnsupportedClonedOzonVideoAttrs<T extends { id?: unknown; attribute_id?: unknown; complex_id?: unknown; values?: any[] }>(
+  attributes: T[] | null | undefined,
+  options?: { isDomesticSource?: boolean; followBrand?: boolean },
+): T[] {
+  if (!Array.isArray(attributes) || !attributes.length) return [];
+  const isDomesticSource = options?.isDomesticSource === true;
+  const followBrand = options?.followBrand === true;
+
+  // For cloned Ozon products (non-domestic), strip competitor Ozon VOD / video-cover media attrs
+  // (Ozon Seller API rejects cross-seller ozone.ru/vod video-cover links with "视频封面链接无效"
+  // and competitor videos leak competitor branding on white-label cards).
+  const taintedComplexIds = new Set<number>();
+  for (const attr of attributes) {
+    const id = Number(attr?.id ?? attr?.attribute_id);
+    if (!isOzonVideoMediaAttributeId(id)) continue;
+    const rawValues = JSON.stringify(attr?.values || '');
+    const isCoverAttr = OZON_VIDEO_COVER_ATTR_IDS.has(id);
+    const hasClonedOzonVod = CLONED_OZON_UNSAFE_VIDEO_URL_RE.test(rawValues);
+    if (!isDomesticSource && (isCoverAttr || hasClonedOzonVod || !followBrand)) {
+      const cid = Number(attr?.complex_id || 0);
+      if (cid > 0) taintedComplexIds.add(cid);
+    }
+  }
+
+  return attributes.filter((attr) => {
+    const id = Number(attr?.id ?? attr?.attribute_id);
+    if (!isOzonVideoMediaAttributeId(id)) return true;
+    if (isDomesticSource) {
+      // On domestic source items, still drop invalid competitor Ozon VOD video-cover URLs if any slipped in
+      const rawValues = JSON.stringify(attr?.values || '');
+      if (OZON_VIDEO_COVER_ATTR_IDS.has(id) && CLONED_OZON_UNSAFE_VIDEO_URL_RE.test(rawValues)) return false;
+      return true;
+    }
+    const cid = Number(attr?.complex_id || 0);
+    if (cid > 0 && taintedComplexIds.has(cid)) return false;
+    const rawValues = JSON.stringify(attr?.values || '');
+    if (OZON_VIDEO_COVER_ATTR_IDS.has(id) || CLONED_OZON_UNSAFE_VIDEO_URL_RE.test(rawValues) || !followBrand) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export function recordPictureUploadDiagnostic(
   diagnostics: any[],
   entry: {

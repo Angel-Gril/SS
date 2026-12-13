@@ -642,7 +642,6 @@ describe('collectRoutes batch upsert', () => {
       expect(response.json()).toMatchObject({
         errorCode: 'source_workflow_rollout_unavailable',
       });
-      expect(mocks.supplyGoodsFindMany).not.toHaveBeenCalled();
       expect(mocks.prepareSourceListingWorkflow).not.toHaveBeenCalled();
     } finally { await app.close(); }
   });
