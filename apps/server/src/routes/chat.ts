@@ -4,6 +4,8 @@ import { prisma } from '../lib/prisma.js';
 import { decrypt } from '../lib/crypto.js';
 import { OzonClient } from '../services/ozon-client.js';
 import { projectOzonChatMessage } from '../services/ozon-chat.js';
+import { getConfig } from '../config/system-config-schema.js';
+import { generateAiText } from '../services/ai-text.js';
 
 export async function chatRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
@@ -83,5 +85,46 @@ export async function chatRoutes(app: FastifyInstance) {
     const client = new OzonClient({ clientId: shop.clientId, apiKey: decrypt(shop.apiKeyEncrypted) });
     const result = await client.markChatRead(body.chatId, body.from_message_id);
     return reply.send({ code: 1, msg: 'ok', data: result });
+  });
+
+  app.post('/translate', async (request, reply) => {
+    const body = request.body as { text?: string; targetLang?: 'zh' | 'ru' };
+    const text = String(body?.text || '').trim();
+    const targetLang = body?.targetLang === 'zh' ? 'zh' : 'ru';
+    if (!text) return reply.status(400).send({ code: 0, msg: '请输入需要翻译的内容' });
+    if (text.length > 2000) return reply.status(400).send({ code: 0, msg: '单次翻译文本不超过 2000 字' });
+
+    const [provider, baseUrl, apiKey, model, timeoutMs] = await Promise.all([
+      getConfig('ai_provider'),
+      getConfig('ai_base_url'),
+      getConfig('ai_api_key'),
+      getConfig('ai_model'),
+      getConfig('ai_timeout_ms'),
+    ]);
+
+    const sysPrompt = targetLang === 'ru'
+      ? 'You are a polite, native Russian e-commerce customer service translator for Ozon sellers. Translate the user Chinese message into natural, concise, courteous Russian. Return ONLY the translated Russian text with no quotes or explanations.'
+      : 'You are a professional Russian-to-Chinese translator for Ozon cross-border e-commerce sellers. Translate the buyer Russian message accurately into clear Simplified Chinese. Return ONLY the translated Chinese text.';
+
+    const res = await generateAiText({
+      config: {
+        provider: provider === 'custom' ? 'custom' : 'disabled',
+        baseUrl: String(baseUrl || ''),
+        apiKey: String(apiKey || ''),
+        model: String(model || ''),
+        timeoutMs: Math.min(20000, Number(timeoutMs) || 15000),
+      },
+      messages: [
+        { role: 'system', content: sysPrompt },
+        { role: 'user', content: text },
+      ],
+      temperature: 0.2,
+      maxTokens: 600,
+    });
+
+    if (!res.ok) {
+      return reply.status(503).send({ code: 0, msg: `翻译服务暂不可用: ${res.error}` });
+    }
+    return reply.send({ code: 1, msg: 'ok', data: { translatedText: res.text.trim(), targetLang } });
   });
 }
