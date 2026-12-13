@@ -21,6 +21,7 @@ import { sourceListingPublisherRoutes } from './routes/source-listing-publisher.
 import { sourceListingWorkflowRoutes } from './routes/source-listing-workflows.js';
 import { noticeRoutes } from './routes/notice.js';
 import { dashboardRoutes } from './routes/dashboard.js';
+import { businessInsightsRoutes } from './routes/business-insights.js';
 import { dashboardContentRoutes } from './routes/dashboard-content.js';
 import { productRoutes } from './routes/product.js';
 import { returnRoutes } from './routes/return.js';
@@ -2995,6 +2996,7 @@ await app.register(sourceListingWorkflowRoutes, {
 });
 await app.register(noticeRoutes, { prefix: '/api/notices' });
 await app.register(dashboardRoutes, { prefix: '/api/dashboard' });
+await app.register(businessInsightsRoutes, { prefix: '/api/business-insights' });
 await app.register(dashboardContentRoutes, { prefix: '/api/dashboard-content' });
 await app.register(productRoutes, { prefix: '/api/products' });
 await app.register(returnRoutes, { prefix: '/api/returns' });
