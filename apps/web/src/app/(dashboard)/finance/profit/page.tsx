@@ -33,7 +33,9 @@ interface ProfitSummary {
   totalCost: string;
   totalCommission: string;
   totalShipping: string;
+  totalAdSpend?: string;
   totalProfit: string;
+  netProfit?: string;
   avgMargin: string;
   orderCount: number;
 }
@@ -140,9 +142,10 @@ export default function ProfitPage() {
           <StatCard icon={TrendingDown} label="总成本 (CNY)" value={`¥ ${summary.totalCost}`} sub={`佣金 ¥${summary.totalCommission} + 物流 ¥${summary.totalShipping}`} />
           <StatCard
             icon={TrendingUp}
-            label="总利润 (CNY)"
-            value={`¥ ${summary.totalProfit}`}
-            highlight={Number(summary.totalProfit) > 0 ? 'green' : 'red'}
+            label={Number(summary.totalAdSpend || 0) > 0 ? '扣广告净利 (CNY)' : '总利润 (CNY)'}
+            value={`¥ ${summary.netProfit ?? summary.totalProfit}`}
+            sub={Number(summary.totalAdSpend || 0) > 0 ? `订单毛利 ¥${summary.totalProfit} - 广告 ¥${summary.totalAdSpend}` : '已联动 Ozon 广告花费'}
+            highlight={Number(summary.netProfit ?? summary.totalProfit) > 0 ? 'green' : 'red'}
           />
           <StatCard icon={Percent} label="平均利润率" value={`${summary.avgMargin}%`} sub={`${summary.orderCount} 笔订单`} />
         </div>

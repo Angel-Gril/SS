@@ -8,6 +8,7 @@ import { startSoloBillingWorker } from './workers/solo-billing.js';
 import { startScheduledDispatchWorker } from './workers/scheduled-dispatch.js';
 import { startExchangeRateSyncWorker } from './workers/exchange-rate-sync.js';
 import { startFinanceSyncWorker } from './workers/finance-sync.js';
+import { startPromotionAutoGuardWorker } from './workers/promotion-auto-guard.js';
 import { startDataRetentionWorker } from './workers/data-retention-cleanup.js';
 import { startOssCleanupWorker } from './workers/oss-cleanup.js';
 import { startDatabaseBackupWorker } from './workers/database-backup.js';
@@ -87,6 +88,7 @@ startSoloBillingWorker();
 startScheduledDispatchWorker();
 startExchangeRateSyncWorker();
 startFinanceSyncWorker();
+startPromotionAutoGuardWorker();
 
 console.log('[worker] all workers running');
 

@@ -12,6 +12,7 @@ export interface PlatformShopOption {
   name: string;
   platform: string;
   status?: string | null;
+  groupName?: string | null;
 }
 
 export const SHOP_PLATFORM_OPTIONS: Array<{ value: ShopPlatformFilter; label: string }> = [
@@ -55,6 +56,7 @@ export function PlatformShopFilter({
   const [open, setOpen] = useState(false);
   const [platformOpen, setPlatformOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [activeGroup, setActiveGroup] = useState('');
   const [favorites, setFavorites] = useState<string[]>([]);
   const [site, setSite] = useState('');
   const root = useRef<HTMLDivElement>(null);
@@ -67,9 +69,11 @@ export function PlatformShopFilter({
   );
   const currentPlatformLabel = availablePlatformOptions.find((o) => o.value === platform)?.label || '全部平台';
   const visibleShops = platform ? shops.filter((shop) => shop.platform.toUpperCase() === platform) : shops;
+  const distinctGroups = Array.from(new Set(visibleShops.map((shop) => String(shop.groupName || '').trim()).filter(Boolean)));
+  const groupFilteredShops = activeGroup ? visibleShops.filter((shop) => String(shop.groupName || '').trim() === activeGroup) : visibleShops;
   const selectedShop = visibleShops.find(shop => shop.id === shopId);
   const allLabel = platform ? `全部${shopPlatformLabel(platform)}店铺` : shopPlaceholder;
-  const matchingShops = visibleShops.filter(shop => `${shop.name} ${shopPlatformLabel(shop.platform)}`.toLowerCase().includes(search.toLowerCase().trim()));
+  const matchingShops = groupFilteredShops.filter(shop => `${shop.name} ${shop.groupName || ''} ${shopPlatformLabel(shop.platform)}`.toLowerCase().includes(search.toLowerCase().trim()));
   const sortedShops = [...matchingShops].sort((a, b) => Number(favorites.includes(b.id)) - Number(favorites.includes(a.id)));
   useEffect(() => {
     try {
@@ -179,7 +183,28 @@ export function PlatformShopFilter({
         <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       </button>
       {open && <div role="dialog" aria-label="选择店铺" className="absolute left-0 top-full z-50 mt-1 w-[min(320px,calc(100vw-48px))] rounded-md border border-border bg-card p-2 shadow-xl">
-        <input ref={searchInput} aria-label="搜索店铺" placeholder="搜索店铺名称" value={search} onChange={event => setSearch(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        <input ref={searchInput} aria-label="搜索店铺" placeholder="搜索店铺名称或分组" value={search} onChange={event => setSearch(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        {distinctGroups.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveGroup('')}
+              className={cn('rounded-full px-2 py-0.5 text-[10px] border transition-colors', !activeGroup ? 'border-primary bg-primary/10 text-primary font-medium' : 'border-border text-muted-foreground hover:text-foreground')}
+            >
+              全部分组
+            </button>
+            {distinctGroups.map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setActiveGroup(activeGroup === g ? '' : g)}
+                className={cn('rounded-full px-2 py-0.5 text-[10px] border transition-colors', activeGroup === g ? 'border-primary bg-primary/10 text-primary font-medium' : 'border-border text-muted-foreground hover:text-foreground')}
+              >
+                {g}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="mt-1 max-h-64 overflow-y-auto">
           {allowAllShops && !search && <button type="button" className="w-full rounded px-2 py-2 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={() => choose('')}>{allLabel}</button>}
           {!allowAllShops && !search && <button type="button" className="w-full rounded px-2 py-2 text-left text-sm text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={() => choose('')}>暂不选择店铺</button>}

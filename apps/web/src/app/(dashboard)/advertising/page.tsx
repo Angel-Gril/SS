@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
+import { SelectMenu } from '@/components/ui/select-menu';
 
 interface ShopAdState {
   shopId: string;
@@ -158,18 +159,20 @@ export default function AdvertisingPage() {
         <CardContent className="space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end text-xs">
             <div>
-              <label className="text-muted-foreground">目标店铺</label>
-              <select
+              <label className="text-muted-foreground block mb-1">目标店铺</label>
+              <SelectMenu
+                ariaLabel="选择广告目标店铺"
+                className="w-full"
+                searchable
                 value={selectedShopId}
-                onChange={(e) => setSelectedShopId(e.target.value)}
-                className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-              >
-                {shops.map((s) => (
-                  <option key={s.shopId} value={s.shopId}>
-                    {s.shopName} {s.configured ? '（已授权）' : '（未配置）'}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedShopId}
+                placeholder="选择店铺"
+                options={shops.map((s) => ({
+                  value: s.shopId,
+                  label: s.shopName,
+                  badge: s.configured ? '已授权' : '未配置',
+                }))}
+              />
             </div>
             <div>
               <label className="text-muted-foreground">Performance Client ID</label>

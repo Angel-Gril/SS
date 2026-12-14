@@ -248,8 +248,23 @@ export async function financeRoutes(app: FastifyInstance) {
       };
     });
 
+    const selectedShopSet = new Set(shopIds);
+    let totalAdSpend = 0;
+    for (const shop of userShops) {
+      if (!selectedShopSet.has(shop.id)) continue;
+      const snap = (shop.config as any)?.performanceSnapshot;
+      if (!snap) continue;
+      if (typeof snap.totalSpendCny === 'number' && Number.isFinite(snap.totalSpendCny)) {
+        totalAdSpend += Math.max(0, snap.totalSpendCny);
+      } else if (Array.isArray(snap.campaigns)) {
+        const spendRub = snap.campaigns.reduce((s: number, c: any) => s + Math.max(0, Number(c?.spend || 0)), 0);
+        totalAdSpend += spendRub * exchangeRate;
+      }
+    }
+
     const totalProfit = totalRevenue - totalCost;
-    const avgMargin = totalRevenue > 0 ? (totalProfit / totalRevenue) * 100 : 0;
+    const netProfit = totalProfit - totalAdSpend;
+    const avgMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
 
     return {
       code: 1,
@@ -260,7 +275,9 @@ export async function financeRoutes(app: FastifyInstance) {
           totalCost: totalCost.toFixed(2),
           totalCommission: totalCommission.toFixed(2),
           totalShipping: totalShipping.toFixed(2),
+          totalAdSpend: totalAdSpend.toFixed(2),
           totalProfit: totalProfit.toFixed(2),
+          netProfit: netProfit.toFixed(2),
           avgMargin: avgMargin.toFixed(1),
           orderCount: rows.length,
         },

@@ -5926,29 +5926,59 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Single-image, edit, batch, and server-owned publish handlers all pass through
   // the same sender, payload, and response authorization boundary.
   const runtimeAuthorization = globalThis.SS_ERP_RUNTIME_MESSAGE_AUTHORIZATION;
+  const DEFAULT_LOCAL_HOT_CONFIG = {
+    schemaVersion: 3,
+    configVersion: 'local-fallback',
+    ttlSeconds: 600,
+    pricing: { thresholdRatio: 1.06, lowFactor: 0.525, highMultiplier: 2.25, singlePriceFactor: 0.95, defaultVatPct: 5 },
+    networkAndCsp: { localizedCspEnabled: true, localizedCspUrlRegex: '^https?://([^/]*\\.)?ozon\\.(ru|kz|by)/' },
+    ozonLocalizedCsp: { enabled: true, urlRegex: '^https?://([^/]*\\.)?ozon\\.(ru|kz|by)/' },
+    features: { ozonCollectEnabled: true, '1688CollectEnabled': true, pddBackfillEnabled: true, taobaoCollectEnabled: true, telemetryEnabled: true },
+  };
+  function sanitizeHotConfig(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return DEFAULT_LOCAL_HOT_CONFIG;
+    const pricing = raw.pricing && typeof raw.pricing === 'object' ? raw.pricing : {};
+    const net = raw.networkAndCsp && typeof raw.networkAndCsp === 'object' ? raw.networkAndCsp : {};
+    let safeRegex = DEFAULT_LOCAL_HOT_CONFIG.networkAndCsp.localizedCspUrlRegex;
+    const candidateRegex = typeof net.localizedCspUrlRegex === 'string'
+      ? net.localizedCspUrlRegex
+      : (raw.ozonLocalizedCsp && typeof raw.ozonLocalizedCsp.urlRegex === 'string' ? raw.ozonLocalizedCsp.urlRegex : '');
+    if (candidateRegex) {
+      try { new RegExp(candidateRegex); safeRegex = candidateRegex; } catch (_e) {}
+    }
+    return Object.assign({}, DEFAULT_LOCAL_HOT_CONFIG, raw, {
+      ttlSeconds: Math.min(86400, Math.max(60, Number(raw.ttlSeconds) || 600)),
+      pricing: Object.assign({}, DEFAULT_LOCAL_HOT_CONFIG.pricing, pricing),
+      networkAndCsp: Object.assign({}, DEFAULT_LOCAL_HOT_CONFIG.networkAndCsp, net, { localizedCspUrlRegex: safeRegex }),
+      ozonLocalizedCsp: { enabled: net.localizedCspEnabled !== false, urlRegex: safeRegex },
+    });
+  }
+
   if (message.type === 'ss-erp:get-hot-config') {
     (async () => {
       try {
         const stored = await chrome.storage.local.get('ss-erp:hot-config:v1');
         const cached = stored['ss-erp:hot-config:v1'] || null;
-        if (cached && cached.fetchedAt && Date.now() - cached.fetchedAt < 10 * 60 * 1000) {
-          sendResponse({ ok: true, data: cached.data });
+        const ttlMs = (cached && cached.data && Number(cached.data.ttlSeconds) ? Number(cached.data.ttlSeconds) : 600) * 1000;
+        if (cached && cached.fetchedAt && Date.now() - cached.fetchedAt < ttlMs) {
+          sendResponse({ ok: true, data: sanitizeHotConfig(cached.data) });
           return;
         }
         const apiBase = (globalThis.SS_ERP_DEPLOYMENT_DEFAULTS && globalThis.SS_ERP_DEPLOYMENT_DEFAULTS.erpApiBaseUrl) || 'https://ss-erp.com';
         const resp = await fetch(`${String(apiBase).replace(/\/+$/, '')}/api/extension-config/hot-config`);
         const json = await resp.json().catch(() => null);
         if (resp.ok && json && json.code === 1 && json.data) {
-          await chrome.storage.local.set({ 'ss-erp:hot-config:v1': { fetchedAt: Date.now(), data: json.data } });
+          const safeData = sanitizeHotConfig(json.data);
+          await chrome.storage.local.set({ 'ss-erp:hot-config:v1': { fetchedAt: Date.now(), data: safeData } });
           if (globalThis.SS_ERP_OZON_RISK_CONTROL_GUARD) {
-            void globalThis.SS_ERP_OZON_RISK_CONTROL_GUARD.applyLocalizedOzonCspRule(json.data);
+            void globalThis.SS_ERP_OZON_RISK_CONTROL_GUARD.applyLocalizedOzonCspRule(safeData);
           }
-          sendResponse({ ok: true, data: json.data });
+          sendResponse({ ok: true, data: safeData });
           return;
         }
-        sendResponse({ ok: Boolean(cached), data: cached ? cached.data : null });
-      } catch (err) {
-        sendResponse({ ok: false, error: err && err.message ? err.message : '热配置拉取失败' });
+        sendResponse({ ok: true, data: sanitizeHotConfig(cached ? cached.data : null) });
+      } catch (_err) {
+        sendResponse({ ok: true, data: DEFAULT_LOCAL_HOT_CONFIG });
       }
     })();
     return true;

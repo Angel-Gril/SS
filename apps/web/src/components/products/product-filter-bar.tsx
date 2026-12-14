@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { YandexProductManager } from '@/components/yandex/product-manager';
 import {
   PlatformShopFilter,
@@ -198,18 +199,17 @@ export const ProductFilterCard = memo(function ProductFilterCard({
           />
 
           {warehouses.length > 0 && (
-            <select
-              value={selectedWarehouseId || ''}
-              onChange={(e) => onWarehouseChange(e.target.value ? Number(e.target.value) : null)}
-              className="h-8 min-w-[220px] rounded-md border border-input bg-background px-2.5 text-xs"
-            >
-              <option value="">库存视图：全部仓库（总库存）</option>
-              {warehouses.map((w) => (
-                <option key={w.warehouse_id} value={w.warehouse_id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
+            <SelectMenu
+              compact
+              ariaLabel="库存视图仓库筛选"
+              className="min-w-[210px]"
+              value={selectedWarehouseId ? String(selectedWarehouseId) : ''}
+              onChange={(val) => onWarehouseChange(val ? Number(val) : null)}
+              options={[
+                { value: '', label: '库存视图：全部仓库（总库存）' },
+                ...warehouses.map((w) => ({ value: String(w.warehouse_id), label: w.name })),
+              ]}
+            />
           )}
 
           <ProductSearchForm search={search} onSearchSubmit={onSearchSubmit} />
@@ -334,44 +334,36 @@ export const ProductFilterCard = memo(function ProductFilterCard({
           <div className="rounded-md border bg-muted/30 p-3 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               {!isYandex && (
-                <select
+                <SelectMenu
+                  ariaLabel="毛利筛选"
+                  className="min-w-[150px]"
                   value={profitFilter}
-                  onChange={(e) => onProfitFilterChange(e.target.value as ProductProfitFilter)}
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  title="按售价、佣金和买手成本估算收益"
-                >
-                  {PROFIT_FILTER_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => onProfitFilterChange(val as ProductProfitFilter)}
+                  options={PROFIT_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               )}
               {!isYandex && (
-                <select
+                <SelectMenu
+                  ariaLabel="Ozon 价格指数筛选"
+                  className="min-w-[170px]"
                   value={ozonPriceIndexFilter}
-                  onChange={(e) => onPriceIndexFilterChange(e.target.value as ProductProfitFilter)}
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  title="按 Ozon 价格指数和对手价格筛选"
-                >
-                  {OZON_PRICE_INDEX_FILTER_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => onPriceIndexFilterChange(val as ProductProfitFilter)}
+                  options={OZON_PRICE_INDEX_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               )}
               {!isYandex && (
-                <select
+                <SelectMenu
+                  ariaLabel="仓库库存筛选"
+                  className="min-w-[150px]"
                   value={warehouseStockMode}
-                  onChange={(e) => onWarehouseStockModeChange(e.target.value as WarehouseStockMode)}
                   disabled={!selectedWarehouseId}
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
-                >
-                  <option value="all">仓库库存：全部</option>
-                  <option value="in_stock">该仓有库存</option>
-                  <option value="out_of_stock">该仓无库存</option>
-                </select>
+                  onChange={(val) => onWarehouseStockModeChange(val as WarehouseStockMode)}
+                  options={[
+                    { value: 'all', label: '仓库库存：全部' },
+                    { value: 'in_stock', label: '该仓有库存' },
+                    { value: 'out_of_stock', label: '该仓无库存' },
+                  ]}
+                />
               )}
               {!isYandex && !selectedWarehouseId && (
                 <span className="text-xs text-muted-foreground">选择具体仓库后可按该仓库存筛选</span>
@@ -446,16 +438,19 @@ export const ProductFilterCard = memo(function ProductFilterCard({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2">
             <span className="text-sm font-medium">已选 {selectedCount} 件</span>
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <SelectMenu
+                compact
+                ariaLabel="批量操作类型"
+                className="min-w-[130px]"
                 value={batchAction}
-                onChange={(e) => onBatchActionChange(e.target.value as BatchAction)}
-                className="h-8 rounded-md border border-input bg-background px-2 text-sm"
-              >
-                <option value="price">批量改价</option>
-                <option value="stock">批量改库存</option>
-                <option value="archive">下架/归档</option>
-                <option value="restore">上架恢复</option>
-              </select>
+                onChange={(val) => onBatchActionChange(val as BatchAction)}
+                options={[
+                  { value: 'price', label: '批量改价' },
+                  { value: 'stock', label: '批量改库存' },
+                  { value: 'archive', label: '下架/归档' },
+                  { value: 'restore', label: '上架恢复' },
+                ]}
+              />
               <Button size="sm" onClick={onRunBatchAction}>
                 {batchAction === 'price' && <DollarSign className="h-3.5 w-3.5" />}
                 {batchAction === 'stock' && <Boxes className="h-3.5 w-3.5" />}
@@ -508,17 +503,15 @@ export const ProductPaginationBar = memo(function ProductPaginationBar({
         </span>
         <label className="flex items-center gap-1.5">
           <span>每页</span>
-          <select
-            value={pageSize}
-            onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-          >
-            {PAGE_SIZE_OPTIONS.map((size) => (
-              <option key={size} value={size}>
-                {size} 条
-              </option>
-            ))}
-          </select>
+          <SelectMenu
+            compact
+            ariaLabel="每页显示条数"
+            className="w-[86px]"
+            menuClassName="w-[100px] min-w-[100px]"
+            value={String(pageSize)}
+            onChange={(val) => onPageSizeChange(Number(val))}
+            options={PAGE_SIZE_OPTIONS.map((size) => ({ value: String(size), label: `${size} 条` }))}
+          />
         </label>
       </div>
 

@@ -42,6 +42,93 @@ export function computeAdPerformanceMetrics(input: AdMetricsInput): AdMetricsOut
   };
 }
 
+function parseLocaleNum(value: unknown): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value !== 'string') return 0;
+  const cleaned = value.replace(/\s+/g, '').replace(',', '.');
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : 0;
+}
+
+export function parseOzonPerformanceStatsReport(reportPayload: unknown): Map<string, AdMetricsInput> {
+  const result = new Map<string, AdMetricsInput>();
+  if (!reportPayload || typeof reportPayload !== 'object') return result;
+
+  for (const [campaignId, entry] of Object.entries(reportPayload as Record<string, any>)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const totals = entry?.report?.totals || entry?.totals || null;
+    if (totals && typeof totals === 'object') {
+      result.set(String(campaignId), {
+        impressions: parseLocaleNum(totals.views ?? totals.impressions),
+        clicks: parseLocaleNum(totals.clicks),
+        spend: parseLocaleNum(totals.moneySpent ?? totals.spend),
+        orders: parseLocaleNum(totals.orders),
+        revenue: parseLocaleNum(totals.ordersMoney ?? totals.revenue),
+      });
+      continue;
+    }
+    const rows = Array.isArray(entry?.report?.rows) ? entry.report.rows : (Array.isArray(entry?.rows) ? entry.rows : []);
+    if (rows.length) {
+      const agg: AdMetricsInput = { impressions: 0, clicks: 0, spend: 0, orders: 0, revenue: 0 };
+      for (const row of rows) {
+        agg.impressions += parseLocaleNum(row?.views ?? row?.impressions);
+        agg.clicks += parseLocaleNum(row?.clicks);
+        agg.spend += parseLocaleNum(row?.moneySpent ?? row?.spend);
+        agg.orders += parseLocaleNum(row?.orders);
+        agg.revenue += parseLocaleNum(row?.ordersMoney ?? row?.revenue);
+      }
+      result.set(String(campaignId), agg);
+    }
+  }
+  return result;
+}
+
+async function fetchOzonPerformanceStatistics(
+  token: string,
+  campaignIds: string[],
+  dateFrom: string,
+  dateTo: string,
+): Promise<Map<string, AdMetricsInput>> {
+  const batchIds = campaignIds.filter(Boolean).slice(0, 10);
+  if (!batchIds.length) return new Map();
+
+  const createResp = await fetch(`${OZON_PERFORMANCE_API}/api/client/statistics/json`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      campaigns: batchIds,
+      dateFrom,
+      dateTo,
+      groupBy: 'NO_GROUP_BY',
+    }),
+  });
+  const createJson: any = await createResp.json().catch(() => null);
+  const uuid = String(createJson?.UUID || createJson?.uuid || '').trim();
+  if (!createResp.ok || !uuid) return new Map();
+
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const statusResp = await fetch(`${OZON_PERFORMANCE_API}/api/client/statistics/${encodeURIComponent(uuid)}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    });
+    const statusJson: any = await statusResp.json().catch(() => null);
+    const state = String(statusJson?.state || '').toUpperCase();
+    if (state === 'OK') {
+      const reportResp = await fetch(`${OZON_PERFORMANCE_API}/api/client/statistics/report?UUID=${encodeURIComponent(uuid)}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      });
+      const reportJson: any = await reportResp.json().catch(() => null);
+      return parseOzonPerformanceStatsReport(reportJson);
+    }
+    if (state === 'ERROR') break;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  return new Map();
+}
+
 async function fetchOzonPerformanceToken(clientId: string, clientSecret: string): Promise<string> {
   const resp = await fetch(`${OZON_PERFORMANCE_API}/api/client/token`, {
     method: 'POST',
@@ -169,20 +256,44 @@ export async function advertisingRoutes(app: FastifyInstance) {
         throw new Error(listJson?.message || `获取广告计划失败 HTTP ${listResp.status}`);
       }
       const rawCampaigns = Array.isArray(listJson?.list) ? listJson.list : [];
-      const campaigns = rawCampaigns.map((c: any) => ({
-        id: String(c.id || ''),
-        title: String(c.title || `计划 ${c.id}`),
-        state: String(c.state || ''),
-        advObjectType: String(c.advObjectType || ''),
-        dailyBudget: Number(c.dailyBudget || 0) / 1_000_000,
-        ...computeAdPerformanceMetrics({
-          impressions: Number(c.views || c.impressions || 0),
-          clicks: Number(c.clicks || 0),
-          spend: Number(c.moneySpent || c.spend || 0),
-          orders: Number(c.orders || 0),
-          revenue: Number(c.ordersMoney || c.revenue || 0),
-        }),
-      }));
+      const now = new Date();
+      const dateTo = now.toISOString().slice(0, 10);
+      const dateFrom = new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+      const statsMap = await fetchOzonPerformanceStatistics(
+        token,
+        rawCampaigns.map((c: any) => String(c.id || '')).filter(Boolean),
+        dateFrom,
+        dateTo,
+      ).catch(() => new Map<string, AdMetricsInput>());
+
+      const rateRow = await prisma.exchangeRate.findFirst({
+        where: { fromCurrency: 'RUB', toCurrency: 'CNY' },
+        orderBy: { date: 'desc' },
+        select: { rate: true },
+      }).catch(() => null);
+      const rubToCnyRate = Number(rateRow?.rate) > 0 ? Number(rateRow!.rate) : 0.078;
+
+      const campaigns = rawCampaigns.map((c: any) => {
+        const cid = String(c.id || '');
+        const stat = statsMap.get(cid);
+        return {
+          id: cid,
+          title: String(c.title || `计划 ${cid}`),
+          state: String(c.state || ''),
+          advObjectType: String(c.advObjectType || ''),
+          dailyBudget: Number(c.dailyBudget || 0) / 1_000_000,
+          ...computeAdPerformanceMetrics({
+            impressions: stat?.impressions ?? (Number(c.views || c.impressions || 0)),
+            clicks: stat?.clicks ?? Number(c.clicks || 0),
+            spend: stat?.spend ?? Number(c.moneySpent || c.spend || 0),
+            orders: stat?.orders ?? Number(c.orders || 0),
+            revenue: stat?.revenue ?? Number(c.ordersMoney || c.revenue || 0),
+          }),
+        };
+      });
+
+      const totalSpendRub = campaigns.reduce((sum: number, c: any) => sum + Number(c.spend || 0), 0);
+      const totalSpendCny = Math.round(totalSpendRub * rubToCnyRate * 100) / 100;
 
       await prisma.shop.update({
         where: { id: shop.id },
@@ -191,6 +302,11 @@ export async function advertisingRoutes(app: FastifyInstance) {
             ...cfg,
             performanceSnapshot: {
               syncedAt: new Date().toISOString(),
+              dateFrom,
+              dateTo,
+              statsFetched: statsMap.size > 0,
+              totalSpendRub: Math.round(totalSpendRub * 100) / 100,
+              totalSpendCny,
               campaigns,
             },
           } as any,

@@ -160,6 +160,7 @@ function claimedStatusMatches(
 export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>(extensionDeviceAuthEnabled ? 'pairing' : 'legacy');
+  const [activeTab, setActiveTab] = useState<'status' | 'shops' | 'devices'>('status');
   const [shops, setShops] = useState<ShopOption[]>([]);
   const [selectedShopIds, setSelectedShopIds] = useState<string[]>([]);
   const [selectedScopes, setSelectedScopes] = useState<string[]>(DEFAULT_DEVICE_SCOPES);
@@ -797,6 +798,28 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
 
         {extensionDeviceAuthEnabled && view === 'pairing' ? (
           <div className="space-y-4">
+            <div className="inline-flex w-full rounded-lg border bg-muted/40 p-1 text-xs">
+              {([
+                ['status', '连接状态'],
+                ['shops', `授权店铺 (${selectedShopIds.length}/${shops.length})`],
+                ['devices', `设备管理 (${activeSessions.length})`],
+              ] as const).map(([tabKey, tabLabel]) => (
+                <button
+                  key={tabKey}
+                  type="button"
+                  onClick={() => setActiveTab(tabKey)}
+                  className={`flex-1 rounded-md px-2.5 py-1.5 font-medium transition-colors ${
+                    activeTab === tabKey
+                      ? 'bg-card text-primary shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {tabLabel}
+                </button>
+              ))}
+            </div>
+
+            {activeTab === 'status' && (
             <section aria-labelledby="extension-detection-title" className="rounded-lg border bg-muted/20 px-3.5 py-3 space-y-2.5">
               <div className="flex items-center gap-3">
                 <span
@@ -816,7 +839,7 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                   </h2>
                   <p className="mt-0.5 break-words text-xs text-muted-foreground">
                     {extensionNeedsAuthorization
-                      ? '设备已连接，但缺少当前选择的店铺或功能权限，请点下方「更新授权」。'
+                      ? '设备已连接，但缺少当前选择的店铺或功能权限，请切换至「授权店铺」更新授权。'
                       : extensionConnection === 'paired'
                         ? `已自动连接并同步当前账号授权（${extensionConnectionDetail || '就绪'}），日常使用无需重复配对。`
                         : extensionConnectionDetail || '正在检测当前浏览器扩展...'}
@@ -861,12 +884,15 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                 </div>
                 <div className="flex items-center gap-1.5 rounded-md bg-background/80 px-2.5 py-1.5 border border-border/60">
                   <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                  <span className="truncate">选品规则筛选入池</span>
+                  <span className="truncate">PDD 采购单自动回填</span>
                 </div>
                 <div className="flex items-center gap-1.5 rounded-md bg-background/80 px-2.5 py-1.5 border border-border/60">
                   <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                   <span className="truncate">登录 ERP 自动静默配对</span>
                 </div>
+              </div>
+              <div className="rounded-md bg-background/70 border border-border/60 px-3 py-2 text-[11px] text-muted-foreground">
+                提示：精铺利润率、VAT 税率与核价规则请直接点击 Chrome 右上角「松鼠扩展图标 → 设置」修改，修改后会与云端热配置自动协同生效。
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <span className="text-[11px] text-muted-foreground">
@@ -883,26 +909,17 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                 </div>
               </div>
             </section>
+            )}
 
-            <details
-              className="group rounded-lg border bg-card"
-              open={extensionConnection !== 'paired' || Boolean(pairing)}
-            >
-              <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-muted-foreground select-none hover:text-foreground">
-                <span>
-                  管理授权店铺与已配对设备（已选 {selectedShopIds.length}/{shops.length} 店 · {activeSessions.length} 台在线）
-                </span>
-                <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="space-y-4 border-t p-3.5">
-            <section aria-labelledby="pairing-scope-title" className="space-y-3">
+            {activeTab === 'shops' && (
+            <section aria-labelledby="pairing-scope-title" className="space-y-3 rounded-lg border bg-card p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 id="pairing-scope-title" className="text-sm font-semibold">
                     选择 Ozon 店铺（已选 {selectedShopIds.length}/{shops.length}）
                   </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    默认全选当前活跃店铺；登录 ERP 时也会自动静默连接，无需手动复制配对码。
+                    默认全选当前活跃店铺；登录 ERP 时也会自动静默连接，修改勾选后再点击同步授权即可。
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -968,25 +985,28 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                   aria-label="设备名称"
                   disabled={pairingSelectionLocked}
                 />
-                <Button
-                  onClick={connectExtension}
-                  disabled={
-                    connecting || pairingBusy || loadingContext || !currentOwnerUserId ||
-                    extensionConnection === 'checking' ||
-                    (extensionConnection === 'paired' && !extensionNeedsAuthorization) ||
-                    !selectedShopIds.length || !selectedScopes.length
-                  }
-                  className="shrink-0"
-                >
-                  {connecting ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Cable className="mr-1.5 h-3.5 w-3.5" />
-                  )}
-                  {extensionConnection === 'paired'
-                    ? extensionNeedsAuthorization ? '更新授权' : '已连接'
-                    : '一键连接'}
-                </Button>
+                {(extensionConnection !== 'paired' || extensionNeedsAuthorization) ? (
+                  <Button
+                    onClick={connectExtension}
+                    disabled={
+                      connecting || pairingBusy || loadingContext || !currentOwnerUserId ||
+                      extensionConnection === 'checking' ||
+                      !selectedShopIds.length || !selectedScopes.length
+                    }
+                    className="shrink-0"
+                  >
+                    {connecting ? (
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Cable className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    {extensionConnection === 'paired' ? '更新授权' : '一键连接'}
+                  </Button>
+                ) : (
+                  <Badge variant="outline" className="h-9 px-3 border-emerald-200 bg-emerald-50 text-emerald-700 shrink-0 justify-center">
+                    授权已同步
+                  </Badge>
+                )}
               </div>
 
               <details
@@ -1052,71 +1072,73 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                   </div>
                 </div>
               </details>
-            </section>
 
-            {pairing ? (
-              <section
-                aria-labelledby="pairing-code-title"
-                className="space-y-3 border-y border-emerald-300 bg-emerald-50/50 px-3 py-3 dark:bg-emerald-950/20"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h2 id="pairing-code-title" className="text-sm font-semibold">
-                      手动配对码
-                    </h2>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      有效期至 {formatDate(pairing.expiresAt)}
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={cancelPairingCode}
-                    disabled={pairingBusy}
-                  >
-                    取消
-                  </Button>
-                </div>
-                {pairingFields.map(([label, value, target]) => (
-                  <div
-                    key={label}
-                    className="grid gap-1.5 sm:grid-cols-[76px_1fr_auto] sm:items-center"
-                  >
-                    <span className="text-xs font-medium">{label}</span>
-                    <code className="break-all bg-background px-2 py-1.5 text-xs">{value}</code>
+              {pairing ? (
+                <section
+                  aria-labelledby="pairing-code-title"
+                  className="space-y-3 border-y border-emerald-300 bg-emerald-50/50 px-3 py-3 dark:bg-emerald-950/20"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h2 id="pairing-code-title" className="text-sm font-semibold">
+                        手动配对码
+                      </h2>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        有效期至 {formatDate(pairing.expiresAt)}
+                      </p>
+                    </div>
                     <Button
-                      size="icon"
+                      size="sm"
                       variant="ghost"
-                      className="h-8 w-8"
-                      onClick={() => copyValue(target, value)}
+                      onClick={cancelPairingCode}
+                      disabled={pairingBusy}
                     >
-                      {copied === target ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                      <span className="sr-only">复制{label}</span>
+                      取消
                     </Button>
                   </div>
-                ))}
-                <p className="text-xs text-muted-foreground">
-                  打开扩展“完整设置”，在“物流规则设备配对”中依次填写以上三项。配对码领取成功后不可再次使用。
-                </p>
-              </section>
-            ) : null}
+                  {pairingFields.map(([label, value, target]) => (
+                    <div
+                      key={label}
+                      className="grid gap-1.5 sm:grid-cols-[76px_1fr_auto] sm:items-center"
+                    >
+                      <span className="text-xs font-medium">{label}</span>
+                      <code className="break-all bg-background px-2 py-1.5 text-xs">{value}</code>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        onClick={() => copyValue(target, value)}
+                      >
+                        {copied === target ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span className="sr-only">复制{label}</span>
+                      </Button>
+                    </div>
+                  ))}
+                  <p className="text-xs text-muted-foreground">
+                    打开扩展“完整设置”，在“物流规则设备配对”中依次填写以上三项。配对码领取成功后不可再次使用。
+                  </p>
+                </section>
+              ) : null}
+            </section>
+            )}
 
-            <section aria-labelledby="paired-devices-title" className="space-y-3">
+            {activeTab === 'devices' && (
+            <section aria-labelledby="paired-devices-title" className="space-y-3 rounded-lg border bg-card p-3.5">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 id="paired-devices-title" className="text-sm font-semibold">
                     已配对设备
                   </h2>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    断开只停止设备访问，不删除审计和发布历史；已撤销记录可展开查看。
+                    断开只停止设备访问，不删除审计和发布历史；已撤销记录默认折叠隐藏。
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline">{activeSessions.length}</Badge>
+                  <Badge variant="outline">{activeSessions.length} 台在线</Badge>
                   {revokedSessions.length ? (
                     <Button
                       type="button"
@@ -1137,14 +1159,19 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
               </div>
               <div className="divide-y border-y">
                 {visibleSessions.length ? (
-                  visibleSessions.map((session) => (
-                    <div key={session.id} className="flex items-start gap-3 px-2 py-3">
+                  visibleSessions.map((session) => {
+                    const isCurrent = session.id === extensionDeviceStatus?.sessionId;
+                    return (
+                    <div key={session.id} className={`flex items-start gap-3 px-2 py-3 ${isCurrent ? 'bg-primary/5' : ''}`}>
                       <MonitorUp className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-medium">
                             {session.deviceLabel || '未命名设备'}
                           </span>
+                          {isCurrent && (
+                            <Badge variant="default" className="text-[10px]">当前浏览器</Badge>
+                          )}
                           <Badge variant={session.status === 'ACTIVE' ? 'success' : 'secondary'}>
                             {session.status}
                           </Badge>
@@ -1186,7 +1213,8 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                         </Button>
                       ) : null}
                     </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <div className="px-3 py-6 text-center text-sm text-muted-foreground">
                     {revokedSessions.length ? '当前没有活动设备' : '尚无已配对设备'}
@@ -1194,8 +1222,7 @@ export function ExtensionTokenDialog({ trigger }: ExtensionTokenDialogProps) {
                 )}
               </div>
             </section>
-              </div>
-            </details>
+            )}
           </div>
         ) : (
           <section aria-labelledby="legacy-token-title" className="space-y-4">

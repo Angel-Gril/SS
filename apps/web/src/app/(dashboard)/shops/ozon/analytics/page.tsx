@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
+import { SelectMenu } from '@/components/ui/select-menu';
 import {
   formatMetric,
   formatPercentMetric,
@@ -93,7 +94,7 @@ function ShopAnalyticsContent() {
     .map((item) => toFiniteNumber(item.convToCartPdp))
     .filter((value): value is number => value != null);
   const avgCartRate = validCartRates.length
-    ? (validCartRates.reduce((sum, value) => sum + value, 0) / validCartRates.length).toLocaleString('ru-RU', { maximumFractionDigits: 2 })
+    ? (validCartRates.reduce((sum, value) => sum + value, 0) / validCartRates.length).toLocaleString('en-US', { maximumFractionDigits: 2 })
     : '-';
 
   return (
@@ -106,18 +107,15 @@ function ShopAnalyticsContent() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <select
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring"
+          <SelectMenu
+            ariaLabel="选择分析店铺"
+            className="min-w-[190px]"
+            searchable
             value={selectedShopId}
-            onChange={(e) => setSelectedShopId(e.target.value)}
-          >
-            <option value="" disabled>选择店铺</option>
-            {shops.map((shop) => (
-              <option key={shop.id} value={shop.id}>
-                {shop.name}
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedShopId}
+            placeholder="选择店铺"
+            options={shops.map((shop) => ({ value: shop.id, label: shop.name }))}
+          />
         </div>
       </div>
 
@@ -190,7 +188,7 @@ function ShopAnalyticsContent() {
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold tabular-nums">
-                      {totalSales.toLocaleString('ru-RU', { maximumFractionDigits: 0 })} RUB
+                      {totalSales.toLocaleString('en-US', { maximumFractionDigits: 0 })} RUB
                     </div>
                   </CardContent>
                 </Card>

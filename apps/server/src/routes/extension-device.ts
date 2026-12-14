@@ -808,4 +808,38 @@ export async function extensionDeviceRoutes(
     }
     return reply.send({ code: 1, msg: '设备已撤销' });
   });
+
+  // 脱敏采集与风控健康上报（严禁携带 Cookie、密钥、商品详情或用户隐私，仅白名单枚举字段）
+  const telemetrySchema = z.object({
+    platform: z.enum(['ozon', '1688', 'pdd', 'taobao', 'tmall', 'seller']),
+    stage: z.string().trim().min(1).max(40),
+    errorCode: z.string().trim().min(1).max(60),
+    missField: z.string().trim().max(60).optional(),
+    extensionVersion: z.string().trim().min(1).max(30),
+    configVersion: z.string().trim().max(40).optional(),
+  }).strict();
+
+  app.post('/telemetry', async (request, reply) => {
+    const parsed = telemetrySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: '脱敏健康上报字段不符合白名单规范' });
+    }
+    const TELEMETRY_KEY = 'extension_telemetry_rollup_v1';
+    try {
+      const existing = await prisma.systemConfig.findUnique({ where: { key: TELEMETRY_KEY } }).catch(() => null);
+      let list: any[] = [];
+      try { list = existing?.value ? JSON.parse(existing.value) : []; } catch { list = []; }
+      if (!Array.isArray(list)) list = [];
+      list.unshift({ ...parsed.data, reportedAt: new Date().toISOString() });
+      if (list.length > 200) list = list.slice(0, 200);
+      await prisma.systemConfig.upsert({
+        where: { key: TELEMETRY_KEY },
+        create: { key: TELEMETRY_KEY, value: JSON.stringify(list) },
+        update: { value: JSON.stringify(list) },
+      });
+    } catch {
+      /* best-effort non-blocking telemetry */
+    }
+    return reply.send({ code: 1, msg: 'ok' });
+  });
 }

@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
+import { SelectMenu } from '@/components/ui/select-menu';
 
 interface Shop {
   id: string;
@@ -147,14 +148,19 @@ export default function OzonProbePage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>使用店铺凭证</Label>
-                <select className="w-full h-9 rounded-md border px-3 text-sm" value={shopId} onChange={(e) => setShopId(e.target.value)}>
-                  <option value="">请选择 OZON 店铺</option>
-                  {shops.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} {s.status !== 'ACTIVE' ? '（未激活）' : ''}
-                    </option>
-                  ))}
-                </select>
+                <SelectMenu
+                  ariaLabel="选择探测店铺凭证"
+                  className="w-full"
+                  searchable
+                  value={shopId}
+                  onChange={setShopId}
+                  placeholder="请选择 OZON 店铺"
+                  options={shops.map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                    badge: s.status !== 'ACTIVE' ? '未激活' : '正常',
+                  }))}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label>端点路径</Label>

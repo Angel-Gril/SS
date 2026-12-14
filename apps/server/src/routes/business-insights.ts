@@ -10,7 +10,9 @@ export type DiagnosisAnomalyType =
   | 'NEGATIVE_MARGIN'
   | 'LOW_MARGIN'
   | 'HIGH_RETURN_RATE'
-  | 'ZERO_SALES_30D';
+  | 'ZERO_SALES_30D'
+  | 'HIGH_IMPRESSION_LOW_CTR'
+  | 'HIGH_VIEW_LOW_CART';
 
 export interface DiagnosisItem {
   id: string;
@@ -52,6 +54,95 @@ export interface DiagnosisProductInput {
   revenueCny: number;
   costCny: number;
   ageDays: number;
+  impressions30d?: number;
+  views30d?: number;
+  addToCart30d?: number;
+}
+
+export interface PromotionGuardEvalRow {
+  productId: number;
+  sku: string;
+  offerId: string | null;
+  title: string;
+  image: string | null;
+  originalPrice: number;
+  actionPrice: number;
+  maxActionPrice: number | null;
+  currency: string;
+  actionPriceCny: number;
+  stock: number | null;
+  costCny: number;
+  estimatedProfitCny: number;
+  estimatedMarginPct: number;
+  unprofitable: boolean;
+  verdict: 'UNPROFITABLE' | 'MISSING_COST' | 'SAFE';
+}
+
+export function evaluatePromotionGuardRow(input: {
+  item: {
+    productId?: number;
+    id?: number;
+    product_id?: number;
+    title?: string | null;
+    offerId?: string | null;
+    image?: string | null;
+    price?: string | number | null;
+    actionPrice?: string | number | null;
+    action_price?: string | number | null;
+    maxActionPrice?: string | number | null;
+    stock?: number | null;
+    currency?: string | null;
+  };
+  local?: { title?: string | null; sku?: string | null; currency?: string | null; images?: unknown } | null;
+  costCny: number;
+  rubToCnyRate: number;
+  commissionPct: number;
+  shippingCny: number;
+  minMarginPct: number;
+  minProfitCny: number;
+}): PromotionGuardEvalRow {
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const item = input.item;
+  const pid = Number(item.productId ?? item.id ?? item.product_id ?? 0);
+  const sku = String(item.offerId || input.local?.sku || (pid > 0 ? pid : '')).trim() || String(pid);
+  const rawOriginal = Number(item.price ?? 0) || 0;
+  const rawAction = Number(item.actionPrice ?? item.action_price ?? item.price ?? 0) || 0;
+  const rawMaxAction = item.maxActionPrice != null && item.maxActionPrice !== '' ? Number(item.maxActionPrice) : null;
+  const currency = String(item.currency || input.local?.currency || 'CNY').trim().toUpperCase();
+  const fx = currency === 'RUB' ? (input.rubToCnyRate > 0 ? input.rubToCnyRate : 0.078)
+    : currency === 'USD' ? 7.25
+    : currency === 'KZT' ? 0.015
+    : 1;
+  const actionPriceCny = r2(rawAction * fx);
+  const costCny = Math.max(0, Number(input.costCny) || 0);
+  const estimatedProfitCny = r2(actionPriceCny * (1 - input.commissionPct / 100) - costCny - input.shippingCny);
+  const estimatedMarginPct = actionPriceCny > 0 ? r2((estimatedProfitCny / actionPriceCny) * 100) : 0;
+  // 即使尚未录采购价，只要扣除佣金与运费后已实际跌破红线（如毛利为负），也必须判定为亏本必踢！
+  const unprofitable = estimatedProfitCny < input.minProfitCny || estimatedMarginPct < input.minMarginPct;
+  const verdict: PromotionGuardEvalRow['verdict'] = unprofitable
+    ? 'UNPROFITABLE'
+    : costCny <= 0
+      ? 'MISSING_COST'
+      : 'SAFE';
+  const localFirstImg = Array.isArray(input.local?.images) ? String((input.local?.images as any[])[0] || '') || null : null;
+  return {
+    productId: pid,
+    sku,
+    offerId: item.offerId || input.local?.sku || null,
+    title: String(item.title || input.local?.title || `商品 ${pid}`),
+    image: item.image || localFirstImg || null,
+    originalPrice: r2(rawOriginal),
+    actionPrice: r2(rawAction),
+    maxActionPrice: rawMaxAction != null && Number.isFinite(rawMaxAction) ? r2(rawMaxAction) : null,
+    currency,
+    actionPriceCny,
+    stock: item.stock == null ? null : Number(item.stock),
+    costCny: r2(costCny),
+    estimatedProfitCny,
+    estimatedMarginPct,
+    unprofitable,
+    verdict,
+  };
 }
 
 export function evaluateBusinessDiagnoses(inputs: DiagnosisProductInput[]): DiagnosisItem[] {
@@ -159,6 +250,56 @@ export function evaluateBusinessDiagnoses(inputs: DiagnosisProductInput[]): Diag
         metrics,
       });
     }
+
+    const impressions = Math.max(0, Number(p.impressions30d) || 0);
+    const views = Math.max(0, Number(p.views30d) || 0);
+    const addToCart = Math.max(0, Number(p.addToCart30d) || 0);
+    const ctrPct = impressions > 0 ? r2((views / impressions) * 100) : 0;
+    const cartPct = views > 0 ? r2((addToCart / views) * 100) : 0;
+
+    if (impressions >= 500 && ctrPct < 1.5) {
+      results.push({
+        id: `${p.id}:HIGH_IMPRESSION_LOW_CTR`,
+        shopId: p.shopId,
+        shopName: p.shopName,
+        productId: p.id,
+        platformProductId: p.platformProductId,
+        sku: p.sku,
+        title: p.title,
+        anomalyType: 'HIGH_IMPRESSION_LOW_CTR',
+        anomalyLabel: '高曝光低点击',
+        severity: 'high',
+        priority: 'P1',
+        confidence: 'medium',
+        factors: [
+          `近 30 天曝光 ${impressions} 次，详情页点击仅 ${views} 次（CTR ${ctrPct.toFixed(2)}%）`,
+          '主图吸引力不足或列表页展示价高于同款竞品带',
+        ],
+        suggestion: '优先更换差异化首图并核查 Ozon 价格指数，必要时下调售价或优化俄文标题前 35 字',
+        metrics,
+      });
+    } else if (views >= 80 && cartPct < 3) {
+      results.push({
+        id: `${p.id}:HIGH_VIEW_LOW_CART`,
+        shopId: p.shopId,
+        shopName: p.shopName,
+        productId: p.id,
+        platformProductId: p.platformProductId,
+        sku: p.sku,
+        title: p.title,
+        anomalyType: 'HIGH_VIEW_LOW_CART',
+        anomalyLabel: '高浏览低加购',
+        severity: 'medium',
+        priority: 'P2',
+        confidence: 'medium',
+        factors: [
+          `近 30 天详情页浏览 ${views} 次，加购仅 ${addToCart} 次（加购率 ${cartPct.toFixed(2)}%）`,
+          '详情页卖点/尺码表/评论或交货时效转化偏弱',
+        ],
+        suggestion: '补充俄文尺码对照图与富文本详情卖点，核查物流时效与竞品促销差价',
+        metrics,
+      });
+    }
   }
 
   const orderRank = { P0: 0, P1: 1, P2: 2 };
@@ -219,7 +360,7 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
     const since = new Date();
     since.setUTCDate(since.getUTCDate() - 30);
 
-    const [products, orders, returns, supplyGoods, rateRow] = await Promise.all([
+    const [products, orders, returns, supplyGoods, rateRow, analyticsSnapshots] = await Promise.all([
       prisma.product.findMany({
         where: { shopId: { in: shopIds }, visibility: { notIn: ['ARCHIVED', 'archived'] } },
         select: { id: true, shopId: true, platformProductId: true, sku: true, title: true, stock: true, createdAt: true },
@@ -242,7 +383,32 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
         orderBy: { date: 'desc' },
         select: { rate: true },
       }).catch(() => null),
+      Promise.all(
+        shopIds.slice(0, 12).map((sid) =>
+          prisma.shopAnalyticsSnapshot.findFirst({
+            where: { shopId: sid },
+            orderBy: { syncedAt: 'desc' },
+            select: { shopId: true, data: true },
+          }).catch(() => null),
+        ),
+      ),
     ]);
+
+    const trafficByKey = new Map<string, { impressions: number; views: number; addToCart: number }>();
+    for (const snap of analyticsSnapshots) {
+      if (!snap?.data) continue;
+      const raw = snap.data as any;
+      const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.items) ? raw.items : []);
+      for (const it of list) {
+        const skuKey = String(it?.offerId || it?.offer_id || it?.sku || '').trim();
+        if (!skuKey) continue;
+        trafficByKey.set(`${snap.shopId}:${skuKey}`, {
+          impressions: Number(it?.hitsViewSearch || it?.impressions || it?.hitsView || 0) || 0,
+          views: Number(it?.hitsViewPdp || it?.sessionViewPdp || it?.views || 0) || 0,
+          addToCart: Number(it?.hitsTocartPdp || it?.hitsTocart || it?.addToCart || 0) || 0,
+        });
+      }
+    }
 
     const rubRate = Number(rateRow?.rate) > 0 ? Number(rateRow!.rate) : 0.078;
     const costMap = new Map<string, number>();
@@ -285,6 +451,7 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
       const key = `${p.shopId}:${sku}`;
       const stat = salesByKey.get(key) || { units: 0, revCny: 0, costCny: 0 };
       const ageDays = Math.max(0, Math.floor((nowMs - p.createdAt.getTime()) / (24 * 3600 * 1000)));
+      const traffic = trafficByKey.get(key);
       return {
         id: p.id,
         shopId: p.shopId,
@@ -298,6 +465,7 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
         revenueCny: stat.revCny,
         costCny: stat.costCny,
         ageDays,
+        ...(traffic ? { impressions30d: traffic.impressions, views30d: traffic.views, addToCart30d: traffic.addToCart } : {}),
       };
     });
 
@@ -331,38 +499,38 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
     }
 
     const client = new OzonClient({ clientId: shop.clientId, apiKey: decrypt(shop.apiKeyEncrypted) });
-    const [rawPromoProducts, localProducts, supplyGoods] = await Promise.all([
+    const [rawPromoProducts, localProducts, supplyGoods, rateRow] = await Promise.all([
       client.getPromotionProducts(actionId, { limit: 100 }),
-      prisma.product.findMany({ where: { shopId }, select: { platformProductId: true, sku: true, title: true } }),
+      prisma.product.findMany({
+        where: { shopId },
+        select: { platformProductId: true, sku: true, title: true, currency: true, images: true },
+      }),
       prisma.supplyGoods.findMany({ where: { userId, purchasePrice: { not: null } }, select: { sku: true, purchasePrice: true } }),
+      prisma.exchangeRate.findFirst({ where: { fromCurrency: 'RUB', toCurrency: 'CNY' }, orderBy: { date: 'desc' }, select: { rate: true } }).catch(() => null),
     ]);
 
-    const normalized = normalizePromotionProducts(rawPromoProducts);
+    const rubToCnyRate = Number(rateRow?.rate) > 0 ? Number(rateRow!.rate) : 0.078;
+    const localByPid = new Map(localProducts.map((p) => [String(p.platformProductId), { title: p.title, offerId: p.sku, images: p.images }]));
     const localMap = new Map(localProducts.map((p) => [String(p.platformProductId), p]));
+    const normalized = normalizePromotionProducts(rawPromoProducts, localByPid);
     const costMap = new Map(supplyGoods.filter((s) => s.sku).map((s) => [s.sku!, Number(s.purchasePrice)]));
 
-    const evaluated = normalized.products.map((item: any) => {
-      const pid = Number(item.id || item.product_id || 0);
-      const local = localMap.get(String(pid));
-      const sku = local?.sku || String(pid);
-      const actionPrice = Number(item.action_price ?? item.price ?? 0);
-      const costCny = costMap.get(sku) || 0;
-      const estimatedProfitCny = actionPrice * (1 - commissionPct / 100) - costCny - shippingCny;
-      const estimatedMarginPct = actionPrice > 0 ? (estimatedProfitCny / actionPrice) * 100 : 0;
-      const unprofitable = costCny > 0 && (estimatedMarginPct < minMarginPct || estimatedProfitCny < minProfitCny);
-      return {
-        productId: pid,
-        sku,
-        title: local?.title || `商品 ${pid}`,
-        actionPrice,
-        costCny,
-        estimatedProfitCny: Math.round(estimatedProfitCny * 100) / 100,
-        estimatedMarginPct: Math.round(estimatedMarginPct * 100) / 100,
-        unprofitable,
-      };
+    const evaluated = normalized.products.map((item) => {
+      const local = localMap.get(String(item.productId)) || null;
+      const sku = item.offerId || local?.sku || String(item.productId);
+      return evaluatePromotionGuardRow({
+        item,
+        local,
+        costCny: costMap.get(sku) || 0,
+        rubToCnyRate,
+        commissionPct,
+        shippingCny,
+        minMarginPct,
+        minProfitCny,
+      });
     });
 
-    const losingIds = evaluated.filter((e: any) => e.unprofitable && e.productId > 0).map((e: any) => e.productId);
+    const losingIds = evaluated.filter((e) => e.unprofitable && e.productId > 0).map((e) => e.productId);
     let deactivatedCount = 0;
     if (!dryRun && losingIds.length > 0) {
       await client.deactivatePromotionProducts(actionId, losingIds);
@@ -376,12 +544,71 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
         : `已自动将 ${deactivatedCount} 件亏本商品移出促销活动`,
       data: {
         dryRun,
+        rubToCnyRate,
         totalScanned: evaluated.length,
         losingCount: losingIds.length,
+        missingCostCount: evaluated.filter((e) => e.verdict === 'MISSING_COST').length,
         deactivatedCount,
         items: evaluated,
       },
     });
+  });
+
+  app.get('/promotions/auto-guard/settings', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const { shopId } = request.query as { shopId?: string };
+    if (!shopId) return reply.status(400).send({ code: 0, msg: '缺少 shopId' });
+    const shop = await prisma.shop.findFirst({ where: { id: shopId, userId, status: { not: 'DISABLED' } }, select: { id: true, config: true } });
+    if (!shop) return reply.status(404).send({ code: 0, msg: '店铺不存在' });
+    const guard = ((shop.config as any)?.promotionAutoGuard) || {};
+    return reply.send({
+      code: 1,
+      msg: 'ok',
+      data: {
+        enabled: Boolean(guard.enabled),
+        minMarginPct: Number.isFinite(Number(guard.minMarginPct)) ? Number(guard.minMarginPct) : 10,
+        minProfitCny: Number.isFinite(Number(guard.minProfitCny)) ? Number(guard.minProfitCny) : 5,
+        commissionPct: Number.isFinite(Number(guard.commissionPct)) ? Number(guard.commissionPct) : 18,
+        shippingCny: Number.isFinite(Number(guard.shippingCny)) ? Number(guard.shippingCny) : 18,
+        lastRunAt: guard.lastRunAt || null,
+        lastDeactivatedCount: Number(guard.lastDeactivatedCount || 0),
+        lastError: guard.lastError || null,
+      },
+    });
+  });
+
+  app.put('/promotions/auto-guard/settings', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const schema = z.object({
+      shopId: z.string().min(1),
+      enabled: z.boolean(),
+      minMarginPct: z.coerce.number().min(-50).max(90).default(10),
+      minProfitCny: z.coerce.number().min(-500).max(10000).default(5),
+      commissionPct: z.coerce.number().min(0).max(60).default(18),
+      shippingCny: z.coerce.number().min(0).max(1000).default(18),
+    });
+    const parsed = schema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
+    }
+    const { shopId, ...settings } = parsed.data;
+    const shop = await prisma.shop.findFirst({ where: { id: shopId, userId, status: { not: 'DISABLED' } }, select: { id: true, config: true } });
+    if (!shop) return reply.status(404).send({ code: 0, msg: '店铺不存在' });
+    const prev = (shop.config && typeof shop.config === 'object') ? (shop.config as Record<string, any>) : {};
+    await prisma.shop.update({
+      where: { id: shop.id },
+      data: {
+        config: {
+          ...prev,
+          promotionAutoGuard: {
+            ...(prev.promotionAutoGuard || {}),
+            ...settings,
+            updatedAt: new Date().toISOString(),
+          },
+        } as any,
+      },
+    });
+    return reply.send({ code: 1, msg: settings.enabled ? '已开启每小时定时促销自动防守' : '已关闭定时促销自动防守' });
   });
 
   app.post('/relist', async (request, reply) => {

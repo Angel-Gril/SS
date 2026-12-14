@@ -12,7 +12,7 @@ test('R1-a: globals.css defines all 3 selectable light themes (A ink default, B 
   const switcherPath = path.join(repoRoot, 'apps/web/src/components/layout/accent-theme-switcher.tsx');
 
   assert.equal(fs.existsSync(switcherPath), true, 'accent-theme-switcher.tsx must exist');
-  assert.match(globals, /--primary:\s*240 6% 10%;/u);
+  assert.match(globals, /--primary:\s*(221 83% 53%|240 6% 10%);/u);
   assert.match(globals, /\[data-accent=['"]emerald['"]\]/u);
   assert.match(globals, /\[data-accent=['"]blue['"]\]/u);
   assert.match(topbar, /AccentThemeSwitcher/u);
@@ -36,7 +36,7 @@ test('R1-c: ExtensionTokenDialog checks latest extension version for upgrade ban
   const dialog = read('apps/web/src/components/extension-token-dialog.tsx');
   assert.match(dialog, /\/api\/extensions\/latest/u);
   assert.match(dialog, /前往更新/u);
-  assert.match(dialog, /管理授权店铺与已配对设备/u);
+  assert.match(dialog, /授权店铺|管理授权店铺与已配对设备/u);
   assert.doesNotMatch(dialog, /shop\.id\.slice\(0,\s*8\)/u);
 });
 

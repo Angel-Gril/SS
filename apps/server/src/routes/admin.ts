@@ -6,6 +6,12 @@ import { prisma } from '../lib/prisma.js';
 import { generateAccountCode, nextAdminCode, nextSuperAdminCode } from '../lib/account-code.js';
 import { logAudit, extractRequestMeta } from '../lib/audit-log.js';
 import { revokeExtensionDeviceSessionsForUserInTransaction } from '../services/extension-device-session-prisma.js';
+import {
+  DEFAULT_EXTENSION_HOT_CONFIG,
+  EXTENSION_HOT_CONFIG_KEY,
+  readStoredExtensionHotConfig,
+  validateExtensionHotConfig,
+} from './extension-config.js';
 
 const createTagSchema = z.object({
   name: z.string().min(1, '标签名称不能为空'),
@@ -798,6 +804,50 @@ export async function adminRoutes(app: FastifyInstance) {
         user: userMap.get(s.userId) || null,
       })),
     });
+  });
+
+  // 超级管理员扩展 6 大域云端热配置读写与恢复默认
+  app.get('/extension-hot-config', async (request, reply) => {
+    const user = (request as any).user;
+    if (!user || user.isSuperAdmin !== true) {
+      return reply.status(403).send({ code: 0, msg: '仅超级管理员可查看扩展热配置' });
+    }
+    const config = await readStoredExtensionHotConfig();
+    return reply.send({ code: 1, msg: 'ok', data: config });
+  });
+
+  app.put('/extension-hot-config', async (request, reply) => {
+    const user = (request as any).user;
+    if (!user || user.isSuperAdmin !== true) {
+      return reply.status(403).send({ code: 0, msg: '仅超级管理员可修改扩展热配置' });
+    }
+    const body = (request.body && typeof request.body === 'object') ? (request.body as Record<string, unknown>) : {};
+    if (body.resetToDefault === true) {
+      await prisma.systemConfig.deleteMany({ where: { key: EXTENSION_HOT_CONFIG_KEY } });
+      return reply.send({ code: 1, msg: '已恢复默认 6 大域热配置', data: DEFAULT_EXTENSION_HOT_CONFIG });
+    }
+    const checked = validateExtensionHotConfig({ ...body, updatedAt: new Date().toISOString() });
+    if (!checked.ok) {
+      return reply.status(400).send({ code: 0, msg: checked.error });
+    }
+    await prisma.systemConfig.upsert({
+      where: { key: EXTENSION_HOT_CONFIG_KEY },
+      create: { key: EXTENSION_HOT_CONFIG_KEY, value: JSON.stringify(checked.data) },
+      update: { value: JSON.stringify(checked.data) },
+    });
+    return reply.send({ code: 1, msg: '扩展热配置已保存', data: checked.data });
+  });
+
+  app.get('/extension-telemetry', async (request, reply) => {
+    const user = (request as any).user;
+    if (!user || user.isSuperAdmin !== true) {
+      return reply.status(403).send({ code: 0, msg: '仅超级管理员可查看脱敏采集健康统计' });
+    }
+    const row = await prisma.systemConfig.findUnique({ where: { key: 'extension_telemetry_rollup_v1' } }).catch(() => null);
+    let events: any[] = [];
+    try { events = row?.value ? JSON.parse(row.value) : []; } catch { events = []; }
+    if (!Array.isArray(events)) events = [];
+    return reply.send({ code: 1, msg: 'ok', data: { count: events.length, events: events.slice(0, 100) } });
   });
 }
 

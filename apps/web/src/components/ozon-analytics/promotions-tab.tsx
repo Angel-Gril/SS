@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ExternalLink, Loader2, Megaphone, Package, RefreshCw } from 'lucide-react';
+import Link from 'next/link';
+import { ExternalLink, Loader2, Megaphone, Package, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { SelectMenu } from '@/components/ui/select-menu';
 import {
   Table,
   TableBody,
@@ -151,23 +153,24 @@ export function PromotionsTab({ shopId }: { shopId: string }) {
             <div className="grid gap-3 sm:grid-cols-[minmax(220px,360px)_minmax(180px,260px)]">
               <label className="space-y-1">
                 <span className="text-xs text-muted-foreground">Ozon 活动列表</span>
-                <select
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  value={selectedActionId || ''}
-                  onChange={(e) => {
-                    const nextId = Number(e.target.value);
+                <SelectMenu
+                  ariaLabel="选择 Ozon 活动"
+                  className="w-full"
+                  searchable
+                  disabled={loadingActions}
+                  value={selectedActionId ? String(selectedActionId) : ''}
+                  placeholder="自动同步后选择活动"
+                  onChange={(val) => {
+                    const nextId = Number(val);
                     setSelectedActionId(nextId || null);
                     if (nextId) setActionInput(String(nextId));
                   }}
-                  disabled={loadingActions}
-                >
-                  <option value="">自动同步后选择活动</option>
-                  {actions.map((action) => (
-                    <option key={action.id} value={action.id}>
-                      {action.title} ({action.id})
-                    </option>
-                  ))}
-                </select>
+                  options={actions.map((action) => ({
+                    value: String(action.id),
+                    label: `${action.title} (${action.id})`,
+                    badge: `${action.participatingProductsCount} 件`,
+                  }))}
+                />
               </label>
               <label className="space-y-1">
                 <span className="text-xs text-muted-foreground">备用 ID / Ozon 链接</span>
@@ -199,6 +202,12 @@ export function PromotionsTab({ shopId }: { shopId: string }) {
               >
                 <Megaphone className="h-4 w-4" />
                 定位活动
+              </Button>
+              <Button asChild size="sm" variant="secondary" className="gap-1">
+                <Link href="/promotions">
+                  <ShieldCheck className="h-4 w-4 text-primary" />
+                  毛利红线自动防守
+                </Link>
               </Button>
               {selectedActionId && (
                 <Button

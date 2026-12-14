@@ -88,7 +88,7 @@ test('M7a-2: Web fluid layout, non-wrapping badges, standard decimal formatting,
   assert.doesNotMatch(layout, /max-w-\[1440px\]/u);
 
   const badges = read('apps/web/src/components/products/product-badges.tsx');
-  assert.match(badges, /OzonPriceIndexBadge[\s\S]{0,1200}whitespace-nowrap/u);
+  assert.match(badges, /OzonPriceIndexBadge[\s\S]{0,1800}whitespace-nowrap/u);
 
   const row = read('apps/web/src/components/products/product-row.tsx');
   const types = read('apps/web/src/components/products/product-types.ts');

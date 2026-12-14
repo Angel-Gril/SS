@@ -5,7 +5,13 @@ import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { evaluateBusinessDiagnoses } from './business-insights.js';
 
-const MCP_KEYS_CONFIG_KEY = 'mcp_api_keys_v1';
+const LEGACY_MCP_KEYS_CONFIG_KEY = 'mcp_api_keys_v1';
+const MCP_TENANT_KEY_PREFIX = 'mcp_api_keys_v1:';
+const MCP_HASH_INDEX_KEY = 'mcp_api_key_hash_index_v1';
+
+function tenantKeyConfigKey(userId: string): string {
+  return `${MCP_TENANT_KEY_PREFIX}${userId}`;
+}
 
 export interface StoredMcpKey {
   id: string;
@@ -60,10 +66,39 @@ export const MCP_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'trigger_shop_sync',
+    description: '【受控写任务 · 需 write:sync 权限】触发指定授权店铺创建增量同步任务并写入审计日志',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shopId: { type: 'string', description: '目标 Ozon 店铺 ID' },
+        syncType: { type: 'string', enum: ['ORDER_SYNC', 'PRODUCT_SYNC'], description: '同步类型（默认 ORDER_SYNC）' },
+      },
+      required: ['shopId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'create_catalog_listing_draft',
+    description: '【受控写任务 · 需 write:drafts 权限】创建待人工确认的选品/上货草稿，在 /agent 页可视化追踪',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sku: { type: 'string', description: 'SKU 或货号' },
+        title: { type: 'string', description: '商品标题' },
+        sourceUrl: { type: 'string', description: '采购源链接（可选）' },
+        purchasePrice: { type: 'number', description: '预估采购价 CNY（可选）' },
+        note: { type: 'string', description: 'Agent 选品理由或改款建议（可选）' },
+      },
+      required: ['sku', 'title'],
+      additionalProperties: false,
+    },
+  },
 ] as const;
 
-async function readStoredKeys(): Promise<StoredMcpKey[]> {
-  const row = await prisma.systemConfig.findUnique({ where: { key: MCP_KEYS_CONFIG_KEY } }).catch(() => null);
+async function readLegacyKeys(): Promise<StoredMcpKey[]> {
+  const row = await prisma.systemConfig.findUnique({ where: { key: LEGACY_MCP_KEYS_CONFIG_KEY } }).catch(() => null);
   if (!row?.value) return [];
   try {
     const parsed = JSON.parse(row.value);
@@ -73,32 +108,91 @@ async function readStoredKeys(): Promise<StoredMcpKey[]> {
   }
 }
 
-async function writeStoredKeys(keys: StoredMcpKey[]): Promise<void> {
+async function readTenantKeys(userId: string): Promise<StoredMcpKey[]> {
+  const row = await prisma.systemConfig.findUnique({ where: { key: tenantKeyConfigKey(userId) } }).catch(() => null);
+  if (row?.value) {
+    try {
+      const parsed = JSON.parse(row.value);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      /* ignore */
+    }
+  }
+  const legacy = await readLegacyKeys();
+  return legacy.filter((k) => k.userId === userId);
+}
+
+async function writeTenantKeys(userId: string, keys: StoredMcpKey[]): Promise<void> {
+  const key = tenantKeyConfigKey(userId);
   await prisma.systemConfig.upsert({
-    where: { key: MCP_KEYS_CONFIG_KEY },
-    create: { key: MCP_KEYS_CONFIG_KEY, value: JSON.stringify(keys) },
+    where: { key },
+    create: { key, value: JSON.stringify(keys) },
     update: { value: JSON.stringify(keys) },
   });
+}
+
+async function readHashIndex(): Promise<Record<string, string>> {
+  const row = await prisma.systemConfig.findUnique({ where: { key: MCP_HASH_INDEX_KEY } }).catch(() => null);
+  if (!row?.value) return {};
+  try {
+    const parsed = JSON.parse(row.value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function upsertHashIndexEntry(keyHash: string, userId: string): Promise<void> {
+  const index = await readHashIndex();
+  index[keyHash] = userId;
+  await prisma.systemConfig.upsert({
+    where: { key: MCP_HASH_INDEX_KEY },
+    create: { key: MCP_HASH_INDEX_KEY, value: JSON.stringify(index) },
+    update: { value: JSON.stringify(index) },
+  });
+}
+
+async function resolveKeyByHash(tokenHash: string): Promise<{ record: StoredMcpKey; tenantKeys: StoredMcpKey[]; isLegacy: boolean } | null> {
+  const index = await readHashIndex();
+  const indexedUserId = index[tokenHash];
+  if (indexedUserId) {
+    const tenantKeys = await readTenantKeys(indexedUserId);
+    const found = tenantKeys.find((k) => k.keyHash === tokenHash);
+    if (found) return { record: found, tenantKeys, isLegacy: false };
+  }
+  const legacy = await readLegacyKeys();
+  const foundLegacy = legacy.find((k) => k.keyHash === tokenHash);
+  if (foundLegacy) return { record: foundLegacy, tenantKeys: legacy.filter((k) => k.userId === foundLegacy.userId), isLegacy: true };
+  return null;
 }
 
 const createKeySchema = z.object({
   label: z.string().trim().min(1).max(60),
   shopIds: z.array(z.string().trim().min(1)).max(100).default([]),
-  scopes: z.array(z.enum(['read:shops', 'read:orders', 'read:profit', 'read:diagnoses', 'read:listings'])).min(1).default([
+  scopes: z.array(z.enum(['read:shops', 'read:orders', 'read:profit', 'read:diagnoses', 'read:listings', 'write:sync', 'write:drafts'])).min(1).default([
     'read:shops', 'read:orders', 'read:profit', 'read:diagnoses', 'read:listings',
   ]),
   expiresInDays: z.coerce.number().int().min(1).max(365).optional(),
 });
 
 export async function mcpRoutes(app: FastifyInstance) {
-  // 1) Web 管理接口：列出、创建、吊销 MCP Bearer API Key
+  // 1) Web 管理接口：列出、创建、吊销 MCP Bearer API Key（按租户分键隔离，消除并发覆写）
   app.get('/keys', { preHandler: [authenticate] }, async (request) => {
     const { userId } = (request as any).user;
-    const all = await readStoredKeys();
-    const mine = all
-      .filter((k) => k.userId === userId)
+    const mine = (await readTenantKeys(userId))
       .map(({ keyHash: _omit, ...safe }) => safe);
     return { code: 1, msg: 'ok', data: { keys: mine, tools: MCP_TOOLS } };
+  });
+
+  app.get('/drafts', { preHandler: [authenticate] }, async (request) => {
+    const { userId } = (request as any).user;
+    const items = await prisma.supplyGoods.findMany({
+      where: { userId, sourcePlatform: 'mcp_agent' },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      select: { id: true, sku: true, title: true, purchasePrice: true, status: true, metadata: true, createdAt: true },
+    }).catch(() => []);
+    return { code: 1, msg: 'ok', data: { items } };
   });
 
   app.post('/keys', { preHandler: [authenticate] }, async (request, reply) => {
@@ -128,8 +222,9 @@ export async function mcpRoutes(app: FastifyInstance) {
       lastUsedAt: null,
     };
 
-    const all = await readStoredKeys();
-    await writeStoredKeys([record, ...all]);
+    const existing = await readTenantKeys(userId);
+    await writeTenantKeys(userId, [record, ...existing]);
+    await upsertHashIndexEntry(record.keyHash, userId);
 
     const { keyHash: _omit, ...safe } = record;
     return reply.status(201).send({
@@ -142,11 +237,11 @@ export async function mcpRoutes(app: FastifyInstance) {
   app.delete('/keys/:keyId', { preHandler: [authenticate] }, async (request, reply) => {
     const { userId } = (request as any).user;
     const { keyId } = request.params as { keyId: string };
-    const all = await readStoredKeys();
-    const target = all.find((k) => k.id === keyId && k.userId === userId);
+    const existing = await readTenantKeys(userId);
+    const target = existing.find((k) => k.id === keyId && k.userId === userId);
     if (!target) return reply.status(404).send({ code: 0, msg: '密钥不存在' });
     target.revokedAt = new Date().toISOString();
-    await writeStoredKeys(all);
+    await writeTenantKeys(userId, existing);
     return reply.send({ code: 1, msg: '密钥已吊销' });
   });
 
@@ -163,8 +258,8 @@ export async function mcpRoutes(app: FastifyInstance) {
     }
 
     const tokenHash = hashMcpToken(match[1]!);
-    const allKeys = await readStoredKeys();
-    const keyRecord = allKeys.find((k) => k.keyHash === tokenHash);
+    const resolved = await resolveKeyByHash(tokenHash);
+    const keyRecord = resolved?.record;
     if (!keyRecord || keyRecord.revokedAt || (keyRecord.expiresAt && new Date(keyRecord.expiresAt).getTime() < Date.now())) {
       return reply.status(401).send({
         jsonrpc: '2.0',
@@ -175,7 +270,10 @@ export async function mcpRoutes(app: FastifyInstance) {
 
     keyRecord.requestCount += 1;
     keyRecord.lastUsedAt = new Date().toISOString();
-    void writeStoredKeys(allKeys).catch(() => {});
+    if (resolved) {
+      void writeTenantKeys(keyRecord.userId, resolved.tenantKeys).catch(() => {});
+      if (resolved.isLegacy) void upsertHashIndexEntry(keyRecord.keyHash, keyRecord.userId).catch(() => {});
+    }
 
     const rpc = (request.body || {}) as { jsonrpc?: string; id?: string | number | null; method?: string; params?: any };
     const rpcId = rpc.id ?? null;
@@ -302,6 +400,70 @@ export async function mcpRoutes(app: FastifyInstance) {
             })
           : [];
         payload = { jobs };
+      } else if (toolName === 'trigger_shop_sync') {
+        if (!keyRecord.scopes.includes('write:sync')) {
+          return reply.status(403).send({
+            jsonrpc: '2.0',
+            id: rpcId,
+            error: { code: -32003, message: 'Scope write:sync is required for trigger_shop_sync' },
+          });
+        }
+        const targetShopId = String(args.shopId || '').trim();
+        const syncType = args.syncType === 'PRODUCT_SYNC' ? 'PRODUCT_SYNC' : 'ORDER_SYNC';
+        if (!targetShopId || !shopIds.includes(targetShopId)) {
+          return reply.status(403).send({
+            jsonrpc: '2.0',
+            id: rpcId,
+            error: { code: -32003, message: 'Shop not authorized for this MCP API key' },
+          });
+        }
+        const job = await prisma.syncJob.create({
+          data: {
+            shopId: targetShopId,
+            type: syncType,
+            status: 'PENDING',
+          },
+          select: { id: true, shopId: true, type: true, status: true, createdAt: true },
+        });
+        payload = { ok: true, message: `已创建 ${syncType} 同步任务`, job };
+      } else if (toolName === 'create_catalog_listing_draft') {
+        if (!keyRecord.scopes.includes('write:drafts')) {
+          return reply.status(403).send({
+            jsonrpc: '2.0',
+            id: rpcId,
+            error: { code: -32003, message: 'Scope write:drafts is required for create_catalog_listing_draft' },
+          });
+        }
+        const sku = String(args.sku || '').trim().slice(0, 80);
+        const title = String(args.title || '').trim().slice(0, 300);
+        if (!sku || !title) {
+          return reply.status(400).send({
+            jsonrpc: '2.0',
+            id: rpcId,
+            error: { code: -32602, message: 'sku and title are required' },
+          });
+        }
+        const purchasePrice = Number(args.purchasePrice);
+        const draft = await prisma.supplyGoods.create({
+          data: {
+            userId: keyRecord.userId,
+            sourcePlatform: 'mcp_agent',
+            sku,
+            title,
+            sourceUrl: typeof args.sourceUrl === 'string' ? args.sourceUrl.trim().slice(0, 1000) : undefined,
+            purchasePrice: Number.isFinite(purchasePrice) && purchasePrice >= 0 ? purchasePrice : undefined,
+            currency: 'CNY',
+            status: 'collected',
+            metadata: {
+              createdByMcp: true,
+              mcpKeyId: keyRecord.id,
+              mcpKeyLabel: keyRecord.label,
+              note: typeof args.note === 'string' ? args.note.trim().slice(0, 500) : '',
+            } as any,
+          },
+          select: { id: true, sku: true, title: true, status: true, createdAt: true },
+        });
+        payload = { ok: true, message: '已创建待人工确认的上货草稿', draft };
       } else {
         return reply.status(400).send({
           jsonrpc: '2.0',

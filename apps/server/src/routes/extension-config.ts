@@ -11,6 +11,262 @@ import {
   toggleProductSelectionRuleSchema,
 } from '../services/product-selection-rule.js';
 
+export const EXTENSION_HOT_CONFIG_KEY = 'extension_hot_config_json';
+
+export const DEFAULT_EXTENSION_HOT_CONFIG = {
+  schemaVersion: 3,
+  configVersion: '2026.12.15.1',
+  ttlSeconds: 600,
+  updatedAt: '2026-12-15T00:00:00.000Z',
+  pricing: {
+    thresholdRatio: 1.06,
+    lowFactor: 0.525,
+    highMultiplier: 2.25,
+    singlePriceFactor: 0.95,
+    defaultVatPct: 5,
+    defaultListPriceMultiplier: 1.5,
+  },
+  networkAndCsp: {
+    localizedCspEnabled: true,
+    localizedCspUrlRegex: '^https?://([^/]*\\.)?ozon\\.(ru|kz|by)/',
+    supportedSellerDomains: [
+      'seller.ozon.ru',
+      'seller.ozonru.cn',
+      'seller.lotmi.cn',
+      'seller.lotmi-market.com',
+    ],
+    tempUserAgents: [
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+    ],
+    secChUaPlatform: '"Windows"',
+  },
+  riskControl: {
+    ozon: {
+      detectRegex: 'fab_nmk_|请关闭VPN|Доступ ограничен|Access restricted|antibot',
+      triggerThreshold: 2,
+      cooldownSeconds: 180,
+    },
+    '1688': {
+      detectRegex: '_____tmd_____|baxia|punish|滑块验证',
+      triggerThreshold: 1,
+      cooldownSeconds: 300,
+    },
+    pdd: {
+      detectRegex: 'anti_content|verify_auth_token|滑动验证',
+      triggerThreshold: 1,
+      cooldownSeconds: 240,
+    },
+    taobao: {
+      detectRegex: 'punish|rgv587_flag|安全验证',
+      triggerThreshold: 1,
+      cooldownSeconds: 300,
+    },
+  },
+  collectPacing: {
+    ozon: { minDelayMs: 600, maxDelayMs: 1400, maxBatchSize: 30, concurrency: 2 },
+    '1688': { minDelayMs: 2500, maxDelayMs: 5500, maxBatchSize: 20, concurrency: 1 },
+    pdd: { minDelayMs: 1800, maxDelayMs: 3600, maxBatchSize: 20, concurrency: 1 },
+    taobao: { minDelayMs: 2500, maxDelayMs: 5000, maxBatchSize: 15, concurrency: 1 },
+  },
+  selectors: {
+    ozon: {
+      priceWidgetPrefixes: ['webPrice-', 'webSale-'],
+      followSellerWidgets: ['webBestSeller-', 'webOtherOffers-'],
+    },
+    '1688': {
+      initDataKeys: ['__INIT_DATA', '__DETAIL_DATA__'],
+      titleSelectors: ['h1.title-text', '.title-first-column h1'],
+    },
+    pdd: {
+      rawDataKeys: ['rawData', '__INITIAL_STATE__'],
+      orderListPath: '/proxy/api/api/aristotle/order_list_v4',
+    },
+    taobao: {
+      initDataKeys: ['g_config', '__ICE_APP_CONTEXT__'],
+      titleSelectors: ['h1[class*="mainTitle"]', '.tb-main-title'],
+    },
+  },
+  features: {
+    ozonCollectEnabled: true,
+    '1688CollectEnabled': true,
+    pddBackfillEnabled: true,
+    taobaoCollectEnabled: true,
+    telemetryEnabled: true,
+    degradeNotice: '',
+  },
+  // Backward-compatible aliases for existing M3/M7a extension consumers
+  ozonPriceFormula: {
+    thresholdRatio: 1.06,
+    lowFactor: 0.525,
+    highMultiplier: 2.25,
+    singlePriceFactor: 0.95,
+  },
+  vatDefaults: { vatPct: 5 },
+  ozonLocalizedCsp: {
+    enabled: true,
+    urlRegex: '^https?://([^/]*\\.)?ozon\\.(ru|kz|by)/',
+  },
+  supportedSellerDomains: [
+    'seller.ozon.ru',
+    'seller.ozonru.cn',
+    'seller.lotmi.cn',
+    'seller.lotmi-market.com',
+  ],
+};
+
+function isValidRegexString(pattern: string): boolean {
+  try {
+    new RegExp(pattern);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const regexStringSchema = z.string().min(1).max(300).refine(isValidRegexString, {
+  message: '包含无效的正则表达式语法',
+});
+
+const platformRiskSchema = z.object({
+  detectRegex: regexStringSchema,
+  triggerThreshold: z.coerce.number().int().min(1).max(20),
+  cooldownSeconds: z.coerce.number().int().min(10).max(3600),
+});
+
+const platformPacingSchema = z.object({
+  minDelayMs: z.coerce.number().int().min(100).max(60000),
+  maxDelayMs: z.coerce.number().int().min(100).max(120000),
+  maxBatchSize: z.coerce.number().int().min(1).max(200),
+  concurrency: z.coerce.number().int().min(1).max(5),
+});
+
+export const extensionHotConfigSchema = z.object({
+  schemaVersion: z.coerce.number().int().min(1).max(99).default(3),
+  configVersion: z.string().trim().min(1).max(40).default(DEFAULT_EXTENSION_HOT_CONFIG.configVersion),
+  ttlSeconds: z.coerce.number().int().min(60).max(86400).default(600),
+  updatedAt: z.string().optional(),
+  pricing: z.object({
+    thresholdRatio: z.coerce.number().min(1).max(2),
+    lowFactor: z.coerce.number().min(0).max(2),
+    highMultiplier: z.coerce.number().min(0).max(10),
+    singlePriceFactor: z.coerce.number().min(0.5).max(1.2),
+    defaultVatPct: z.coerce.number().min(0).max(30),
+    defaultListPriceMultiplier: z.coerce.number().min(1).max(5),
+  }),
+  networkAndCsp: z.object({
+    localizedCspEnabled: z.boolean(),
+    localizedCspUrlRegex: regexStringSchema,
+    supportedSellerDomains: z.array(z.string().trim().min(3).max(120)).min(1).max(20),
+    tempUserAgents: z.array(z.string().trim().min(10).max(400)).min(1).max(20),
+    secChUaPlatform: z.string().trim().min(1).max(60),
+  }),
+  riskControl: z.object({
+    ozon: platformRiskSchema,
+    '1688': platformRiskSchema,
+    pdd: platformRiskSchema,
+    taobao: platformRiskSchema,
+  }),
+  collectPacing: z.object({
+    ozon: platformPacingSchema,
+    '1688': platformPacingSchema,
+    pdd: platformPacingSchema,
+    taobao: platformPacingSchema,
+  }),
+  selectors: z.object({
+    ozon: z.object({
+      priceWidgetPrefixes: z.array(z.string().min(1).max(80)).min(1).max(20),
+      followSellerWidgets: z.array(z.string().min(1).max(80)).min(1).max(20),
+    }),
+    '1688': z.object({
+      initDataKeys: z.array(z.string().min(1).max(80)).min(1).max(20),
+      titleSelectors: z.array(z.string().min(1).max(120)).min(1).max(20),
+    }),
+    pdd: z.object({
+      rawDataKeys: z.array(z.string().min(1).max(80)).min(1).max(20),
+      orderListPath: z.string().min(1).max(200),
+    }),
+    taobao: z.object({
+      initDataKeys: z.array(z.string().min(1).max(80)).min(1).max(20),
+      titleSelectors: z.array(z.string().min(1).max(120)).min(1).max(20),
+    }),
+  }),
+  features: z.object({
+    ozonCollectEnabled: z.boolean(),
+    '1688CollectEnabled': z.boolean(),
+    pddBackfillEnabled: z.boolean(),
+    taobaoCollectEnabled: z.boolean(),
+    telemetryEnabled: z.boolean(),
+    degradeNotice: z.string().max(300).default(''),
+  }),
+});
+
+export function mergeExtensionHotConfig(raw: unknown) {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, any>) : {};
+  const merged = {
+    ...DEFAULT_EXTENSION_HOT_CONFIG,
+    ...obj,
+    pricing: { ...DEFAULT_EXTENSION_HOT_CONFIG.pricing, ...(obj.pricing || {}), ...(obj.ozonPriceFormula || {}) },
+    networkAndCsp: { ...DEFAULT_EXTENSION_HOT_CONFIG.networkAndCsp, ...(obj.networkAndCsp || {}) },
+    riskControl: {
+      ozon: { ...DEFAULT_EXTENSION_HOT_CONFIG.riskControl.ozon, ...(obj.riskControl?.ozon || {}) },
+      '1688': { ...DEFAULT_EXTENSION_HOT_CONFIG.riskControl['1688'], ...(obj.riskControl?.['1688'] || {}) },
+      pdd: { ...DEFAULT_EXTENSION_HOT_CONFIG.riskControl.pdd, ...(obj.riskControl?.pdd || {}) },
+      taobao: { ...DEFAULT_EXTENSION_HOT_CONFIG.riskControl.taobao, ...(obj.riskControl?.taobao || {}) },
+    },
+    collectPacing: {
+      ozon: { ...DEFAULT_EXTENSION_HOT_CONFIG.collectPacing.ozon, ...(obj.collectPacing?.ozon || {}) },
+      '1688': { ...DEFAULT_EXTENSION_HOT_CONFIG.collectPacing['1688'], ...(obj.collectPacing?.['1688'] || {}) },
+      pdd: { ...DEFAULT_EXTENSION_HOT_CONFIG.collectPacing.pdd, ...(obj.collectPacing?.pdd || {}) },
+      taobao: { ...DEFAULT_EXTENSION_HOT_CONFIG.collectPacing.taobao, ...(obj.collectPacing?.taobao || {}) },
+    },
+    selectors: {
+      ozon: { ...DEFAULT_EXTENSION_HOT_CONFIG.selectors.ozon, ...(obj.selectors?.ozon || {}) },
+      '1688': { ...DEFAULT_EXTENSION_HOT_CONFIG.selectors['1688'], ...(obj.selectors?.['1688'] || {}) },
+      pdd: { ...DEFAULT_EXTENSION_HOT_CONFIG.selectors.pdd, ...(obj.selectors?.pdd || {}) },
+      taobao: { ...DEFAULT_EXTENSION_HOT_CONFIG.selectors.taobao, ...(obj.selectors?.taobao || {}) },
+    },
+    features: { ...DEFAULT_EXTENSION_HOT_CONFIG.features, ...(obj.features || {}) },
+  };
+  return {
+    ...merged,
+    ozonPriceFormula: {
+      thresholdRatio: merged.pricing.thresholdRatio,
+      lowFactor: merged.pricing.lowFactor,
+      highMultiplier: merged.pricing.highMultiplier,
+      singlePriceFactor: merged.pricing.singlePriceFactor,
+    },
+    vatDefaults: { vatPct: merged.pricing.defaultVatPct },
+    ozonLocalizedCsp: {
+      enabled: merged.networkAndCsp.localizedCspEnabled,
+      urlRegex: merged.networkAndCsp.localizedCspUrlRegex,
+    },
+    supportedSellerDomains: merged.networkAndCsp.supportedSellerDomains,
+  };
+}
+
+export function validateExtensionHotConfig(input: unknown): { ok: true; data: ReturnType<typeof mergeExtensionHotConfig> } | { ok: false; error: string } {
+  const candidate = mergeExtensionHotConfig(input);
+  const parsed = extensionHotConfigSchema.safeParse(candidate);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message || '热配置字段校验失败' };
+  }
+  return { ok: true, data: mergeExtensionHotConfig(parsed.data) };
+}
+
+export async function readStoredExtensionHotConfig() {
+  try {
+    const stored = await prisma.systemConfig.findUnique({ where: { key: EXTENSION_HOT_CONFIG_KEY } });
+    if (stored?.value) {
+      const checked = validateExtensionHotConfig(JSON.parse(stored.value));
+      if (checked.ok) return checked.data;
+    }
+  } catch {
+    /* fallback to defaults */
+  }
+  return DEFAULT_EXTENSION_HOT_CONFIG;
+}
+
 const syncCookieSchema = z.object({
   shopId: z.string().min(1),
   cookie: z.string().min(1),
@@ -545,66 +801,9 @@ export async function extensionConfigRoutes(app: FastifyInstance) {
     });
   });
 
-  const HOT_CONFIG_KEY = 'extension_hot_config_json';
-  const DEFAULT_HOT_CONFIG = {
-    schemaVersion: 2,
-    updatedAt: '2026-12-14T00:00:00.000Z',
-    ozonPriceFormula: {
-      thresholdRatio: 1.06,
-      lowFactor: 0.525,
-      highMultiplier: 2.25,
-      singlePriceFactor: 0.95,
-    },
-    vatDefaults: {
-      vatPct: 5,
-    },
-    ozonLocalizedCsp: {
-      enabled: true,
-      urlRegex: '^https?://([^/]*\\.)?ozon\\.(ru|kz|by)/',
-    },
-    ozonRiskControl: {
-      keywords: ['fab_nmk_', '请关闭VPN', 'Доступ ограничен', 'Access restricted', 'antibot'],
-      triggerThreshold: 2,
-      tempUserAgents: [
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
-      ],
-      secChUaPlatform: '"Windows"',
-    },
-    collectThrottle: {
-      minDelayMs: 600,
-      maxConcurrency: 2,
-    },
-    supportedSellerDomains: [
-      'seller.ozon.ru',
-      'seller.ozonru.cn',
-      'seller.lotmi.cn',
-      'seller.lotmi-market.com',
-    ],
-  };
-
-  // 安全纯 JSON 云端热配置（从 SystemConfig 读取超管可调的 Ozon 风控/采集/算价/VAT 参数，零远程 JS 执行）
+  // 安全纯 JSON 6 大域版本化云端热配置（零远程 JS 执行，带 Zod 正则校验与本地默认兜底）
   app.get('/hot-config', async (_request, reply) => {
-    let merged = DEFAULT_HOT_CONFIG;
-    try {
-      const stored = await prisma.systemConfig.findUnique({ where: { key: HOT_CONFIG_KEY } });
-      if (stored?.value) {
-        const parsed = JSON.parse(stored.value);
-        if (parsed && typeof parsed === 'object') {
-          merged = {
-            ...DEFAULT_HOT_CONFIG,
-            ...parsed,
-            ozonPriceFormula: { ...DEFAULT_HOT_CONFIG.ozonPriceFormula, ...(parsed.ozonPriceFormula || {}) },
-            vatDefaults: { ...DEFAULT_HOT_CONFIG.vatDefaults, ...(parsed.vatDefaults || {}) },
-            ozonLocalizedCsp: { ...DEFAULT_HOT_CONFIG.ozonLocalizedCsp, ...(parsed.ozonLocalizedCsp || {}) },
-            ozonRiskControl: { ...DEFAULT_HOT_CONFIG.ozonRiskControl, ...(parsed.ozonRiskControl || {}) },
-            collectThrottle: { ...DEFAULT_HOT_CONFIG.collectThrottle, ...(parsed.collectThrottle || {}) },
-          };
-        }
-      }
-    } catch {
-      /* fallback to defaults */
-    }
+    const merged = await readStoredExtensionHotConfig();
     return reply.send({ code: 1, msg: 'ok', data: merged });
   });
 
@@ -614,16 +813,19 @@ export async function extensionConfigRoutes(app: FastifyInstance) {
       return reply.status(403).send({ code: 0, msg: '仅超级管理员可修改云端热配置' });
     }
     const body = (request.body && typeof request.body === 'object') ? (request.body as Record<string, unknown>) : {};
-    const nextConfig = {
-      ...DEFAULT_HOT_CONFIG,
-      ...body,
-      updatedAt: new Date().toISOString(),
-    };
+    if (body.resetToDefault === true) {
+      await prisma.systemConfig.deleteMany({ where: { key: EXTENSION_HOT_CONFIG_KEY } });
+      return reply.send({ code: 1, msg: '已恢复默认 6 大域热配置', data: DEFAULT_EXTENSION_HOT_CONFIG });
+    }
+    const checked = validateExtensionHotConfig({ ...body, updatedAt: new Date().toISOString() });
+    if (!checked.ok) {
+      return reply.status(400).send({ code: 0, msg: checked.error });
+    }
     await prisma.systemConfig.upsert({
-      where: { key: HOT_CONFIG_KEY },
-      create: { key: HOT_CONFIG_KEY, value: JSON.stringify(nextConfig) },
-      update: { value: JSON.stringify(nextConfig) },
+      where: { key: EXTENSION_HOT_CONFIG_KEY },
+      create: { key: EXTENSION_HOT_CONFIG_KEY, value: JSON.stringify(checked.data) },
+      update: { value: JSON.stringify(checked.data) },
     });
-    return reply.send({ code: 1, msg: '云端热配置已更新', data: nextConfig });
+    return reply.send({ code: 1, msg: '云端热配置已更新', data: checked.data });
   });
 }

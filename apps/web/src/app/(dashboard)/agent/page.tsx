@@ -27,12 +27,25 @@ interface McpTool {
   description: string;
 }
 
+interface McpDraftItem {
+  id: string;
+  sku: string;
+  title: string;
+  purchasePrice: string | number | null;
+  status: string;
+  metadata?: { note?: string; mcpKeyLabel?: string } | null;
+  createdAt: string;
+}
+
 export default function AgentMcpPage() {
   const [keys, setKeys] = useState<McpKeyItem[]>([]);
   const [tools, setTools] = useState<McpTool[]>([]);
+  const [drafts, setDrafts] = useState<McpDraftItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [label, setLabel] = useState('');
   const [expiresInDays, setExpiresInDays] = useState('90');
+  const [allowWriteSync, setAllowWriteSync] = useState(false);
+  const [allowWriteDrafts, setAllowWriteDrafts] = useState(false);
   const [creating, setCreating] = useState(false);
   const [freshToken, setFreshToken] = useState('');
   const [copiedId, setCopiedId] = useState('');
@@ -41,10 +54,16 @@ export default function AgentMcpPage() {
 
   async function loadKeys() {
     setLoading(true);
-    const res = await api.get<{ keys: McpKeyItem[]; tools: McpTool[] }>('/api/mcp/keys');
-    if (res.code === 1 && res.data) {
-      setKeys(res.data.keys || []);
-      setTools(res.data.tools || []);
+    const [keyRes, draftRes] = await Promise.all([
+      api.get<{ keys: McpKeyItem[]; tools: McpTool[] }>('/api/mcp/keys'),
+      api.get<{ items: McpDraftItem[] }>('/api/mcp/drafts'),
+    ]);
+    if (keyRes.code === 1 && keyRes.data) {
+      setKeys(keyRes.data.keys || []);
+      setTools(keyRes.data.tools || []);
+    }
+    if (draftRes.code === 1 && draftRes.data) {
+      setDrafts(draftRes.data.items || []);
     }
     setLoading(false);
   }
@@ -54,9 +73,13 @@ export default function AgentMcpPage() {
   async function createKey() {
     if (!label.trim()) return;
     setCreating(true);
+    const scopes = ['read:shops', 'read:orders', 'read:profit', 'read:diagnoses', 'read:listings'];
+    if (allowWriteSync) scopes.push('write:sync');
+    if (allowWriteDrafts) scopes.push('write:drafts');
     const res = await api.post<{ key: McpKeyItem; plaintextToken: string }>('/api/mcp/keys', {
       label: label.trim(),
       expiresInDays: Number(expiresInDays) || 90,
+      scopes,
     });
     setCreating(false);
     if (res.code === 1 && res.data) {
@@ -131,6 +154,17 @@ export default function AgentMcpPage() {
               {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
               签发密钥
             </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground pt-1">
+            <span className="font-medium text-foreground">受控写任务权限（可选）：</span>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={allowWriteSync} onChange={(e) => setAllowWriteSync(e.target.checked)} />
+              <span>允许触发店铺增量同步（trigger_shop_sync）</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={allowWriteDrafts} onChange={(e) => setAllowWriteDrafts(e.target.checked)} />
+              <span>允许创建待确认上货草稿（create_catalog_listing_draft）</span>
+            </label>
           </div>
 
           {freshToken && (
@@ -213,6 +247,38 @@ export default function AgentMcpPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Agent 上货草稿任务追踪 */}
+      <Card className="border-border/60">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Agent 创建的待确认上货草稿 ({drafts.length})</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {drafts.length === 0 ? (
+            <div className="py-6 text-center text-xs text-muted-foreground">
+              暂无由 MCP Agent 创建的上货草稿。开启 write:drafts 权限后，Agent 可通过 create_catalog_listing_draft 提交草稿供人工审核上架。
+            </div>
+          ) : (
+            <div className="divide-y rounded-lg border text-xs">
+              {drafts.map((d) => (
+                <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <div className="font-medium truncate">{d.title}</div>
+                    <div className="text-[11px] text-muted-foreground font-mono">
+                      SKU: {d.sku} {d.metadata?.mcpKeyLabel ? `· 来源 Key: ${d.metadata.mcpKeyLabel}` : ''}
+                      {d.metadata?.note ? ` · ${d.metadata.note}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {d.purchasePrice != null && <span className="tabular-nums font-medium">¥{Number(d.purchasePrice).toFixed(2)}</span>}
+                    <Badge variant="outline">{d.status}</Badge>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

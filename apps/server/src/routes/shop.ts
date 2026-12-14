@@ -282,6 +282,7 @@ export async function shopRoutes(app: FastifyInstance) {
         balance: true,
         lastSyncAt: true,
         errorMessage: true,
+        config: true,
         createdAt: true,
         _count: { select: { products: true, orders: true } },
       },
@@ -291,12 +292,18 @@ export async function shopRoutes(app: FastifyInstance) {
     return {
       code: 1,
       msg: 'ok',
-      data: shops.map((s) => ({
-        ...s,
-        balance: s.balance.toString(),
-        productCount: s._count.products,
-        orderCount: s._count.orders,
-      })),
+      data: shops.map((s) => {
+        const cfg = s.config && typeof s.config === 'object' ? (s.config as Record<string, unknown>) : {};
+        const groupName = typeof cfg.groupName === 'string' ? cfg.groupName.trim() : '';
+        const { config: _omitConfig, ...safeShop } = s;
+        return {
+          ...safeShop,
+          groupName,
+          balance: s.balance.toString(),
+          productCount: s._count.products,
+          orderCount: s._count.orders,
+        };
+      }),
     };
   });
 
@@ -1051,27 +1058,41 @@ export async function shopRoutes(app: FastifyInstance) {
     const shop = await prisma.shop.findFirst({ where: { id, userId, status: { not: 'DISABLED' } } });
     if (!shop) return reply.status(404).send({ code: 0, msg: '店铺不存在' });
 
-    // 获取最新的非 graphs 类型快照（what_to_sell 数据）
-    // 注意：data 可能是原始数组（旧格式）或 { type: 'what_to_sell', items: [...] }（新格式）
-    // Prisma JSON path 对数组做 NOT 过滤不可靠，改用应用层过滤
-    const allSnapshots = await prisma.shopAnalyticsSnapshot.findMany({
+    // 仅查询轻量元数据列表（严禁一次拉取 50 份完整 data JSONB 导致大店接口卡死）
+    const metaSnapshots = await prisma.shopAnalyticsSnapshot.findMany({
       where: { shopId: id },
       orderBy: { syncedAt: 'desc' },
-      take: 50,
+      take: 30,
+      select: {
+        id: true,
+        period: true,
+        productCount: true,
+        totalSales: true,
+        totalOrders: true,
+        syncedAt: true,
+      },
     });
 
-    const nonGraphSnapshots = allSnapshots.filter((s) => {
-      const d = s.data as any;
-      if (!d) return false;
-      if (Array.isArray(d)) return true;
-      if (typeof d === 'object' && d.type === 'graphs') return false;
-      return true;
-    });
+    // 优先过滤非 graphs 周期记录，仅对最新一条实际读取 data JSONB
+    const candidates = metaSnapshots.filter((s) => !String(s.period || '').toLowerCase().includes('graph'));
+    let latest: any = null;
+    const validMeta: typeof metaSnapshots = [];
+    for (const meta of (candidates.length ? candidates : metaSnapshots)) {
+      if (!latest && validMeta.length < 6) {
+        const full = await prisma.shopAnalyticsSnapshot.findUnique({ where: { id: meta.id } });
+        const d = full?.data as any;
+        const isGraph = d && typeof d === 'object' && !Array.isArray(d) && d.type === 'graphs';
+        if (full && d && !isGraph) {
+          latest = full;
+          validMeta.push(meta);
+        }
+      } else {
+        validMeta.push(meta);
+      }
+      if (validMeta.length >= 10) break;
+    }
 
-    const latest = nonGraphSnapshots[0] || null;
-
-    // 获取历史快照列表（最近10次，排除 graphs 类型）
-    const history = nonGraphSnapshots.slice(0, 10).map((h) => ({
+    const history = validMeta.slice(0, 10).map((h) => ({
       id: h.id,
       period: h.period,
       productCount: h.productCount,

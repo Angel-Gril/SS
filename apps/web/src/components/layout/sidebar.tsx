@@ -140,18 +140,6 @@ const navigation: NavItem[] = [
     ],
   },
   {
-    label: '智能经营',
-    section: '经营与增长',
-    icon: BarChart3,
-    roles: ['ADMIN', 'USER'],
-    children: [
-      { label: '智能经营诊断', href: '/business-insights' },
-      { label: '促销防守', href: '/promotions' },
-      { label: '广告分析', href: '/advertising' },
-      { label: 'Agent / MCP', href: '/agent' },
-    ],
-  },
-  {
     label: '财务管理',
     section: '店铺与经营',
     icon: CreditCard,
@@ -168,6 +156,18 @@ const navigation: NavItem[] = [
     icon: MessageCircle,
     href: '/chat',
     roles: ['ADMIN', 'USER'],
+  },
+  {
+    label: '智能经营',
+    section: '经营与增长',
+    icon: BarChart3,
+    roles: ['ADMIN', 'USER'],
+    children: [
+      { label: '智能经营诊断', href: '/business-insights' },
+      { label: '促销防守', href: '/promotions' },
+      { label: '广告分析', href: '/advertising' },
+      { label: 'Agent / MCP', href: '/agent' },
+    ],
   },
   {
     label: '系统管理',

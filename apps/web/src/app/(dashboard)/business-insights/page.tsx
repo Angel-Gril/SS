@@ -26,7 +26,7 @@ interface DiagnosisItem {
   productId: string;
   sku: string;
   title: string;
-  anomalyType: 'NEGATIVE_MARGIN' | 'LOW_MARGIN' | 'HIGH_RETURN_RATE' | 'ZERO_SALES_30D';
+  anomalyType: 'NEGATIVE_MARGIN' | 'LOW_MARGIN' | 'HIGH_RETURN_RATE' | 'ZERO_SALES_30D' | 'HIGH_IMPRESSION_LOW_CTR' | 'HIGH_VIEW_LOW_CART';
   anomalyLabel: string;
   severity: 'critical' | 'high' | 'medium';
   priority: 'P0' | 'P1' | 'P2';
@@ -194,6 +194,8 @@ export default function BusinessInsightsPage() {
                 ['LOW_MARGIN', '低毛利'],
                 ['HIGH_RETURN_RATE', '高退货'],
                 ['ZERO_SALES_30D', '30天滞销'],
+                ['HIGH_IMPRESSION_LOW_CTR', '高曝光低点击'],
+                ['HIGH_VIEW_LOW_CART', '高浏览低加购'],
               ] as const).map(([key, label]) => (
                 <button
                   key={key}

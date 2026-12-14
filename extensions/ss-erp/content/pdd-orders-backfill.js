@@ -123,16 +123,18 @@
       };
     }
 
-    // 2) Passive XMLHttpRequest interceptor
+    // 2) Passive XMLHttpRequest interceptor (WeakMap closure — zero properties attached to window/XHR instances)
     if (typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype) {
       var origOpen = XMLHttpRequest.prototype.open;
       var origSend = XMLHttpRequest.prototype.send;
+      var xhrUrlMap = new WeakMap();
       XMLHttpRequest.prototype.open = function patchedOpen(method, url) {
-        this.__ssErpPddUrl = String(url || '');
+        xhrUrlMap.set(this, String(url || ''));
         return origOpen.apply(this, arguments);
       };
       XMLHttpRequest.prototype.send = function patchedSend() {
-        if (this.__ssErpPddUrl && ORDER_API_RE.test(this.__ssErpPddUrl)) {
+        var reqUrl = xhrUrlMap.get(this) || '';
+        if (reqUrl && ORDER_API_RE.test(reqUrl)) {
           this.addEventListener('load', function () {
             try {
               var parsed = JSON.parse(this.responseText || '{}');

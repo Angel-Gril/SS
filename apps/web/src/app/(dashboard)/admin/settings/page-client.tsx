@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { toast } from '@/components/ui/use-toast';
 import { ExtensionAccessAdminControls } from '@/components/admin/extension-access-admin-controls';
+import { ExtensionHotConfigCard } from '@/components/admin/extension-hot-config-card';
 import { ExtensionSimpleQuotaControls } from '@/components/admin/extension-simple-quota-controls';
 import { ACCESS_EXTRA_FLAGS, TENANT_POLICY_KEY } from '@/components/admin/extension-access-state.mjs';
 import { AiSettingsPanel } from '@/components/admin/settings/ai-settings-panel';
@@ -563,6 +564,8 @@ export default function AdminSettingsPage() {
           })}
         </div>
       </details>
+
+      <ExtensionHotConfigCard />
     </div>
   );
 }
