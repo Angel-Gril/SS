@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ListingJobList } from '@/components/listing-job-list';
+import { explainOzonError } from 'shared/ozon-error-hints';
 import { normalizeListingLogJobId } from '@/lib/auth-return-to';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
@@ -286,11 +287,21 @@ function ListingLogsContent() {
                       <TableCell className="text-right text-sm tabular-nums">¥{row.sellPriceCny}</TableCell>
                       <TableCell>
                         <Badge variant="outline" className={st.cls}>{st.text}</Badge>
-                        {row.errorMessage && (
-                          <div className="mt-1 text-[11px] text-destructive max-w-xs truncate" title={row.errorMessage}>
-                            {row.errorMessage}
-                          </div>
-                        )}
+                        {row.errorMessage && (() => {
+                          const hint = explainOzonError(row.errorMessage);
+                          return (
+                            <div className="mt-1 space-y-0.5 max-w-xs">
+                              {hint && (
+                                <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                                  {hint.label}：{hint.message}
+                                </div>
+                              )}
+                              <div className="text-[11px] text-destructive truncate" title={row.errorMessage}>
+                                {row.errorMessage}
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">{formatDate(row.createdAt)}</TableCell>
                     </TableRow>

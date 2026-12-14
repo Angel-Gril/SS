@@ -195,6 +195,7 @@
     'spb-self-hosted:get-listing-data',
     'spb-self-hosted:fetch-ozon-product-to-erp',
     'ss-erp:get-hot-config',
+    'ss-erp:ozon-image-search-upload',
   ]);
 
   var GENERAL_EXTENSION_TYPES = setOf([
@@ -286,6 +287,7 @@
     'spb-self-hosted:get-listing-data',
     'spb-self-hosted:fetch-ozon-product-to-erp',
     'ss-erp:get-hot-config',
+    'ss-erp:ozon-image-search-upload',
   ]);
 
   function union() {

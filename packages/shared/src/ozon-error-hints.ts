@@ -134,6 +134,37 @@ const OZON_ERROR_RULES: ErrorRule[] = [
     ],
   },
   {
+    code: 'OZON_CROSS_SHOP_VISUAL_DUPLICATE',
+    label: '跨店同款视觉撞款',
+    message: 'Ozon 检测到同款主图已在其他账号上架（SPU_ALREADY_EXISTS_IN_ANOTHER_ACCOUNT）。建议轮换首图并启用防雷同水印、差异化标题和定价后再重新提交。',
+    severity: 'error',
+    patterns: [
+      /SPU_ALREADY_EXISTS_IN_ANOTHER_ACCOUNT/i,
+      /already\s+exists\s+in\s+another\s+account/i,
+    ],
+  },
+  {
+    code: 'OZON_STOCK_COOLDOWN',
+    label: '新商品建品冷却期（自动重试中）',
+    message: 'Ozon 刚建品后约 60~90 秒处于库存写入冷却期（PRODUCT_IS_NOT_CREATED / Stock is updated too frequently），系统将自动等待后重试写入库存，无需重复建品。',
+    severity: 'warning',
+    patterns: [
+      /PRODUCT_IS_NOT_CREATED/i,
+      /Stock\s+is\s+updated\s+too\s+frequently/i,
+    ],
+  },
+  {
+    code: 'OZON_VIDEO_COVER_INVALID',
+    label: '视频或视频封面链接无效',
+    message: 'Ozon 拒绝了克隆的竞品视频/封面链接。请关闭视频复制（系统已自动剥离 21837~21846 竞品视频属性）后重新提交。',
+    severity: 'warning',
+    patterns: [
+      /视频封面链接无效/u,
+      /invalid\s+video\s+cover/i,
+      /обложк[а-я]*\s+видео/i,
+    ],
+  },
+  {
     code: 'OZON_PRICE_INVALID',
     label: '价格不符合要求',
     message: 'Ozon 拒绝了当前价格。请检查价格是否为正数、是否低于平台最小价或不符合促销/币种规则。',

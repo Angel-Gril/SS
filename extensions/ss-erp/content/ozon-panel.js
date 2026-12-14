@@ -990,10 +990,20 @@
     body.appendChild(inputCard);
 
     var hasDetailQuickActions = product.pageType === 'detail' && (product.sku || product.productId);
+    var htmlLang = String((document.documentElement && document.documentElement.lang) || '').toLowerCase();
+    var isNonRussianOzon = Boolean(htmlLang && htmlLang.indexOf('ru') !== 0);
+    var localeBannerHtml = isNonRussianOzon
+      ? '<div class="ozon-calc-callout" data-locale-banner style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">'
+        + '<span>当前 Ozon 非俄语界面，部分销量与类目字段可能缺失</span>'
+        + '<button type="button" class="secondary" data-action="switch-ozon-ru" style="white-space:nowrap;">一键切换俄语</button>'
+        + '</div>'
+      : '';
     var computeCard = createCard('操作', [
+      localeBannerHtml,
       '<div class="ozon-calc-actions ozon-calc-compute-bar">',
       '  <button type="button" data-action="compute">重新计算</button>',
       '  <button type="button" class="secondary" data-action="search-sources">核价找货源</button>',
+      hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="ozon-image-search">站内查同款</button>' : '',
       hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="add-selection-pool">加入选品池</button>' : '',
       hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="collect-to-erp">采集到 ERP</button>' : '',
       '</div>',
@@ -1007,6 +1017,52 @@
       if (!quickActionNoteNode) return;
       quickActionNoteNode.textContent = String(message || '');
       quickActionNoteNode.style.display = message ? 'block' : 'none';
+    }
+
+    var switchRuBtn = computeCard.querySelector('[data-action="switch-ozon-ru"]');
+    if (switchRuBtn) {
+      switchRuBtn.addEventListener('click', function () {
+        switchRuBtn.disabled = true;
+        switchRuBtn.textContent = '切换中...';
+        fetch('/api/composer-api.bx/_action/saveLocale', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ locale: 'ru' }),
+        }).then(function () {
+          window.location.reload();
+        }).catch(function () {
+          switchRuBtn.disabled = false;
+          switchRuBtn.textContent = '一键切换俄语';
+          setQuickActionMessage('切换俄语失败，请稍后重试。');
+        });
+      });
+    }
+
+    var ozonImageSearchBtn = computeCard.querySelector('[data-action="ozon-image-search"]');
+    if (ozonImageSearchBtn) {
+      ozonImageSearchBtn.addEventListener('click', function () {
+        var imgUrl = pickSearchImage(product) || String(product.imageUrl || product.image || '');
+        if (!imgUrl) {
+          setQuickActionMessage('未检测到可用商品主图，无法发起站内查同款。');
+          return;
+        }
+        ozonImageSearchBtn.disabled = true;
+        ozonImageSearchBtn.textContent = '搜图中...';
+        sendRuntimeMessage({ type: 'ss-erp:ozon-image-search-upload', imageUrl: imgUrl }).then(function (resp) {
+          if (resp && resp.searchUrl) {
+            window.open(resp.searchUrl, '_blank', 'noopener,noreferrer');
+            setQuickActionMessage('已在新标签页打开 Ozon 站内同款竞品搜索结果。');
+          } else {
+            setQuickActionMessage('站内搜图返回为空，请检查 Ozon 网络连接。');
+          }
+        }).catch(function (err) {
+          setQuickActionMessage((err && err.message) || '站内以图搜图失败');
+        }).finally(function () {
+          ozonImageSearchBtn.disabled = false;
+          ozonImageSearchBtn.textContent = '站内查同款';
+        });
+      });
     }
 
     var quickAddSelectionPoolButton = computeCard.querySelector('[data-action="add-selection-pool"]');

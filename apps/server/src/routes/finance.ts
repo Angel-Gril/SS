@@ -9,6 +9,40 @@ const rechargeSchema = z.object({
   description: z.string().optional(),
 });
 
+export interface ParsedPurchaseCostRow {
+  sku: string;
+  postingNumber: string;
+  purchaseCostCny: number;
+}
+
+export function parsePurchaseCostCsvRows(csvText: string): ParsedPurchaseCostRow[] {
+  const cleaned = String(csvText || '').replace(/^﻿/, '');
+  const lines = cleaned.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return [];
+
+  const splitLine = (line: string) =>
+    (line.includes('\t') ? line.split('\t') : line.split(',')).map((c) => c.trim().replace(/^"|"$/g, ''));
+
+  const headerCells = splitLine(lines[0]!).map((h) => h.toLowerCase());
+  const hasHeader = headerCells.some((h) => /sku|货号|posting|订单|price|cost|采购/i.test(h));
+  const skuIdx = hasHeader ? headerCells.findIndex((h) => /sku|offer|货号/i.test(h)) : 0;
+  const costIdx = hasHeader ? headerCells.findIndex((h) => /price|cost|amount|采购|成本/i.test(h)) : 1;
+  const postIdx = hasHeader ? headerCells.findIndex((h) => /posting|order|订单/i.test(h)) : 2;
+
+  const start = hasHeader ? 1 : 0;
+  const rows: ParsedPurchaseCostRow[] = [];
+  for (let i = start; i < lines.length && rows.length < 2000; i++) {
+    const cells = splitLine(lines[i]!);
+    const sku = skuIdx >= 0 ? String(cells[skuIdx] || '').trim().slice(0, 100) : '';
+    const postingNumber = postIdx >= 0 ? String(cells[postIdx] || '').trim().slice(0, 100) : '';
+    const rawCost = costIdx >= 0 ? String(cells[costIdx] || '').replace(/[¥￥,\s]/g, '') : '';
+    const cost = Number(rawCost);
+    if ((!sku && !postingNumber) || !Number.isFinite(cost) || cost <= 0) continue;
+    rows.push({ sku, postingNumber, purchaseCostCny: Math.round(cost * 100) / 100 });
+  }
+  return rows;
+}
+
 export async function financeRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
 
@@ -284,5 +318,57 @@ export async function financeRoutes(app: FastifyInstance) {
         rows,
       },
     };
+  });
+
+  app.post('/purchase-costs/import', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const body = request.body as { csv?: string };
+    const parsedRows = parsePurchaseCostCsvRows(String(body?.csv || ''));
+    if (!parsedRows.length) {
+      return reply.status(400).send({ code: 0, msg: '未解析到有效采购成本行（请确保包含 sku/postingNumber 与正数采购价）' });
+    }
+
+    const ownedShops = await prisma.shop.findMany({ where: { userId }, select: { id: true } });
+    const ownedShopIds = ownedShops.map((s) => s.id);
+    let updatedSupplyCount = 0;
+    let updatedOrderCount = 0;
+
+    for (const row of parsedRows) {
+      if (row.sku) {
+        const res = await prisma.supplyGoods.updateMany({
+          where: { userId, sku: row.sku },
+          data: { purchasePrice: row.purchaseCostCny },
+        });
+        if (res.count > 0) {
+          updatedSupplyCount += res.count;
+        } else {
+          await prisma.supplyGoods.create({
+            data: {
+              userId,
+              sourcePlatform: 'csv_import',
+              sku: row.sku,
+              title: `SKU ${row.sku}`,
+              purchasePrice: row.purchaseCostCny,
+              currency: 'CNY',
+              status: 'collected',
+            },
+          });
+          updatedSupplyCount += 1;
+        }
+      }
+      if (row.postingNumber && ownedShopIds.length > 0) {
+        const res = await prisma.order.updateMany({
+          where: { shopId: { in: ownedShopIds }, postingNumber: row.postingNumber },
+          data: { purchaseAmount: row.purchaseCostCny },
+        });
+        updatedOrderCount += res.count;
+      }
+    }
+
+    return reply.send({
+      code: 1,
+      msg: `批量导入完成：更新 ${updatedSupplyCount} 条 SKU 采购成本、${updatedOrderCount} 笔订单采购金额`,
+      data: { parsedCount: parsedRows.length, updatedSupplyCount, updatedOrderCount },
+    });
   });
 }

@@ -99,7 +99,9 @@
     {
       "matches": [
         "https://mobile.pinduoduo.com/orders.html*",
-        "https://mobile.yangkeduo.com/orders.html*"
+        "https://mobile.yangkeduo.com/orders.html*",
+        "https://mobile.pinduoduo.com/goods*.html*",
+        "https://mobile.yangkeduo.com/goods*.html*"
       ],
       "js": [
         "content/pdd-orders-backfill.js"

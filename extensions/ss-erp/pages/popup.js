@@ -43,6 +43,14 @@
 
   var manifest = chrome.runtime.getManifest();
   if (versionText) versionText.textContent = 'v' + (manifest.version || '1.0.0');
+  var hotConfigVersionText = document.getElementById('hotConfigVersionText');
+  if (hotConfigVersionText && chrome && chrome.runtime && chrome.runtime.sendMessage) {
+    chrome.runtime.sendMessage({ type: 'ss-erp:get-hot-config' }, function (resp) {
+      if (chrome.runtime.lastError) return;
+      var ver = resp && resp.ok && resp.data && resp.data.configVersion ? String(resp.data.configVersion) : 'local-fallback';
+      hotConfigVersionText.textContent = '热配置 ' + ver + ' · v' + (manifest.version || '1.0.0');
+    });
+  }
 
   function setText(node, text) {
     if (node) node.textContent = text == null ? '' : String(text);

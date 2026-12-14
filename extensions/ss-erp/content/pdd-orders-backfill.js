@@ -7,7 +7,9 @@
   'use strict';
 
   var ORDER_API_RE = /\/proxy\/api\/api\/aristotle\/order_list_v4/i;
+  var PDD_SKU_API_RE = /\/proxy\/api\/api\/oak\/integration\/render\/sku/i;
   var cachedOrders = new Map();
+  var lastCapturedSkuPayload = null;
 
   function normalizePddOrderRecord(raw) {
     if (!raw || typeof raw !== 'object') return null;
@@ -94,6 +96,7 @@
           type: 'ss-erp:pdd-rawdata-response',
           requestId: event.data.requestId || '',
           data: readPddWindowRawData(window),
+          skuPayload: lastCapturedSkuPayload,
         }, window.location.origin);
         return;
       }
@@ -106,7 +109,7 @@
       }
     });
 
-    if (!/^(?:mobile\.)?(?:pinduoduo|yangkeduo)\.com$/i.test(host) || pathname.indexOf('orders') < 0) return;
+    if (!/^(?:mobile\.)?(?:pinduoduo|yangkeduo)\.com$/i.test(host) || (pathname.indexOf('orders') < 0 && pathname.indexOf('goods') < 0)) return;
 
     // 1) Passive fetch interceptor
     var origFetch = window.fetch;
@@ -117,6 +120,10 @@
         if (ORDER_API_RE.test(url)) {
           promise.then(function (res) {
             return res.clone().json().then(ingestOrderListPayload).catch(function () {});
+          }).catch(function () {});
+        } else if (PDD_SKU_API_RE.test(url)) {
+          promise.then(function (res) {
+            return res.clone().json().then(function (d) { lastCapturedSkuPayload = d; }).catch(function () {});
           }).catch(function () {});
         }
         return promise;

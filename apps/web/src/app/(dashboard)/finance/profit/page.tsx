@@ -1,13 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Loader2, TrendingUp, TrendingDown, DollarSign, Percent, Calculator } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Loader2, TrendingUp, TrendingDown, DollarSign, Percent, Calculator, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import { PlatformShopFilter, type ShopPlatformFilter, shopPlatformLabel } from '@/components/shops/platform-shop-filter';
@@ -47,6 +48,38 @@ export default function ProfitPage() {
   const [rows, setRows] = useState<ProfitRow[]>([]);
   const [summary, setSummary] = useState<ProfitSummary | null>(null);
   const [loading, setLoading] = useState(false);
+  const [importingCost, setImportingCost] = useState(false);
+  const costFileInputRef = useRef<HTMLInputElement>(null);
+
+  function downloadCostTemplate() {
+    const csv = '﻿sku,purchasePrice,postingNumber\nEXAMPLE-SKU-01,28.50,\n,45.00,12345678-0001-1\n';
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ss-erp-purchase-costs-template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleCostCsvUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingCost(true);
+    try {
+      const csv = await file.text();
+      const res = await api.post('/api/finance/purchase-costs/import', { csv });
+      if (res.code === 1) {
+        toast({ title: res.msg || '批量导入采购成本成功' });
+        void calculate();
+      } else {
+        toast({ title: res.msg || '导入失败', variant: 'destructive' });
+      }
+    } finally {
+      setImportingCost(false);
+    }
+  }
 
   const [commissionRate, setCommissionRate] = useState('15');
   const [exchangeRate, setExchangeRate] = useState('0.078');
@@ -86,9 +119,21 @@ export default function ProfitPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">利润分析</h1>
-        <p className="text-muted-foreground text-sm mt-1">按订单计算利润，支持自定义佣金率、汇率和物流费用</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">利润分析</h1>
+          <p className="text-muted-foreground text-sm mt-1">按订单计算利润，支持自定义佣金率、汇率、物流费用与采购成本 CSV 批量导入</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input ref={costFileInputRef} type="file" accept=".csv,.txt" className="hidden" onChange={handleCostCsvUpload} />
+          <Button size="sm" variant="outline" onClick={downloadCostTemplate}>
+            <Download className="h-3.5 w-3.5 mr-1.5" /> 下载成本模板
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => costFileInputRef.current?.click()} disabled={importingCost}>
+            {importingCost ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1.5" />}
+            批量导入采购成本
+          </Button>
+        </div>
       </div>
 
       <Card>

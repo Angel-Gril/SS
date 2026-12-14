@@ -5984,6 +5984,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'ss-erp:ozon-image-search-upload') {
+    (async () => {
+      try {
+        const imageUrl = String(message.imageUrl || '').trim();
+        if (!/^https?:\/\//i.test(imageUrl)) {
+          sendResponse({ ok: false, error: '无效的图片链接' });
+          return;
+        }
+        const imgResp = await fetch(imageUrl);
+        if (!imgResp.ok) throw new Error(`拉取主图失败 HTTP ${imgResp.status}`);
+        const blob = await imgResp.blob();
+        const form = new FormData();
+        form.append('file', blob, 'search.jpg');
+        const uploadResp = await fetch('https://www.ozon.ru/api/composer-api.bx/_action/searchByImageUpload', {
+          method: 'POST',
+          credentials: 'include',
+          body: form,
+        });
+        const uploadJson = await uploadResp.json().catch(() => null);
+        const imageId = String((uploadJson && (uploadJson.imageId || uploadJson.id || (uploadJson.data && uploadJson.data.imageId))) || '').trim();
+        if (!uploadResp.ok || !imageId) {
+          throw new Error((uploadJson && uploadJson.error) || `Ozon 以图搜图失败 HTTP ${uploadResp.status}`);
+        }
+        const searchUrl = `https://www.ozon.ru/search/?from_global=true&image_id=${encodeURIComponent(imageId)}`;
+        sendResponse({ ok: true, imageId, searchUrl });
+      } catch (err) {
+        sendResponse({ ok: false, error: err && err.message ? err.message : 'Ozon 站内搜图失败' });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === 'ss-erp:pdd-purchase-backfill') {
     (async () => {
       try {

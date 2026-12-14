@@ -202,11 +202,11 @@ export default function AdvertisingPage() {
             </div>
             <div>
               <label className="text-muted-foreground">Performance Client ID</label>
-              <Input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="xxxx@advertising.performance.ozon.ru" className="mt-1 h-9 text-xs" />
+              <Input value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" name="ozon-perf-client-id" placeholder="xxxx@advertising.performance.ozon.ru" className="mt-1 h-9 text-xs" />
             </div>
             <div>
               <label className="text-muted-foreground">Performance Client Secret</label>
-              <Input type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} placeholder="粘贴广告 API Secret" className="mt-1 h-9 text-xs" />
+              <Input type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="new-password" name="ozon-perf-client-secret" placeholder="粘贴广告 API Secret" className="mt-1 h-9 text-xs" />
             </div>
             <div className="flex gap-2">
               <Button size="sm" className="h-9 flex-1" onClick={() => void saveCredentials()} disabled={saving || !selectedShopId || !clientId.trim() || !clientSecret.trim()}>

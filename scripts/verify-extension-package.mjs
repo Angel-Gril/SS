@@ -935,6 +935,8 @@ if (expectedReleaseOrigins && packageTarget === 'cloud') {
     'https://mobile.yangkeduo.com/goods.html*',
     'https://mobile.pinduoduo.com/orders.html*',
     'https://mobile.yangkeduo.com/orders.html*',
+    'https://mobile.pinduoduo.com/goods*.html*',
+    'https://mobile.yangkeduo.com/goods*.html*',
     'https://item.taobao.com/item.htm*',
     'https://detail.tmall.com/item.htm*',
     'https://seller.ozon.ru/*',
