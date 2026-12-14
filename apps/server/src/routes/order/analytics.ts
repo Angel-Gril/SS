@@ -260,9 +260,19 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
 
     const userShops = await prisma.shop.findMany({
       where: { userId, status: { not: 'DISABLED' } },
-      select: { id: true, name: true, platform: true },
+      select: { id: true, name: true, platform: true, config: true },
     });
     const scopedShopIds = restrictOwnedShopIds(userShops.map((s) => s.id), query.shopId);
+    const scopedShopSet = new Set(scopedShopIds);
+    let currentMonthAdSpendCny = 0;
+    for (const s of userShops) {
+      if (!scopedShopSet.has(s.id)) continue;
+      const snap = (s as any).config?.performanceSnapshot;
+      if (snap && typeof snap.totalSpendCny === 'number' && Number.isFinite(snap.totalSpendCny)) {
+        currentMonthAdSpendCny += Math.max(0, snap.totalSpendCny);
+      }
+    }
+    currentMonthAdSpendCny = Math.round(currentMonthAdSpendCny * 100) / 100;
 
     const now = new Date();
     const monthKeys: string[] = [];
@@ -357,20 +367,29 @@ export async function orderAnalyticsRoutes(app: FastifyInstance) {
       }
     }
 
+    const currentYm = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
     const result = monthKeys.map((ym) => {
       const b = bucketMap.get(ym)!;
       b.validRevenue = Math.round(b.validRevenue * 100) / 100;
       b.validRevenueCny = Math.round(b.validRevenueCny * 100) / 100;
       b.cancelledRevenue = Math.round(b.cancelledRevenue * 100) / 100;
       b.purchaseCostCny = Math.round(b.purchaseCostCny * 100) / 100;
+      const adSpendCny = ym === currentYm ? currentMonthAdSpendCny : 0;
       b.estimatedGrossProfitCny = b.purchaseCostCny > 0
-        ? Math.round((b.validRevenueCny - b.purchaseCostCny) * 100) / 100
+        ? Math.round((b.validRevenueCny - b.purchaseCostCny - adSpendCny) * 100) / 100
         : null;
       b.cancelRate = b.totalOrders > 0 ? Math.round((b.cancelledOrders / b.totalOrders) * 10000) / 100 : 0;
-      return b;
+      return { ...b, adSpendCny };
     });
 
-    return { code: 1, msg: 'ok', data: { months: result, shops: userShops } };
+    return {
+      code: 1,
+      msg: 'ok',
+      data: {
+        months: result,
+        shops: userShops.map(({ id, name, platform }) => ({ id, name, platform })),
+      },
+    };
   });
 
   app.get('/analytics/shops', async (request) => {

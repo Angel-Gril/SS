@@ -40,12 +40,22 @@ interface CampaignRow extends AdTotals {
   dailyBudget: number;
 }
 
+interface SkuAdRow extends AdTotals {
+  sku: string;
+  title: string;
+  campaignId: string;
+  shopId: string;
+  shopName: string;
+}
+
 export default function AdvertisingPage() {
   const [shops, setShops] = useState<ShopAdState[]>([]);
   const [totals, setTotals] = useState<AdTotals>({
     impressions: 0, clicks: 0, spend: 0, orders: 0, revenue: 0, ctrPct: 0, cpc: 0, roi: 0, acosPct: 0,
   });
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
+  const [skuMetrics, setSkuMetrics] = useState<SkuAdRow[]>([]);
+  const [activeTab, setActiveTab] = useState<'campaigns' | 'skus'>('campaigns');
   const [selectedShopId, setSelectedShopId] = useState('');
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
@@ -55,11 +65,12 @@ export default function AdvertisingPage() {
 
   async function loadSummary() {
     setLoading(true);
-    const res = await api.get<{ shops: ShopAdState[]; totals: AdTotals; campaigns: CampaignRow[] }>('/api/advertising/summary');
+    const res = await api.get<{ shops: ShopAdState[]; totals: AdTotals; campaigns: CampaignRow[]; skuMetrics?: SkuAdRow[] }>('/api/advertising/summary');
     if (res.code === 1 && res.data) {
       setShops(res.data.shops || []);
       setTotals(res.data.totals);
       setCampaigns(res.data.campaigns || []);
+      setSkuMetrics(res.data.skuMetrics || []);
       if (!selectedShopId && res.data.shops?.length) {
         setSelectedShopId(res.data.shops[0]!.shopId);
       }
@@ -100,6 +111,21 @@ export default function AdvertisingPage() {
   }
 
   function exportCsv() {
+    if (activeTab === 'skus') {
+      const header = ['店铺', 'SKU', '商品标题', '计划ID', '曝光', '点击', 'CTR%', '消耗', 'CPC', '归因单量', '归因销售额', 'ROI', 'ACOS%'];
+      const lines = skuMetrics.map((r) => [
+        r.shopName, r.sku, `"${r.title.replace(/"/g, '""')}"`, r.campaignId,
+        r.impressions, r.clicks, r.ctrPct, r.spend, r.cpc, r.orders, r.revenue, r.roi, r.acosPct,
+      ].join(','));
+      const blob = new Blob(['﻿' + [header.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ozon-advertising-skus-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
     const header = ['店铺', '计划ID', '计划名称', '状态', '曝光', '点击', 'CTR%', '消耗', 'CPC', '归因单量', '归因销售额', 'ROI', 'ACOS%'];
     const lines = campaigns.map((c) => [
       c.shopName, c.id, `"${c.title.replace(/"/g, '""')}"`, c.state,
@@ -195,14 +221,72 @@ export default function AdvertisingPage() {
         </CardContent>
       </Card>
 
-      {/* 广告计划明细 */}
+      {/* 广告计划 / 广告 SKU 双维分析 */}
       <Card className="border-border/60">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">广告计划表现明细 ({campaigns.length})</CardTitle>
+        <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-lg border bg-muted/40 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setActiveTab('campaigns')}
+              className={`rounded-md px-3 py-1 font-medium transition-colors ${activeTab === 'campaigns' ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              广告计划分析 ({campaigns.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('skus')}
+              className={`rounded-md px-3 py-1 font-medium transition-colors ${activeTab === 'skus' ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              广告 SKU 分析 ({skuMetrics.length})
+            </button>
+          </div>
         </CardHeader>
         <CardContent>
           {loading ? (
             <div className="py-10 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+          ) : activeTab === 'skus' ? (
+            skuMetrics.length === 0 ? (
+              <div className="py-10 text-center text-xs text-muted-foreground">
+                暂无 SKU 维度广告统计行（需广告计划存在真实曝光或消耗报表）
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/50 text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 text-left">SKU / 商品</th>
+                      <th className="px-3 py-2 text-left">店铺 / 计划</th>
+                      <th className="px-3 py-2 text-right">曝光</th>
+                      <th className="px-3 py-2 text-right">点击 (CTR)</th>
+                      <th className="px-3 py-2 text-right">消耗 (CPC)</th>
+                      <th className="px-3 py-2 text-right">归因单量 / 营收</th>
+                      <th className="px-3 py-2 text-right">ROI / ACOS</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {skuMetrics.map((r) => (
+                      <tr key={`${r.shopId}-${r.campaignId}-${r.sku}`} className={r.acosPct > 25 ? 'bg-rose-50/40 dark:bg-rose-950/20' : ''}>
+                        <td className="px-3 py-2">
+                          <div className="font-medium truncate max-w-xs">{r.title}</div>
+                          <div className="font-mono text-[11px] text-muted-foreground">{r.sku}</div>
+                        </td>
+                        <td className="px-3 py-2 text-muted-foreground">{r.shopName} · #{r.campaignId}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{r.impressions.toLocaleString()}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{r.clicks} ({r.ctrPct}%)</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{r.spend} ({r.cpc})</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{r.orders} 单 · {r.revenue}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          <span className="font-semibold">{r.roi}x</span>
+                          <span className={`ml-1.5 ${r.acosPct > 25 ? 'text-rose-600 font-semibold' : 'text-muted-foreground'}`}>
+                            ACOS {r.acosPct}%
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
           ) : campaigns.length === 0 ? (
             <div className="py-10 text-center text-xs text-muted-foreground">
               绑定店铺 Performance API 凭证并点击同步后，此处将展示各广告计划的 ROI 与 ACOS 数据

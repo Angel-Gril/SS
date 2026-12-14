@@ -3,7 +3,7 @@ import {
   evaluateBusinessDiagnoses,
   evaluatePromotionGuardRow,
 } from '../routes/business-insights.js';
-import { parseOzonPerformanceStatsReport } from '../routes/advertising.js';
+import { parseOzonPerformanceSkuRows, parseOzonPerformanceStatsReport } from '../routes/advertising.js';
 import { validateExtensionHotConfig, DEFAULT_EXTENSION_HOT_CONFIG } from '../routes/extension-config.js';
 
 describe('Stage M7b runtime core logic', () => {
@@ -121,6 +121,20 @@ describe('Stage M7b runtime core logic', () => {
       orders: 18,
       revenue: 5400,
     });
+
+    const skus = parseOzonPerformanceSkuRows({
+      '1001': {
+        report: {
+          rows: [
+            { sku: '6673931573', title: 'Thermal Set', views: '8000', clicks: '200', moneySpent: '250,00', orders: '10', ordersMoney: '2500,00' },
+          ],
+        },
+      },
+    });
+    expect(skus.length).toBe(1);
+    expect(skus[0]?.sku).toBe('6673931573');
+    expect(skus[0]?.roi).toBe(10);
+    expect(skus[0]?.acosPct).toBe(10);
   });
 
   it('validateExtensionHotConfig accepts valid 6-domain config and rejects invalid regexes', () => {

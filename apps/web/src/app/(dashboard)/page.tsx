@@ -36,6 +36,8 @@ interface DashboardStats {
   overdueOrders?: number;
   failedListingJobs?: number;
   runningListingJobs?: number;
+  promotionGuardDeactivated24h?: number;
+  promotionGuardErrorCount?: number;
   todayRevenue: string;
   monthOrderCount?: number;
   prevMonthOrderCount?: number;
@@ -102,6 +104,8 @@ export default function DashboardPage() {
   const pendingOrders = stats?.pendingOrders ?? 0;
   const failedListingJobs = stats?.failedListingJobs ?? 0;
   const runningListingJobs = stats?.runningListingJobs ?? 0;
+  const promotionGuardDeactivated24h = stats?.promotionGuardDeactivated24h ?? 0;
+  const promotionGuardErrorCount = stats?.promotionGuardErrorCount ?? 0;
   const monthOrders = stats?.monthOrderCount ?? stats?.orderCount ?? 0;
   const monthRevenueCny = stats?.monthRevenueCny ?? 0;
   const monthCostCny = stats?.monthPurchaseCostCny ?? 0;
@@ -169,8 +173,28 @@ export default function DashboardPage() {
         tone: 'info',
       });
     }
+    if (promotionGuardErrorCount > 0) {
+      list.push({
+        key: 'promo-guard-err',
+        title: `${promotionGuardErrorCount} 个店铺促销自动防守巡检异常`,
+        detail: '定时踢亏本促销任务报错，请检查店铺凭证与促销红线设置',
+        href: '/promotions',
+        actionLabel: '去排查',
+        tone: 'warn',
+      });
+    }
+    if (promotionGuardDeactivated24h > 0) {
+      list.push({
+        key: 'promo-guard-deactivated',
+        title: `近 24 小时已自动踢出 ${promotionGuardDeactivated24h} 件亏本促销品`,
+        detail: '促销自动防守已在后台止损，点击复核最新促销商品红线',
+        href: '/promotions',
+        actionLabel: '看明细',
+        tone: 'info',
+      });
+    }
     return list;
-  }, [failedListingJobs, invalidShops, overdueOrders, pendingOrders, runningListingJobs]);
+  }, [failedListingJobs, invalidShops, overdueOrders, pendingOrders, promotionGuardDeactivated24h, promotionGuardErrorCount, runningListingJobs]);
 
   const kpiCards = [
     {

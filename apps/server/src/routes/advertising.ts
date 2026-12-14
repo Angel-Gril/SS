@@ -83,14 +83,58 @@ export function parseOzonPerformanceStatsReport(reportPayload: unknown): Map<str
   return result;
 }
 
+export interface AdSkuRow extends AdMetricsOutput {
+  sku: string;
+  title: string;
+  campaignId: string;
+}
+
+export function parseOzonPerformanceSkuRows(reportPayload: unknown): AdSkuRow[] {
+  const bySku = new Map<string, { sku: string; title: string; campaignId: string; agg: AdMetricsInput }>();
+  if (!reportPayload || typeof reportPayload !== 'object') return [];
+
+  for (const [campaignId, entry] of Object.entries(reportPayload as Record<string, any>)) {
+    const rows = Array.isArray(entry?.report?.rows)
+      ? entry.report.rows
+      : (Array.isArray(entry?.rows) ? entry.rows : []);
+    for (const row of rows) {
+      const sku = String(row?.sku || row?.offerId || row?.productId || '').trim();
+      if (!sku) continue;
+      const key = `${campaignId}:${sku}`;
+      const prev = bySku.get(key) || {
+        sku,
+        title: String(row?.title || row?.name || `SKU ${sku}`),
+        campaignId: String(campaignId),
+        agg: { impressions: 0, clicks: 0, spend: 0, orders: 0, revenue: 0 },
+      };
+      prev.agg.impressions += parseLocaleNum(row?.views ?? row?.impressions);
+      prev.agg.clicks += parseLocaleNum(row?.clicks);
+      prev.agg.spend += parseLocaleNum(row?.moneySpent ?? row?.spend);
+      prev.agg.orders += parseLocaleNum(row?.orders);
+      prev.agg.revenue += parseLocaleNum(row?.ordersMoney ?? row?.revenue);
+      bySku.set(key, prev);
+    }
+  }
+
+  return Array.from(bySku.values())
+    .map((item) => ({
+      sku: item.sku,
+      title: item.title,
+      campaignId: item.campaignId,
+      ...computeAdPerformanceMetrics(item.agg),
+    }))
+    .sort((a, b) => b.spend - a.spend)
+    .slice(0, 200);
+}
+
 async function fetchOzonPerformanceStatistics(
   token: string,
   campaignIds: string[],
   dateFrom: string,
   dateTo: string,
-): Promise<Map<string, AdMetricsInput>> {
+): Promise<{ campaigns: Map<string, AdMetricsInput>; skuRows: AdSkuRow[] }> {
   const batchIds = campaignIds.filter(Boolean).slice(0, 10);
-  if (!batchIds.length) return new Map();
+  if (!batchIds.length) return { campaigns: new Map(), skuRows: [] };
 
   const createResp = await fetch(`${OZON_PERFORMANCE_API}/api/client/statistics/json`, {
     method: 'POST',
@@ -108,7 +152,7 @@ async function fetchOzonPerformanceStatistics(
   });
   const createJson: any = await createResp.json().catch(() => null);
   const uuid = String(createJson?.UUID || createJson?.uuid || '').trim();
-  if (!createResp.ok || !uuid) return new Map();
+  if (!createResp.ok || !uuid) return { campaigns: new Map(), skuRows: [] };
 
   for (let attempt = 0; attempt < 12; attempt += 1) {
     const statusResp = await fetch(`${OZON_PERFORMANCE_API}/api/client/statistics/${encodeURIComponent(uuid)}`, {
@@ -121,12 +165,15 @@ async function fetchOzonPerformanceStatistics(
         headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
       });
       const reportJson: any = await reportResp.json().catch(() => null);
-      return parseOzonPerformanceStatsReport(reportJson);
+      return {
+        campaigns: parseOzonPerformanceStatsReport(reportJson),
+        skuRows: parseOzonPerformanceSkuRows(reportJson),
+      };
     }
     if (state === 'ERROR') break;
     await new Promise((r) => setTimeout(r, 1500));
   }
-  return new Map();
+  return { campaigns: new Map(), skuRows: [] };
 }
 
 async function fetchOzonPerformanceToken(clientId: string, clientSecret: string): Promise<string> {
@@ -179,11 +226,15 @@ export async function advertisingRoutes(app: FastifyInstance) {
         performanceClientId: cfg.performanceClientId ? `${String(cfg.performanceClientId).slice(0, 10)}...` : null,
         syncedAt: snap?.syncedAt || null,
         campaigns: Array.isArray(snap?.campaigns) ? snap.campaigns : [],
+        skuMetrics: Array.isArray(snap?.skuMetrics) ? snap.skuMetrics : [],
       };
     });
 
     const allCampaigns = shopStates.flatMap((st) =>
       st.campaigns.map((c: any) => ({ ...c, shopId: st.shopId, shopName: st.shopName })),
+    );
+    const allSkuMetrics = shopStates.flatMap((st) =>
+      st.skuMetrics.map((r: any) => ({ ...r, shopId: st.shopId, shopName: st.shopName })),
     );
 
     const totals = computeAdPerformanceMetrics({
@@ -198,9 +249,10 @@ export async function advertisingRoutes(app: FastifyInstance) {
       code: 1,
       msg: 'ok',
       data: {
-        shops: shopStates.map(({ campaigns: _omit, ...s }) => s),
+        shops: shopStates.map(({ campaigns: _omit, skuMetrics: _omitSku, ...s }) => s),
         totals,
         campaigns: allCampaigns,
+        skuMetrics: allSkuMetrics,
       },
     };
   });
@@ -259,12 +311,14 @@ export async function advertisingRoutes(app: FastifyInstance) {
       const now = new Date();
       const dateTo = now.toISOString().slice(0, 10);
       const dateFrom = new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
-      const statsMap = await fetchOzonPerformanceStatistics(
+      const statsResult = await fetchOzonPerformanceStatistics(
         token,
         rawCampaigns.map((c: any) => String(c.id || '')).filter(Boolean),
         dateFrom,
         dateTo,
-      ).catch(() => new Map<string, AdMetricsInput>());
+      ).catch(() => ({ campaigns: new Map<string, AdMetricsInput>(), skuRows: [] as AdSkuRow[] }));
+      const statsMap = statsResult.campaigns;
+      const skuMetrics = statsResult.skuRows;
 
       const rateRow = await prisma.exchangeRate.findFirst({
         where: { fromCurrency: 'RUB', toCurrency: 'CNY' },
@@ -308,6 +362,7 @@ export async function advertisingRoutes(app: FastifyInstance) {
               totalSpendRub: Math.round(totalSpendRub * 100) / 100,
               totalSpendCny,
               campaigns,
+              skuMetrics,
             },
           } as any,
         },

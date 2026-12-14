@@ -39,7 +39,7 @@ export async function runScheduledPromotionAutoGuard() {
 
     try {
       const client = new OzonClient({ clientId: shop.clientId, apiKey: decrypt(shop.apiKeyEncrypted) });
-      const rawActions = await client.getPromotions();
+      const rawActions = await client.getPromotionActions();
       const actions = normalizePromotionActions(rawActions).filter((a) => a.participatingProductsCount > 0);
       if (!actions.length) continue;
 

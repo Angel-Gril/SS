@@ -409,7 +409,7 @@ export async function mcpRoutes(app: FastifyInstance) {
           });
         }
         const targetShopId = String(args.shopId || '').trim();
-        const syncType = args.syncType === 'PRODUCT_SYNC' ? 'PRODUCT_SYNC' : 'ORDER_SYNC';
+        const syncType = (args.syncType === 'PRODUCT_SYNC' || args.syncType === 'PRODUCT_PULL') ? 'PRODUCT_PULL' : 'ORDER_PULL';
         if (!targetShopId || !shopIds.includes(targetShopId)) {
           return reply.status(403).send({
             jsonrpc: '2.0',

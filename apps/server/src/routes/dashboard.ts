@@ -33,9 +33,21 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const { userId } = (request as any).user;
     const userShops = await prisma.shop.findMany({
       where: { userId, status: { not: 'DISABLED' } },
-      select: { id: true },
+      select: { id: true, config: true },
     });
     const shopIds = userShops.map((s) => s.id);
+    const last24hMs = Date.now() - 24 * 60 * 60 * 1000;
+    let promotionGuardDeactivated24h = 0;
+    let promotionGuardErrorCount = 0;
+    for (const s of userShops) {
+      const guard = (s as any).config?.promotionAutoGuard;
+      if (!guard?.enabled) continue;
+      if (guard.lastError) promotionGuardErrorCount += 1;
+      const runMs = guard.lastRunAt ? Date.parse(String(guard.lastRunAt)) : 0;
+      if (Number.isFinite(runMs) && runMs >= last24hMs) {
+        promotionGuardDeactivated24h += Math.max(0, Number(guard.lastDeactivatedCount || 0));
+      }
+    }
 
     const shopCount = shopIds.length;
     const productCount = shopIds.length > 0
@@ -160,6 +172,8 @@ export async function dashboardRoutes(app: FastifyInstance) {
         overdueOrders,
         failedListingJobs,
         runningListingJobs,
+        promotionGuardDeactivated24h,
+        promotionGuardErrorCount,
         todayRevenue: todayRevenue._sum.totalAmount?.toString() ?? '0',
         monthOrderCount,
         prevMonthOrderCount,

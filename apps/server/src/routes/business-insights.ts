@@ -411,6 +411,19 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
     }
 
     const rubRate = Number(rateRow?.rate) > 0 ? Number(rateRow!.rate) : 0.078;
+    const adSpendByKey = new Map<string, number>();
+    for (const s of shops) {
+      const skuMetrics = Array.isArray((s.config as any)?.performanceSnapshot?.skuMetrics)
+        ? ((s.config as any).performanceSnapshot.skuMetrics as any[])
+        : [];
+      for (const sm of skuMetrics) {
+        const sku = String(sm?.sku || '').trim();
+        const spendCny = Math.max(0, Number(sm?.spend || 0)) * rubRate;
+        if (sku && spendCny > 0) {
+          adSpendByKey.set(`${s.id}:${sku}`, (adSpendByKey.get(`${s.id}:${sku}`) || 0) + spendCny);
+        }
+      }
+    }
     const costMap = new Map<string, number>();
     for (const sg of supplyGoods) {
       if (sg.sku && sg.purchasePrice != null) costMap.set(sg.sku, Number(sg.purchasePrice));
@@ -463,7 +476,7 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
         units30d: stat.units,
         returns30d: returnsByKey.get(key) || 0,
         revenueCny: stat.revCny,
-        costCny: stat.costCny,
+        costCny: stat.costCny + (adSpendByKey.get(key) || 0),
         ageDays,
         ...(traffic ? { impressions30d: traffic.impressions, views30d: traffic.views, addToCart30d: traffic.addToCart } : {}),
       };
