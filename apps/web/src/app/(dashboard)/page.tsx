@@ -205,7 +205,7 @@ export default function DashboardPage() {
     {
       label: '本月预估毛利 (CNY)',
       value: loading ? '-' : formatCurrency(monthProfitCny, 'CNY'),
-      sub: `采购成本 ${formatCurrency(monthCostCny, 'CNY')}`,
+      sub: monthCostCny > 0 ? `采购成本 ${formatCurrency(monthCostCny, 'CNY')}` : '待补录采购成本（当前按 0 估算）',
       delta: null,
       icon: TrendingUp,
       iconBg: 'bg-cyan-50 text-cyan-600 dark:bg-cyan-950/50 dark:text-cyan-400',
@@ -266,8 +266,8 @@ export default function DashboardPage() {
                       <Icon className="h-5 w-5" />
                     </span>
                   </div>
-                  <div className="mt-3 flex items-center justify-between gap-2 text-xs">
-                    <span className="truncate text-muted-foreground">{card.sub}</span>
+                  <div className="mt-3 space-y-1.5 text-xs">
+                    <div className="text-muted-foreground leading-snug">{card.sub}</div>
                     {card.delta && (
                       <span
                         className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${

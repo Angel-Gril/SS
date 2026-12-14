@@ -73,6 +73,7 @@
   ]);
 
   var SOURCE_PAGE_TYPES = setOf([
+    'ss-erp:pdd-purchase-backfill',
     'ss-erp:source-candidate-context-get',
     'ss-erp:collect-source-to-erp',
     'ss-erp:open-source-workflow-handoff',
@@ -193,6 +194,7 @@
     'spb-self-hosted:fetch-ozon-product-batch',
     'spb-self-hosted:get-listing-data',
     'spb-self-hosted:fetch-ozon-product-to-erp',
+    'ss-erp:get-hot-config',
   ]);
 
   var GENERAL_EXTENSION_TYPES = setOf([
@@ -283,6 +285,7 @@
     'spb-self-hosted:fetch-ozon-product-batch',
     'spb-self-hosted:get-listing-data',
     'spb-self-hosted:fetch-ozon-product-to-erp',
+    'ss-erp:get-hot-config',
   ]);
 
   function union() {
@@ -476,7 +479,9 @@
       isHostOrSubdomain(hostname, 'ozon.ru')
       || isHostOrSubdomain(hostname, 'ozon.kz')
       || isHostOrSubdomain(hostname, 'ozon.by')
+      || isHostOrSubdomain(hostname, 'ozonru.cn')
       || isHostOrSubdomain(hostname, 'seller.lotmi.cn')
+      || isHostOrSubdomain(hostname, 'lotmi-market.com')
     )) return 'ozon';
     if (url.protocol === 'https:' && (
       isHostOrSubdomain(hostname, '1688.com')

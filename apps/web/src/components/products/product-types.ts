@@ -278,7 +278,7 @@ export function formatCompactMoney(
 ): string | null {
   const num = toFiniteNumber(value);
   if (num == null) return null;
-  return `${compactCurrencySymbol(currency)} ${num.toLocaleString('ru-RU', {
+  return `${compactCurrencySymbol(currency)} ${num.toLocaleString('en-US', {
     minimumFractionDigits: options.minimumFractionDigits ?? 2,
     maximumFractionDigits: options.maximumFractionDigits ?? 2,
   })}`;

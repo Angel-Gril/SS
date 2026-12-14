@@ -6,9 +6,9 @@ import test from 'node:test';
 const repoRoot = process.cwd();
 const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
 
-test('R2-a: dashboard layout centers main content within a 1440px max-width container for balanced 1920px desktop density', () => {
+test('R2-a: dashboard layout uses fluid full-width container so wide data tables (/products) never clip actions at 1440px/1920px', () => {
   const layout = read('apps/web/src/app/(dashboard)/layout.tsx');
-  assert.match(layout, /max-w-\[1440px\]/u);
+  assert.match(layout, /<div className="w-full">\{children\}<\/div>/u);
 });
 
 test('R2-b: RecentActivityCard merges listing tasks, jingpu direct listings, and catalog distributions and is mounted on dashboard homepage', () => {

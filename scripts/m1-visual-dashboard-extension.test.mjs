@@ -35,8 +35,8 @@ test('M1-c: dashboard exposes MoM KPIs, profit-ranking endpoint, dual-axis trend
   assert.match(home, /今日待办/u);
   assert.match(home, /ProfitRankingCard/u);
   assert.match(home, /EcosystemGridCard/u);
-  assert.match(chart, /月销售额/u);
-  assert.match(chart, /月客单价/u);
+  assert.match(chart, /天销售额|月销售额/u);
+  assert.match(chart, /天客单价|月客单价/u);
   assert.ok(home.split(/\r?\n/).length < 600, `dashboard page.tsx should stay concise, got ${home.split(/\r?\n/).length}`);
 });
 

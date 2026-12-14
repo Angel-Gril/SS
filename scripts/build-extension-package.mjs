@@ -204,6 +204,11 @@ cpSync(sourceDir, outDir, {
   ),
 });
 
+const installGuideSrc = path.join(sourceDir, 'assets', '安装教程.png');
+if (existsSync(installGuideSrc)) {
+  cpSync(installGuideSrc, path.join(outDir, '安装教程.png'));
+}
+
 const logisticsDistributionEnabled =
   process.env.LOGISTICS_DISTRIBUTION_ENABLED === 'true'
   && process.env.NEXT_PUBLIC_LOGISTICS_DISTRIBUTION_ENABLED === 'true';
@@ -251,8 +256,11 @@ const CLOUD_HOST_PERMISSIONS = unique([
   'https://ss-erp.cn/*',
   'https://*.ss-erp.cn/*',
   'https://seller.ozon.ru/*',
+  'https://seller.ozonru.cn/*',
   'https://seller.lotmi.cn/*',
   'https://*.lotmi.cn/*',
+  'https://seller.lotmi-market.com/*',
+  'https://*.lotmi-market.com/*',
   'https://globalcalculator.ozon.ru/*',
   'https://docs.ozon.ru/*',
   'https://docs.ozon.com/*',

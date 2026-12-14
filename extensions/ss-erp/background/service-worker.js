@@ -13,6 +13,8 @@ try { importScripts('../shared/source-capture/source-capture-submit.js'); } catc
 try { importScripts('../shared/ozon/variant-spec.js'); } catch (e) { console.warn('[SS ERP] ozon variant spec load error:', e); }
 try { importScripts('../shared/ozon/collection-policy.js'); } catch (e) { console.warn('[SS ERP] ozon collection policy load error:', e); }
 try { importScripts('../shared/ozon/sku-workbench.js'); } catch (e) { console.warn('[SS ERP] ozon sku workbench load error:', e); }
+try { importScripts('../shared/ozon/pricing-formula.js'); } catch (e) { console.warn('[SS ERP] ozon pricing formula load error:', e); }
+try { importScripts('../shared/ozon/risk-control-guard.js'); } catch (e) { console.warn('[SS ERP] ozon risk control guard load error:', e); }
 
 // Import collect/analytics background module
 try { importScripts('collect-background.js'); } catch (e) { console.warn('[SS ERP] collect-background load error:', e); }
@@ -3814,6 +3816,9 @@ function getJingpuUploadQueueWorker() {
 }
 
 chrome.runtime.onInstalled.addListener(() => {
+  if (globalThis.SS_ERP_OZON_RISK_CONTROL_GUARD) {
+    void globalThis.SS_ERP_OZON_RISK_CONTROL_GUARD.applyLocalizedOzonCspRule({ ozonLocalizedCsp: { enabled: true } });
+  }
   console.log('[ozon-calc] installed');
   if (self.SS_ERP_RUNTIME) self.SS_ERP_RUNTIME.syncRuntimeMode();
   ensureOzonAutoSyncAlarm();
@@ -5921,6 +5926,64 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Single-image, edit, batch, and server-owned publish handlers all pass through
   // the same sender, payload, and response authorization boundary.
   const runtimeAuthorization = globalThis.SS_ERP_RUNTIME_MESSAGE_AUTHORIZATION;
+  if (message.type === 'ss-erp:get-hot-config') {
+    (async () => {
+      try {
+        const stored = await chrome.storage.local.get('ss-erp:hot-config:v1');
+        const cached = stored['ss-erp:hot-config:v1'] || null;
+        if (cached && cached.fetchedAt && Date.now() - cached.fetchedAt < 10 * 60 * 1000) {
+          sendResponse({ ok: true, data: cached.data });
+          return;
+        }
+        const apiBase = (globalThis.SS_ERP_DEPLOYMENT_DEFAULTS && globalThis.SS_ERP_DEPLOYMENT_DEFAULTS.erpApiBaseUrl) || 'https://ss-erp.com';
+        const resp = await fetch(`${String(apiBase).replace(/\/+$/, '')}/api/extension-config/hot-config`);
+        const json = await resp.json().catch(() => null);
+        if (resp.ok && json && json.code === 1 && json.data) {
+          await chrome.storage.local.set({ 'ss-erp:hot-config:v1': { fetchedAt: Date.now(), data: json.data } });
+          if (globalThis.SS_ERP_OZON_RISK_CONTROL_GUARD) {
+            void globalThis.SS_ERP_OZON_RISK_CONTROL_GUARD.applyLocalizedOzonCspRule(json.data);
+          }
+          sendResponse({ ok: true, data: json.data });
+          return;
+        }
+        sendResponse({ ok: Boolean(cached), data: cached ? cached.data : null });
+      } catch (err) {
+        sendResponse({ ok: false, error: err && err.message ? err.message : '热配置拉取失败' });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'ss-erp:pdd-purchase-backfill') {
+    (async () => {
+      try {
+        const items = Array.isArray(message.items) ? message.items : [];
+        if (!items.length) {
+          sendResponse({ ok: false, error: '无待回填采购单' });
+          return;
+        }
+        const apiBase = (globalThis.SS_ERP_DEPLOYMENT_DEFAULTS && globalThis.SS_ERP_DEPLOYMENT_DEFAULTS.erpApiBaseUrl) || 'https://ss-erp.com';
+        const stored = await chrome.storage.local.get(['erpToken', 'ss-erp:device-token']);
+        const bearer = stored.erpToken || stored['ss-erp:device-token'] || '';
+        const resp = await fetch(`${String(apiBase).replace(/\/+$/, '')}/api/orders/purchase-backfill`, {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+          credentials: 'include',
+          body: JSON.stringify({ items }),
+        });
+        const json = await resp.json().catch(() => null);
+        if (resp.ok && json && json.code === 1) {
+          sendResponse({ ok: true, updated: json.data?.updated || 0, msg: json.msg });
+        } else {
+          sendResponse({ ok: false, error: (json && json.msg) || `HTTP ${resp.status}` });
+        }
+      } catch (err) {
+        sendResponse({ ok: false, error: err && err.message ? err.message : '采购单回填失败' });
+      }
+    })();
+    return true;
+  }
+
   if (runtimeAuthorization
     && typeof runtimeAuthorization.isNewRuntimeMessageType === 'function'
     && runtimeAuthorization.isNewRuntimeMessageType(message.type)) {

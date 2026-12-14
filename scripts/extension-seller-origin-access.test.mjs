@@ -53,11 +53,17 @@ function createChromeMock({
     onAdded: onAdded.api,
     onRemoved: onRemoved.api,
   };
+  const KNOWN_SELLER_ORIGINS = [
+    'https://seller.ozon.ru/*',
+    'https://seller.ozonru.cn/*',
+    'https://seller.lotmi.cn/*',
+    'https://seller.lotmi-market.com/*',
+  ];
   if (includeContains) {
     permissions.contains = (spec, callback) => {
       assert.ok(
         Array.isArray(spec.origins) && spec.origins.length === 1
-          && ['https://seller.ozon.ru/*', 'https://seller.lotmi.cn/*'].includes(spec.origins[0]),
+          && KNOWN_SELLER_ORIGINS.includes(spec.origins[0]),
         `contains spec must check one known Seller origin, got: ${JSON.stringify(spec)}`,
       );
       const next = outcome(remainingContains.length ? remainingContains.shift() : false);
@@ -73,7 +79,7 @@ function createChromeMock({
     permissions.request = (spec, callback) => {
       assert.equal(
         JSON.stringify(spec),
-        JSON.stringify({ origins: ['https://seller.ozon.ru/*', 'https://seller.lotmi.cn/*'] }),
+        JSON.stringify({ origins: KNOWN_SELLER_ORIGINS }),
       );
       requestCalls += 1;
       requestCalledSynchronously = insideRequestCall;
@@ -149,7 +155,7 @@ assert.equal(api.SELLER_ORIGIN, 'https://seller.ozon.ru/*');
 
 {
   const harness = createChromeMock({
-    containsResults: [true, false, false],
+    containsResults: [true, false, false, false, false],
     requestResults: [true],
   });
   const access = api.create(harness.chrome);
@@ -162,7 +168,7 @@ assert.equal(api.SELLER_ORIGIN, 'https://seller.ozon.ru/*');
 
 {
   const harness = createChromeMock({
-    containsResults: [false, false, true],
+    containsResults: [false, false, false, false, true],
     requestResults: [true],
   });
   const access = api.create(harness.chrome);
@@ -182,7 +188,7 @@ assert.equal(api.SELLER_ORIGIN, 'https://seller.ozon.ru/*');
 
 {
   const harness = createChromeMock({
-    containsResults: [false, false, true],
+    containsResults: [false, false, false, false, true],
     requestResults: [{ granted: false, lastError: 'The user gesture expired' }],
   });
   const access = api.create(harness.chrome);
@@ -201,7 +207,7 @@ assert.equal(api.SELLER_ORIGIN, 'https://seller.ozon.ru/*');
 
 for (const requestResult of [false, true]) {
   const harness = createChromeMock({
-    containsResults: [false, false, false, false],
+    containsResults: [false, false, false, false, false, false, false, false],
     requestResults: [requestResult],
   });
   const access = api.create(harness.chrome);
@@ -231,7 +237,7 @@ for (const failure of [
   { containsResults: [{ lastError: 'contains lastError' }], code: 'seller_site_access_check_failed' },
   { requestResults: [{ throw: new Error('request threw') }], code: 'seller_site_access_request_failed' },
   {
-    containsResults: [false],
+    containsResults: [false, false, false, false],
     requestResults: [{ granted: false, lastError: 'request lastError' }],
     code: 'seller_site_access_request_failed',
   },
@@ -262,7 +268,7 @@ for (const failure of [
 }
 
 {
-  const harness = createChromeMock({ containsResults: [false, false] });
+  const harness = createChromeMock({ containsResults: [false, false, false, false] });
   const access = api.create(harness.chrome);
   const events = [];
   access.subscribe((event) => events.push(plain(event)));

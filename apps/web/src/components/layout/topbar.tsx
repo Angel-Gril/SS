@@ -188,8 +188,6 @@ export function Topbar({ user, onToggle }: TopbarProps) {
           }
         />
 
-        <AccentThemeSwitcher />
-
         <Link href="/announcements" title="公告">
           <Button variant="ghost" size="icon" className="relative">
             <Megaphone className="h-4.5 w-4.5" />
@@ -237,6 +235,7 @@ export function Topbar({ user, onToggle }: TopbarProps) {
         </div>
 
         <div className="flex items-center gap-2 ml-2 pl-2 border-l shrink-0">
+          <AccentThemeSwitcher />
           <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
             <User className="h-4 w-4 text-primary" />
           </div>

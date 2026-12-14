@@ -75,19 +75,19 @@ export function OrderChart() {
 
         <div className="grid grid-cols-3 gap-2.5">
           <div className="rounded-lg bg-blue-50/70 dark:bg-blue-950/30 px-3 py-2">
-            <div className="text-[11px] text-muted-foreground">月销售额</div>
+            <div className="text-[11px] text-muted-foreground">{`近 ${days} 天销售额`}</div>
             <div className="text-base font-semibold tabular-nums text-foreground mt-0.5">
               {formatCurrency(summary.totalRevenueCny, 'CNY')}
             </div>
           </div>
           <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2">
-            <div className="text-[11px] text-muted-foreground">月总订单</div>
+            <div className="text-[11px] text-muted-foreground">{`近 ${days} 天订单`}</div>
             <div className="text-base font-semibold tabular-nums text-foreground mt-0.5">
               {summary.totalOrders.toLocaleString()} 单
             </div>
           </div>
           <div className="rounded-lg bg-slate-100/80 dark:bg-slate-800/40 px-3 py-2">
-            <div className="text-[11px] text-muted-foreground">月客单价</div>
+            <div className="text-[11px] text-muted-foreground">{`近 ${days} 天客单价`}</div>
             <div className="text-base font-semibold tabular-nums text-foreground mt-0.5">
               {formatCurrency(summary.avgOrder, 'CNY')}
             </div>

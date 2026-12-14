@@ -142,9 +142,9 @@ export const ProfitBadge = memo(function ProfitBadge({
   if (!item) return null;
   const margin = toFiniteNumber(marginPct);
   return (
-    <span className={`inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${item.className}`}>
+    <span className={`inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${item.className}`}>
       {item.label}
-      {margin != null && <span className="ml-1 tabular-nums">{margin.toFixed(1)}%</span>}
+      {margin != null && <span className="tabular-nums">{margin.toFixed(1)}%</span>}
     </span>
   );
 });
@@ -182,11 +182,11 @@ export const OzonPriceIndexBadge = memo(function OzonPriceIndexBadge({
   if (!item) return null;
   return (
     <span
-      className={`inline-flex w-fit items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${item.className}`}
+      className={`inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${item.className}`}
       title={competitorPrice ? `对手价格：${competitorPrice}` : undefined}
     >
       {item.label}
-      {competitorPrice && <span className="ml-1 tabular-nums">{competitorPrice}</span>}
+      {competitorPrice && <span className="tabular-nums">{competitorPrice}</span>}
     </span>
   );
 });

@@ -516,11 +516,11 @@ function ProductsPageInner() {
   const priceFilterLabel = getOzonPriceIndexFilterLabel(ozonPriceIndexFilter);
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">商品管理</h1>
-          <p className="text-muted-foreground mt-1">查看、编辑价格/库存，批量操作商品</p>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-2.5">
+          <h1 className="text-xl font-semibold tracking-tight">商品管理</h1>
+          <span className="text-xs text-muted-foreground">查看、编辑价格/库存与批量同步</span>
         </div>
       </div>
 

@@ -5511,14 +5511,27 @@ async function doFetchOzonProductViaTab(tab, productId, productPath, options = {
         }
 
         if (!price && /^(webPrice|webSale|price)/.test(k) && st) {
-          var rp = st.cardPrice || st.price || st.finalPrice || st.tradePrice;
+          var rawBlack = st.price || st.finalPrice || st.tradePrice || '';
+          var rawGreen = st.cardPrice || '';
+          var rp = rawBlack || rawGreen;
           var ro = st.originalPrice || st.priceWithoutDiscount || st.oldPrice;
-          if (typeof rp === "string") {
+          var parsedBlack = typeof rawBlack === "string" && rawBlack ? parsePriceWithCurrency(rawBlack, currency || st.currency) : { price: 0, currency: null };
+          var parsedGreen = typeof rawGreen === "string" && rawGreen ? parsePriceWithCurrency(rawGreen, currency || st.currency) : { price: 0, currency: null };
+          var blackPrice = parsedBlack.price || parsedGreen.price || 0;
+          var greenPrice = parsedGreen.price || blackPrice || 0;
+          var formulaApi = globalThis.SS_ERP_OZON_PRICING_FORMULA;
+          var actualSellPrice = formulaApi && typeof formulaApi.calculateOzonActualPrice === "function"
+            ? formulaApi.calculateOzonActualPrice(blackPrice, greenPrice)
+            : (blackPrice || greenPrice || 0);
+          if (typeof rp === "string" && rp) {
             priceText = rp;
             var parsedPrice = parsePriceWithCurrency(rp, currency || st.currency);
-            price = parsedPrice.price;
-            currency = parsedPrice.currency || currency;
+            price = parsedPrice.price || blackPrice || greenPrice;
+            currency = parsedPrice.currency || parsedBlack.currency || parsedGreen.currency || currency;
           }
+          if (blackPrice > 0) st.__ssErpBlackPrice = blackPrice;
+          if (greenPrice > 0) st.__ssErpGreenPrice = greenPrice;
+          if (actualSellPrice > 0) st.__ssErpActualSellPrice = actualSellPrice;
           if (typeof ro === "string") {
             var parsedOldPrice = parsePriceWithCurrency(ro, currency || st.currency);
             oldPrice = parsedOldPrice.price;

@@ -169,6 +169,7 @@ const ProductImagePreview = memo(function ProductImagePreview({ items }: { items
 export interface OrderTableRowProps {
   order: Order;
   selected: boolean;
+  isBlacklisted?: boolean;
   stockBusy: boolean;
   stockPending: boolean;
   userColorTagMap: Map<string, UserColorTag>;
@@ -188,6 +189,7 @@ export interface OrderTableRowProps {
 export const OrderTableRow = memo(function OrderTableRow({
   order,
   selected,
+  isBlacklisted,
   stockBusy,
   stockPending,
   userColorTagMap,
@@ -249,14 +251,21 @@ export const OrderTableRow = memo(function OrderTableRow({
         />
       </TableCell>
       <TableCell className="px-2.5 py-2 text-xs">
-        <button
-          type="button"
-          className="block max-w-full truncate font-mono text-left text-[12px] font-medium hover:text-primary hover:underline"
-          onClick={() => onOpenDetail(order.id)}
-          title={order.postingNumber || order.platformOrderId}
-        >
-          {order.postingNumber || order.platformOrderId}
-        </button>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <button
+            type="button"
+            className="block max-w-full truncate font-mono text-left text-[12px] font-medium hover:text-primary hover:underline"
+            onClick={() => onOpenDetail(order.id)}
+            title={order.postingNumber || order.platformOrderId}
+          >
+            {order.postingNumber || order.platformOrderId}
+          </button>
+          {isBlacklisted && (
+            <Badge variant="destructive" className="h-4 shrink-0 whitespace-nowrap px-1 text-[10px]">
+              黑名单
+            </Badge>
+          )}
+        </div>
         <div className="mt-1 flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap">
           <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
             {order.shop.platform}

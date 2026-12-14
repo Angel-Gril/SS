@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
   "minimum_chrome_version": "114",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6IzqNCUpl3MxkT99YByK98VZyXNPGD4cQiC67UIdw7CZsLFGO7zGP6n6pCM2nHjOveq5JTV6bykpmL0v1IAUH1MsDNzQIR1JWyg1f+y92Jkq09C4TZ3PM/MDgouq3uxdq0pGv6GMNFqDPvXhFRbtgIvMDdh9T8KuKMoUU3Ne/NNWB8kT7Ib0hUOKgYimlIjs4hyAjAqNhlhi/HVSnZ/NKY2rAE7aFNzz54oZ7/e06/QolnEQgJQXKrmRxN2BUGqLcuCa+Ly9YO5X422bBl3r4UHp1l1KROEqIYjirRZsORHrJjcEz8Z+lQYVy8Kfu/sLVDOXF0zt6GDZEfrFeTgNNQIDAQAB",
   "name": "SS ERP - 松鼠跨境卖家助手",
   "short_name": "SS ERP",
   "version": "1.0.499",
@@ -17,7 +18,8 @@
     "tabs",
     "downloads",
     "cookies",
-    "alarms"
+    "alarms",
+    "declarativeNetRequest"
   ],
   "host_permissions": [
     "http://localhost/*",
@@ -29,8 +31,12 @@
     "https://global-help.ozon.com/*",
     "https://open.er-api.com/*",
     "https://seller.ozon.ru/*",
+    "https://seller.ozonru.cn/*",
+    "https://*.ozonru.cn/*",
     "https://seller.lotmi.cn/*",
     "https://*.lotmi.cn/*",
+    "https://seller.lotmi-market.com/*",
+    "https://*.lotmi-market.com/*",
     "https://*.ozon.ru/*",
     "https://*.ozon.kz/*",
     "https://*.ozon.by/*",
@@ -92,8 +98,31 @@
     },
     {
       "matches": [
+        "https://mobile.pinduoduo.com/orders.html*",
+        "https://mobile.yangkeduo.com/orders.html*"
+      ],
+      "js": [
+        "content/pdd-orders-backfill.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://mobile.pinduoduo.com/orders.html*",
+        "https://mobile.yangkeduo.com/orders.html*"
+      ],
+      "js": [
+        "content/pdd-orders-bridge.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "https://seller.ozon.ru/*",
+        "https://seller.ozonru.cn/*",
         "https://seller.lotmi.cn/*",
+        "https://seller.lotmi-market.com/*",
         "https://globalcalculator.ozon.ru/*"
       ],
       "js": [
@@ -117,6 +146,7 @@
         "shared/logistics-rules/version-policy.js",
         "shared/commission/commission-rates.js",
         "shared/currency/fx-rates.js",
+        "shared/ozon/pricing-formula.js",
         "shared/ozon/page-product.js",
         "shared/seller-products/seller-products-export.js",
         "shared/official-freight/official-freight-export.js",

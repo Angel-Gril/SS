@@ -545,34 +545,85 @@ export async function extensionConfigRoutes(app: FastifyInstance) {
     });
   });
 
-  // 安全纯 JSON 云端热配置（下发易变的算价公式、VAT 参数与允许域名，零远程 JS 执行）
+  const HOT_CONFIG_KEY = 'extension_hot_config_json';
+  const DEFAULT_HOT_CONFIG = {
+    schemaVersion: 2,
+    updatedAt: '2026-12-14T00:00:00.000Z',
+    ozonPriceFormula: {
+      thresholdRatio: 1.06,
+      lowFactor: 0.525,
+      highMultiplier: 2.25,
+      singlePriceFactor: 0.95,
+    },
+    vatDefaults: {
+      vatPct: 5,
+    },
+    ozonLocalizedCsp: {
+      enabled: true,
+      urlRegex: '^https?://([^/]*\\.)?ozon\\.(ru|kz|by)/',
+    },
+    ozonRiskControl: {
+      keywords: ['fab_nmk_', '请关闭VPN', 'Доступ ограничен', 'Access restricted', 'antibot'],
+      triggerThreshold: 2,
+      tempUserAgents: [
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+      ],
+      secChUaPlatform: '"Windows"',
+    },
+    collectThrottle: {
+      minDelayMs: 600,
+      maxConcurrency: 2,
+    },
+    supportedSellerDomains: [
+      'seller.ozon.ru',
+      'seller.ozonru.cn',
+      'seller.lotmi.cn',
+      'seller.lotmi-market.com',
+    ],
+  };
+
+  // 安全纯 JSON 云端热配置（从 SystemConfig 读取超管可调的 Ozon 风控/采集/算价/VAT 参数，零远程 JS 执行）
   app.get('/hot-config', async (_request, reply) => {
-    return reply.send({
-      code: 1,
-      msg: 'ok',
-      data: {
-        schemaVersion: 1,
-        updatedAt: '2026-12-14T00:00:00.000Z',
-        ozonPriceFormula: {
-          thresholdRatio: 1.06,
-          lowFactor: 0.525,
-          highMultiplier: 2.25,
-          singlePriceFactor: 0.95,
-        },
-        vatDefaults: {
-          vatPct: 5,
-        },
-        ozonLocalizedCsp: {
-          enabled: true,
-          urlRegex: '^https?://([^/]*\\.)?ozon\\.(ru|kz|by)/',
-        },
-        supportedSellerDomains: [
-          'seller.ozon.ru',
-          'seller.ozonru.cn',
-          'seller.lotmi.cn',
-          'seller.lotmi-market.com',
-        ],
-      },
+    let merged = DEFAULT_HOT_CONFIG;
+    try {
+      const stored = await prisma.systemConfig.findUnique({ where: { key: HOT_CONFIG_KEY } });
+      if (stored?.value) {
+        const parsed = JSON.parse(stored.value);
+        if (parsed && typeof parsed === 'object') {
+          merged = {
+            ...DEFAULT_HOT_CONFIG,
+            ...parsed,
+            ozonPriceFormula: { ...DEFAULT_HOT_CONFIG.ozonPriceFormula, ...(parsed.ozonPriceFormula || {}) },
+            vatDefaults: { ...DEFAULT_HOT_CONFIG.vatDefaults, ...(parsed.vatDefaults || {}) },
+            ozonLocalizedCsp: { ...DEFAULT_HOT_CONFIG.ozonLocalizedCsp, ...(parsed.ozonLocalizedCsp || {}) },
+            ozonRiskControl: { ...DEFAULT_HOT_CONFIG.ozonRiskControl, ...(parsed.ozonRiskControl || {}) },
+            collectThrottle: { ...DEFAULT_HOT_CONFIG.collectThrottle, ...(parsed.collectThrottle || {}) },
+          };
+        }
+      }
+    } catch {
+      /* fallback to defaults */
+    }
+    return reply.send({ code: 1, msg: 'ok', data: merged });
+  });
+
+  app.put('/hot-config', { preHandler: [authenticate] }, async (request, reply) => {
+    const user = (request as any).user;
+    if (!user || user.role !== 'ADMIN' || user.isSuperAdmin !== true) {
+      return reply.status(403).send({ code: 0, msg: '仅超级管理员可修改云端热配置' });
+    }
+    const body = (request.body && typeof request.body === 'object') ? (request.body as Record<string, unknown>) : {};
+    const nextConfig = {
+      ...DEFAULT_HOT_CONFIG,
+      ...body,
+      updatedAt: new Date().toISOString(),
+    };
+    await prisma.systemConfig.upsert({
+      where: { key: HOT_CONFIG_KEY },
+      create: { key: HOT_CONFIG_KEY, value: JSON.stringify(nextConfig) },
+      update: { value: JSON.stringify(nextConfig) },
     });
+    return reply.send({ code: 1, msg: '云端热配置已更新', data: nextConfig });
   });
 }

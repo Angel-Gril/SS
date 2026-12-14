@@ -95,6 +95,9 @@ export class OzonCdnBackend implements ImageStorageBackend {
   }
 
   private getSellerOrigin(): string {
+    const rawSite = String(this.config.sellerSite || '').toLowerCase();
+    if (rawSite === 'lotmi-market' || rawSite === 'lotmi_market') return 'https://seller.lotmi-market.com';
+    if (rawSite === 'ozonru-cn' || rawSite === 'ozonru_cn') return 'https://seller.ozonru.cn';
     return this.getSellerSite() === 'lotmi' ? 'https://seller.lotmi.cn' : 'https://seller.ozon.ru';
   }
 

@@ -12,6 +12,7 @@ interface WorkspaceTab {
 }
 
 const STORAGE_KEY = 'ss-erp:workspace-tabs:v1';
+const HOME_TAB: WorkspaceTab = { path: '/', label: '工作台' };
 
 const ROUTE_LABELS: Record<string, string> = {
   '/': '工作台',
@@ -57,9 +58,20 @@ function labelForPath(pathname: string): string {
   return pathname.replace(/^\//, '') || '工作台';
 }
 
+function pinHomeFirst(list: WorkspaceTab[]): WorkspaceTab[] {
+  const seen = new Set<string>(['/']);
+  const rest: WorkspaceTab[] = [];
+  for (const item of list) {
+    if (!item?.path || seen.has(item.path)) continue;
+    seen.add(item.path);
+    rest.push({ path: item.path, label: item.label || labelForPath(item.path) });
+  }
+  return [HOME_TAB, ...rest.slice(-9)];
+}
+
 export function WorkspaceTabBar({ pathname }: { pathname: string }) {
   const router = useRouter();
-  const [tabs, setTabs] = useState<WorkspaceTab[]>([{ path: '/', label: '工作台' }]);
+  const [tabs, setTabs] = useState<WorkspaceTab[]>([HOME_TAB]);
 
   useEffect(() => {
     try {
@@ -67,11 +79,11 @@ export function WorkspaceTabBar({ pathname }: { pathname: string }) {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setTabs(parsed);
+          setTabs(pinHomeFirst(parsed));
         }
       }
     } catch {
-      /* ignore session storage errors */
+      /* ignore */
     }
   }, []);
 
@@ -79,9 +91,7 @@ export function WorkspaceTabBar({ pathname }: { pathname: string }) {
     if (!pathname) return;
     setTabs((prev) => {
       const exists = prev.some((t) => t.path === pathname);
-      const next = exists
-        ? prev
-        : [...prev, { path: pathname, label: labelForPath(pathname) }].slice(-10);
+      const next = pinHomeFirst(exists ? prev : [...prev, { path: pathname, label: labelForPath(pathname) }]);
       try {
         window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -94,7 +104,7 @@ export function WorkspaceTabBar({ pathname }: { pathname: string }) {
   function closeTab(targetPath: string) {
     if (targetPath === '/') return;
     setTabs((prev) => {
-      const next = prev.filter((t) => t.path !== targetPath);
+      const next = pinHomeFirst(prev.filter((t) => t.path !== targetPath));
       try {
         window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -110,7 +120,7 @@ export function WorkspaceTabBar({ pathname }: { pathname: string }) {
 
   function closeOtherTabs() {
     setTabs((prev) => {
-      const next = prev.filter((t) => t.path === '/' || t.path === pathname);
+      const next = pinHomeFirst(prev.filter((t) => t.path === '/' || t.path === pathname));
       try {
         window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -120,21 +130,19 @@ export function WorkspaceTabBar({ pathname }: { pathname: string }) {
     });
   }
 
-  if (tabs.length <= 1) return null;
-
   return (
-    <div className="flex items-center justify-between gap-2 border-b bg-card/80 px-4 py-1.5 text-xs shrink-0">
-      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+    <div className="flex items-center justify-between gap-2 border-b bg-muted/35 px-4 py-1.5 text-xs shrink-0">
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
         {tabs.map((tab) => {
           const active = tab.path === pathname;
           return (
             <div
               key={tab.path}
               className={cn(
-                'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition-colors whitespace-nowrap shrink-0',
+                'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition-all whitespace-nowrap shrink-0 border',
                 active
-                  ? 'bg-primary/10 text-primary font-medium'
-                  : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                  ? 'border-border/80 bg-card text-primary font-semibold shadow-xs'
+                  : 'border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground',
               )}
             >
               <Link href={tab.path}>{tab.label}</Link>
@@ -156,7 +164,7 @@ export function WorkspaceTabBar({ pathname }: { pathname: string }) {
         <button
           type="button"
           onClick={closeOtherTabs}
-          className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground whitespace-nowrap px-1.5 py-0.5 rounded hover:bg-muted"
+          className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground whitespace-nowrap px-2 py-0.5 rounded hover:bg-card"
         >
           关闭其他
         </button>

@@ -2,14 +2,21 @@
   'use strict';
 
   var SELLER_ORIGIN = 'https://seller.ozon.ru/*';
+  var SELLER_OZONRU_CN_ORIGIN = 'https://seller.ozonru.cn/*';
   var LOTMI_SELLER_ORIGIN = 'https://seller.lotmi.cn/*';
-  var SELLER_ORIGINS = Object.freeze([SELLER_ORIGIN, LOTMI_SELLER_ORIGIN]);
-  var DENIED_MESSAGE = '当前 Chrome 配置文件未授权访问 seller.lotmi.cn / seller.ozon.ru；'
+  var LOTMI_MARKET_SELLER_ORIGIN = 'https://seller.lotmi-market.com/*';
+  var SELLER_ORIGINS = Object.freeze([
+    SELLER_ORIGIN,
+    SELLER_OZONRU_CN_ORIGIN,
+    LOTMI_SELLER_ORIGIN,
+    LOTMI_MARKET_SELLER_ORIGIN,
+  ]);
+  var DENIED_MESSAGE = '当前 Chrome 配置文件未授权访问 seller.lotmi.cn / seller.lotmi-market.com / seller.ozon.ru / seller.ozonru.cn；'
     + '其他 Chrome 配置文件或扩展 ID 的授权不会共享。请再次点击当前操作并在当前窗口允许站点访问。';
   var API_UNAVAILABLE_MESSAGE = '当前扩展上下文无法检测 Seller 站点权限，请重新加载扩展后重试。';
 
   function permissionSpec() {
-    return { origins: [SELLER_ORIGIN, LOTMI_SELLER_ORIGIN] };
+    return { origins: SELLER_ORIGINS.slice() };
   }
 
   function singleOriginSpec(origin) {
@@ -191,9 +198,13 @@
           || value === 'https://*/*'
           || value === '*://*/*'
           || value === SELLER_ORIGIN
+          || value === SELLER_OZONRU_CN_ORIGIN
           || value === LOTMI_SELLER_ORIGIN
+          || value === LOTMI_MARKET_SELLER_ORIGIN
           || value === 'https://*.ozon.ru/*'
-          || value === 'https://*.lotmi.cn/*';
+          || value === 'https://*.ozonru.cn/*'
+          || value === 'https://*.lotmi.cn/*'
+          || value === 'https://*.lotmi-market.com/*';
       });
     }
 

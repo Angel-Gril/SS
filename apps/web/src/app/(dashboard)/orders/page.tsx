@@ -106,6 +106,29 @@ export default function OrdersPage() {
   const [batchDownloadingLabels, setBatchDownloadingLabels] = useState(false);
   const [stockReadyBusy, setStockReadyBusy] = useState<Set<string>>(new Set());
   const [stockReadyPending, setStockReadyPending] = useState<Set<string>>(new Set());
+  const [blacklistedKeys, setBlacklistedKeys] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('ss-erp:chat:blacklist:v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const next = new Set<string>();
+          for (const item of parsed) {
+            if (typeof item === 'string' && item.trim()) next.add(item.trim().toLowerCase());
+            else if (item && typeof item === 'object') {
+              const id = String((item as Record<string, unknown>).postingNumber || (item as Record<string, unknown>).chatId || (item as Record<string, unknown>).buyer || '').trim().toLowerCase();
+              if (id) next.add(id);
+            }
+          }
+          setBlacklistedKeys(next);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   const [status, setStatus] = useState('');
   const [platform, setPlatform] = useState<ShopPlatformFilter>('');
@@ -730,11 +753,18 @@ export default function OrdersPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                orders.map((order) => (
+                orders.map((order) => {
+                  const isBlacklisted =
+                    blacklistedKeys.size > 0 &&
+                    [order.postingNumber, order.platformOrderId, order.trackingNumber]
+                      .filter(Boolean)
+                      .some((v) => blacklistedKeys.has(String(v).trim().toLowerCase()));
+                  return (
                   <OrderTableRow
                     key={order.id}
                     order={order}
                     selected={selectedOrders.has(order.id)}
+                    isBlacklisted={isBlacklisted}
                     stockBusy={stockReadyBusy.has(order.id)}
                     stockPending={stockReadyPending.has(order.id)}
                     userColorTagMap={userColorTagMap}
@@ -750,7 +780,8 @@ export default function OrdersPage() {
                     onOpenCancel={setCancelOrder}
                     onOpenYandex={setYandexOrder}
                   />
-                ))
+                  );
+                })
               )}
             </TableBody>
           </Table>

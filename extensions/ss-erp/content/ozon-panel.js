@@ -599,6 +599,19 @@
         state.commissionSyncPending = false;
       });
     }
+    if (!state.hotConfigLoaded) {
+      state.hotConfigLoaded = true;
+      sendRuntimeMessage({ type: 'ss-erp:get-hot-config' }).then(function (response) {
+        var cfg = response && response.ok && response.data ? response.data : null;
+        if (!cfg) return;
+        state.hotConfig = cfg;
+        var defaultVat = Number(cfg.pricing && cfg.pricing.defaultVatPct);
+        if (Number.isFinite(defaultVat) && defaultVat >= 0 && defaultVat <= 30 && state.vatPct == null) {
+          state.vatPct = defaultVat;
+          recomputeAfterMarketDataUpdate(state, onMarketDataUpdated);
+        }
+      }).catch(function () {});
+    }
     if (formState.autoFxSync !== false && !state.fxSyncPending && snapshotAgeHours(state.fxSnapshot) > 12) {
       state.fxSyncPending = true;
       sendRuntimeMessage({ type: 'ozon-calculator:sync-fx-rates' }).then(function (response) {
@@ -1409,8 +1422,42 @@
         return quote.serviceId !== best.serviceId;
       });
 
+      var vatCalc = window.SS_ERP_OZON_PRICING_FORMULA && typeof window.SS_ERP_OZON_PRICING_FORMULA.calculateVatProfitComparison === 'function'
+        ? window.SS_ERP_OZON_PRICING_FORMULA.calculateVatProfitComparison({
+            sellPriceCny: Number(best && best.sellPriceRMB) || Number(state.inputs && state.inputs.priceRMB) || 0,
+            costCny: Number(state.inputs && state.inputs.costRMB) || 0,
+            shippingCny: Number(best && best.totalLogisticsFeeRMB) || 0,
+            commissionPct: Number(best && best.commissionRatePct) || 18,
+            vatPct: Number(state.vatPct != null ? state.vatPct : 5),
+          })
+        : null;
+      var vatSummaryHtml = vatCalc
+        ? '<div class="ozon-calc-callout" data-vat-summary>'
+          + '<strong>VAT 税后利润预测（5%）</strong>：税后净利 ¥' + escapeHtml(String(vatCalc.profitAfterVatCny))
+          + '（' + escapeHtml(String(vatCalc.marginAfterVatPct)) + '%） · '
+          + '保原利润额建议价 ¥' + escapeHtml(String(vatCalc.keepProfitAmountSellCny))
+          + ' · 保原利润率建议价 ¥' + escapeHtml(String(vatCalc.keepProfitMarginSellCny))
+          + '</div>'
+        : '';
+      var priceModeToggleHtml = (state.product && (state.product.blackPrice || state.product.actualSellPrice))
+        ? '<div class="ozon-calc-actions" data-price-mode-toggle>'
+          + '<button type="button" class="secondary" data-action="use-actual-price">使用反推销售价</button>'
+          + '<button type="button" class="secondary" data-action="use-black-price">使用黑标价</button>'
+          + '</div>'
+        : '';
+      var followSellerHtml = (state.product && (state.product.sellerCount || state.product.minFollowPriceRub))
+        ? '<div class="ozon-calc-muted" data-follow-sellers>跟卖透视：'
+          + (state.product.sellerCount ? (escapeHtml(String(state.product.sellerCount)) + ' 家跟卖') : '')
+          + (state.product.minFollowPriceRub ? (' · 最低 ₽' + escapeHtml(String(state.product.minFollowPriceRub))) : '')
+          + (state.product.maxFollowPriceRub ? (' / 最高 ₽' + escapeHtml(String(state.product.maxFollowPriceRub))) : '')
+          + '</div>'
+        : '';
+
       resultCard.innerHTML = [
         '<h3>核价结果</h3>',
+        priceModeToggleHtml,
+        followSellerHtml,
+        vatSummaryHtml,
         volumetricRules.length
           ? '<div class="ozon-calc-callout">当前重量和售价已进入计抛模板：' + escapeHtml(uniqueTexts(volumetricRules.map(function (rule) { return rule.displayName; })).join('、')) + '。请填写尺寸后按 max(实重, 体积重) 计算。</div>'
           : '<div class="ozon-calc-callout">当前商品未进入计抛模板。尺寸输入可保持收起，当前模板尺寸限制：' + escapeHtml(dimensionSummaryText) + '</div>',
@@ -1424,6 +1471,29 @@
         '</div>',
         state.actionMessage ? '<div class="ozon-calc-action-note">' + escapeHtml(state.actionMessage) + '</div>' : ''
       ].join('');
+
+      var useActualBtn = resultCard.querySelector('[data-action="use-actual-price"]');
+      if (useActualBtn) {
+        useActualBtn.addEventListener('click', function () {
+          var targetPrice = state.product && (state.product.actualSellPrice || state.product.blackPrice);
+          if (targetPrice > 0) {
+            state.inputs.priceRMB = priceToCNY(targetPrice, state.product.currency || 'RUB', state);
+            syncInputFieldValue(inputCard, 'priceRMB', state.inputs.priceRMB);
+            compute();
+          }
+        });
+      }
+      var useBlackBtn = resultCard.querySelector('[data-action="use-black-price"]');
+      if (useBlackBtn) {
+        useBlackBtn.addEventListener('click', function () {
+          var targetPrice = state.product && state.product.blackPrice;
+          if (targetPrice > 0) {
+            state.inputs.priceRMB = priceToCNY(targetPrice, state.product.currency || 'RUB', state);
+            syncInputFieldValue(inputCard, 'priceRMB', state.inputs.priceRMB);
+            compute();
+          }
+        });
+      }
 
       var matchedToggle = resultCard.querySelector('[data-matched-toggle]');
       if (matchedToggle) {

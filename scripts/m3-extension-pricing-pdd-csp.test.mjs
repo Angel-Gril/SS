@@ -21,7 +21,8 @@ test('M3-a: Jingpu settings-view fixes summary overwrite bug and upgrades modal 
 test('M3-b: Ozon segmented black/green price formula & VAT reverse calculator handle both < 1.06 and >= 1.06 subsidy bands', async () => {
   const modPath = path.join(repoRoot, 'extensions/ss-erp/shared/ozon/pricing-formula.js');
   assert.ok(fs.existsSync(modPath), 'pricing-formula.js should exist');
-  const mod = await import('file://' + modPath.replace(/\\/g, '/'));
+  const raw = await import('file://' + modPath.replace(/\\/g, '/'));
+  const mod = raw.default || raw;
   // Low subsidy band: black < green * 1.06 => black - (black - green) * 0.525
   const low = mod.calculateOzonActualPrice(1040, 1000);
   assert.equal(Math.round(low), 1019);

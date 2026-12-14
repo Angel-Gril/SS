@@ -173,13 +173,13 @@ export const ProductTableRow = memo(function ProductTableRow({
             </div>
           )}
           {commissionRate != null && (
-            <div className="font-medium tabular-nums">
-              rFBS {commissionRate.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%
+            <div className="font-medium tabular-nums whitespace-nowrap">
+              rFBS {commissionRate.toLocaleString('en-US', { maximumFractionDigits: 2 })}%
             </div>
           )}
           {commissionAmount != null && (
-            <div className="text-muted-foreground tabular-nums">
-              佣金 {p.currency || 'CNY'} {commissionAmount.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}
+            <div className="text-muted-foreground tabular-nums whitespace-nowrap">
+              佣金 {p.currency || 'CNY'} {commissionAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
           )}
           {!p.categoryId && commissionRate == null && (

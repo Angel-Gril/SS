@@ -129,7 +129,12 @@ test('seller-origin-access supports both seller.ozon.ru and seller.lotmi.cn', as
   const api = ctx.SS_ERP_SELLER_ORIGIN_ACCESS;
 
   assert.equal(api.SELLER_ORIGIN, 'https://seller.ozon.ru/*');
-  assert.deepEqual([...api.SELLER_ORIGINS], ['https://seller.ozon.ru/*', 'https://seller.lotmi.cn/*']);
+  assert.deepEqual([...api.SELLER_ORIGINS], [
+    'https://seller.ozon.ru/*',
+    'https://seller.ozonru.cn/*',
+    'https://seller.lotmi.cn/*',
+    'https://seller.lotmi-market.com/*',
+  ]);
 
   // 仅授权 Lotmi 站点时 inspect 应返回 granted: true
   const grantedSet = new Set(['https://seller.lotmi.cn/*']);
