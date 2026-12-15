@@ -10,6 +10,7 @@ import { startExchangeRateSyncWorker } from './workers/exchange-rate-sync.js';
 import { startFinanceSyncWorker } from './workers/finance-sync.js';
 import { startPromotionAutoGuardWorker } from './workers/promotion-auto-guard.js';
 import { startAdvertisingSyncWorker } from './workers/advertising-sync.js';
+import { startChatAutoFollowupWorker } from './workers/chat-auto-followup.js';
 import { startDataRetentionWorker } from './workers/data-retention-cleanup.js';
 import { startOssCleanupWorker } from './workers/oss-cleanup.js';
 import { startDatabaseBackupWorker } from './workers/database-backup.js';
@@ -91,6 +92,7 @@ startExchangeRateSyncWorker();
 startFinanceSyncWorker();
 startPromotionAutoGuardWorker();
 startAdvertisingSyncWorker();
+startChatAutoFollowupWorker();
 
 console.log('[worker] all workers running');
 

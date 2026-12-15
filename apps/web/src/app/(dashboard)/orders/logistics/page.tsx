@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
+import { defaultTrackUrl } from '@/lib/tracking';
 import { resolveOrderFulfillmentStage } from 'shared/order-fulfillment-stage';
 import { PlatformShopFilter, type ShopPlatformFilter } from '@/components/shops/platform-shop-filter';
 
@@ -207,7 +208,15 @@ export default function LogisticsPage() {
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-1">
                             <MapPin className="h-3 w-3 text-blue-500" />
-                            <span className="text-xs font-mono">{order.domesticTrackingNumber}</span>
+                            <a
+                              href={defaultTrackUrl(order.domesticTrackingNumber)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-mono text-primary hover:underline"
+                              title="点击查看国内物流轨迹"
+                            >
+                              {order.domesticTrackingNumber}
+                            </a>
                           </div>
                           <div className="text-xs text-muted-foreground">{order.domesticCarrier}</div>
                         </div>
@@ -220,7 +229,15 @@ export default function LogisticsPage() {
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-1">
                             <Globe className="h-3 w-3 text-green-500" />
-                            <span className="text-xs font-mono">{order.internationalTrackingNumber}</span>
+                            <a
+                              href={defaultTrackUrl(order.internationalTrackingNumber)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-mono text-primary hover:underline"
+                              title="点击跳转 17TRACK 查看跨境物流轨迹"
+                            >
+                              {order.internationalTrackingNumber}
+                            </a>
                           </div>
                           <div className="text-xs text-muted-foreground">{order.internationalCarrier}</div>
                         </div>

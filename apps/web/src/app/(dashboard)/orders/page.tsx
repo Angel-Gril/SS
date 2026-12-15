@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/table';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
+import { sendToExtension } from '@/lib/extension-device-bridge';
 import { downloadMergedOrderLabelsPdf, runBatchShipOrders } from '@/components/orders/order-batch-actions';
 import { convertToCny, formatCurrency } from '@/lib/utils';
 import { OzonSyncActionDialog } from '@/components/ozon/sync-action-dialog';
@@ -106,6 +107,30 @@ export default function OrdersPage() {
   const [batchDownloadingLabels, setBatchDownloadingLabels] = useState(false);
   const [stockReadyBusy, setStockReadyBusy] = useState<Set<string>>(new Set());
   const [stockReadyPending, setStockReadyPending] = useState<Set<string>>(new Set());
+  const [syncingPddOrders, setSyncingPddOrders] = useState(false);
+
+  async function handleSyncPddOrders() {
+    if (syncingPddOrders) return;
+    setSyncingPddOrders(true);
+    try {
+      const res = await sendToExtension<{ syncedCount?: number; matched?: number; opened?: boolean; msg?: string }>(
+        { type: 'ss-erp:pdd-orders-fetch' },
+        20000,
+      );
+      if (res.ok && res.data) {
+        toast({
+          title: res.data.syncedCount
+            ? `已回填 ${res.data.matched ?? res.data.syncedCount} 笔拼多多采购单`
+            : (res.data.msg || '已打开拼多多订单页，请登录后翻阅订单再点击同步'),
+        });
+        if (res.data.syncedCount) void loadOrders();
+      } else {
+        toast({ title: res.error || '未检测到浏览器扩展，请先安装并连接 SS ERP 扩展', variant: 'destructive' });
+      }
+    } finally {
+      setSyncingPddOrders(false);
+    }
+  }
   const [blacklistedKeys, setBlacklistedKeys] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -597,6 +622,15 @@ export default function OrdersPage() {
           <Button onClick={() => handleSync(false)} disabled={!shops.length}>
             <RefreshCw className="h-4 w-4" />
             {selectedShopPlatform === 'YANDEX' ? '同步 Yandex 订单' : '同步订单'}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => void handleSyncPddOrders()}
+            disabled={syncingPddOrders}
+            title="调用浏览器扩展一键拉取拼多多采购单并自动回填采购金额与国内快递单号"
+          >
+            {syncingPddOrders ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            同步拼多多采购单
           </Button>
           <Button
             variant="outline"

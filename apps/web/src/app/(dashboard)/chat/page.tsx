@@ -82,7 +82,17 @@ export default function ChatPage() {
   const [newTplRu, setNewTplRu] = useState('');
   const [blacklist, setBlacklist] = useState<string[]>([]);
   const [sendLogs, setSendLogs] = useState<SendLog[]>([]);
-  const [sidePanel, setSidePanel] = useState<'templates' | 'logs' | 'blacklist'>('templates');
+  const [sidePanel, setSidePanel] = useState<'templates' | 'logs' | 'blacklist' | 'auto'>('templates');
+  const [autoRules, setAutoRules] = useState({
+    enabled: false,
+    passportReminder: true,
+    pickupReminder: true,
+    reviewInvite: true,
+    maxDailyMessages: 30,
+  });
+  const [autoLogs, setAutoLogs] = useState<Array<{ postingNumber: string; ruleType: string; status: string; sentAt: string }>>([]);
+  const [savingAuto, setSavingAuto] = useState(false);
+  const [testingAuto, setTestingAuto] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const activeShop = useRef(selectedShop);
@@ -105,8 +115,40 @@ export default function ChatPage() {
     setSelectedChat(null); setChats([]); setMessages([]); setMessageText('');
     setLoadingChats(false); setLoadingMessages(false);
     historyRequest.current++;
-    if (selectedShop) loadChats();
+    if (selectedShop) {
+      loadChats();
+      void api.get<{ rules: typeof autoRules; logs: typeof autoLogs }>(`/api/chat/auto-followups?shopId=${encodeURIComponent(selectedShop)}`).then((r) => {
+        if (r.code === 1 && r.data) {
+          setAutoRules({
+            enabled: Boolean(r.data.rules.enabled),
+            passportReminder: Boolean(r.data.rules.passportReminder),
+            pickupReminder: Boolean(r.data.rules.pickupReminder),
+            reviewInvite: Boolean(r.data.rules.reviewInvite),
+            maxDailyMessages: Number(r.data.rules.maxDailyMessages || 30),
+          });
+          setAutoLogs(r.data.logs || []);
+        }
+      });
+    }
   }, [selectedShop]);
+
+  async function saveAutoRules() {
+    if (!selectedShop) return;
+    setSavingAuto(true);
+    const res = await api.put('/api/chat/auto-followups', { shopId: selectedShop, ...autoRules });
+    setSavingAuto(false);
+    if (res.code === 1) toast({ title: res.msg || '自动催单规则已保存' });
+    else toast({ title: res.msg || '保存失败', variant: 'destructive' });
+  }
+
+  async function runAutoFollowupDryRun() {
+    if (!selectedShop) return;
+    setTestingAuto(true);
+    const res = await api.post<{ candidateCount: number }>('/api/chat/auto-followups/run', { shopId: selectedShop, dryRun: true });
+    setTestingAuto(false);
+    if (res.code === 1) toast({ title: res.msg || '演练检测完成' });
+    else toast({ title: res.msg || '演练失败', variant: 'destructive' });
+  }
 
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
@@ -357,10 +399,15 @@ export default function ChatPage() {
         )}
       </div>
 
-      {/* 右列：快捷话术 / 发送记录 / 买家黑名单 */}
+      {/* 右列：快捷话术 / 自动催单 / 发送记录 / 买家黑名单 */}
       <div className="hidden xl:flex w-80 shrink-0 flex-col border rounded-xl bg-card overflow-hidden">
-        <div className="grid grid-cols-3 border-b bg-muted/30 p-1 gap-1 text-xs">
-          {([['templates', '快捷话术'], ['logs', '发送记录'], ['blacklist', `黑名单(${blacklist.length})`]] as const).map(([key, label]) => (
+        <div className="grid grid-cols-4 border-b bg-muted/30 p-1 gap-1 text-[11px]">
+          {([
+            ['templates', '话术'],
+            ['auto', '自动催单'],
+            ['logs', '记录'],
+            ['blacklist', `黑名单(${blacklist.length})`],
+          ] as const).map(([key, label]) => (
             <button
               key={key}
               type="button"
@@ -405,6 +452,71 @@ export default function ChatPage() {
                 </div>
               ))}
             </>
+          )}
+
+          {sidePanel === 'auto' && (
+            <div className="space-y-3">
+              <div className="rounded-lg border bg-muted/20 p-2.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-foreground">店铺级自动催单总开关</span>
+                  <input
+                    type="checkbox"
+                    checked={autoRules.enabled}
+                    onChange={(e) => setAutoRules((prev) => ({ ...prev, enabled: e.target.checked }))}
+                  />
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  严格执行「单单限发 1 次」幂等日志与每日上限风控，后台每 2 小时自动巡检。
+                </p>
+                <label className="flex items-center justify-between py-0.5 cursor-pointer">
+                  <span>清关催填护照信息</span>
+                  <input type="checkbox" checked={autoRules.passportReminder} onChange={(e) => setAutoRules((p) => ({ ...p, passportReminder: e.target.checked }))} />
+                </label>
+                <label className="flex items-center justify-between py-0.5 cursor-pointer">
+                  <span>到达取件点自动催取件</span>
+                  <input type="checkbox" checked={autoRules.pickupReminder} onChange={(e) => setAutoRules((p) => ({ ...p, pickupReminder: e.target.checked }))} />
+                </label>
+                <label className="flex items-center justify-between py-0.5 cursor-pointer">
+                  <span>签收后自动邀五星好评</span>
+                  <input type="checkbox" checked={autoRules.reviewInvite} onChange={(e) => setAutoRules((p) => ({ ...p, reviewInvite: e.target.checked }))} />
+                </label>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-muted-foreground">每日发送上限</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={autoRules.maxDailyMessages}
+                    onChange={(e) => setAutoRules((p) => ({ ...p, maxDailyMessages: Number(e.target.value) || 30 }))}
+                    className="h-7 w-20 text-xs bg-card"
+                  />
+                </div>
+                <div className="flex gap-1.5 pt-1">
+                  <Button size="sm" className="flex-1 h-7 text-xs" onClick={() => void saveAutoRules()} disabled={savingAuto || !selectedShop}>
+                    {savingAuto ? <Loader2 className="h-3 w-3 animate-spin" /> : '保存规则'}
+                  </Button>
+                  <Button size="sm" variant="outline" className="flex-1 h-7 text-xs" onClick={() => void runAutoFollowupDryRun()} disabled={testingAuto || !selectedShop}>
+                    {testingAuto ? <Loader2 className="h-3 w-3 animate-spin" /> : '演练检测'}
+                  </Button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="font-medium text-foreground">幂等发送日志 ({autoLogs.length})</div>
+                {autoLogs.length === 0 ? (
+                  <p className="text-center text-muted-foreground py-4">暂无自动催单记录</p>
+                ) : (
+                  autoLogs.slice(0, 15).map((l, idx) => (
+                    <div key={`${l.postingNumber}-${idx}`} className="rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono truncate">{l.postingNumber}</div>
+                        <div className="text-[10px] text-muted-foreground">{l.ruleType}</div>
+                      </div>
+                      <Badge variant="outline" className="text-[10px] shrink-0">{l.status}</Badge>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           )}
 
           {sidePanel === 'logs' && (

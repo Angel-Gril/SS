@@ -8,6 +8,7 @@ import {
 } from '../../services/collect-title-normalizer.js';
 import { isOzonVideoMediaAttributeId } from '../../services/ozon-attributes.js';
 import { normalizeOzonPublishImageUrl, resolveImageUrls } from '../../services/ozon-image-resolver.js';
+import { ensureApparelThreeByFourImageUrl, isOzonApparelCategory } from '../../services/apparel-aspect-fit.js';
 import { isLikelyNonImageMediaUrl } from '../../services/ozon-image-sanitizer.js';
 import { buildOzonVideoMediaAttributesFromSourceVideos } from '../../services/ozon-rich-content.js';
 import { metadataRecord } from './category-helpers.js';
@@ -205,9 +206,25 @@ export async function resolvePublishImageUrls(
   fallbackImages: string[],
   shopId: string,
   userId: string,
+  options?: { descriptionCategoryId?: number | string | null; categoryLabel?: string | null; title?: string | null; publicBaseUrl?: string | null },
 ): Promise<string[]> {
+  let effectiveImages = rawImages;
+  if (
+    options?.publicBaseUrl
+    && isOzonApparelCategory({
+      descriptionCategoryId: options.descriptionCategoryId,
+      categoryLabel: options.categoryLabel,
+      title: options.title,
+    })
+  ) {
+    effectiveImages = await Promise.all(
+      rawImages.map((url) =>
+        ensureApparelThreeByFourImageUrl(url, options.publicBaseUrl!).catch(() => url),
+      ),
+    );
+  }
   try {
-    return await resolveImageUrls(rawImages, shopId, userId);
+    return await resolveImageUrls(effectiveImages, shopId, userId);
   } catch (error) {
     if (!shouldFallbackToOriginalPublishImages(rawImages, fallbackImages, error)) throw error;
     const safeFallbackImages = normalizePublishImageList(fallbackImages).filter((image) => !isLocalPublishUploadImage(image));
