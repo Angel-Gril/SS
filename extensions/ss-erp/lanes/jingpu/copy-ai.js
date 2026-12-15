@@ -134,7 +134,7 @@ export function createCopyWriter({ send, config, vision }) {
     let searchTags = [];
     let optionalAttributes = [];
     const filledIds = new Set((rows || []).filter((r) => !r.unresolved && text(r.value)).map((r) => Number(r.attributeId)));
-    const SKIP_OPTIONAL_IDS = new Set([4191, 85, 31, 8292, 9048, 11254, 22336, 13164, 22232, 23536, 10096, 4295]);
+    const SKIP_OPTIONAL_IDS = new Set([4191, 85, 31, 8292, 9048, 11254, 22336, 13164, 22232, 23171, 23536, 10096, 4295]);
     const unfilledOptional = (fields || []).filter((f) => {
       const id = fieldId(f);
       return id > 0 && !f.required && !filledIds.has(id) && !SKIP_OPTIONAL_IDS.has(id)

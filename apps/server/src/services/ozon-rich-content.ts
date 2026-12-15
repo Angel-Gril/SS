@@ -14,7 +14,7 @@ export const OZON_RICH_CONTENT_ATTR_IDS = [
   OZON_LEGACY_RICH_CONTENT_ATTR_ID,
 ] as const;
 export const OZON_SIZE_CHART_ATTR_ID = 13164;
-export const OZON_SEARCH_TAGS_ATTR_ID = 22232;
+export const OZON_SEARCH_TAGS_ATTR_ID = 23171;
 
 const SEARCH_TAG_CJK_RE = /[\u3400-\u9fff]/u;
 const SEARCH_TAG_CYRILLIC_RE = /[А-Яа-яЁё]/u;
@@ -26,7 +26,7 @@ export function resolveOzonSearchTagsAttributeDef<T extends { id?: unknown; name
   if (!Array.isArray(attributes)) return null;
   const byId = attributes.find((attr) => Number(attr.id) === OZON_SEARCH_TAGS_ATTR_ID);
   if (byId) return byId;
-  return attributes.find((attr) => /хэштег|hashtag|主题标签/i.test(String(attr.name || ''))) || null;
+  return attributes.find((attr) => /х[еэ]штег|hashtag|主题标签/i.test(String(attr.name || ''))) || null;
 }
 
 export function buildOzonSearchTagsAttribute(

@@ -33,7 +33,7 @@ export { defaultPackagingFor, resolvePackagingFor };
 export const REVIEW_DEFAULTS = Object.freeze({
   multiplier: 3, oldPriceRatio: 1.5, weightG: 250, widthMm: 200, heightMm: 40, depthMm: 300, stock: 10,
 });
-const MARKING_ATTR_IDS = new Set([23536]);
+const MARKING_ATTR_IDS = new Set([23536, 22232]);
 const MARKING_ATTR_NAME = /标记代码|маркиров|тн\s*вэд/iu;
 const MAX_PRICE = 10000000;
 const MAX_SIZE = 1000000;

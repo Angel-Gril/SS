@@ -84,7 +84,7 @@ function buildItem(input) {
     throw new Error('包装尺寸无效（单位 mm，需 height/depth/width 都大于 0）');
   }
 
-  const LONG_ATTR_LIMITS = { 4191: 6000, 11254: 32000, 22336: 32000, 13164: 32000, 22232: 1000 };
+  const LONG_ATTR_LIMITS = { 4191: 6000, 11254: 32000, 22336: 32000, 13164: 32000, 23171: 1000 };
   const attributes = (Array.isArray(input.attributes) ? input.attributes : [])
     .map((a) => {
       const id = Number(a && a.id);

@@ -80,7 +80,9 @@ test('M11-1: content-rating.js builds Ozon v0.3 rich content, v0.1 tc size chart
   assert.ok(richAttr.values[0].value.length > 500, '11254 rich content JSON must not be truncated at 500 chars');
 
   const reviewSrc = read('extensions/ss-erp/lanes/jingpu/review.js');
-  assert.doesNotMatch(reviewSrc, /MARKING_ATTR_IDS\s*=\s*new Set\(\[[^\]]*22232/u, '22232 is #Хэштеги, not marking code');
+  assert.match(reviewSrc, /MARKING_ATTR_IDS\s*=\s*new Set\(\[23536,\s*22232\]\)/u, '22232 is ТН ВЭД ЕАЭС marking code, while 23171 is #Хештеги');
+  assert.equal(mod.OZON_SEARCH_TAGS_ATTR_ID, 23171, 'Ozon #Хештеги attribute id must be 23171');
+  assert.equal(mod.findOzonSearchTagsField([{ id: 22232, name: 'ТН ВЭД коды ЕАЭС' }, { id: 23171, name: '#Хештеги' }])?.id, 23171);
   assert.match(reviewSrc, /buildOzonRichContentV03/u);
   assert.match(reviewSrc, /buildOzonSizeChartJson/u);
 });

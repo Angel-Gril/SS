@@ -5,7 +5,7 @@
 
 export const OZON_RICH_CONTENT_ATTR_IDS = Object.freeze([22336, 11254]);
 export const OZON_SIZE_CHART_ATTR_ID = 13164;
-export const OZON_SEARCH_TAGS_ATTR_ID = 22232;
+export const OZON_SEARCH_TAGS_ATTR_ID = 23171;
 export const OZON_RU_SIZE_ATTR_ID = 4295;
 
 const HAN_RE = /[\u3400-\u9fff]/u;
@@ -37,7 +37,7 @@ export function findOzonSizeChartField(fields) {
 export function findOzonSearchTagsField(fields) {
   const list = Array.isArray(fields) ? fields : [];
   return list.find((f) => fieldIdOf(f) === OZON_SEARCH_TAGS_ATTR_ID)
-    || list.find((f) => /хэштег|hashtag|主题标签/iu.test(text(f?.name)))
+    || list.find((f) => /х[еэ]штег|hashtag|主题标签/iu.test(text(f?.name)))
     || null;
 }
 

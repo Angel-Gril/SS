@@ -41,7 +41,7 @@ const LONG_TEXT_ATTR_LIMITS = new Map([
   [11254, 32000],
   [22336, 32000],
   [13164, 32000],
-  [22232, 1000],
+  [23171, 1000],
 ]);
 
 function valuesOfRow(row) {
