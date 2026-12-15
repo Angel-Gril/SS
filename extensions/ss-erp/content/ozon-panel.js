@@ -1160,10 +1160,12 @@
       }).then(function (resp) {
         var d = resp && resp.ok && resp.data ? resp.data : null;
         if (!d) return;
-        var gmv = d.revenue || d.gmv || d.sales_sum || 0;
-        var promoDays = d.promo_days || d.action_days || 0;
-        var cancelRate = d.cancel_rate || d.return_rate || 0;
-        officialWtsNode.textContent = '官方热销透视：月 GMV ₽' + gmv + ' · 促销 ' + promoDays + ' 天 · 取消/退货率 ' + cancelRate + '%';
+        var gmv = d.soldSum != null ? d.soldSum : (d.revenue != null ? d.revenue : (d.gmv != null ? d.gmv : (d.sales_sum || 0)));
+        var soldCount = d.soldCount != null ? d.soldCount : (d.orderedUnits != null ? d.orderedUnits : (d.sales || null));
+        var promoDays = d.daysWithTrafarets != null ? d.daysWithTrafarets : (d.promo_days != null ? d.promo_days : (d.action_days || 0));
+        var cancelRate = d.returnCancelRate != null ? d.returnCancelRate : (d.cancel_rate != null ? d.cancel_rate : (d.return_rate || 0));
+        var soldPart = soldCount != null ? (' · 月销量 ' + soldCount + ' 件') : '';
+        officialWtsNode.textContent = '官方热销透视：月 GMV ₽' + gmv + soldPart + ' · 促销 ' + promoDays + ' 天 · 取消/退货率 ' + cancelRate + '%';
         officialWtsNode.style.display = 'block';
       }).catch(function () {});
     }
@@ -1220,11 +1222,13 @@
         }
         quickCollectToErpButton.disabled = true;
         quickCollectToErpButton.textContent = '采集中...';
+        var activeOfferIdRule = offerRuleInput ? String(offerRuleInput.value || '').trim() : '';
         sendRuntimeMessage({
           type: 'spb-self-hosted:fetch-ozon-product-to-erp',
           productIds: [sku],
           productUrls: [String(product.url || window.location.href)],
           collectMode: 'complete',
+          offerIdRule: activeOfferIdRule || undefined,
         }).then(function (response) {
           var pushed = response && response.data && response.data.pushed;
           var saved = pushed && pushed.data && pushed.data.saved;

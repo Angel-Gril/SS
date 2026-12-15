@@ -347,6 +347,10 @@ export function buildCollectedGoodsMetadata(input: {
   const publishTitle = String(input.publishTitle || '').trim();
   const titleNeedsReview = containsCjkText(input.title) || containsCjkText(input.sourceTitleRaw) || containsCjkText(publishTitle);
   if (publishTitle && !containsCjkText(publishTitle)) metadata.publishTitleRu = publishTitle;
+  const publishOfferId = cleanMetadataText(input.publishOfferId, 120);
+  if (publishOfferId) metadata.publishOfferId = publishOfferId;
+  const offerIdRule = cleanMetadataText(input.offerIdRule, 120);
+  if (offerIdRule) metadata.offerIdRule = offerIdRule;
   if (input.sourceTitleRaw) metadata.sourceTitleRaw = String(input.sourceTitleRaw);
   if (input.sourceLocale) metadata.sourceLocale = String(input.sourceLocale);
   if (input.sourcePlatform) metadata.sourcePlatform = String(input.sourcePlatform);

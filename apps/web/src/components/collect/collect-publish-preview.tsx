@@ -150,6 +150,18 @@ export function CollectBrandRiskCard({
   const rawImgCount = selectedItems.filter(
     (i) => !(Array.isArray(i.metadata?.watermarkedImages) && i.metadata.watermarkedImages.length > 0),
   ).length;
+  const untranslatedDomesticItems = selectedItems.filter((i) => {
+    const platform = String(i.sourcePlatform || i.metadata?.sourcePlatform || '').trim().toLowerCase();
+    const imgs = Array.isArray(i.images) ? i.images : [];
+    const isDomestic = /^(?:1688|pdd|pinduoduo|taobao|tmall|xianyu|goofish)$/i.test(platform)
+      || imgs.some((u) => /(?:alicdn\.com|1688\.com|taobaocdn\.com|pddpic\.com)/i.test(String(u || '')));
+    if (!isDomestic) return false;
+    const processed = (Array.isArray(i.metadata?.watermarkedImages) && i.metadata.watermarkedImages.length > 0)
+      || (Array.isArray(i.metadata?.aiTranslatedImages) && i.metadata.aiTranslatedImages.length > 0)
+      || i.metadata?.watermarkApplied === true
+      || i.metadata?.aiImageApplied === true;
+    return !processed;
+  });
 
   return (
     <div className="rounded-md border bg-muted/30 p-3 space-y-3">
@@ -228,6 +240,11 @@ export function CollectBrandRiskCard({
           )}
           {publishBrandMode === 'none' && (
             <div>• 已开启无品牌保护：自动剥离源品牌属性（31/85）并清洗标题/简介{copySourceRichMedia ? '/富文本' : ''}中的源品牌词，统一写入 Нет бренда / Без бренда{copySourceRichMedia ? '' : '，且不复制竞品富文本与视频'}。</div>
+          )}
+          {untranslatedDomesticItems.length > 0 && (
+            <div className="rounded border border-rose-300 bg-rose-50 px-2 py-1.5 text-rose-800 font-medium">
+              • 强提醒（1688/国内货源中文水印原图）：有 {untranslatedDomesticItems.length}/{selectedItems.length} 件商品尚未经过 AI 翻译/去中文或改图处理，直接上架 Ozon 易触发审核拒审或买家差评；强烈建议先在精铺工作台或图片处理中心进行 AI 去中文翻译后再发布。
+            </div>
           )}
           {rawImgCount > 0 && (
             <div>• 提示：{rawImgCount}/{selectedItems.length} 件商品尚未经过水印或改图重构；对竞品采集商品建议先做「批量打水印」或用扩展精铺 AI 重绘主图再上架。</div>

@@ -1220,7 +1220,45 @@ function normalizeOzonCollectionInsights(insights) {
   };
 }
 
+function formatOfferIdByRule(pattern, context) {
+  var tpl = String(pattern || "").trim();
+  if (!tpl) return "";
+  var ctx = context && typeof context === "object" ? context : {};
+  var prefix = String(ctx.prefix || "SS").trim() || "SS";
+  var sku = String(ctx.sku || "").trim();
+  var varTag = ctx.variantIndex != null ? ("V" + (Number(ctx.variantIndex) + 1)) : "V1";
+  var varSku = String(ctx.variantSku || sku || "").trim();
+  var rendered = tpl
+    .replace(/\{PREFIX\}/g, prefix)
+    .replace(/\{SKU\}/g, sku)
+    .replace(/\{VAR\}/g, varTag)
+    .replace(/\{VAR_SKU\}/g, varSku)
+    .replace(/\s+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-|-$/g, "");
+  return rendered.slice(0, 100);
+}
+
+function applyOfferIdRuleToCollectedProduct(productData, offerIdRule) {
+  var rule = String(offerIdRule || "").trim();
+  if (!rule || !productData || typeof productData !== "object") return productData;
+  var rootSku = String(productData.productId || productData.sku || "").trim();
+  if (!rootSku) return productData;
+  var rootOfferId = formatOfferIdByRule(rule, { sku: rootSku, variantIndex: 0, variantSku: rootSku });
+  if (rootOfferId) productData.publishOfferId = rootOfferId;
+  if (Array.isArray(productData.variants) && productData.variants.length > 0) {
+    productData.variants = productData.variants.map(function (v, idx) {
+      if (!v || typeof v !== "object") return v;
+      var vSku = String(v.sku || rootSku).trim();
+      var vOfferId = formatOfferIdByRule(rule, { sku: rootSku, variantIndex: idx, variantSku: vSku });
+      return vOfferId ? Object.assign({}, v, { publishOfferId: vOfferId }) : v;
+    });
+  }
+  return productData;
+}
+
 function buildOzonCollectBatchPayload(collected, options = {}) {
+  const offerIdRule = String(options && options.offerIdRule || "").trim() || null;
   return {
     collectPhase: options.phase || "collect",
     ephemeralListing: options.ephemeralListing === true,
@@ -1228,6 +1266,8 @@ function buildOzonCollectBatchPayload(collected, options = {}) {
     items: collected.map((p) => ({
       title: p.title,
       publishTitle: p.publishTitle || p.title,
+      publishOfferId: p.publishOfferId || null,
+      offerIdRule: offerIdRule,
       sourceTitleRaw: p.sourceTitleRaw || p.title,
       sourceLocale: p.sourceLocale || "ru",
       sourceUrl: p.url,
@@ -5113,6 +5153,24 @@ function withOzonRussianCookies(run) {
 }
 
 async function fetchOzonProductViaTab(productId, productPath, options = {}) {
+  var guard = globalThis.SS_ERP_OZON_RISK_CONTROL_GUARD || null;
+  var storedRisk = guard && chrome.storage && chrome.storage.local
+    ? await chrome.storage.local.get(["ozonRiskControlState", "ss-erp:hot-config:v1"]).catch(() => ({}))
+    : {};
+  var riskState = storedRisk.ozonRiskControlState || null;
+  var hotConfig = storedRisk["ss-erp:hot-config:v1"] ? storedRisk["ss-erp:hot-config:v1"].data : null;
+  var customKeywords = hotConfig && hotConfig.ozonRiskControl && Array.isArray(hotConfig.ozonRiskControl.blockKeywords)
+    ? hotConfig.ozonRiskControl.blockKeywords
+    : undefined;
+
+  if (guard && typeof guard.isOzonRiskCircuitOpen === "function" && guard.isOzonRiskCircuitOpen(riskState, Date.now())) {
+    return {
+      ok: false,
+      riskCircuitOpen: true,
+      error: "Ozon 12 小时内已触发 15 次风控熔断，已暂停采集以保护账号，请稍后再试",
+    };
+  }
+
   var tab = await getOzonPublicTab({
     ozonPublicTab: options && options.ozonPublicTab,
     autoCreate: options && options.autoCreatePublicTab !== false,
@@ -5123,9 +5181,59 @@ async function fetchOzonProductViaTab(productId, productPath, options = {}) {
   var collectPolicy = resolveOzonCollectionPolicy(options);
 
   try {
-    return await withOzonRussianCookies(() => doFetchOzonProductViaTab(tab, productId, productPath, {
+    var result = await withOzonRussianCookies(() => doFetchOzonProductViaTab(tab, productId, productPath, {
       fetchDescriptionDetails: !!collectPolicy.fetchDescriptionDetails,
     }));
+
+    if (guard && result && result.ok) {
+      if (riskState && Number(riskState.recoverAttempts) > 0) {
+        var resetState = guard.resetOzonRiskControlRecover(riskState, Date.now());
+        await chrome.storage.local.set({ ozonRiskControlState: resetState }).catch(() => {});
+        await guard.clearOzonRecoveryRules().catch(() => {});
+      }
+      return result;
+    }
+
+    if (guard && result && !result.ok) {
+      var sampleText = [result.error || "", result.riskSample || "", result.pageTitle || ""].join("\n");
+      var signal = typeof guard.detectOzonRiskControlSignal === "function"
+        ? guard.detectOzonRiskControlSignal(sampleText, customKeywords)
+        : { blocked: false, reason: "" };
+      var isHttpRisk = result.httpStatus === 403 || result.httpStatus === 429 || /\bHTTP (?:403|429)\b/.test(sampleText);
+      if (signal.blocked || isHttpRisk) {
+        var nextRiskState = guard.recordOzonRiskControlHit(riskState, Date.now());
+        await chrome.storage.local.set({ ozonRiskControlState: nextRiskState }).catch(() => {});
+        if (guard.isOzonRiskCircuitOpen(nextRiskState, Date.now())) {
+          return {
+            ok: false,
+            riskCircuitOpen: true,
+            error: "Ozon 12 小时内已累计触发 15 次风控熔断，已自动停止采集，请稍后再试",
+          };
+        }
+        if (guard.shouldApplyTempUaRecovery(nextRiskState)) {
+          await guard.activateTempRecoveryUaRule(nextRiskState.recoverAttempts, hotConfig).catch(() => false);
+        }
+        if (options.waitForRiskClear !== false && typeof guard.waitForRiskControlClear === "function") {
+          var waitRes = await guard.waitForRiskControlClear(tab.id, {
+            timeoutMs: Number(options.riskWaitTimeoutMs) || 120000,
+            customKeywords: customKeywords,
+          });
+          if (waitRes && waitRes.cleared) {
+            var retryResult = await withOzonRussianCookies(() => doFetchOzonProductViaTab(tab, productId, productPath, {
+              fetchDescriptionDetails: !!collectPolicy.fetchDescriptionDetails,
+            }));
+            if (retryResult && retryResult.ok) {
+              var clearedState = guard.resetOzonRiskControlRecover(nextRiskState, Date.now());
+              await chrome.storage.local.set({ ozonRiskControlState: clearedState }).catch(() => {});
+              await guard.clearOzonRecoveryRules().catch(() => {});
+            }
+            return retryResult;
+          }
+        }
+      }
+    }
+
+    return result;
   } finally {
     if (tab.__ssErpAutoCreated && !(options && options.ozonPublicTab)) {
       chrome.tabs.remove(tab.id).catch(() => {});
@@ -5442,7 +5550,13 @@ async function doFetchOzonProductViaTab(tab, productId, productPath, options = {
 
       async function doFetch(url) {
         var r = await fetch(url, { credentials: "include", headers: { "x-o3-app-name": "dweb_client", "accept": "application/json", "x-o3-language": "ru", "Accept-Language": "ru" } });
-        if (!r.ok) throw new Error("HTTP " + r.status);
+        if (!r.ok) {
+          var errBody = await r.text().catch(function () { return ""; });
+          var err = new Error("HTTP " + r.status);
+          err.httpStatus = r.status;
+          err.riskSample = String(errBody || "").slice(0, 1200);
+          throw err;
+        }
         return r.json();
       }
 
@@ -5455,13 +5569,26 @@ async function doFetchOzonProductViaTab(tab, productId, productPath, options = {
         try {
           data = await doFetch(fallbackUrl);
         } catch (e2) {
-          return { ok: false, error: "both APIs failed: " + e1.message + " / " + e2.message };
+          return {
+            ok: false,
+            error: "both APIs failed: " + e1.message + " / " + e2.message,
+            httpStatus: e2.httpStatus || e1.httpStatus || 0,
+            riskSample: (e2.riskSample || e1.riskSample || "").slice(0, 1200),
+            pageTitle: document.title || "",
+          };
         }
       }
 
       var states = data && data.widgetStates;
       if (!states || typeof states !== "object") {
-        return { ok: false, error: "no widgetStates" };
+        var fallbackSample = "";
+        try { fallbackSample = JSON.stringify(data || {}).slice(0, 1200); } catch (_e) {}
+        return {
+          ok: false,
+          error: "no widgetStates",
+          riskSample: fallbackSample,
+          pageTitle: document.title || "",
+        };
       }
 
       var widgets = [];
@@ -6111,6 +6238,16 @@ async function collectOzonProductsToErp(productIds, options = {}) {
     sharedPublicTab = await getOzonPublicTab({ autoCreate: true });
   } catch (_e) {}
 
+  let activeOfferIdRule = String(options.offerIdRule || "").trim();
+  if (!activeOfferIdRule && chrome.storage && chrome.storage.local) {
+    try {
+      const ruleRes = await chrome.storage.local.get("ss-erp:offer-id-rule:v1");
+      if (ruleRes && typeof ruleRes["ss-erp:offer-id-rule:v1"] === "string") {
+        activeOfferIdRule = ruleRes["ss-erp:offer-id-rule:v1"].trim();
+      }
+    } catch (_e) {}
+  }
+
   let sellerCompanyId = null;
   try { sellerCompanyId = await getSellerCompanyId(); } catch (e) {}
   const collectPolicy = resolveOzonCollectionPolicy(options);
@@ -6253,6 +6390,10 @@ async function collectOzonProductsToErp(productIds, options = {}) {
       productData.variants = sanitizeCollectedOzonVariantAttrs(productData.variants);
     }
 
+    if (activeOfferIdRule) {
+      applyOfferIdRuleToCollectedProduct(productData, activeOfferIdRule);
+    }
+
     collected.push(productData);
     emitProgress({
       current: i + 1,
@@ -6276,7 +6417,13 @@ async function collectOzonProductsToErp(productIds, options = {}) {
     return { ok: false, error: firstErr ? `全部采集失败：${firstErr}` : "全部采集失败", errors };
   }
 
-  const pushResult = await pushOzonCollectedProductsToErp(erpBase, erpToken, collected, errors, options);
+  const pushResult = await pushOzonCollectedProductsToErp(
+    erpBase,
+    erpToken,
+    collected,
+    errors,
+    activeOfferIdRule ? { ...options, offerIdRule: activeOfferIdRule } : options,
+  );
   if (pushResult.ok && collectPolicy.mode === "balanced") {
     await enqueueOzonCollectEnrichmentJob({
       productIds: inputs.map((input) => input.productId),
@@ -6724,6 +6871,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           mode: message.mode || message.collectMode || "complete",
           requestId: message.requestId,
           senderTabId: sender && sender.tab && sender.tab.id,
+          offerIdRule: message.offerIdRule,
         });
       }
     }

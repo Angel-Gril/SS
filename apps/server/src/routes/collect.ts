@@ -228,6 +228,7 @@ import {
   assertPublishNamesAreSafe,
   buildVariantAttributeConflictMessage,
   findFallbackRecreateConflicts,
+  findUntranslatedDomesticSourceImageItems,
   getOzonPublishErrorLogContext,
   getOzonPublishErrorMessage,
   groupPublishItemsByCategory,
@@ -1255,6 +1256,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       jobId?: string;
       legacyWorkflowFallback?: boolean;
       draftRefs?: unknown;
+      enforceTranslatedSourceImages?: boolean;
     };
 
     if (!body?.ids?.length || !body.shopId) {
@@ -1508,6 +1510,20 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       assertPublishNamesAreSafe(items);
     } catch (e: any) {
       return reply.status(400).send({ code: 0, msg: e?.message || '上架标题校验失败' });
+    }
+
+    const untranslatedDomesticWarnings = findUntranslatedDomesticSourceImageItems(items);
+    if (untranslatedDomesticWarnings.length) {
+      const sample = untranslatedDomesticWarnings.slice(0, 3).map((w) => w.sku || w.id).join('、');
+      console.warn(`[publish-ozon] untranslated domestic source images detected (${untranslatedDomesticWarnings.length}): ${sample}`);
+      if (body.enforceTranslatedSourceImages === true) {
+        return reply.status(400).send({
+          code: 0,
+          errorCode: 'untranslated_domestic_source_images',
+          msg: `检测到 ${untranslatedDomesticWarnings.length} 件 1688/国内货源商品仍使用未去中文/未翻译原图（${sample}），请先在精铺工作台或图片处理中心进行 AI 去中文翻译或改图后再发布。`,
+          data: { warnings: untranslatedDomesticWarnings },
+        });
+      }
     }
 
     // 分流：Ozon SKU 跟卖 fallback 只适用于真实 Ozon product_id；源商品上架走 product/import 创建新卡片。
@@ -2084,7 +2100,13 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       const dims = getItemDimensions(item);
       const baseRawImages = resolveBasePublishImages(item, cloned?.images);
       const baseOriginalRawImages = resolveOriginalBasePublishImages(item, cloned?.images);
-      const baseImages = await resolvePublishImageUrls(baseRawImages, baseOriginalRawImages, body.shopId, userId);
+      const itemCategoryLabel = String(metadataRecord(item.metadata).categoryName || '').trim() || undefined;
+      const apparelImageOptions = {
+        descriptionCategoryId: categoryId,
+        categoryLabel: itemCategoryLabel,
+        title: item.title,
+      };
+      const baseImages = await resolvePublishImageUrls(baseRawImages, baseOriginalRawImages, body.shopId, userId, apparelImageOptions);
       const sourceBrands = followBrand ? [] : extractSourceBrandNames(item);
       const rawItemDescription = resolvePublishDescription(item, cloned?.description);
       const itemDescription = followBrand ? rawItemDescription : stripSourceBrandFromText(rawItemDescription, sourceBrands);
@@ -2181,7 +2203,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
         const subFallbackRawImages = resolveOriginalVariantPublishImages(item, v, baseOriginalRawImages);
         const subImages = sameStringList(subImagesRaw, baseRawImages)
           ? baseImages
-          : await resolvePublishImageUrls(subImagesRaw, subFallbackRawImages, body.shopId, userId);
+          : await resolvePublishImageUrls(subImagesRaw, subFallbackRawImages, body.shopId, userId, apparelImageOptions);
         const subAttrs = publishVariantAttrsList[idx] || {};
         const rawSubName = resolvePublishName(item, subAttrs);
         const subName = followBrand ? rawSubName : stripSourceBrandFromText(rawSubName, sourceBrands);

@@ -201,6 +201,57 @@ export function shouldFallbackToOriginalPublishImages(rawImagesInput: unknown, f
   return /OZON CDN|水印图|cookie|company_id|鉴权|未同步|上传连接失败|握手阶段失败|公网暂不可读|OZON 可能下载失败|error=timeout|readiness/i.test(message);
 }
 
+export interface UntranslatedDomesticSourceImageWarning {
+  id: string;
+  sku: string;
+  title: string;
+  platform: string;
+  rawImageCount: number;
+}
+
+const DOMESTIC_SOURCE_PLATFORM_RE = /^(?:1688|pdd|pinduoduo|taobao|tmall|xianyu|goofish)$/i;
+const DOMESTIC_RAW_IMAGE_HOST_RE = /(?:alicdn\.com|1688\.com|taobaocdn\.com|pddpic\.com|yangkeduo\.com)/i;
+
+export function findUntranslatedDomesticSourceImageItems(
+  items: Array<{
+    id: string;
+    sku?: string | null;
+    title?: string | null;
+    sourcePlatform?: string | null;
+    images?: unknown;
+    metadata?: unknown;
+  }>,
+): UntranslatedDomesticSourceImageWarning[] {
+  const warnings: UntranslatedDomesticSourceImageWarning[] = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    const meta = metadataRecord(item.metadata);
+    const platform = String(item.sourcePlatform || meta.sourcePlatform || '').trim().toLowerCase();
+    const rawImages = normalizePublishImageList(item.images);
+    const hasDomesticHost = rawImages.some((url) => DOMESTIC_RAW_IMAGE_HOST_RE.test(url));
+    if (!DOMESTIC_SOURCE_PLATFORM_RE.test(platform) && !hasDomesticHost) continue;
+
+    const watermarkedImages = normalizePublishImageList(meta.watermarkedImages);
+    const translatedImages = normalizePublishImageList(meta.aiTranslatedImages || meta.translatedImages);
+    const hasProcessedMedia = watermarkedImages.length > 0
+      || translatedImages.length > 0
+      || meta.watermarkApplied === true
+      || meta.aiImageApplied === true
+      || meta.chineseWatermarkRemoved === true;
+    if (hasProcessedMedia) continue;
+
+    if (rawImages.length > 0) {
+      warnings.push({
+        id: String(item.id || ''),
+        sku: String(item.sku || item.id || ''),
+        title: String(item.title || '').slice(0, 80),
+        platform: platform || '1688',
+        rawImageCount: rawImages.length,
+      });
+    }
+  }
+  return warnings;
+}
+
 export async function resolvePublishImageUrls(
   rawImages: string[],
   fallbackImages: string[],
@@ -210,16 +261,15 @@ export async function resolvePublishImageUrls(
 ): Promise<string[]> {
   let effectiveImages = rawImages;
   if (
-    options?.publicBaseUrl
-    && isOzonApparelCategory({
-      descriptionCategoryId: options.descriptionCategoryId,
-      categoryLabel: options.categoryLabel,
-      title: options.title,
+    isOzonApparelCategory({
+      descriptionCategoryId: options?.descriptionCategoryId,
+      categoryLabel: options?.categoryLabel,
+      title: options?.title,
     })
   ) {
     effectiveImages = await Promise.all(
       rawImages.map((url) =>
-        ensureApparelThreeByFourImageUrl(url, options.publicBaseUrl!).catch(() => url),
+        ensureApparelThreeByFourImageUrl(url, options?.publicBaseUrl || '').catch(() => url),
       ),
     );
   }

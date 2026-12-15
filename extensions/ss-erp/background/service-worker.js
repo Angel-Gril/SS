@@ -6132,16 +6132,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           args: [sku, cachedCompanyId],
           func: async (targetSku, companyId) => {
             try {
-              const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+              const headers = {
+                'Content-Type': 'application/json',
+                Accept: 'application/json, text/plain, */*',
+                'x-o3-app-name': 'seller-ui',
+                'x-o3-language': 'zh-Hans',
+                'x-o3-page-type': 'products-other',
+              };
               if (companyId) headers['x-o3-company-id'] = companyId;
               const resp = await fetch('/api/site/seller-analytics/what_to_sell/data/v3', {
                 method: 'POST',
                 credentials: 'include',
                 headers,
                 body: JSON.stringify({
-                  filter: { sku: [String(targetSku)] },
-                  limit: 5,
-                  offset: 0,
+                  limit: '50',
+                  offset: '0',
+                  filter: {
+                    stock: 'any_stock',
+                    period: 'monthly',
+                    categories: [],
+                    sku: String(targetSku),
+                  },
+                  sort: {
+                    key: 'sum_gmv_desc',
+                  },
                 }),
               });
               if (!resp.ok) return { ok: false, status: resp.status };
@@ -6162,7 +6176,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
         const items = (r.data && (r.data.items || (r.data.result && r.data.result.items))) || [];
-        const first = Array.isArray(items) && items[0] ? items[0] : null;
+        const rawFirst = Array.isArray(items) && items[0] ? items[0] : null;
+        const wb = globalThis.SS_ERP_OZON_SKU_WORKBENCH;
+        const first = rawFirst && wb && typeof wb.normalizeOzonAnalyticsRow === 'function'
+          ? Object.assign({}, rawFirst, wb.normalizeOzonAnalyticsRow(rawFirst))
+          : rawFirst;
         sendResponse({ ok: true, data: first });
       } catch (err) {
         sendResponse({ ok: false, error: err && err.message ? err.message : '官方销量查询失败' });
