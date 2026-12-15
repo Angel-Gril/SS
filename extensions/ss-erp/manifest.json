@@ -37,6 +37,9 @@
     "https://*.lotmi.cn/*",
     "https://seller.lotmi-market.com/*",
     "https://*.lotmi-market.com/*",
+    "https://ozon.ru/*",
+    "https://ozon.kz/*",
+    "https://ozon.by/*",
     "https://*.ozon.ru/*",
     "https://*.ozon.kz/*",
     "https://*.ozon.by/*",
@@ -116,6 +119,15 @@
       ],
       "js": [
         "content/pdd-orders-bridge.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://trade.1688.com/*"
+      ],
+      "js": [
+        "content/1688-orders-bridge.js"
       ],
       "run_at": "document_idle"
     },

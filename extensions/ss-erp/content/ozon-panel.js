@@ -1004,9 +1004,19 @@
       '  <button type="button" data-action="compute">重新计算</button>',
       '  <button type="button" class="secondary" data-action="search-sources">核价找货源</button>',
       hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="ozon-image-search">站内查同款</button>' : '',
+      hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="copy-main-image">复制主图</button>' : '',
+      hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="extract-video-url">提取视频</button>' : '',
       hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="add-selection-pool">加入选品池</button>' : '',
       hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="collect-to-erp">采集到 ERP</button>' : '',
       '</div>',
+      hasDetailQuickActions ? '<div class="ozon-calc-muted" data-official-what-to-sell style="margin-top:8px;display:none;"></div>' : '',
+      hasDetailQuickActions
+        ? '<div class="ozon-calc-muted" data-offer-id-rule-box style="margin-top:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'
+          + '<span>自定义货号规则：</span>'
+          + '<input type="text" data-offer-id-rule value="SS-{SKU}-{VAR}" style="width:130px;height:24px;padding:0 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px;" />'
+          + '<span data-offer-id-preview style="font-family:monospace;"></span>'
+          + '</div>'
+        : '',
       '<div class="ozon-calc-action-note" data-quick-action-note style="display:none;margin-top:8px;"></div>'
     ].join(''));
     computeCard.className = 'ozon-calc-card ozon-calc-action-card';
@@ -1063,6 +1073,99 @@
           ozonImageSearchBtn.textContent = '站内查同款';
         });
       });
+    }
+
+    var copyMainImgBtn = computeCard.querySelector('[data-action="copy-main-image"]');
+    if (copyMainImgBtn) {
+      copyMainImgBtn.addEventListener('click', function () {
+        var imgUrl = pickSearchImage(product) || String(product.imageUrl || product.image || '');
+        if (!imgUrl) { setQuickActionMessage('未检测到可复制的商品主图。'); return; }
+        fetch(imgUrl).then(function (r) { return r.blob(); }).then(function (blob) {
+          if (navigator.clipboard && typeof ClipboardItem !== 'undefined' && blob.type.indexOf('image/') === 0) {
+            return navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]).then(function () {
+              setQuickActionMessage('商品主图已复制到剪贴板。');
+            });
+          }
+          return navigator.clipboard.writeText(imgUrl).then(function () {
+            setQuickActionMessage('已复制商品主图链接到剪贴板。');
+          });
+        }).catch(function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(imgUrl).catch(function () {});
+          }
+          setQuickActionMessage('已复制商品主图链接。');
+        });
+      });
+    }
+
+    var extractVideoBtn = computeCard.querySelector('[data-action="extract-video-url"]');
+    if (extractVideoBtn) {
+      extractVideoBtn.addEventListener('click', function () {
+        var found = [];
+        if (Array.isArray(product.videos)) {
+          product.videos.forEach(function (v) {
+            var u = typeof v === 'string' ? v : (v && (v.url || v.src));
+            if (u && /^https?:\/\//i.test(u)) found.push(u);
+          });
+        }
+        document.querySelectorAll('video source[src], video[src]').forEach(function (el) {
+          var src = el.getAttribute('src');
+          if (src && /^https?:\/\//i.test(src) && found.indexOf(src) < 0) found.push(src);
+        });
+        if (!found.length) {
+          setQuickActionMessage('当前详情页未检测到公开视频链接。');
+          return;
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(found.join('\n')).catch(function () {});
+        }
+        setQuickActionMessage('已提取并复制 ' + found.length + ' 条商品视频链接。');
+      });
+    }
+
+    var offerRuleInput = computeCard.querySelector('[data-offer-id-rule]');
+    var offerRulePreview = computeCard.querySelector('[data-offer-id-preview]');
+    function renderOfferIdRulePreview(pattern) {
+      var skuVal = String(product.sku || product.productId || 'SKU');
+      var preview = String(pattern || 'SS-{SKU}-{VAR}')
+        .replace(/\{PREFIX\}/g, 'SS')
+        .replace(/\{SKU\}/g, skuVal)
+        .replace(/\{VAR\}/g, 'V1');
+      if (offerRulePreview) offerRulePreview.textContent = '预览：' + preview;
+    }
+    if (offerRuleInput) {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.get('ss-erp:offer-id-rule:v1', function (res) {
+          var saved = res && res['ss-erp:offer-id-rule:v1'];
+          if (typeof saved === 'string' && saved.trim()) offerRuleInput.value = saved.trim();
+          renderOfferIdRulePreview(offerRuleInput.value);
+        });
+      } else {
+        renderOfferIdRulePreview(offerRuleInput.value);
+      }
+      offerRuleInput.addEventListener('input', function () {
+        var val = String(offerRuleInput.value || '').trim();
+        renderOfferIdRulePreview(val);
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ 'ss-erp:offer-id-rule:v1': val });
+        }
+      });
+    }
+
+    var officialWtsNode = computeCard.querySelector('[data-official-what-to-sell]');
+    if (officialWtsNode && (product.sku || product.productId)) {
+      sendRuntimeMessage({
+        type: 'ss-erp:seller-what-to-sell-v3',
+        sku: String(product.sku || product.productId),
+      }).then(function (resp) {
+        var d = resp && resp.ok && resp.data ? resp.data : null;
+        if (!d) return;
+        var gmv = d.revenue || d.gmv || d.sales_sum || 0;
+        var promoDays = d.promo_days || d.action_days || 0;
+        var cancelRate = d.cancel_rate || d.return_rate || 0;
+        officialWtsNode.textContent = '官方热销透视：月 GMV ₽' + gmv + ' · 促销 ' + promoDays + ' 天 · 取消/退货率 ' + cancelRate + '%';
+        officialWtsNode.style.display = 'block';
+      }).catch(function () {});
     }
 
     var quickAddSelectionPoolButton = computeCard.querySelector('[data-action="add-selection-pool"]');

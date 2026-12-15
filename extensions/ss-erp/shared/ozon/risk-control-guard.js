@@ -85,6 +85,17 @@
     };
   }
 
+  var OZON_UA_RECOVERY_RESOURCE_TYPES = [
+    'main_frame',
+    'sub_frame',
+    'xmlhttprequest',
+    'script',
+    'stylesheet',
+    'image',
+    'font',
+    'other',
+  ];
+
   function buildOzonTempRecoveryUaRule(userAgentOrProfile, secChUaPlatform, urlRegex) {
     var profile = userAgentOrProfile && typeof userAgentOrProfile === 'object'
       ? userAgentOrProfile
@@ -104,9 +115,78 @@
       },
       condition: {
         regexFilter: String(urlRegex || DEFAULT_CSP_REGEX),
-        resourceTypes: ['main_frame', 'xmlhttprequest'],
+        resourceTypes: OZON_UA_RECOVERY_RESOURCE_TYPES.slice(),
       },
     };
+  }
+
+  /**
+   * 人工滑块验证等待续跑（纯事件驱动 chrome.tabs.onUpdated + AbortSignal.timeout，零固定时长等待）。
+   * 触发验证码时聚焦该 Ozon 标签页，待页面完成跳转且不再命中风控特征后自动 resolve({ cleared: true })。
+   */
+  function waitForRiskControlClear(tabId, opts) {
+    var options = opts && typeof opts === 'object' ? opts : {};
+    var tabsApi = options.tabsApi || (typeof chrome !== 'undefined' && chrome.tabs);
+    var scriptingApi = options.scriptingApi || (typeof chrome !== 'undefined' && chrome.scripting);
+    var timeoutMs = Math.max(5000, Math.min(300000, Number(options.timeoutMs) || 120000));
+    if (!tabsApi || !tabsApi.onUpdated || typeof tabId !== 'number') {
+      return Promise.resolve({ cleared: false, reason: 'tabs_api_unavailable' });
+    }
+    try {
+      if (typeof tabsApi.update === 'function') {
+        tabsApi.update(tabId, { active: true });
+      }
+    } catch (_e) {}
+
+    return new Promise(function (resolve) {
+      var settled = false;
+      var signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(timeoutMs)
+        : null;
+
+      function finish(result) {
+        if (settled) return;
+        settled = true;
+        try { tabsApi.onUpdated.removeListener(onUpdated); } catch (_e) {}
+        try { if (tabsApi.onRemoved) tabsApi.onRemoved.removeListener(onRemoved); } catch (_e) {}
+        if (signal) {
+          try { signal.removeEventListener('abort', onAbort); } catch (_e) {}
+        }
+        resolve(result);
+      }
+
+      function onAbort() {
+        finish({ cleared: false, reason: 'risk_wait_timeout' });
+      }
+
+      function onRemoved(removedTabId) {
+        if (removedTabId === tabId) finish({ cleared: false, reason: 'tab_closed' });
+      }
+
+      function onUpdated(updatedTabId, changeInfo) {
+        if (updatedTabId !== tabId || changeInfo.status !== 'complete') return;
+        if (!scriptingApi || typeof scriptingApi.executeScript !== 'function') {
+          finish({ cleared: true, reason: 'tab_reloaded' });
+          return;
+        }
+        Promise.resolve(scriptingApi.executeScript({
+          target: { tabId: tabId },
+          func: function () {
+            return { title: document.title || '', sample: (document.body && document.body.innerText ? document.body.innerText : '').slice(0, 1200) };
+          },
+        })).then(function (results) {
+          var first = results && results[0] && results[0].result ? results[0].result : {};
+          var sig = detectOzonRiskControlSignal((first.title || '') + '\n' + (first.sample || ''), options.customKeywords);
+          if (!sig.blocked) {
+            finish({ cleared: true, reason: 'verified_clear' });
+          }
+        }).catch(function () {});
+      }
+
+      tabsApi.onUpdated.addListener(onUpdated);
+      if (tabsApi.onRemoved) tabsApi.onRemoved.addListener(onRemoved);
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    });
   }
 
   function detectOzonRiskControlSignal(textOrHtml, customKeywords) {
@@ -183,6 +263,8 @@
     applyLocalizedOzonCspRule: applyLocalizedOzonCspRule,
     activateTempRecoveryUaRule: activateTempRecoveryUaRule,
     clearOzonRecoveryRules: clearOzonRecoveryRules,
+    waitForRiskControlClear: waitForRiskControlClear,
+    OZON_UA_RECOVERY_RESOURCE_TYPES: OZON_UA_RECOVERY_RESOURCE_TYPES,
   };
 
   if (root) root.SS_ERP_OZON_RISK_CONTROL_GUARD = api;

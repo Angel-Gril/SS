@@ -35,6 +35,7 @@
   var ERP_BRIDGE_TYPES = setOf([
     'ss-erp:erp-source-image-open',
     'ss-erp:ping',
+    'ss-erp:pdd-orders-fetch',
     'ss-erp:extension-device-status',
     'ss-erp:extension-device-claim',
     'ss-erp:query-collect-status',
@@ -74,6 +75,7 @@
 
   var SOURCE_PAGE_TYPES = setOf([
     'ss-erp:pdd-purchase-backfill',
+    'ss-erp:1688-purchase-backfill',
     'ss-erp:source-candidate-context-get',
     'ss-erp:collect-source-to-erp',
     'ss-erp:open-source-workflow-handoff',
@@ -196,6 +198,8 @@
     'spb-self-hosted:fetch-ozon-product-to-erp',
     'ss-erp:get-hot-config',
     'ss-erp:ozon-image-search-upload',
+    'ss-erp:seller-what-to-sell-v3',
+    'ss-erp:ozon-risk-control-event',
   ]);
 
   var GENERAL_EXTENSION_TYPES = setOf([
@@ -288,6 +292,8 @@
     'spb-self-hosted:fetch-ozon-product-to-erp',
     'ss-erp:get-hot-config',
     'ss-erp:ozon-image-search-upload',
+    'ss-erp:seller-what-to-sell-v3',
+    'ss-erp:ozon-risk-control-event',
   ]);
 
   function union() {

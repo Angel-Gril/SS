@@ -10,6 +10,8 @@
   var PDD_SKU_API_RE = /\/proxy\/api\/api\/oak\/integration\/render\/sku/i;
   var cachedOrders = new Map();
   var lastCapturedSkuPayload = null;
+  var lastCursor = '';
+  var cursorStallCount = 0;
 
   function normalizePddOrderRecord(raw) {
     if (!raw || typeof raw !== 'object') return null;
@@ -45,6 +47,13 @@
   }
 
   function ingestOrderListPayload(payload) {
+    var nextCursor = String((payload && (payload.offset || payload.cursor || (payload.data && payload.data.offset))) || '');
+    if (nextCursor && nextCursor === lastCursor) {
+      cursorStallCount += 1;
+    } else if (nextCursor) {
+      lastCursor = nextCursor;
+      cursorStallCount = 0;
+    }
     var list = (payload && (payload.orders || payload.order_list || (payload.data && payload.data.orders))) || [];
     if (!Array.isArray(list)) return 0;
     var added = 0;
@@ -105,6 +114,8 @@
           type: 'ss-erp:pdd-orders-snapshot-response',
           requestId: event.data.requestId || '',
           orders: Array.from(cachedOrders.values()),
+          cursor: lastCursor,
+          stalled: cursorStallCount >= 2 ? 'CURSOR_STALLED' : '',
         }, window.location.origin);
       }
     });

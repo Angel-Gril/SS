@@ -6016,7 +6016,162 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === 'ss-erp:pdd-purchase-backfill') {
+  if (message.type === 'ss-erp:ozon-risk-control-event') {
+    (async () => {
+      try {
+        const guard = globalThis.SS_ERP_OZON_RISK_CONTROL_GUARD;
+        if (!guard) { sendResponse({ ok: false, error: 'risk guard unavailable' }); return; }
+        const stored = await chrome.storage.local.get(['ozonRiskControlState', 'ss-erp:hot-config:v1']);
+        const hotConfig = stored['ss-erp:hot-config:v1'] ? stored['ss-erp:hot-config:v1'].data : DEFAULT_LOCAL_HOT_CONFIG;
+        if (message.cleared === true) {
+          const resetState = guard.resetOzonRiskControlRecover(stored.ozonRiskControlState, Date.now());
+          await chrome.storage.local.set({ ozonRiskControlState: resetState });
+          await guard.clearOzonRecoveryRules();
+          sendResponse({ ok: true, state: resetState, circuitOpen: false });
+          return;
+        }
+        const nextState = guard.recordOzonRiskControlHit(stored.ozonRiskControlState, Date.now());
+        await chrome.storage.local.set({ ozonRiskControlState: nextState });
+        const circuitOpen = guard.isOzonRiskCircuitOpen(nextState, Date.now());
+        let uaActivated = false;
+        if (!circuitOpen && guard.shouldApplyTempUaRecovery(nextState)) {
+          uaActivated = await guard.activateTempRecoveryUaRule(nextState.recoverAttempts, hotConfig);
+        }
+        sendResponse({ ok: true, state: nextState, circuitOpen, uaActivated });
+      } catch (err) {
+        sendResponse({ ok: false, error: err && err.message ? err.message : '风控状态更新失败' });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'ss-erp:pdd-orders-fetch') {
+    (async () => {
+      try {
+        const PDD_ORDERS_URL = 'https://mobile.pinduoduo.com/orders.html?type=0&comment_tab=1&combine_orders=1&main_orders=1';
+        const existingTabs = await chrome.tabs.query({ url: ['https://mobile.pinduoduo.com/orders.html*', 'https://mobile.yangkeduo.com/orders.html*'] });
+        let targetTab = existingTabs && existingTabs[0] ? existingTabs[0] : null;
+        if (!targetTab) {
+          targetTab = await chrome.tabs.create({ url: PDD_ORDERS_URL, active: true });
+          await new Promise((resolve) => {
+            const sig = AbortSignal.timeout(15000);
+            const onUpd = (tid, info) => {
+              if (tid === targetTab.id && info.status === 'complete') {
+                chrome.tabs.onUpdated.removeListener(onUpd);
+                resolve();
+              }
+            };
+            sig.addEventListener('abort', () => { chrome.tabs.onUpdated.removeListener(onUpd); resolve(); }, { once: true });
+            chrome.tabs.onUpdated.addListener(onUpd);
+          });
+        } else {
+          await chrome.tabs.update(targetTab.id, { active: true }).catch(() => {});
+        }
+        const execRes = await chrome.scripting.executeScript({
+          target: { tabId: targetTab.id },
+          func: () => new Promise((resolve) => {
+            const reqId = 'pdd-fetch-' + Date.now();
+            const sig = AbortSignal.timeout(4000);
+            const onMsg = (ev) => {
+              if (ev.source === window && ev.data && ev.data.type === 'ss-erp:pdd-orders-snapshot-response' && ev.data.requestId === reqId) {
+                window.removeEventListener('message', onMsg);
+                resolve({ orders: ev.data.orders || [], cursor: ev.data.cursor || '', stalled: ev.data.stalled || '' });
+              }
+            };
+            sig.addEventListener('abort', () => { window.removeEventListener('message', onMsg); resolve({ orders: [], cursor: '', stalled: '' }); }, { once: true });
+            window.addEventListener('message', onMsg);
+            window.postMessage({ type: 'ss-erp:pdd-orders-snapshot-request', requestId: reqId }, window.location.origin);
+          }),
+        }).catch(() => []);
+        const snap = (execRes && execRes[0] && execRes[0].result) || { orders: [] };
+        const orders = Array.isArray(snap.orders) ? snap.orders : [];
+        if (!orders.length) {
+          sendResponse({ ok: true, opened: true, syncedCount: 0, msg: '已打开拼多多订单页，请登录后翻阅订单再点击同步' });
+          return;
+        }
+        const apiBase = (globalThis.SS_ERP_DEPLOYMENT_DEFAULTS && globalThis.SS_ERP_DEPLOYMENT_DEFAULTS.erpApiBaseUrl) || 'https://ss-erp.com';
+        const stored = await chrome.storage.local.get(['erpToken', 'ss-erp:device-token']);
+        const bearer = stored.erpToken || stored['ss-erp:device-token'] || '';
+        const resp = await fetch(`${String(apiBase).replace(/\/+$/, '')}/api/orders/purchase-backfill`, {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+          credentials: 'include',
+          body: JSON.stringify({ items: orders }),
+        });
+        const json = await resp.json().catch(() => null);
+        sendResponse({ ok: Boolean(resp.ok && json && json.code === 1), syncedCount: orders.length, matched: json && json.data ? json.data.matched : 0, stalled: snap.stalled || '', msg: (json && json.msg) || '' });
+      } catch (err) {
+        sendResponse({ ok: false, error: err && err.message ? err.message : '拼多多采购单拉取失败' });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'ss-erp:seller-what-to-sell-v3') {
+    (async () => {
+      try {
+        const sku = String(message.sku || '').trim();
+        if (!sku) { sendResponse({ ok: false, error: '缺少 SKU' }); return; }
+        const sellerTabs = await chrome.tabs.query({
+          url: [
+            'https://seller.ozon.ru/*',
+            'https://seller.ozonru.cn/*',
+            'https://seller.lotmi.cn/*',
+            'https://seller.lotmi-market.com/*',
+          ],
+        });
+        const activeSellerTab = sellerTabs && sellerTabs[0] ? sellerTabs[0] : null;
+        if (!activeSellerTab) {
+          sendResponse({ ok: false, unauthenticated: true, error: '未检测到已打开的 Ozon/Lotmi 卖家后台标签页' });
+          return;
+        }
+        const stored = await chrome.storage.local.get([OZON_SYNC_SESSION_COMPANY_ID_KEY, OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY]);
+        const cachedCompanyId = String(stored[OZON_SYNC_SESSION_COMPANY_ID_KEY] || stored[OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY] || '').trim();
+        const execRes = await chrome.scripting.executeScript({
+          target: { tabId: activeSellerTab.id },
+          args: [sku, cachedCompanyId],
+          func: async (targetSku, companyId) => {
+            try {
+              const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+              if (companyId) headers['x-o3-company-id'] = companyId;
+              const resp = await fetch('/api/site/seller-analytics/what_to_sell/data/v3', {
+                method: 'POST',
+                credentials: 'include',
+                headers,
+                body: JSON.stringify({
+                  filter: { sku: [String(targetSku)] },
+                  limit: 5,
+                  offset: 0,
+                }),
+              });
+              if (!resp.ok) return { ok: false, status: resp.status };
+              const data = await resp.json().catch(() => null);
+              return { ok: true, status: resp.status, data };
+            } catch (e) {
+              return { ok: false, status: 0, error: String(e && e.message || e) };
+            }
+          },
+        });
+        const r = execRes && execRes[0] && execRes[0].result ? execRes[0].result : { ok: false, status: 0 };
+        if (!r.ok) {
+          // HTTP 报错立即清理缓存 companyId 防止跨店串店
+          if (r.status === 401 || r.status === 403 || r.status >= 400) {
+            await chrome.storage.local.remove([OZON_SYNC_SESSION_COMPANY_ID_KEY, OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY]).catch(() => {});
+          }
+          sendResponse({ ok: false, error: `卖家后台官方数据不可用 (HTTP ${r.status || 0})` });
+          return;
+        }
+        const items = (r.data && (r.data.items || (r.data.result && r.data.result.items))) || [];
+        const first = Array.isArray(items) && items[0] ? items[0] : null;
+        sendResponse({ ok: true, data: first });
+      } catch (err) {
+        sendResponse({ ok: false, error: err && err.message ? err.message : '官方销量查询失败' });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'ss-erp:pdd-purchase-backfill' || message.type === 'ss-erp:1688-purchase-backfill') {
     (async () => {
       try {
         const items = Array.isArray(message.items) ? message.items : [];
