@@ -191,6 +191,28 @@ async function main() {
     ui: ui.review,
     confirm: (value) => act(() => workflow.start({ ...product, confirm: { stageId: 'review', value } })),
     report: setNotice,
+    onRegenerateImage: async ({ offerId, index, url }) => {
+      setNotice(`正在重绘 ${offerId} 第 ${index + 1} 张图…`);
+      try {
+        const gen = await send('ss-erp:direct-image-generate', {
+          prompt: 'Clean high-resolution 3:4 studio e-commerce product photography for Ozon marketplace, keep exact product silhouette, color, fabric and details from reference image, soft natural studio lighting, clean minimalist background, zero text or watermark.',
+          inputImageUrls: [url],
+          timeoutMs: 240000,
+        });
+        const hosted = await send('ss-erp:direct-image-host', {
+          url: gen?.url || '',
+          b64: gen?.b64 || '',
+          jobId: `regen-${offerId}-${index + 1}`,
+        });
+        const finalUrl = String(hosted?.url || gen?.url || '').trim();
+        if (!/^https:\/\//i.test(finalUrl)) throw new Error('重绘完成但未返回可用 https 图片地址');
+        setNotice(`已重绘并替换 ${offerId} 第 ${index + 1} 张图。`);
+        return finalUrl;
+      } catch (error) {
+        setNotice(`重绘失败：${errorText(error)}`);
+        return '';
+      }
+    },
   });
   createFleetDialog({
     ...ui.fleet, storage: localArea, send, report: setNotice, readStores: () => readStoreState(localArea),

@@ -1,9 +1,10 @@
 // 审核页右侧可视化图片画廊渲染器（抽至 shared/ozon/ 为 lanes/jingpu/ 保持体积缓冲）。
 import { element } from '../../lanes/jingpu/dom.js';
 
-export function createReviewGallery({ container, onMainImageChange }) {
+export function createReviewGallery({ container, onMainImageChange, onRegenerateImage = null }) {
   let activeOfferId = '';
   let selectedIndex = 0;
+  let regenerating = false;
 
   function render({ prepared, imagesByOffer }) {
     if (!container) return;
@@ -78,6 +79,33 @@ export function createReviewGallery({ container, onMainImageChange }) {
       ]);
     })));
 
+    const actionRow = [];
+    if (typeof onRegenerateImage === 'function' && activeUrl) {
+      const regenBtn = element('button', {
+        type: 'button',
+        textContent: regenerating ? '正在重绘此图…' : 'AI 重绘此图',
+        disabled: regenerating,
+      });
+      regenBtn.addEventListener('click', async () => {
+        if (regenerating) return;
+        regenerating = true;
+        render({ prepared, imagesByOffer });
+        try {
+          const nextUrl = await onRegenerateImage({ offerId: activeOfferId, index: selectedIndex, url: activeUrl });
+          if (nextUrl && /^https:\/\//i.test(nextUrl)) {
+            const current = imagesByOffer.get(activeOfferId) || [];
+            const updated = [...current];
+            updated[selectedIndex] = nextUrl;
+            imagesByOffer.set(activeOfferId, updated);
+            onMainImageChange(activeOfferId);
+          }
+        } finally {
+          regenerating = false;
+          render({ prepared, imagesByOffer });
+        }
+      });
+      actionRow.push(regenBtn);
+    }
     if (allItems.length > 1 && activeUrl) {
       const removeFromAll = element('button', { type: 'button', textContent: '从全部货号移除当前选中图' });
       removeFromAll.addEventListener('click', () => {
@@ -91,7 +119,10 @@ export function createReviewGallery({ container, onMainImageChange }) {
         }
         render({ prepared, imagesByOffer });
       });
-      nodes.push(removeFromAll);
+      actionRow.push(removeFromAll);
+    }
+    if (actionRow.length) {
+      nodes.push(element('div', { className: 'jingpu-gallery-ops' }, actionRow));
     }
 
     container.replaceChildren(...nodes);

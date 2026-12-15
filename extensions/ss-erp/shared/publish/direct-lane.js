@@ -36,6 +36,14 @@ export function offerIdFor(offerBase, label, index) {
   return base ? base + '-' + offerSuffix(label, index) : '';
 }
 
+const LONG_TEXT_ATTR_LIMITS = new Map([
+  [4191, 6000],
+  [11254, 32000],
+  [22336, 32000],
+  [13164, 32000],
+  [22232, 1000],
+]);
+
 function valuesOfRow(row) {
   const ids = Array.isArray(row && row.dictionaryValueIds)
     ? row.dictionaryValueIds.filter((id) => Number.isSafeInteger(id) && id > 0)
@@ -47,11 +55,12 @@ function valuesOfRow(row) {
     const text = String((row && row.value) != null ? row.value : '').trim();
     return ids.map((id) => (text ? { dictionary_value_id: id, value: text } : { dictionary_value_id: id }));
   }
+  const maxLen = LONG_TEXT_ATTR_LIMITS.get(Number(row && row.attributeId)) || 500;
   const raw = row && row.value;
   const list = Array.isArray(raw) ? raw : [raw];
   return list
     .filter((v) => v !== null && v !== undefined && v !== '')
-    .map((v) => ({ value: String(v).slice(0, 500) }));
+    .map((v) => ({ value: String(v).slice(0, maxLen) }));
 }
 
 function attributeMapFor(workspaceValues, skuKey) {

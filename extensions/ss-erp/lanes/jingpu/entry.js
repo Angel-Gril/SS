@@ -150,7 +150,7 @@
       }
       window.addEventListener('message', onMsg);
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
-      window.postMessage({ type: 'ss-erp:pdd-rawdata-request', requestId: reqId }, location.origin);
+      window.postMessage({ type: 'ss-erp:pdd-rawdata-request', requestId: reqId, allowSkuFallback: true }, location.origin);
     });
   }
 

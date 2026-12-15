@@ -13,6 +13,23 @@
 
 const DEFAULT_TIMEOUT_MS = 180000;
 const IMAGE_CREDENTIALS_KEY = 'ss-erp:image-provider:v1';
+const IMAGE_PROFILES_KEY = 'ss-erp:image-provider-profiles:v1';
+
+const RELAY_PROFILES = [
+  { id: 'async-task-relay', patterns: [/gpt-best/i, /t8star/i], asyncTask: true, responseFormat: 'url' },
+  { id: 'direct-url-relay', patterns: [/shinyapi\.com/i, /wucur\.com/i, /kuai\.host/i, /zhongzhuan\.chat/i, /keai\.yun/i], asyncTask: false, responseFormat: 'url' },
+];
+
+function resolveImageRelayMode(baseUrl, options) {
+  const raw = String(baseUrl || '').trim();
+  const hit = RELAY_PROFILES.find((p) => p.patterns.some((re) => re.test(raw))) || null;
+  const explicitAsync = options && typeof options.asyncTask === 'boolean' ? options.asyncTask : null;
+  return {
+    relayId: hit ? hit.id : 'generic-openai',
+    asyncTask: explicitAsync !== null ? explicitAsync : Boolean(hit && hit.asyncTask),
+    responseFormat: (hit && hit.responseFormat) || 'url',
+  };
+}
 
 function normalizeImageProviderBaseUrl(rawUrl, mode) {
   let baseUrl = String(rawUrl || '').trim().replace(/\/+$/, '');
@@ -54,7 +71,80 @@ async function readImageProvider() {
   }
 }
 
+async function listImageProviderProfiles() {
+  try {
+    const stored = await chrome.storage.local.get([IMAGE_PROFILES_KEY, IMAGE_CREDENTIALS_KEY]);
+    const state = stored && stored[IMAGE_PROFILES_KEY];
+    const current = stored && stored[IMAGE_CREDENTIALS_KEY];
+    let profiles = Array.isArray(state && state.profiles) ? state.profiles.filter((p) => p && p.id && p.baseUrl && p.model) : [];
+    let selectedProfileId = String((state && state.selectedProfileId) || '').trim();
+    if (!profiles.length && current && current.baseUrl && current.apiKey && current.model) {
+      const fallback = {
+        id: 'default',
+        name: String(current.name || '默认生图'),
+        baseUrl: normalizeImageProviderBaseUrl(current.baseUrl, current.mode),
+        apiKey: String(current.apiKey),
+        model: String(current.model),
+        size: String(current.size || '1008x1344'),
+        quality: String(current.quality || 'high'),
+        mode: (current.mode === 'dashscope-async' || current.mode === 'dashscope') ? 'dashscope-async' : 'openai-images',
+        aspectRatio: String(current.aspectRatio || '3:4'),
+      };
+      profiles = [fallback];
+      selectedProfileId = fallback.id;
+    }
+    if (!profiles.some((p) => p.id === selectedProfileId) && profiles[0]) selectedProfileId = profiles[0].id;
+    return {
+      selectedProfileId,
+      profiles: profiles.map((p) => ({
+        id: p.id, name: p.name, baseUrl: p.baseUrl, model: p.model, size: p.size, mode: p.mode,
+      })),
+    };
+  } catch {
+    return { selectedProfileId: '', profiles: [] };
+  }
+}
+
+async function selectImageProviderProfile(profileId) {
+  const id = String(profileId || '').trim();
+  const stored = await chrome.storage.local.get(IMAGE_PROFILES_KEY);
+  const state = stored && stored[IMAGE_PROFILES_KEY];
+  const profiles = Array.isArray(state && state.profiles) ? state.profiles : [];
+  const chosen = profiles.find((p) => p && p.id === id);
+  if (!chosen) throw new Error('未找到对应的生图配置档');
+  await chrome.storage.local.set({
+    [IMAGE_PROFILES_KEY]: { selectedProfileId: chosen.id, profiles },
+    [IMAGE_CREDENTIALS_KEY]: { ...chosen, savedAt: Date.now() },
+  });
+  return {
+    id: chosen.id, name: chosen.name, baseUrl: chosen.baseUrl, model: chosen.model, mode: chosen.mode,
+    selectedProfileId: chosen.id,
+    profiles: profiles.map((p) => ({ id: p.id, name: p.name, baseUrl: p.baseUrl, model: p.model, mode: p.mode })),
+  };
+}
+
+async function deleteImageProviderProfile(profileId) {
+  const id = String(profileId || '').trim();
+  const stored = await chrome.storage.local.get(IMAGE_PROFILES_KEY);
+  const state = stored && stored[IMAGE_PROFILES_KEY];
+  const profiles = (Array.isArray(state && state.profiles) ? state.profiles : []).filter((p) => p && p.id !== id);
+  const nextActive = profiles[0] || null;
+  await chrome.storage.local.set({
+    [IMAGE_PROFILES_KEY]: { selectedProfileId: nextActive ? nextActive.id : '', profiles },
+    ...(nextActive ? { [IMAGE_CREDENTIALS_KEY]: { ...nextActive, savedAt: Date.now() } } : {}),
+  });
+  return {
+    selectedProfileId: nextActive ? nextActive.id : '',
+    baseUrl: nextActive ? nextActive.baseUrl : '',
+    model: nextActive ? nextActive.model : '',
+    mode: nextActive ? nextActive.mode : 'openai-images',
+    profiles: profiles.map((p) => ({ id: p.id, name: p.name, baseUrl: p.baseUrl, model: p.model, mode: p.mode })),
+  };
+}
+
 async function writeImageProvider(input) {
+  if (input && input.action === 'select' && input.profileId) return await selectImageProviderProfile(input.profileId);
+  if (input && input.action === 'delete' && input.profileId) return await deleteImageProviderProfile(input.profileId);
   const mode = (input && (input.mode === 'dashscope-async' || input.mode === 'dashscope')) ? 'dashscope-async' : 'openai-images';
   const baseUrl = normalizeImageProviderBaseUrl(input && input.baseUrl, mode);
   const apiKey = String((input && input.apiKey) || '').trim();
@@ -62,17 +152,36 @@ async function writeImageProvider(input) {
   if (!/^https:\/\//.test(baseUrl)) throw new Error('baseUrl 必须是 https:// 开头');
   if (apiKey.length < 10) throw new Error('API Key 长度异常');
   if (!model) throw new Error('必须填写模型名');
+  let hostLabel = model;
+  try { hostLabel = new URL(baseUrl).hostname.replace(/^api\./i, ''); } catch { /* ignore */ }
+  const name = String((input && input.name) || `${hostLabel} · ${model}`).trim().slice(0, 32);
+  const profileId = String((input && input.profileId) || `${hostLabel}:${model}`.toLowerCase().replace(/[^a-z0-9:._-]+/g, '-')).slice(0, 64);
+  const entry = {
+    id: profileId,
+    name,
+    baseUrl, apiKey, model,
+    size: String((input && input.size) || '1008x1344').slice(0, 20),
+    quality: String((input && input.quality) || 'high').slice(0, 20),
+    mode,
+    aspectRatio: String((input && input.aspectRatio) || '3:4').slice(0, 8),
+    savedAt: Date.now(),
+  };
+  const prevState = (await chrome.storage.local.get(IMAGE_PROFILES_KEY))[IMAGE_PROFILES_KEY] || {};
+  const prevList = Array.isArray(prevState.profiles) ? prevState.profiles.filter((p) => p && p.id !== profileId) : [];
+  const nextProfiles = [entry, ...prevList].slice(0, 12);
   await chrome.storage.local.set({
-    [IMAGE_CREDENTIALS_KEY]: {
-      baseUrl, apiKey, model,
-      size: String((input && input.size) || '1008x1344').slice(0, 20),
-      quality: String((input && input.quality) || 'high').slice(0, 20),
-      mode,
-      aspectRatio: String((input && input.aspectRatio) || '3:4').slice(0, 8),
-      savedAt: Date.now(),
-    },
+    [IMAGE_CREDENTIALS_KEY]: entry,
+    [IMAGE_PROFILES_KEY]: { selectedProfileId: profileId, profiles: nextProfiles },
   });
-  return { baseUrl, model, mode };
+  return {
+    id: profileId,
+    name,
+    baseUrl,
+    model,
+    mode,
+    selectedProfileId: profileId,
+    profiles: nextProfiles.map((p) => ({ id: p.id, name: p.name, baseUrl: p.baseUrl, model: p.model, mode: p.mode })),
+  };
 }
 
 function pickImageUrl(response) {
@@ -266,6 +375,9 @@ async function generateImage(input, options = {}) {
   }
 
   const picked = pickImageUrl(parsed);
+  if (!picked.url && !picked.b64 && picked.taskId) {
+    return await pollOpenAiImageTask({ provider, taskId: picked.taskId, timeoutMs, startedAt });
+  }
   if (!picked.url && !picked.b64 && !picked.taskId) {
     throw Object.assign(new Error('生图回执缺少图像，请先核对供应商结果'), { outcome: 'UNKNOWN_OUTCOME' });
   }
@@ -274,6 +386,34 @@ async function generateImage(input, options = {}) {
     model: provider.model,
     elapsedMs: Date.now() - startedAt,
   };
+}
+
+/** OpenAI 兼容异步任务中转站（如 gpt-best / t8star）轮询 /images/tasks/{id} */
+async function pollOpenAiImageTask({ provider, taskId, timeoutMs, startedAt }) {
+  const deadline = startedAt + timeoutMs;
+  const taskUrl = `${provider.baseUrl}/images/tasks/${encodeURIComponent(taskId)}`;
+  while (Date.now() < deadline) {
+    const res = await fetchWithTimeout(taskUrl, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + provider.apiKey },
+    }, 30000);
+    const txt = await res.text().catch(() => '');
+    if (!res.ok) {
+      throw Object.assign(new Error(`异步生图任务查询返回 ${res.status}：${txt.slice(0, 180)}`), { outcome: 'UNKNOWN_OUTCOME' });
+    }
+    let json = {};
+    try { json = txt ? JSON.parse(txt) : {}; } catch { /* ignore */ }
+    const status = String(json.status || (json.data && json.data.status) || '').toLowerCase();
+    const picked = pickImageUrl(json);
+    if (picked.url || picked.b64) {
+      return { ...picked, taskId, model: provider.model, elapsedMs: Date.now() - startedAt };
+    }
+    if (status === 'failed' || status === 'error' || status === 'canceled' || status === 'cancelled') {
+      throw new Error(`异步生图任务失败（${status}）：${txt.slice(0, 200)}`);
+    }
+    await new Promise((r) => setTimeout(r, 2500));
+  }
+  throw Object.assign(new Error(`异步生图超时（${Math.round(timeoutMs / 1000)}s），task_id=${taskId}`), { outcome: 'UNKNOWN_OUTCOME' });
 }
 
 /** DashScope 原生异步：提交 → 轮询 /tasks/{id} */
@@ -394,7 +534,12 @@ async function probeImageProvider(providerOverride) {
 // 同上：挂到 globalThis 供 service-worker.js 使用。
 globalThis.SSERP_DIRECT_IMAGE = Object.freeze({
   IMAGE_CREDENTIALS_KEY,
+  IMAGE_PROFILES_KEY,
+  resolveImageRelayMode,
   normalizeImageProviderBaseUrl,
+  listImageProviderProfiles,
+  selectImageProviderProfile,
+  deleteImageProviderProfile,
   readImageProvider,
   writeImageProvider,
   generateImage,

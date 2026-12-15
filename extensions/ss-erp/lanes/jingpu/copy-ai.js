@@ -9,7 +9,15 @@
 // 没填 Key 时不调用，全用规则版（和旧面板没有 AI 配置时一样）。AI 请求没有可查询的外部状态，失败或结果不确定都退回规则版，
 // 不让这一阶段失败；这一阶段重跑时会再调一次（多一次费用）。
 import { stripSingleColorWordsRu } from '../../shared/ozon/color-lexicon.js';
-import { generateDescriptionWithAi, generateTitleWithAi } from '../../shared/ozon/title-ai.js';
+import {
+  findOzonSearchTagsField,
+  normalizeOzonSearchTags,
+} from '../../shared/ozon/content-rating.js';
+import {
+  generateDescriptionWithAi,
+  generateSeoTagsAndOptionalAttrsWithAi,
+  generateTitleWithAi,
+} from '../../shared/ozon/title-ai.js';
 import { visionReportToPairs } from '../../shared/ozon/vision-prompt.js';
 import { fieldId } from './attribute-plan.js';
 
@@ -84,8 +92,8 @@ export function titlePairs({ fields, rows, report }) {
  * title、description 是 AI 写成并通过检查的（description 还没收尾、去链接，见 copy.js），空串表示用规则版。
  */
 export function createCopyWriter({ send, config, vision }) {
-  return async ({ fields, rows, ruleTitle, split, sourceTitle, typeName }) => {
-    if (!config) return { title: '', description: '', notes: ['没填阿里云 Key：标题和描述用规则生成'] };
+  return async ({ fields, rows, ruleTitle, split, sourceTitle, typeName, dictionary }) => {
+    if (!config) return { title: '', description: '', searchTags: [], optionalAttributes: [], notes: ['没填阿里云 Key：标题和描述用规则生成'] };
     const ai = { baseUrl: config.baseUrl, apiKey: config.apiKey, model: config.textModel };
     const report = vision?.report && typeof vision.report === 'object' ? vision.report : null;
     const notes = [];
@@ -122,6 +130,46 @@ export function createCopyWriter({ send, config, vision }) {
     } catch (error) {
       notes.push(`描述用规则生成：AI 没写成（${errorText(error)}）`);
     }
-    return { title, description, notes };
+
+    let searchTags = [];
+    let optionalAttributes = [];
+    const filledIds = new Set((rows || []).filter((r) => !r.unresolved && text(r.value)).map((r) => Number(r.attributeId)));
+    const SKIP_OPTIONAL_IDS = new Set([4191, 85, 31, 8292, 9048, 11254, 22336, 13164, 22232, 23536, 10096, 4295]);
+    const unfilledOptional = (fields || []).filter((f) => {
+      const id = fieldId(f);
+      return id > 0 && !f.required && !filledIds.has(id) && !SKIP_OPTIONAL_IDS.has(id)
+        && String(f.ownership || '').toUpperCase() !== 'SKU'
+        && !['READ_ONLY', 'MEDIA_WORKBENCH'].includes(String(f.editorMode || ''));
+    }).slice(0, 8);
+    const hasTagsField = Boolean(findOzonSearchTagsField(fields));
+    if (hasTagsField || unfilledOptional.length) {
+      try {
+        const optionalFields = [];
+        for (const f of unfilledOptional) {
+          const id = fieldId(f);
+          let sampleOptions = [];
+          if (f.dictionaryId && typeof dictionary === 'function') {
+            try {
+              const dict = await dictionary(id);
+              sampleOptions = (Array.isArray(dict) ? dict : []).slice(0, 25).map((o) => text(o?.value)).filter(Boolean);
+            } catch { /* ignore */ }
+          }
+          optionalFields.push({ attributeId: id, name: text(f.name), sampleOptions });
+        }
+        const seo = await generateSeoTagsAndOptionalAttrsWithAi({
+          ...ai,
+          typeName,
+          titleRu: title || ruleTitle,
+          sourceTitle,
+          summary: [text(report?.['视觉总结']), text(vision?.summary), description.slice(0, 320)].filter(Boolean).join(' '),
+          optionalFields,
+        }, send);
+        searchTags = normalizeOzonSearchTags(seo.searchTags);
+        optionalAttributes = Array.isArray(seo.optionalAttributes) ? seo.optionalAttributes : [];
+        if (searchTags.length) notes.push(`已生成 ${searchTags.length} 个俄文 SEO 搜索标签（#Хэштеги）`);
+        if (optionalAttributes.length) notes.push(`AI 补充了 ${optionalAttributes.length} 项可选类目特征（按字典自动校验）`);
+      } catch (_error) { /* SEO/可选属性增强失败不阻断主流程 */ }
+    }
+    return { title, description, searchTags, optionalAttributes, notes };
   };
 }

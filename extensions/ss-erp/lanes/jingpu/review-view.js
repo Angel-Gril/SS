@@ -102,7 +102,7 @@ export function confirmationOf(drafts, { stock, warehouseId, imagesByOffer = nul
  * ui：section、summary、issues、editor、stock、warehouse、dialog、dialogTitle、dialogValue、dialogSave、confirm；
  * 可选 issuesBox、issuesTitle、gallery（右侧可视化图片画廊）。
  */
-export function createReviewView({ ui, confirm, report }) {
+export function createReviewView({ ui, confirm, report, onRegenerateImage = null }) {
   let source = '';
   let prepared = null;
   let drafts = [];
@@ -124,7 +124,7 @@ export function createReviewView({ ui, confirm, report }) {
     }
   }
 
-  const gallery = createReviewGallery({ container: ui.gallery, onMainImageChange: syncRowMainImage });
+  const gallery = createReviewGallery({ container: ui.gallery, onMainImageChange: syncRowMainImage, onRegenerateImage });
   const renderGallery = () => gallery.render({ prepared, imagesByOffer });
 
   function onFieldChange(change) {

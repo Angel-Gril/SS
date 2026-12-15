@@ -84,15 +84,18 @@ function buildItem(input) {
     throw new Error('包装尺寸无效（单位 mm，需 height/depth/width 都大于 0）');
   }
 
+  const LONG_ATTR_LIMITS = { 4191: 6000, 11254: 32000, 22336: 32000, 13164: 32000, 22232: 1000 };
   const attributes = (Array.isArray(input.attributes) ? input.attributes : [])
     .map((a) => {
       const id = Number(a && a.id);
       if (!Number.isSafeInteger(id) || id <= 0) return null;
+      const maxLen = LONG_ATTR_LIMITS[id] || 500;
       const values = (Array.isArray(a.values) ? a.values : []).map((v) => {
         if (v && Number.isSafeInteger(Number(v.dictionary_value_id))) {
-          return { dictionary_value_id: Number(v.dictionary_value_id) };
+          const txt = v.value != null ? String(v.value).trim().slice(0, maxLen) : '';
+          return txt ? { dictionary_value_id: Number(v.dictionary_value_id), value: txt } : { dictionary_value_id: Number(v.dictionary_value_id) };
         }
-        const value = String((v && (v.value ?? v)) || '').trim().slice(0, 500);
+        const value = String((v && (v.value ?? v)) || '').trim().slice(0, maxLen);
         return value ? { value } : null;
       }).filter(Boolean).slice(0, 20);
       return values.length ? { id, values } : null;

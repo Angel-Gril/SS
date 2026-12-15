@@ -7,6 +7,10 @@
 //   - 读不到类目属性或字典时这一阶段失败，下次从这一阶段重跑；字典在页面里和 chrome.storage.local 里都有缓存，重跑不会全部重读；
 //   - 要不要按款式拆卡在这里定（style-split.js），拆时每张卡各规划一遍，后面的生图、审核、上传都按卡走。
 // 和旧面板不同：旧面板读不到属性时固定等 3 秒再读一次，这里不等。
+import {
+  findOzonSearchTagsField,
+  formatOzonHashtagValue,
+} from '../../shared/ozon/content-rating.js';
 import { buildRuTitle } from '../../shared/ozon/title-rules.js';
 import { fieldId, finishAttributes, planAttributes, uniqueByLabel } from './attribute-plan.js';
 import { createCopyWriter } from './copy-ai.js';
@@ -84,6 +88,21 @@ export async function planCopy({ fields, skus, sourceTitle, offerId, category, d
   if (!hasDescription && description) {
     planned.push({ attributeId: DESCRIPTION_ID, skuKey: null, value: description.slice(0, MAX_DESCRIPTION_VALUE), dictionaryValueIds: [], unresolved: false });
   }
+  const tagsField = findOzonSearchTagsField(fields);
+  const hashtagText = formatOzonHashtagValue(written.searchTags);
+  if (tagsField && hashtagText && !planned.some((row) => row.attributeId === fieldId(tagsField))) {
+    planned.push({ attributeId: fieldId(tagsField), skuKey: null, value: hashtagText, dictionaryValueIds: [], unresolved: false });
+  }
+  const existingAttrIds = new Set(planned.map((row) => Number(row.attributeId)));
+  for (const opt of Array.isArray(written.optionalAttributes) ? written.optionalAttributes : []) {
+    const id = Number(opt?.id);
+    const val = text(opt?.value);
+    if (!id || !val || existingAttrIds.has(id)) continue;
+    const field = fields.find((f) => fieldId(f) === id && !f.required);
+    if (!field) continue;
+    existingAttrIds.add(id);
+    planned.push({ attributeId: id, skuKey: null, value: val, dictionaryValueIds: [], unresolved: false });
+  }
   const rows = await finishAttributes(planned, { fields, dictionary });
   const unresolvedIds = [...new Set(rows.filter((row) => row.unresolved).map((row) => row.attributeId))];
   return {
@@ -144,14 +163,20 @@ export async function planCopyWithSplit(input, write) {
   const decision = splitDecision({ skus: kept, rows: whole.rows, blockers: whole.blockers });
   const written = write ? await write({
     fields: input.fields, rows: whole.rows, ruleTitle: whole.title, split: decision.enabled,
-    sourceTitle: text(input.sourceTitle), typeName: text(input.category.ruName),
-  }) : { title: '', description: '', notes: [] };
-  if (written.title || written.description) whole = await planCopy(input, written);
+    sourceTitle: text(input.sourceTitle), typeName: text(input.category.ruName), dictionary: input.dictionary,
+  }) : { title: '', description: '', searchTags: [], optionalAttributes: [], notes: [] };
+  if (written.title || written.description || written.searchTags?.length || written.optionalAttributes?.length) {
+    whole = await planCopy(input, written);
+  }
   const cards = [];
   if (decision.enabled) {
     for (const card of splitCards({ skus: kept, offerBase: input.offerId })) {
       const skus = kept.filter((sku) => card.skuKeys.includes(String(sku.key)));
-      const planned = await planCopy({ ...input, skus, offerId: card.cardBase }, { description: written.description });
+      const planned = await planCopy({ ...input, skus, offerId: card.cardBase }, {
+        description: written.description,
+        searchTags: written.searchTags,
+        optionalAttributes: written.optionalAttributes,
+      });
       const { title, description, rows, blockers, unresolved, skuKeys } = planned;
       cards.push({ segment: card.segment, cardBase: card.cardBase, skuKeys, title, description, rows, blockers, unresolved });
     }

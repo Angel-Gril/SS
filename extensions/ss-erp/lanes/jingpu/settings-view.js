@@ -112,8 +112,46 @@ export function createSettingsView({
   if (ui.image.elements.model) ui.image.elements.model.placeholder = MODEL_DEFAULTS.image;
 
   const IMAGE_PRESETS = {
+    'shinyapi-cdn': { baseUrl: 'https://shinyapi.com/v1', model: 'gpt-image-2.6-cdn' },
     shinyapi: { baseUrl: 'https://shinyapi.com/v1', model: 'gpt-image-2' },
+    'gpt-best': { baseUrl: 'https://api.gpt-best.com/v1', model: 'gpt-image-2' },
     openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-image-1' },
+  };
+  const renderImageProfileChips = (provider) => {
+    const box = ui.image?.querySelector?.('#jingpu-image-profile-list');
+    if (!box || typeof box.replaceChildren !== 'function') return;
+    const list = Array.isArray(provider?.profiles) ? provider.profiles : [];
+    const activeId = String(provider?.selectedProfileId || '');
+    const doc = box.ownerDocument;
+    if (!doc || !list.length) { box.replaceChildren(); return; }
+    box.replaceChildren(...list.map((p) => {
+      const chip = doc.createElement('span');
+      chip.className = `jingpu-store-chip${p.id === activeId ? ' is-active' : ''}`;
+      chip.textContent = `${p.name || p.model} `;
+      const selBtn = doc.createElement('button');
+      selBtn.type = 'button';
+      selBtn.textContent = p.id === activeId ? '当前' : '切换';
+      selBtn.disabled = p.id === activeId;
+      selBtn.addEventListener('click', async () => {
+        const next = await send('ss-erp:direct-image-provider-write', { action: 'select', profileId: p.id });
+        showImage(next);
+        renderImageProfileChips(next);
+      });
+      const delBtn = doc.createElement('button');
+      delBtn.type = 'button';
+      delBtn.textContent = '删';
+      delBtn.addEventListener('click', async () => {
+        const next = await send('ss-erp:direct-image-provider-write', { action: 'delete', profileId: p.id });
+        showImage(next);
+        renderImageProfileChips(next);
+      });
+      chip.append(selBtn, delBtn);
+      return chip;
+    }));
+  };
+  const showImageWithProfiles = (provider) => {
+    showImage(provider);
+    renderImageProfileChips(provider);
   };
   const presetSelect = ui.image?.querySelector?.('[data-image-preset]');
   if (typeof presetSelect?.addEventListener === 'function') {
@@ -170,7 +208,7 @@ export function createSettingsView({
   });
 
   onSave(ui.image, async () => {
-    showImage(await send('ss-erp:direct-image-provider-write', {
+    showImageWithProfiles(await send('ss-erp:direct-image-provider-write', {
       baseUrl: valueOf(ui.image, 'baseUrl'), apiKey: valueOf(ui.image, 'apiKey'), model: valueOf(ui.image, 'model') || MODEL_DEFAULTS.image,
     }));
   });
@@ -243,7 +281,7 @@ export function createSettingsView({
       await Promise.all([
         loadOne(ui.ozon, () => send('ss-erp:direct-ozon-credentials-read'), showOzon),
         loadOne(ui.aliyun, () => storage.get(ALIYUN_KEY), showAliyun),
-        loadOne(ui.image, () => send('ss-erp:direct-image-provider-read'), showImage),
+        loadOne(ui.image, () => send('ss-erp:direct-image-provider-read'), showImageWithProfiles),
         ...(ui.pricing ? [loadOne(ui.pricing, () => readPricing(storage), showPricing)] : []),
         ...(ui.erp ? [loadOne(ui.erp, () => readErpConnectionState(storage), showErp)] : []),
       ]);

@@ -14,6 +14,69 @@ export const OZON_RICH_CONTENT_ATTR_IDS = [
   OZON_LEGACY_RICH_CONTENT_ATTR_ID,
 ] as const;
 export const OZON_SIZE_CHART_ATTR_ID = 13164;
+export const OZON_SEARCH_TAGS_ATTR_ID = 22232;
+
+const SEARCH_TAG_CJK_RE = /[\u3400-\u9fff]/u;
+const SEARCH_TAG_CYRILLIC_RE = /[А-Яа-яЁё]/u;
+const SEARCH_TAG_BANNED_RE = /(?:распродаж|скидк|акци|хит|оптом|дешев|бесплатн|1688|taobao|pdd|pinduoduo|ozon|wildberries|wb)/iu;
+
+export function resolveOzonSearchTagsAttributeDef<T extends { id?: unknown; name?: unknown }>(
+  attributes: T[] | null | undefined,
+): T | null {
+  if (!Array.isArray(attributes)) return null;
+  const byId = attributes.find((attr) => Number(attr.id) === OZON_SEARCH_TAGS_ATTR_ID);
+  if (byId) return byId;
+  return attributes.find((attr) => /хэштег|hashtag|主题标签/i.test(String(attr.name || ''))) || null;
+}
+
+export function buildOzonSearchTagsAttribute(
+  rawTags: unknown,
+  options: { attributeId?: number; maxTags?: number } = {},
+): { id: number; complex_id: number; values: Array<{ value: string }> } | null {
+  const maxTags = Math.max(1, Math.min(25, Number(options.maxTags) || 20));
+  const list = Array.isArray(rawTags)
+    ? rawTags
+    : typeof rawTags === 'string'
+      ? rawTags.split(/[,\n;，；]+/u)
+      : [];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const raw of list) {
+    const tag = String(raw || '')
+      .trim()
+      .replace(/^#+/u, '')
+      .replace(/https?:\/\/\S+/giu, '')
+      .replace(/["'«»()[\]{}<>!?.,;:/*+=\\|]+/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim()
+      .toLowerCase();
+    if (!tag || tag.length < 2 || tag.length > 28) continue;
+    if (SEARCH_TAG_CJK_RE.test(tag) || !SEARCH_TAG_CYRILLIC_RE.test(tag)) continue;
+    if (SEARCH_TAG_BANNED_RE.test(tag)) continue;
+    if (seen.has(tag)) continue;
+    seen.add(tag);
+    cleaned.push(tag);
+    if (cleaned.length >= maxTags) break;
+  }
+  if (!cleaned.length) return null;
+  const hashtagString = cleaned.map((t) => `#${t.replace(/\s+/gu, '_')}`).join(' ').slice(0, 900);
+  return {
+    id: Number(options.attributeId) || OZON_SEARCH_TAGS_ATTR_ID,
+    complex_id: 0,
+    values: [{ value: hashtagString }],
+  };
+}
+
+export function appendOzonSearchTagsAttribute<T extends { id: number; complex_id?: number; values: any[] }>(
+  attributes: T[] | null | undefined,
+  searchTagsAttribute: { id: number; complex_id: number; values: Array<{ value: string }> } | null | undefined,
+): Array<T | { id: number; complex_id: number; values: Array<{ value: string }> }> {
+  const targetId = Number(searchTagsAttribute?.id) || OZON_SEARCH_TAGS_ATTR_ID;
+  const attrs = Array.isArray(attributes)
+    ? attributes.filter((attr) => Number(attr.id) !== targetId)
+    : [];
+  return searchTagsAttribute ? [...attrs, searchTagsAttribute] : attrs;
+}
 
 export type ParsedRichContentBlock =
   | { type: 'text'; text: string }

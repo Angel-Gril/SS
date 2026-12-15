@@ -69,12 +69,15 @@ import {
 import { categoryTextScore, sourceCategorySearchTerms } from '../services/source-ozon-category-recommendation.js';
 import {
   appendOzonRichContentAttribute,
+  appendOzonSearchTagsAttribute,
   appendOzonSizeChartAttribute,
   buildOzonRichContentAttribute,
+  buildOzonSearchTagsAttribute,
   buildOzonSizeChartAttribute,
   buildOzonVideoMediaAttributesFromSourceVideos,
   planCollectedVideoPublish,
   resolveOzonRichContentAttributeDef,
+  resolveOzonSearchTagsAttributeDef,
   resolveOzonSizeChartAttributeDef,
   transferRichContentImage,
   uploadGeneratedSizeChartImage,
@@ -2130,6 +2133,9 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
         sourceVideoTransferDiagnostic = videoTransfer.diagnostic;
       }
       const sourceStandardAttributes = getCollectedSourceStandardAttributes(item);
+      const sourceSearchTagsRu = Array.isArray(metadataRecord(item.metadata).sourceSearchTagsRu)
+        ? (metadataRecord(item.metadata).sourceSearchTagsRu as unknown[])
+        : [];
 
       const variants = enrichOzonVariantSpecs(Array.isArray(item.variants) ? (item.variants as any[]) : []);
       // 无 variants：保持原行为（1 个 item）
@@ -2161,6 +2167,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
           _sourceVariantSku: item.sku || null,
           _sourceModelId: item.modelId || null,
           _sourceRichDescriptionJson: sourceRichDescriptionJson || null,
+          _sourceSearchTagsRu: sourceSearchTagsRu,
           _sourceVideos: sourceVideos,
           _sourceVideoTransferDiagnostic: sourceVideoTransferDiagnostic,
           _sourceStandardAttributes: sourceStandardAttributes,
@@ -2251,6 +2258,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
           _sourceModelId: item.modelId || null,
           _hasOwnAttrs: !!variantAttrs,
           _sourceRichDescriptionJson: sourceRichDescriptionJson || null,
+          _sourceSearchTagsRu: sourceSearchTagsRu,
           _sourceVideos: sourceVideos,
           _sourceVideoTransferDiagnostic: sourceVideoTransferDiagnostic,
           _sourceStandardAttributes: sourceStandardAttributes,
@@ -2370,6 +2378,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
         const markingCodeAttrDef = allAttrs.find((a) => a.id === OZON_MARKING_CODE_REQUIRED_ATTR_ID);
         const richContentAttrDef = resolveOzonRichContentAttributeDef(allAttrs);
         const sizeChartAttrDef = resolveOzonSizeChartAttributeDef(allAttrs);
+        const searchTagsAttrDef = resolveOzonSearchTagsAttributeDef(allAttrs);
 
         console.log(`[publish-ozon] category attrs ${group.categoryId}/${group.typeId}: total=${allAttrs.length}, required=${requiredAttrs.length}, brand=${brandAttrDef?.id || 'NOT_FOUND'}, manufacturer=${mfrAttrDef?.id || 'NOT_FOUND'}, rich=${richContentAttrDef?.id || 'NOT_FOUND'}, sizeChart=${sizeChartAttrDef?.id || 'NOT_FOUND'}`);
 
@@ -2418,7 +2427,30 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
 
           importItem.attributes = syncOzonVariantGroupingAttributes(importItem.attributes, importItem);
 
-          const richSource = String(importItem._sourceRichDescriptionJson || '').trim();
+          if (searchTagsAttrDef && Array.isArray(importItem._sourceSearchTagsRu) && importItem._sourceSearchTagsRu.length) {
+            const tagsAttr = buildOzonSearchTagsAttribute(importItem._sourceSearchTagsRu, {
+              attributeId: Number(searchTagsAttrDef.id),
+            });
+            if (tagsAttr) {
+              importItem.attributes = appendOzonSearchTagsAttribute(importItem.attributes, tagsAttr);
+            }
+          }
+
+          let richSource = String(importItem._sourceRichDescriptionJson || '').trim();
+          if (!richSource && importItem._isDomesticSource && (importItem.description || (Array.isArray(importItem.images) && importItem.images.length))) {
+            const autoBlocks: Array<{ type: 'text'; text: string } | { type: 'image'; url: string }> = [];
+            if (typeof importItem.description === 'string' && importItem.description.trim()) {
+              for (const line of importItem.description.split(/\r?\n+/u).map((s: string) => s.trim()).filter(Boolean).slice(0, 6)) {
+                autoBlocks.push({ type: 'text', text: line });
+              }
+            }
+            for (const imgUrl of (Array.isArray(importItem.images) ? importItem.images : []).slice(0, 8)) {
+              if (typeof imgUrl === 'string' && /^https:\/\//i.test(imgUrl)) {
+                autoBlocks.push({ type: 'image', url: imgUrl });
+              }
+            }
+            if (autoBlocks.length) richSource = JSON.stringify({ blocks: autoBlocks });
+          }
           if (richSource) {
             const sourceKey = String(importItem._sourceItemId || importItem.offer_id || 'unknown');
             const traceKey = `${group.categoryId}:${group.typeId}:${sourceKey}`;

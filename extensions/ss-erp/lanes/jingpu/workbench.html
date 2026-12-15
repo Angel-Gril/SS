@@ -282,12 +282,15 @@
         </div>
       </form>
       <form id="jingpu-settings-image" class="jingpu-settings-form" data-settings-panel="ai" autocomplete="off">
-        <h3>生图服务（AI 套图 / AI 主图）</h3>
-        <p class="jingpu-hint">OpenAI 兼容接口（有参考图时走 /images/edits；纯域名会自动补全 /v1）。</p>
+        <h3>生图服务（AI 套图 / AI 主图，支持多配置档切换）</h3>
+        <p class="jingpu-hint">OpenAI 兼容接口（自动适配直连 URL 与 gpt-best/t8star 异步任务轮询；纯域名自动补全 /v1）。</p>
+        <div id="jingpu-image-profile-list" class="jingpu-store-list" aria-label="已保存的生图配置档"></div>
         <label>常用预设
           <select name="preset" data-image-preset>
             <option value="">自定义 OpenAI 兼容接口（/v1）</option>
-            <option value="shinyapi">ShinyAPI（https://shinyapi.com/v1 · gpt-image-2）</option>
+            <option value="shinyapi-cdn">ShinyAPI CDN（https://shinyapi.com/v1 · gpt-image-2.6-cdn）</option>
+            <option value="shinyapi">ShinyAPI 标准（https://shinyapi.com/v1 · gpt-image-2）</option>
+            <option value="gpt-best">GPT-Best 异步（https://api.gpt-best.com/v1 · gpt-image-2）</option>
             <option value="openai">OpenAI 官方（https://api.openai.com/v1 · gpt-image-1）</option>
           </select>
         </label>
@@ -300,7 +303,7 @@
           <p class="jingpu-hint" data-status role="status"></p>
           <div class="jingpu-head-actions">
             <button id="jingpu-image-test" type="button" class="jingpu-ghost">测试连通</button>
-            <button type="submit" class="jingpu-submit-btn">保存</button>
+            <button type="submit" class="jingpu-submit-btn">保存并设为当前</button>
           </div>
         </div>
       </form>

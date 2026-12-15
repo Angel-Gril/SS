@@ -38,14 +38,79 @@ export async function writeTitleAiConfig(config) {
   return { baseUrl, model, hasKey: Boolean(apiKey) };
 }
 
-// 提示词刻意压短：实测长系统提示会让部分模型（qwen3.8-flash）卡到 45 秒以上，
-// 短版本 7-13 秒就出结果。规则都写成一行内的约束，模型照样遵守。
+// Ozon 俄语标题一致性 7 条硬规则（吸收企鹅店长实战规范，压短保速）：
 const SYSTEM_PROMPT = [
   'Ты пишешь название товара для Ozon на русском. Одна строка 40-140 символов, без кавычек, эмодзи и брендов.',
-  'Структура: тип, пол, материал, признаки. Только то, что есть во входных данных.',
+  'Ровно один главный тип товара в начале; для комплекта/набора формат: «Комплект/Набор + тип из N предметов: компонент 1, компонент 2 и компонент 3».',
+  'Соблюдай род, число и падеж русского языка; не нагромождай бессвязную строку существительных и не переводи китайские мусорные теги буквально.',
   'Атрибуты из входных данных важнее визуальной оценки: не противоречь им по материалу, цвету и полу.',
-  'Не использовать: распродажа, оптом, дропшиппинг, новый, хит, тренд. Ответ — только название.',
+  'Запрещены слова: распродажа, акция, скидка, оптом, дропшиппинг, новый, хит, тренд. Ответ — только готовое название.',
 ].join(' ');
+
+async function callDirectAiText(payload, send) {
+  if (send) return await send('ss-erp:direct-ai-text', payload);
+  return await new Promise((resolve, reject) => {
+    try {
+      chrome.runtime.sendMessage({ contractVersion: 3, type: 'ss-erp:direct-ai-text', payload }, (response) => {
+        const lastError = chrome.runtime.lastError;
+        if (lastError) { reject(new Error(String(lastError.message || lastError).slice(0, 200))); return; }
+        if (!response) { reject(new Error('AI 通道没有返回')); return; }
+        if (response.ok === false) { reject(new Error(String(response.error || 'AI 请求失败').slice(0, 240))); return; }
+        resolve(response.result || response);
+      });
+    } catch (error) { reject(error); }
+  });
+}
+
+/**
+ * 一次结构化调用生成：
+ *   1. 20 个俄文 SEO 长尾搜索标签（写入 Ozon 属性 22232 #Хэштеги，提升搜索曝光）
+ *   2. 高权重可选类目属性（严格从给定的 Ozon 字典候选值原样选取，拉高内容评级「特征」分）
+ */
+export async function generateSeoTagsAndOptionalAttrsWithAi(input, send) {
+  const baseUrl = String(input.baseUrl || '').replace(/\/+$/, '');
+  if (!/^https:\/\//.test(baseUrl)) throw new Error('AI baseUrl 必须是 https 地址');
+  const optionalSchema = (Array.isArray(input.optionalFields) ? input.optionalFields : []).slice(0, 10).map((f) => ({
+    id: Number(f.attributeId || f.id),
+    name: String(f.name || ''),
+    options: Array.isArray(f.sampleOptions) ? f.sampleOptions.slice(0, 25) : [],
+  }));
+  const user = [
+    `Категория Ozon: ${input.typeName || '—'}`,
+    `Название (RU): ${input.titleRu || '—'}`,
+    `Исходное название (ZH): ${String(input.sourceTitle || '').slice(0, 240)}`,
+    `Визуальное описание / особенности: ${String(input.summary || '').slice(0, 600)}`,
+    optionalSchema.length ? `Опциональные атрибуты (выбирай значение ТОЧНО из options, если options не пуст; не уверен — пропусти):\n${JSON.stringify(optionalSchema)}` : '',
+    '',
+    'Верни СТРОГО один JSON-объект без Markdown и комментариев:',
+    '{"searchTags":["до 20 русских поисковых тегов для Ozon, каждый 2-28 символов, без #, без слов распродажа/скидка/хит/оптом"],"optionalAttributes":[{"id":123,"value":"точное значение"}]}',
+  ].filter(Boolean).join('\n');
+  const reply = await callDirectAiText({
+    baseUrl,
+    apiKey: input.apiKey,
+    model: input.model,
+    temperature: 0.2,
+    maxTokens: 900,
+    timeoutMs: 120000,
+    enableThinking: false,
+    messages: [{ role: 'user', content: user }],
+  }, send);
+  const raw = String((reply && (reply.content || reply.text)) || '').trim();
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return { searchTags: [], optionalAttributes: [] };
+  try {
+    const parsed = JSON.parse(match[0]);
+    const searchTags = Array.isArray(parsed.searchTags) ? parsed.searchTags.map((t) => String(t || '').trim()).filter(Boolean) : [];
+    const optionalAttributes = Array.isArray(parsed.optionalAttributes)
+      ? parsed.optionalAttributes
+        .map((a) => ({ id: Number(a && a.id), value: String((a && a.value) || '').trim() }))
+        .filter((a) => Number.isSafeInteger(a.id) && a.id > 0 && a.value)
+      : [];
+    return { searchTags, optionalAttributes };
+  } catch {
+    return { searchTags: [], optionalAttributes: [] };
+  }
+}
 
 /**
  * @param {object} input { baseUrl, apiKey, model, sourceTitle, typeName, attributes:[{name,value}] }

@@ -351,6 +351,13 @@ export function buildCollectedGoodsMetadata(input: {
   if (publishOfferId) metadata.publishOfferId = publishOfferId;
   const offerIdRule = cleanMetadataText(input.offerIdRule, 120);
   if (offerIdRule) metadata.offerIdRule = offerIdRule;
+  if (Array.isArray(input.sourceSearchTagsRu)) {
+    const cleanTags = input.sourceSearchTagsRu
+      .map((t) => cleanMetadataText(t, 40))
+      .filter(Boolean)
+      .slice(0, 25);
+    if (cleanTags.length) metadata.sourceSearchTagsRu = cleanTags;
+  }
   if (input.sourceTitleRaw) metadata.sourceTitleRaw = String(input.sourceTitleRaw);
   if (input.sourceLocale) metadata.sourceLocale = String(input.sourceLocale);
   if (input.sourcePlatform) metadata.sourcePlatform = String(input.sourcePlatform);

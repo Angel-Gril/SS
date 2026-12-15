@@ -171,6 +171,38 @@
     };
   }
 
+  function readCookieValue(name) {
+    try {
+      var m = String(document.cookie || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
+      return m ? decodeURIComponent(m[1]) : '';
+    } catch (_e) {
+      return '';
+    }
+  }
+
+  function fetchPddRenderSkuFallbackOnce() {
+    try {
+      var params = new URLSearchParams(window.location.search || '');
+      var goodsId = params.get('goods_id') || '';
+      var pdduid = readCookieValue('pdd_user_id') || readCookieValue('pdduid');
+      if (!/^\d{6,20}$/.test(goodsId) || !pdduid) return Promise.resolve(null);
+      var url = '/proxy/api/api/oak/integration/render/sku?pdduid=' + encodeURIComponent(pdduid);
+      return window.fetch(url, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ goods_id: goodsId, page_version: 7, client_time: Date.now() }),
+      }).then(function (r) { return r.ok ? r.json().catch(function () { return null; }) : null; })
+        .then(function (json) {
+          if (json && typeof json === 'object') lastCapturedSkuPayload = json;
+          return json;
+        })
+        .catch(function () { return null; });
+    } catch (_e) {
+      return Promise.resolve(null);
+    }
+  }
+
   function installPassiveOrderObserver() {
     if (typeof window === 'undefined') return;
     var host = String((window.location && window.location.hostname) || '').toLowerCase();
@@ -180,10 +212,24 @@
     window.addEventListener('message', function (event) {
       if (event.source !== window || !event.data) return;
       if (event.data.type === 'ss-erp:pdd-rawdata-request') {
+        var reqId = event.data.requestId || '';
+        var parsed = readPddWindowRawData(window);
+        var hasSkus = Boolean(parsed && Array.isArray(parsed.skus) && parsed.skus.length > 0);
+        if (!hasSkus && !lastCapturedSkuPayload && event.data.allowSkuFallback === true) {
+          fetchPddRenderSkuFallbackOnce().then(function (skuJson) {
+            window.postMessage({
+              type: 'ss-erp:pdd-rawdata-response',
+              requestId: reqId,
+              data: parsed,
+              skuPayload: skuJson || lastCapturedSkuPayload,
+            }, window.location.origin);
+          });
+          return;
+        }
         window.postMessage({
           type: 'ss-erp:pdd-rawdata-response',
-          requestId: event.data.requestId || '',
-          data: readPddWindowRawData(window),
+          requestId: reqId,
+          data: parsed,
           skuPayload: lastCapturedSkuPayload,
         }, window.location.origin);
         return;

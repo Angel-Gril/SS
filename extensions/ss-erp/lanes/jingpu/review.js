@@ -13,6 +13,12 @@
 //   - 标题、描述用的是 AI 还是规则（第 5 阶段的 textNotes，copy-ai.js）排在 notes 最前面给人看，接着是图片翻译的说明。
 // 和旧面板不同：字典里对不上的属性行不发（旧面板会把对不上字典的原文一起发出去），对不上的属性写进 notes 给人看；
 // 货号后缀按规格名取（旧面板查重用的 offerIdFor 规则），因为 planDirectItems 从 SKU 标识取后缀，通道的 SKU 标识是 adapter 的编码串。
+import {
+  buildOzonRichContentV03,
+  buildOzonSizeChartJson,
+  findOzonRichContentField,
+  findOzonSizeChartField,
+} from '../../shared/ozon/content-rating.js';
 import { defaultPackagingFor, resolvePackagingFor } from '../../shared/ozon/packaging-rules.js';
 import { pickUsableWarehouse } from '../../shared/ozon/publish-flow.js';
 import { offerIdFor, planDirectItems } from '../../shared/publish/direct-lane.js';
@@ -27,7 +33,7 @@ export { defaultPackagingFor, resolvePackagingFor };
 export const REVIEW_DEFAULTS = Object.freeze({
   multiplier: 3, oldPriceRatio: 1.5, weightG: 250, widthMm: 200, heightMm: 40, depthMm: 300, stock: 10,
 });
-const MARKING_ATTR_IDS = new Set([23536, 22232]);
+const MARKING_ATTR_IDS = new Set([23536]);
 const MARKING_ATTR_NAME = /标记代码|маркиров|тн\s*вэд/iu;
 const MAX_PRICE = 10000000;
 const MAX_SIZE = 1000000;
@@ -157,15 +163,32 @@ export function prepareReview({
       if (typeof note === 'object') notes.push(`${skuLabelOf(skuByKey.get(String(note.scope))) || note.scope}：${note.detail}`);
     }
     for (const one of card.unresolved || []) notes.push(`${cardBase}：属性「${one.name || one.attributeId}」字典里对不上，没有发`);
+    const richField = findOzonRichContentField(copy.fields);
+    const sizeChartField = findOzonSizeChartField(copy.fields);
+    const sizeChartJson = sizeChartField ? buildOzonSizeChartJson({ skus, rows: card.rows }) : '';
     const items = plan.items.map((item) => {
       const sku = skuByKey.get(String(item.skuKey));
       const state = ledger.offers[item.offerId] ? 'done' : (existing.has(item.offerId) ? 'exists' : 'new');
+      const attrs = [...item.attributes];
+      if (richField) {
+        const richId = Number(richField.attributeId ?? richField.id);
+        if (richId > 0 && !attrs.some((a) => Number(a.id) === richId)) {
+          const richJson = buildOzonRichContentV03({ description: item.description || card.description, images: item.images });
+          if (richJson) attrs.push({ id: richId, values: [{ value: richJson }] });
+        }
+      }
+      if (sizeChartField && sizeChartJson) {
+        const scId = Number(sizeChartField.attributeId ?? sizeChartField.id);
+        if (scId > 0 && !attrs.some((a) => Number(a.id) === scId)) {
+          attrs.push({ id: scId, values: [{ value: sizeChartJson }] });
+        }
+      }
       return {
         offerId: item.offerId, skuKey: String(item.skuKey), label: skuLabelOf(sku), colour: colourOf(sku, card.rows),
         costCny: sku.priceCny, price: item.price, oldPrice: item.oldPrice, weight: item.weight,
         width: item.dimensions.width, height: item.dimensions.height, depth: item.dimensions.depth,
         name: item.name, description: item.description, categoryId: item.categoryId, typeId: item.typeId,
-        currency: item.currency, vat: item.vat, images: item.images, attributes: item.attributes,
+        currency: item.currency, vat: item.vat, images: item.images, attributes: attrs,
         missingRequired: item.missingRequired, state, upload: state === 'new',
       };
     });

@@ -6290,7 +6290,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return reply(imageClient.generateImage(payload, { timeoutMs: payload.timeoutMs }));
       case 'ss-erp:direct-image-provider-read':
         if (!imageClient) return reply(Promise.reject(new Error('直连客户端未加载')));
-        return reply(imageClient.readImageProvider().then(value => value && { baseUrl: value.baseUrl, model: value.model, size: value.size, mode: value.mode }));
+        return reply(Promise.all([
+          imageClient.readImageProvider(),
+          typeof imageClient.listImageProviderProfiles === 'function' ? imageClient.listImageProviderProfiles() : { selectedProfileId: '', profiles: [] },
+        ]).then(([value, profileState]) => value ? {
+          baseUrl: value.baseUrl, model: value.model, size: value.size, mode: value.mode,
+          selectedProfileId: profileState.selectedProfileId, profiles: profileState.profiles,
+        } : (profileState.profiles.length ? { selectedProfileId: profileState.selectedProfileId, profiles: profileState.profiles } : null)));
       case 'ss-erp:direct-image-provider-write':
         if (!imageClient) return reply(Promise.reject(new Error('直连客户端未加载')));
         return reply(imageClient.writeImageProvider(payload));
