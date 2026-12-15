@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Plus, RefreshCw, TestTube2, Package, CircleOff, Loader2, Pencil } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Plus, RefreshCw, TestTube2, Package, CircleOff, Loader2, Pencil, History } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -53,27 +53,83 @@ interface ShopDetail {
   createdAt: string;
 }
 
+interface SyncRunSummary {
+  id: string;
+  shopId: string;
+  type: 'PRODUCT_PULL' | 'ORDER_PULL' | string;
+  status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | string;
+  resultSummary: string | null;
+  errorMessage: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+}
+
 export default function OzonShopsPage() {
   const systemDialog = useSystemDialog();
   const [shops, setShops] = useState<Shop[]>([]);
+  const [syncRuns, setSyncRuns] = useState<SyncRunSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [editShopId, setEditShopId] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<Record<string, string>>({});
   const [testingAll, setTestingAll] = useState(false);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const hadActiveRunsRef = useRef(false);
 
-  async function loadShops() {
-    setLoading(true);
+  const loadShops = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const res = await api.get<Shop[]>('/api/shops');
     if (res.code === 1 && res.data) {
       setShops(res.data.filter((s) => s.platform === 'OZON'));
     }
-    setLoading(false);
-  }
+    if (!silent) setLoading(false);
+  }, []);
+
+  const loadSyncRuns = useCallback(async () => {
+    const res = await api.get<{ rows?: SyncRunSummary[] }>('/api/ozon-sync/runs?limit=30');
+    if (res.code === 1 && Array.isArray(res.data?.rows)) {
+      setSyncRuns(res.data.rows);
+      return res.data.rows;
+    }
+    return [];
+  }, []);
 
   useEffect(() => {
     loadShops();
-  }, []);
+    loadSyncRuns();
+  }, [loadShops, loadSyncRuns]);
+
+  const activeSyncShopIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const run of syncRuns) {
+      if (run.status === 'PENDING' || run.status === 'RUNNING') ids.add(run.shopId);
+    }
+    return ids;
+  }, [syncRuns]);
+
+  const latestRunByShop = useMemo(() => {
+    const map = new Map<string, SyncRunSummary>();
+    for (const run of syncRuns) {
+      if (!map.has(run.shopId)) map.set(run.shopId, run);
+    }
+    return map;
+  }, [syncRuns]);
+
+  useEffect(() => {
+    const hasActive = activeSyncShopIds.size > 0;
+    if (!hasActive) {
+      if (hadActiveRunsRef.current) {
+        hadActiveRunsRef.current = false;
+        loadShops(true);
+      }
+      return;
+    }
+    hadActiveRunsRef.current = true;
+    const timer = window.setInterval(() => {
+      void loadSyncRuns();
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [activeSyncShopIds, loadShops, loadSyncRuns]);
 
   async function handleTest(id: string) {
     setActionLoading((s) => ({ ...s, [id]: 'test' }));
@@ -87,21 +143,64 @@ export default function OzonShopsPage() {
       description: res.msg,
       variant: res.code === 1 ? 'default' : 'destructive',
     });
-    if (res.code === 1) loadShops();
+    if (res.code === 1) loadShops(true);
   }
 
-  async function handleSync(id: string) {
-    setActionLoading((s) => ({ ...s, [id]: 'sync' }));
-    const res = await api.post(`/api/shops/${id}/sync-products`);
+  async function handleSync(shop: Shop) {
+    setActionLoading((s) => ({ ...s, [shop.id]: 'sync' }));
+    const since = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
+    const res = await api.post<{ queued?: unknown[] }>('/api/ozon-sync/trigger', {
+      shopIds: [shop.id],
+      syncTypes: ['PRODUCT_PULL', 'ORDER_PULL'],
+      since,
+    });
     setActionLoading((s) => {
-      const { [id]: _, ...rest } = s;
+      const { [shop.id]: _, ...rest } = s;
       return rest;
     });
-    toast({
-      title: res.code === 1 ? '同步任务已创建' : '同步失败',
-      description: res.msg,
-      variant: res.code === 1 ? 'default' : 'destructive',
+    if (res.code === 1) {
+      toast({
+        title: `已启动「${shop.name}」同步`,
+        description: '正在后台同步在线商品与近 90 天订单，完成后将自动刷新列表',
+      });
+      void loadSyncRuns();
+    } else {
+      toast({
+        title: `「${shop.name}」同步启动失败`,
+        description: res.msg || '请检查店铺连接状态后重试',
+        variant: 'destructive',
+      });
+    }
+  }
+
+  async function handleSyncAll() {
+    const activeShops = shops.filter((s) => s.status === 'ACTIVE');
+    if (!activeShops.length) {
+      toast({ title: '暂无可同步的正常店铺', variant: 'destructive' });
+      return;
+    }
+    setSyncingAll(true);
+    const since = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
+    const res = await api.post<{ queued?: unknown[]; skipped?: unknown[] }>('/api/ozon-sync/trigger', {
+      shopIds: activeShops.map((s) => s.id),
+      syncTypes: ['PRODUCT_PULL', 'ORDER_PULL'],
+      since,
     });
+    setSyncingAll(false);
+    if (res.code === 1) {
+      const names = activeShops.map((s) => s.name).join('、');
+      toast({
+        title: `已启动 ${activeShops.length} 家店铺同步`,
+        description: `${names}（在线商品 + 近 90 天订单），完成后自动刷新`,
+      });
+      void loadSyncRuns();
+    } else {
+      toast({
+        title: '批量同步启动失败',
+        description: res.msg || '请稍后重试',
+        variant: 'destructive',
+      });
+    }
   }
 
   async function handleDelete(id: string) {
@@ -153,7 +252,21 @@ export default function OzonShopsPage() {
           <h1 className="text-2xl font-semibold tracking-tight">OZON 店铺管理</h1>
           <p className="text-muted-foreground mt-1">管理您的 OZON 卖家店铺，同步商品和订单</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="ghost" size="sm" asChild>
+            <a href="/shops/ozon/sync-center">
+              <History className="h-4 w-4" />
+              同步记录
+            </a>
+          </Button>
+          <Button
+            variant="outline"
+            onClick={handleSyncAll}
+            disabled={syncingAll || loading || shops.every((s) => s.status !== 'ACTIVE')}
+          >
+            {syncingAll ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            同步全部店铺
+          </Button>
           <Button variant="outline" onClick={handleTestAll} disabled={testingAll || loading || shops.length === 0}>
             {testingAll ? <Loader2 className="h-4 w-4 animate-spin" /> : <TestTube2 className="h-4 w-4" />}
             检测全部凭证
@@ -201,6 +314,8 @@ export default function OzonShopsPage() {
               ) : (
                 shops.map((shop) => {
                   const hasInvalidKey = detectInvalidKeyShops([shop]).length > 0;
+                  const isSyncRunning = activeSyncShopIds.has(shop.id);
+                  const latestRun = latestRunByShop.get(shop.id);
                   return (
                   <TableRow key={shop.id}>
                     <TableCell className="font-medium">{shop.name}</TableCell>
@@ -213,7 +328,23 @@ export default function OzonShopsPage() {
                     <TableCell className="text-right tabular-nums">{shop.productCount}</TableCell>
                     <TableCell className="text-right tabular-nums">{shop.orderCount}</TableCell>
                     <TableCell className="text-muted-foreground text-sm">
-                      {shop.lastSyncAt ? formatDate(shop.lastSyncAt) : '从未同步'}
+                      <div className="space-y-0.5">
+                        <div>{shop.lastSyncAt ? formatDate(shop.lastSyncAt) : '从未同步'}</div>
+                        {isSyncRunning ? (
+                          <div className="inline-flex items-center gap-1 text-[11px] font-medium text-primary">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            <span>商品/订单同步中…</span>
+                          </div>
+                        ) : latestRun?.status === 'FAILED' && latestRun.errorMessage ? (
+                          <div className="max-w-[220px] truncate text-[11px] text-destructive" title={latestRun.errorMessage}>
+                            上次同步异常：{latestRun.errorMessage}
+                          </div>
+                        ) : latestRun?.resultSummary ? (
+                          <div className="max-w-[220px] truncate text-[11px] text-muted-foreground/80" title={latestRun.resultSummary}>
+                            {latestRun.resultSummary}
+                          </div>
+                        ) : null}
+                      </div>
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1.5 justify-end flex-wrap">
@@ -246,16 +377,16 @@ export default function OzonShopsPage() {
                           size="sm"
                           variant="outline"
                           className="h-7 px-2 text-xs gap-1"
-                          onClick={() => handleSync(shop.id)}
-                          disabled={!!actionLoading[shop.id] || shop.status !== 'ACTIVE'}
-                          title="同步店铺商品与库存"
+                          onClick={() => handleSync(shop)}
+                          disabled={!!actionLoading[shop.id] || isSyncRunning || shop.status !== 'ACTIVE'}
+                          title="同步该店铺在线商品与近 90 天订单"
                         >
-                          {actionLoading[shop.id] === 'sync' ? (
+                          {actionLoading[shop.id] === 'sync' || isSyncRunning ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
                           ) : (
                             <RefreshCw className="h-3 w-3" />
                           )}
-                          同步
+                          {isSyncRunning ? '同步中' : '同步'}
                         </Button>
                         <Button
                           size="sm"

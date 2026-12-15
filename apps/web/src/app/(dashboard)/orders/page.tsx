@@ -879,7 +879,7 @@ export default function OrdersPage() {
           loadPipeline();
         }}
       />
-      <LabelPreviewDialog order={labelOrder} onClose={() => setLabelOrder(null)} />
+      <LabelPreviewDialog order={labelOrder} onClose={() => setLabelOrder(null)} onOrderUpdated={() => { loadOrders(); loadPipeline(); }} />
       {tagDialogOrder && (
         <ServiceTagDialog
           order={tagDialogOrder}
