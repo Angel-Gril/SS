@@ -14,12 +14,29 @@
 const DEFAULT_TIMEOUT_MS = 180000;
 const IMAGE_CREDENTIALS_KEY = 'ss-erp:image-provider:v1';
 
+function normalizeImageProviderBaseUrl(rawUrl, mode) {
+  let baseUrl = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!baseUrl) return '';
+  if (mode === 'dashscope-async' || mode === 'dashscope') {
+    return baseUrl.replace(/\/api\/v1(?:\/.*)?$/i, '');
+  }
+  baseUrl = baseUrl.replace(/\/images\/(?:edits|generations)$/i, '');
+  try {
+    const parsed = new URL(baseUrl);
+    if (parsed.protocol === 'https:' && (!parsed.pathname || parsed.pathname === '/')) {
+      return `${parsed.origin}/v1`;
+    }
+  } catch { /* keep raw for validation */ }
+  return baseUrl;
+}
+
 async function readImageProvider() {
   try {
     const stored = await chrome.storage.local.get(IMAGE_CREDENTIALS_KEY);
     const v = stored && stored[IMAGE_CREDENTIALS_KEY];
     if (!v || typeof v !== 'object') return null;
-    const baseUrl = String(v.baseUrl || '').trim().replace(/\/+$/, '');
+    const mode = (v.mode === 'dashscope-async' || v.mode === 'dashscope') ? 'dashscope-async' : 'openai-images';
+    const baseUrl = normalizeImageProviderBaseUrl(v.baseUrl, mode);
     const apiKey = String(v.apiKey || '').trim();
     const model = String(v.model || '').trim();
     if (!baseUrl || !apiKey || !model) return null;
@@ -29,7 +46,7 @@ async function readImageProvider() {
       model,
       size: String(v.size || '1008x1344').slice(0, 20),
       quality: String(v.quality || 'high').slice(0, 20),
-      mode: (v.mode === 'dashscope-async' || v.mode === 'dashscope') ? 'dashscope-async' : 'openai-images',
+      mode,
       aspectRatio: String(v.aspectRatio || '3:4').slice(0, 8),
     };
   } catch {
@@ -38,7 +55,8 @@ async function readImageProvider() {
 }
 
 async function writeImageProvider(input) {
-  const baseUrl = String((input && input.baseUrl) || '').trim().replace(/\/+$/, '');
+  const mode = (input && (input.mode === 'dashscope-async' || input.mode === 'dashscope')) ? 'dashscope-async' : 'openai-images';
+  const baseUrl = normalizeImageProviderBaseUrl(input && input.baseUrl, mode);
   const apiKey = String((input && input.apiKey) || '').trim();
   const model = String((input && input.model) || '').trim();
   if (!/^https:\/\//.test(baseUrl)) throw new Error('baseUrl 必须是 https:// 开头');
@@ -49,12 +67,12 @@ async function writeImageProvider(input) {
       baseUrl, apiKey, model,
       size: String((input && input.size) || '1008x1344').slice(0, 20),
       quality: String((input && input.quality) || 'high').slice(0, 20),
-      mode: (input && (input.mode === 'dashscope-async' || input.mode === 'dashscope')) ? 'dashscope-async' : 'openai-images',
+      mode,
       aspectRatio: String((input && input.aspectRatio) || '3:4').slice(0, 8),
       savedAt: Date.now(),
     },
   });
-  return { baseUrl, model, mode: (input && input.mode) || 'openai-images' };
+  return { baseUrl, model, mode };
 }
 
 function pickImageUrl(response) {
@@ -92,8 +110,12 @@ async function fetchWithTimeout(url, init, timeoutMs) {
  * @returns { url, b64, taskId, elapsedMs, model }
  */
 async function generateImage(input, options = {}) {
-  const provider = (input && input.provider) || (await readImageProvider());
-  if (!provider) throw new Error('尚未配置生图 Provider（baseUrl / apiKey / model）');
+  const rawProvider = (input && input.provider) || (await readImageProvider());
+  if (!rawProvider) throw new Error('尚未配置生图 Provider（baseUrl / apiKey / model）');
+  const provider = {
+    ...rawProvider,
+    baseUrl: normalizeImageProviderBaseUrl(rawProvider.baseUrl, rawProvider.mode),
+  };
 
   const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : DEFAULT_TIMEOUT_MS;
   // 参考图是 1688 原图，里面带中文水印；如果不明确禁止，模型会把中文照抄进成品图。
@@ -193,7 +215,16 @@ async function generateImage(input, options = {}) {
     );
   }
 
+  const contentType = String((response.headers && typeof response.headers.get === 'function' && response.headers.get('content-type')) || '').toLowerCase();
+  if (response.ok && contentType.startsWith('image/') && typeof response.arrayBuffer === 'function') {
+    const buf = new Uint8Array(await response.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    return { url: '', b64: btoa(bin), model: provider.model, elapsedMs: Date.now() - startedAt };
+  }
+
   const text = await response.text().catch(() => '');
+  const safeSnippet = (raw) => String(raw || '').replace(/\s+/g, ' ').slice(0, 140).split(provider.apiKey).join('[redacted]');
   if (!response.ok) {
     const snippet = text.replace(/\s+/g, ' ').slice(0, 240);
     const hint = response.status === 401 || response.status === 403
@@ -207,8 +238,32 @@ async function generateImage(input, options = {}) {
   }
 
   let parsed;
-  try { parsed = text ? JSON.parse(text) : {}; }
-  catch { throw Object.assign(new Error('生图回执无法解析，请先核对供应商结果'), { outcome: 'UNKNOWN_OUTCOME' }); }
+  try {
+    parsed = text ? JSON.parse(text) : {};
+  } catch {
+    // 兼容部分中转站返回 SSE data: {...} 流
+    const sseMatches = text.split(/\r?\n/).filter((line) => line.startsWith('data:'));
+    for (let i = sseMatches.length - 1; i >= 0; i--) {
+      const payload = sseMatches[i].slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+      try {
+        const candidate = JSON.parse(payload);
+        const pickedSse = pickImageUrl(candidate);
+        if (pickedSse.url || pickedSse.b64 || pickedSse.taskId) {
+          parsed = candidate;
+          break;
+        }
+      } catch { /* ignore */ }
+    }
+    if (!parsed) {
+      const isHtml = contentType.includes('text/html') || /^\s*</.test(text);
+      const v1Hint = isHtml ? '（返回了网页 HTML，请检查生图地址末尾是否缺少 /v1）' : '';
+      throw Object.assign(
+        new Error(`生图回执非 JSON（HTTP ${response.status}, ${contentType || 'unknown'}）${v1Hint}：${safeSnippet(text)}`),
+        { outcome: 'UNKNOWN_OUTCOME' },
+      );
+    }
+  }
 
   const picked = pickImageUrl(parsed);
   if (!picked.url && !picked.b64 && !picked.taskId) {
@@ -288,23 +343,39 @@ async function generateDashScopeAsync({ provider, prompt, input, timeoutMs, star
 
 /** 生图 Provider 自检：只验证 /models 可达与 Key 有效，不消耗额度 */
 async function probeImageProvider(providerOverride) {
-  const provider = providerOverride || (await readImageProvider());
-  if (!provider) return { ok: false, kind: 'NO_CREDENTIALS', message: '尚未配置生图 Provider' };
+  const raw = providerOverride || (await readImageProvider());
+  if (!raw) return { ok: false, kind: 'NO_CREDENTIALS', message: '尚未配置生图 Provider' };
+  const provider = { ...raw, baseUrl: normalizeImageProviderBaseUrl(raw.baseUrl, raw.mode) };
   const startedAt = Date.now();
   try {
     const response = await fetchWithTimeout(provider.baseUrl + '/models', {
       headers: { Authorization: 'Bearer ' + provider.apiKey },
     }, 25000);
+    const contentType = String((response.headers && typeof response.headers.get === 'function' && response.headers.get('content-type')) || '').toLowerCase();
     const text = await response.text().catch(() => '');
+    const redacted = text.replace(/\s+/g, ' ').slice(0, 160).split(provider.apiKey).join('[redacted]');
     if (!response.ok) {
       return {
         ok: false, kind: response.status === 401 || response.status === 403 ? 'BAD_CREDENTIALS' : 'HTTP_ERROR',
         elapsedMs: Date.now() - startedAt,
-        message: `生图 Provider 返回 ${response.status}：${text.slice(0, 180)}`,
+        message: `生图 Provider 返回 ${response.status}：${redacted}`,
       };
     }
-    let ids = [];
-    try { ids = ((JSON.parse(text) || {}).data || []).map((m) => m.id); } catch { /* 忽略 */ }
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      const isHtml = contentType.includes('text/html') || /^\s*</.test(text);
+      return {
+        ok: false,
+        kind: 'INVALID_RESPONSE',
+        elapsedMs: Date.now() - startedAt,
+        message: isHtml
+          ? `地址返回了网页 HTML 而非 JSON，请确认生图地址末尾包含 /v1（当前：${provider.baseUrl}）`
+          : `生图地址返回非 JSON（${contentType || 'unknown'}）：${redacted}`,
+      };
+    }
+    const ids = Array.isArray(parsed && parsed.data) ? parsed.data.map((m) => m.id) : [];
     const hasModel = !ids.length || ids.includes(provider.model);
     return {
       ok: true,
@@ -312,7 +383,7 @@ async function probeImageProvider(providerOverride) {
       elapsedMs: Date.now() - startedAt,
       models: ids.slice(0, 20),
       message: hasModel
-        ? `生图 Provider 正常（${Date.now() - startedAt}ms，模型 ${provider.model} 可用）`
+        ? `生图 Provider 正常（${Date.now() - startedAt}ms，地址 ${provider.baseUrl}，模型 ${provider.model} 可用）`
         : `Provider 可达但模型 ${provider.model} 不在列表里（共 ${ids.length} 个）`,
     };
   } catch (error) {
@@ -323,6 +394,7 @@ async function probeImageProvider(providerOverride) {
 // 同上：挂到 globalThis 供 service-worker.js 使用。
 globalThis.SSERP_DIRECT_IMAGE = Object.freeze({
   IMAGE_CREDENTIALS_KEY,
+  normalizeImageProviderBaseUrl,
   readImageProvider,
   writeImageProvider,
   generateImage,

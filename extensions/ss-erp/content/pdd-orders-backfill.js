@@ -68,27 +68,106 @@
     return added;
   }
 
-  function readPddWindowRawData(win) {
-    var raw = (win || globalThis).rawData;
-    if (!raw || typeof raw !== 'object') return null;
-    var goods = (raw.store && raw.store.initDataObj && raw.store.initDataObj.goods)
-      || (raw.initDataObj && raw.initDataObj.goods)
-      || raw.goods
+  function findPddGoodsObject(root) {
+    if (!root || typeof root !== 'object') return null;
+    var direct = (root.store && root.store.initDataObj && root.store.initDataObj.goods)
+      || (root.initDataObj && root.initDataObj.goods)
+      || root.goods
       || null;
+    if (direct && typeof direct === 'object' && (direct.goodsID || direct.goodsId || direct.goodsName || Array.isArray(direct.skus))) {
+      return direct;
+    }
+    var queue = [{ node: root, depth: 0 }];
+    var seen = new WeakSet();
+    while (queue.length) {
+      var cur = queue.shift();
+      var node = cur.node;
+      if (!node || typeof node !== 'object' || cur.depth > 6 || seen.has(node)) continue;
+      seen.add(node);
+      if (!Array.isArray(node) && (node.goodsID || node.goodsId || node.goods_id) && (node.goodsName || node.goods_name || Array.isArray(node.skus))) {
+        return node;
+      }
+      var keys = Array.isArray(node) ? node.slice(0, 20) : Object.keys(node).slice(0, 60);
+      for (var i = 0; i < keys.length; i++) {
+        var child = Array.isArray(node) ? keys[i] : node[keys[i]];
+        if (child && typeof child === 'object') queue.push({ node: child, depth: cur.depth + 1 });
+      }
+    }
+    return null;
+  }
+
+  function extractPddGalleryUrls(goods) {
+    var out = [];
+    var seen = {};
+    function pushUrl(raw) {
+      var u = typeof raw === 'string' ? raw.trim() : (raw && typeof raw === 'object' ? String(raw.url || raw.imageUrl || raw.imgUrl || raw.hdThumbUrl || raw.thumbUrl || '').trim() : '');
+      if (!u) return;
+      if (u.indexOf('//') === 0) u = 'https:' + u;
+      u = u.replace(/^http:\/\//i, 'https://');
+      if (!/^https:\/\//i.test(u) || seen[u]) return;
+      seen[u] = true;
+      out.push(u);
+    }
+    pushUrl(goods.hdThumbUrl);
+    pushUrl(goods.thumbUrl);
+    var lists = [goods.topGallery, goods.gallery, goods.viewImageData, goods.detailGallery, goods.banner];
+    for (var i = 0; i < lists.length; i++) {
+      if (!Array.isArray(lists[i])) continue;
+      for (var j = 0; j < lists[i].length; j++) pushUrl(lists[i][j]);
+    }
+    return out.slice(0, 24);
+  }
+
+  function readPddWindowRawData(win) {
+    var w = win || globalThis;
+    var stateKeys = ['rawData', '__PRELOADED_STATE__', '__INITIAL_STATE__', '__NEXT_DATA__', '__PDDPreRender', 'initDataObj', 'goodsData', 'pageData'];
+    var goods = null;
+    var rawRoot = null;
+    for (var k = 0; k < stateKeys.length; k++) {
+      var candidate = null;
+      try { candidate = w[stateKeys[k]]; } catch (_e) {}
+      if (!candidate || typeof candidate !== 'object') continue;
+      var found = findPddGoodsObject(candidate);
+      if (found) { goods = found; rawRoot = candidate; break; }
+    }
     if (!goods) return null;
+    var mall = (rawRoot && rawRoot.store && rawRoot.store.initDataObj && rawRoot.store.initDataObj.mall)
+      || (rawRoot && rawRoot.initDataObj && rawRoot.initDataObj.mall)
+      || goods.mall
+      || {};
+    var props = Array.isArray(goods.goodsProperty) ? goods.goodsProperty.map(function (p) {
+      return { name: String(p && (p.key || p.name) || ''), value: Array.isArray(p && p.values) ? p.values.join(' ') : String(p && p.value || '') };
+    }).filter(function (p) { return p.name && p.value; }) : [];
+    var rawSkus = Array.isArray(goods.skus) ? goods.skus : [];
     return {
-      goodsId: String(goods.goodsID || goods.goodsId || ''),
-      title: String(goods.goodsName || ''),
-      minGroupPrice: Number(goods.minGroupPrice || 0) / 100,
-      skus: Array.isArray(goods.skus) ? goods.skus.map(function (s) {
+      goodsId: String(goods.goodsID || goods.goodsId || goods.goods_id || ''),
+      title: String(goods.goodsName || goods.goods_name || ''),
+      mallName: String(mall.mallName || goods.mallName || ''),
+      description: String(goods.goodsDesc || goods.shareDesc || ''),
+      minGroupPrice: Number(goods.minGroupPrice || goods.minOnSaleGroupPrice || 0) / 100,
+      images: extractPddGalleryUrls(goods),
+      attributes: props,
+      skus: rawSkus.map(function (s) {
+        var specsArr = Array.isArray(s.specs) ? s.specs : [];
+        var rawPrice = Number(s.groupPrice || s.normalPrice || s.price || 0);
+        var priceYuan = rawPrice > 0 ? (rawPrice >= 100 && Number.isInteger(rawPrice) ? rawPrice / 100 : rawPrice) : 0;
+        var thumb = String(s.thumbUrl || s.hdThumbUrl || '').trim();
+        if (thumb.indexOf('//') === 0) thumb = 'https:' + thumb;
         return {
-          skuId: String(s.skuID || s.skuId || ''),
-          price: Number(s.groupPrice || s.normalPrice || 0) / 100,
+          skuId: String(s.skuID || s.skuId || s.sku_id || ''),
+          price: priceYuan,
+          groupPrice: priceYuan,
           quantity: Number(s.quantity || 0),
-          thumbUrl: String(s.thumbUrl || ''),
-          specs: Array.isArray(s.specs) ? s.specs.map(function (sp) { return sp.spec_key + ':' + sp.spec_value; }) : [],
+          thumbUrl: thumb.replace(/^http:\/\//i, 'https://'),
+          specs: specsArr.map(function (sp) { return (sp.spec_key || sp.key || '规格') + ':' + (sp.spec_value || sp.value || ''); }),
+          specMap: specsArr.reduce(function (acc, sp) {
+            var sk = String(sp && (sp.spec_key || sp.key) || '').trim();
+            var sv = String(sp && (sp.spec_value || sp.value) || '').trim();
+            if (sk && sv) acc[sk] = sv;
+            return acc;
+          }, {}),
         };
-      }) : [],
+      }),
     };
   }
 

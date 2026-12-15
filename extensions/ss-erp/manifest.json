@@ -67,6 +67,11 @@
     "https://www.goofish.com/*",
     "https://goofish.com/*",
     "https://2.taobao.com/*",
+    "https://*.aliyuncs.com/*",
+    "https://api-seller.ozon.ru/*",
+    "https://*.alicdn.com/*",
+    "https://*.pddpic.com/*",
+    "https://*.pinduoduoimg.com/*",
     "https://*/*"
   ],
   "background": {
@@ -88,7 +93,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://mobile.yangkeduo.com/goods.html*",
+        "https://mobile.pinduoduo.com/goods*.html*",
+        "https://mobile.yangkeduo.com/goods*.html*",
         "https://item.taobao.com/item.htm*",
         "https://detail.tmall.com/item.htm*"
       ],

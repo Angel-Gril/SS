@@ -18,22 +18,13 @@ import {
 const errorText = (error) => String(error?.message || error || '未知错误').slice(0, 200);
 const valueOf = (form, name) => String(form.elements[name]?.value ?? '').trim();
 const checkedOf = (form, name) => Boolean(form.elements[name]?.checked);
-const originPattern = (url) => {
-  try {
-    const parsed = new URL(String(url || '').trim());
-    return parsed.protocol === 'https:' ? `${parsed.origin}/*` : '';
-  } catch {
-    return '';
-  }
-};
-const uniqueOrigins = (list) => [...new Set(list.filter(Boolean))];
 
 /**
  * ui = { section, ozon, aliyun, image, badge?, storeSelect?, storeList? }。
  * send 见 messages.js，storage 见 run-store.js。
  */
 export function createSettingsView({
-  ui, send, storage, permissions = globalThis.chrome?.permissions, onStoreChange = null, onOpenSettings = null,
+  ui, send, storage, onStoreChange = null, onOpenSettings = null,
 }) {
   const filled = { ozon: false, aliyun: false, image: false };
   const NAMES = Object.freeze({ ozon: 'Ozon 店铺', aliyun: '阿里云 API Key', image: '生图服务' });
@@ -86,16 +77,6 @@ export function createSettingsView({
   const showImage = (provider) => { filled.image = renderImageSettings(ui.image, provider); };
   const showPricing = (pricing) => renderPricingSettings(ui.pricing, pricing);
 
-  function requestHostOrigins(origins) {
-    const list = uniqueOrigins(origins);
-    if (!list.length || typeof permissions?.request !== 'function') return Promise.resolve(true);
-    try {
-      return Promise.resolve(permissions.request({ origins: list })).then((granted) => Boolean(granted)).catch(() => false);
-    } catch {
-      return Promise.resolve(false);
-    }
-  }
-
   async function activateStore(clientId) {
     const { state, active } = selectStore(storeState, clientId);
     const written = await send('ss-erp:direct-ozon-credentials-write', {
@@ -107,19 +88,14 @@ export function createSettingsView({
     if (typeof onStoreChange === 'function') onStoreChange(active);
   }
 
-  function onSave(form, save, originsOf) {
+  function onSave(form, save) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const permissionTask = originsOf ? requestHostOrigins(originsOf()) : Promise.resolve(true);
       const button = form.querySelector('button[type="submit"]');
       button.disabled = true;
       setFormStatus(form, '保存中…');
       try {
         await save();
-        const granted = await permissionTask;
-        if (!granted) {
-          setFormStatus(form, '已保存，但未授予站点访问权限，请求时可能被浏览器拦截；请再点一次「保存」并在弹框里点「允许」', true);
-        }
         form.elements.apiKey.value = '';
         showMissing();
       } catch (error) {
@@ -134,6 +110,39 @@ export function createSettingsView({
   if (ui.aliyun.elements.visionModel) ui.aliyun.elements.visionModel.placeholder = MODEL_DEFAULTS.vision;
   if (ui.aliyun.elements.textModel) ui.aliyun.elements.textModel.placeholder = MODEL_DEFAULTS.text;
   if (ui.image.elements.model) ui.image.elements.model.placeholder = MODEL_DEFAULTS.image;
+
+  const IMAGE_PRESETS = {
+    shinyapi: { baseUrl: 'https://shinyapi.com/v1', model: 'gpt-image-2' },
+    openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-image-1' },
+  };
+  const presetSelect = ui.image?.querySelector?.('[data-image-preset]');
+  if (typeof presetSelect?.addEventListener === 'function') {
+    presetSelect.addEventListener('change', () => {
+      const preset = IMAGE_PRESETS[presetSelect.value];
+      if (!preset) return;
+      if (ui.image.elements.baseUrl) ui.image.elements.baseUrl.value = preset.baseUrl;
+      if (ui.image.elements.model) ui.image.elements.model.value = preset.model;
+    });
+  }
+  const imageTestBtn = ui.image?.querySelector?.('#jingpu-image-test');
+  if (typeof imageTestBtn?.addEventListener === 'function') {
+    imageTestBtn.addEventListener('click', async () => {
+      imageTestBtn.disabled = true;
+      setFormStatus(ui.image, '正在检测生图服务连通性…');
+      try {
+        const baseUrl = valueOf(ui.image, 'baseUrl');
+        const apiKey = valueOf(ui.image, 'apiKey');
+        const model = valueOf(ui.image, 'model') || MODEL_DEFAULTS.image;
+        const provider = (baseUrl && apiKey) ? { baseUrl, apiKey, model } : undefined;
+        const res = await send('ss-erp:direct-image-probe', { provider });
+        setFormStatus(ui.image, res?.message || (res?.ok ? '生图服务连通正常' : '检测失败'), !res?.ok);
+      } catch (error) {
+        setFormStatus(ui.image, `连通检测失败：${errorText(error)}`, true);
+      } finally {
+        imageTestBtn.disabled = false;
+      }
+    });
+  }
 
   onSave(ui.ozon, async () => {
     const { state, entry } = upsertStore(storeState, {
@@ -158,13 +167,13 @@ export function createSettingsView({
     await storage.set(ALIYUN_KEY, { ...next, savedAt: Date.now() });
     if (ui.aliyun.elements.translateApiKey) ui.aliyun.elements.translateApiKey.value = '';
     showAliyun(next);
-  }, () => [originPattern(valueOf(ui.aliyun, 'baseUrl') || MODEL_DEFAULTS.aliyunBaseUrl), 'https://*.aliyuncs.com/*']);
+  });
 
   onSave(ui.image, async () => {
     showImage(await send('ss-erp:direct-image-provider-write', {
       baseUrl: valueOf(ui.image, 'baseUrl'), apiKey: valueOf(ui.image, 'apiKey'), model: valueOf(ui.image, 'model') || MODEL_DEFAULTS.image,
     }));
-  }, () => [originPattern(valueOf(ui.image, 'baseUrl')), 'https://*.alicdn.com/*', 'https://*/*']);
+  });
 
   if (ui.pricing) {
     ui.pricing.addEventListener('submit', async (event) => {

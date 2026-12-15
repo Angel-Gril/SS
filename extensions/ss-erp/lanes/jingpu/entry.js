@@ -126,6 +126,92 @@
     return { title: title, images: imgs.slice(0, 12), variants: [] };
   }
 
+  function requestPddRawData() {
+    if (sourcePlatform !== 'pinduoduo') return Promise.resolve(null);
+    return new Promise(function (resolve) {
+      var reqId = 'jingpu-pdd-' + crypto.randomUUID();
+      var settled = false;
+      var signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(1500)
+        : null;
+      function done(payload) {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('message', onMsg);
+        if (signal) signal.removeEventListener('abort', onAbort);
+        resolve(payload);
+      }
+      function onAbort() { done(null); }
+      function onMsg(event) {
+        if (event.source !== window || !event.data) return;
+        if (event.data.type === 'ss-erp:pdd-rawdata-response' && event.data.requestId === reqId) {
+          done({ data: event.data.data || null, skuPayload: event.data.skuPayload || null });
+        }
+      }
+      window.addEventListener('message', onMsg);
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      window.postMessage({ type: 'ss-erp:pdd-rawdata-request', requestId: reqId }, location.origin);
+    });
+  }
+
+  function buildPddMarketplaceFromRawData(pddResp, fallback) {
+    var d = pddResp && pddResp.data;
+    if (!d || (!d.title && !(Array.isArray(d.skus) && d.skus.length))) return null;
+    var variants = (Array.isArray(d.skus) ? d.skus : []).map(function (s, idx) {
+      var label = Array.isArray(s.specs) && s.specs.length ? s.specs.join(' / ') : ('规格' + (idx + 1));
+      return {
+        sku: s.skuId || ('sku-' + (idx + 1)),
+        skuId: s.skuId || ('sku-' + (idx + 1)),
+        name: label,
+        label: label,
+        specs: s.specs || [],
+        attrs: s.specMap || {},
+        price: s.price || d.minGroupPrice || '',
+        groupPrice: s.groupPrice || s.price || d.minGroupPrice || '',
+        stock: Number(s.quantity) > 0 ? Number(s.quantity) : 10,
+        image: s.thumbUrl || '',
+        images: s.thumbUrl ? [s.thumbUrl] : [],
+      };
+    });
+    var imgs = Array.isArray(d.images) && d.images.length ? d.images : (fallback.images || []);
+    return {
+      platform: 'pinduoduo',
+      sourcePlatform: 'pinduoduo',
+      title: d.title || fallback.title || '',
+      shopName: d.mallName || '',
+      description: d.description || '',
+      price: d.minGroupPrice > 0 ? String(d.minGroupPrice) : '',
+      groupPrice: d.minGroupPrice > 0 ? d.minGroupPrice : null,
+      images: imgs,
+      attributes: Array.isArray(d.attributes) ? d.attributes : [],
+      variants: variants,
+      skuItems: variants,
+    };
+  }
+
+  function collectPageStateSources(pageState, pddResp) {
+    var list = [];
+    if (pageState && pageState.knownGlobals && typeof pageState.knownGlobals === 'object') {
+      var gKeys = Object.keys(pageState.knownGlobals);
+      for (var i = 0; i < gKeys.length; i++) {
+        var val = pageState.knownGlobals[gKeys[i]];
+        if (val && typeof val === 'object') list.push(val);
+      }
+    }
+    if (pageState && Array.isArray(pageState.targetedInlineEvidenceSources)) {
+      for (var j = 0; j < pageState.targetedInlineEvidenceSources.length; j++) {
+        var entry = pageState.targetedInlineEvidenceSources[j];
+        if (entry && typeof entry === 'object') list.push(entry.data || entry.payload || entry);
+      }
+    }
+    if (pddResp && pddResp.skuPayload && typeof pddResp.skuPayload === 'object') list.push(pddResp.skuPayload);
+    if (pageState && pageState.initialData) list.push(pageState.initialData);
+    if (pageState && pageState.state) list.push(pageState.state);
+    if (pageState && pageState.rawData) list.push(pageState.rawData);
+    if (pageState) list.push(pageState);
+    return list;
+  }
+
   function capture() {
     if (sourcePlatform === '1688') {
       var strategies = window.SS_ERP_DONOR_STRATEGIES;
@@ -137,22 +223,45 @@
         });
       });
     }
-    return requestPageState().then(function (pageState) {
-      var sources = [pageState && pageState.initialData, pageState && pageState.state, pageState && pageState.rawData, pageState].filter(Boolean);
+    return Promise.all([requestPageState(), requestPddRawData()]).then(function (pair) {
+      var pageState = pair[0];
+      var pddResp = pair[1];
+      var fallback = captureMarketplaceFallback();
+      var pageText = (document.body && document.body.innerText ? document.body.innerText : '').slice(0, 8000);
+      var sources = collectPageStateSources(pageState, pddResp);
       var extracted = null;
       if (sourcePlatform === 'pinduoduo' && globalThis.SS_ERP_PDD_PRODUCT_COLLECTOR
         && typeof globalThis.SS_ERP_PDD_PRODUCT_COLLECTOR.extractPddProduct === 'function') {
         extracted = globalThis.SS_ERP_PDD_PRODUCT_COLLECTOR.extractPddProduct({
-          sources: sources, url: location.href, host: location.hostname, documentTitle: document.title || '',
+          sources: sources,
+          url: location.href,
+          host: location.hostname,
+          documentTitle: document.title || '',
+          pageText: pageText,
+          domImages: fallback.images,
         });
       } else if (globalThis.SS_ERP_MARKETPLACE_PRODUCT_COLLECTOR
         && typeof globalThis.SS_ERP_MARKETPLACE_PRODUCT_COLLECTOR.extractMarketplaceProduct === 'function') {
         extracted = globalThis.SS_ERP_MARKETPLACE_PRODUCT_COLLECTOR.extractMarketplaceProduct({
-          platform: sourcePlatform, sources: sources, url: location.href, host: location.hostname, documentTitle: document.title || '',
+          platform: sourcePlatform,
+          sources: sources,
+          url: location.href,
+          host: location.hostname,
+          documentTitle: document.title || '',
+          pageText: pageText,
+          domImages: fallback.images,
         });
       }
-      var fallback = captureMarketplaceFallback();
-      var rawMarketplace = (extracted && extracted.title) ? extracted : fallback;
+      var fromRaw = buildPddMarketplaceFromRawData(pddResp, fallback);
+      var extractedHasSkus = extracted && Array.isArray(extracted.variants) && extracted.variants.length > 0;
+      var rawMarketplace = extractedHasSkus
+        ? extracted
+        : (fromRaw && fromRaw.variants.length ? fromRaw : ((extracted && extracted.title) ? extracted : (fromRaw || fallback)));
+      if (sourcePlatform === 'pinduoduo'
+        && (!rawMarketplace.variants || !rawMarketplace.variants.length)
+        && /请登录|微信登录|手机号登录|安全验证|滑块/u.test(pageText)) {
+        throw new Error('拼多多当前页面需要登录或完成安全验证，请先在当前页登录/过验证并刷新后再采集');
+      }
       return {
         pageUrl: location.href,
         bridgeUrl: (pageState && pageState.location && pageState.location.href) || location.href,

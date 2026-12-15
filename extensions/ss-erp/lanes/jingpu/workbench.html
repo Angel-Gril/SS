@@ -283,15 +283,25 @@
       </form>
       <form id="jingpu-settings-image" class="jingpu-settings-form" data-settings-panel="ai" autocomplete="off">
         <h3>生图服务（AI 套图 / AI 主图）</h3>
-        <p class="jingpu-hint">OpenAI 兼容接口（有参考图时走 /images/edits）。</p>
+        <p class="jingpu-hint">OpenAI 兼容接口（有参考图时走 /images/edits；纯域名会自动补全 /v1）。</p>
+        <label>常用预设
+          <select name="preset" data-image-preset>
+            <option value="">自定义 OpenAI 兼容接口（/v1）</option>
+            <option value="shinyapi">ShinyAPI（https://shinyapi.com/v1 · gpt-image-2）</option>
+            <option value="openai">OpenAI 官方（https://api.openai.com/v1 · gpt-image-1）</option>
+          </select>
+        </label>
         <div class="jingpu-field-grid">
-          <label>地址 <input name="baseUrl" type="url" maxlength="200" required></label>
+          <label>地址 <input name="baseUrl" type="url" maxlength="200" placeholder="https://shinyapi.com/v1" required></label>
           <label>模型 <input name="model" maxlength="100"></label>
         </div>
         <label>Key <input name="apiKey" type="password" maxlength="200" required></label>
         <div class="jingpu-form-footer">
           <p class="jingpu-hint" data-status role="status"></p>
-          <button type="submit" class="jingpu-submit-btn">保存</button>
+          <div class="jingpu-head-actions">
+            <button id="jingpu-image-test" type="button" class="jingpu-ghost">测试连通</button>
+            <button type="submit" class="jingpu-submit-btn">保存</button>
+          </div>
         </div>
       </form>
       <form id="jingpu-settings-pricing" class="jingpu-settings-form" data-settings-panel="ozon" autocomplete="off">

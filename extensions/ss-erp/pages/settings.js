@@ -1973,29 +1973,6 @@
       return form && form.elements[name] ? String(form.elements[name].value || '').trim() : '';
     }
 
-    function originPatternOf(url) {
-      try {
-        var parsed = new URL(String(url || '').trim());
-        return parsed.protocol === 'https:' ? parsed.origin + '/*' : '';
-      } catch (_error) {
-        return '';
-      }
-    }
-
-    function requestOriginsSync(origins) {
-      var list = origins.filter(Boolean).filter(function (v, i, arr) { return arr.indexOf(v) === i; });
-      if (!list.length || !chrome.permissions || typeof chrome.permissions.request !== 'function') {
-        return Promise.resolve(true);
-      }
-      try {
-        return Promise.resolve(chrome.permissions.request({ origins: list }))
-          .then(function (granted) { return Boolean(granted); })
-          .catch(function () { return false; });
-      } catch (_error) {
-        return Promise.resolve(false);
-      }
-    }
-
     function normalizeStores(raw) {
       var seen = new Set();
       var stores = [];
@@ -2414,8 +2391,6 @@
     aliyunForm.addEventListener('submit', function (event) {
       event.preventDefault();
       var baseUrl = trimVal(aliyunForm, 'baseUrl');
-      var origin = originPatternOf(baseUrl || JINGPU_DEFAULTS.aliyunBaseUrl);
-      var permPromise = requestOriginsSync([origin]);
       var prevKey = String(aliyunStored && aliyunStored.apiKey || '').trim();
       var prevTranslateKey = String(aliyunStored && aliyunStored.translateApiKey || '').trim();
       var apiKey = trimVal(aliyunForm, 'apiKey') || prevKey;
@@ -2447,12 +2422,7 @@
         aliyunStored = next;
         aliyunForm.elements.apiKey.value = '';
         if (aliyunForm.elements.translateApiKey) aliyunForm.elements.translateApiKey.value = '';
-        permPromise.then(function (granted) {
-          renderAliyun();
-          if (!granted) {
-            setStatus(aliyunStatus, '已保存，但未授予站点访问权限；请再点一次保存并点「允许」。', 'warn');
-          }
-        });
+        renderAliyun();
       });
     });
 
@@ -2461,7 +2431,6 @@
       var baseUrl = trimVal(imageForm, 'baseUrl');
       var apiKey = trimVal(imageForm, 'apiKey');
       var model = trimVal(imageForm, 'model') || JINGPU_DEFAULTS.image;
-      var permPromise = requestOriginsSync([originPatternOf(baseUrl)]);
       setStatus(imageStatus, '保存中...', 'warn');
       sendMessage({
         type: 'ss-erp:direct-image-provider-write',
@@ -2472,12 +2441,7 @@
           return;
         }
         imageForm.elements.apiKey.value = '';
-        permPromise.then(function (granted) {
-          renderImageProvider(res.data || { baseUrl: baseUrl, model: model });
-          if (!granted) {
-            setStatus(imageStatus, '已保存，但未授予生图站点访问权限；请再点一次保存并点「允许」。', 'warn');
-          }
-        });
+        renderImageProvider(res.data || { baseUrl: baseUrl, model: model });
       });
     });
 

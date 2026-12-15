@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import {
@@ -207,6 +208,7 @@ cpSync(sourceDir, outDir, {
 const installGuideSrc = path.join(sourceDir, 'assets', '安装教程.png');
 if (existsSync(installGuideSrc)) {
   cpSync(installGuideSrc, path.join(outDir, '安装教程.png'));
+  rmSync(path.join(outDir, 'assets', '安装教程.png'), { force: true });
 }
 
 const logisticsDistributionEnabled =
@@ -291,6 +293,11 @@ const CLOUD_HOST_PERMISSIONS = unique([
   'https://www.goofish.com/*',
   'https://goofish.com/*',
   'https://2.taobao.com/*',
+  'https://*.aliyuncs.com/*',
+  'https://api-seller.ozon.ru/*',
+  'https://*.alicdn.com/*',
+  'https://*.pddpic.com/*',
+  'https://*.pinduoduoimg.com/*',
   `${deploymentUrls.api.origin}/*`,
 ]);
 
@@ -384,6 +391,51 @@ if (target === 'cloud') {
 }
 
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+// 打包期轻量压缩 JS（仅去注释与多余空白，保留全部标识符与语法，确保安全门禁 100% 可审计）
+const SKIP_MINIFY = new Set([
+  'shared/erp-adapter/deployment-defaults.js',
+  'shared/logistics-rules/distribution-feature.js',
+  'shared/adapters/cloud-adapter.js',
+  'shared/adapters/local-adapter.js',
+]);
+let esbuildMod = null;
+try {
+  const req = createRequire(path.join(repoRoot, 'apps/server/package.json'));
+  esbuildMod = req('esbuild');
+} catch {
+  try {
+    const pnpmDir = path.join(repoRoot, 'node_modules', '.pnpm');
+    const dir = existsSync(pnpmDir) ? readdirSync(pnpmDir).find((d) => d.startsWith('esbuild@')) : '';
+    if (dir) esbuildMod = createRequire(import.meta.url)(path.join(pnpmDir, dir, 'node_modules', 'esbuild'));
+  } catch { /* fallback: keep original JS */ }
+}
+if (esbuildMod && typeof esbuildMod.transformSync === 'function') {
+  const walkJs = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) { walkJs(full); continue; }
+      if (!entry.name.endsWith('.js')) continue;
+      const rel = path.relative(outDir, full).replaceAll(path.sep, '/');
+      if (SKIP_MINIFY.has(rel)) continue;
+      try {
+        const src = readFileSync(full, 'utf8');
+        const out = esbuildMod.transformSync(src, {
+          loader: 'js',
+          minifyWhitespace: true,
+          minifyIdentifiers: false,
+          minifySyntax: false,
+          legalComments: 'none',
+          charset: 'utf8',
+        });
+        if (out && typeof out.code === 'string' && out.code.length > 0 && out.code.length < src.length) {
+          writeFileSync(full, out.code, 'utf8');
+        }
+      } catch { /* keep original file if transform fails */ }
+    }
+  };
+  walkJs(outDir);
+}
 
 console.log(JSON.stringify({
   target,

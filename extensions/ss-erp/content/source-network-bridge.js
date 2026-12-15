@@ -47,7 +47,7 @@
     var host = url.hostname.toLowerCase();
     var platform = '';
     var productId = '';
-    if (host === 'mobile.yangkeduo.com' && url.pathname === '/goods.html') {
+    if ((host === 'mobile.yangkeduo.com' || host === 'mobile.pinduoduo.com') && /^\/goods\d*\.html$/i.test(url.pathname)) {
       platform = 'pdd';
       productId = url.searchParams.get('goods_id') || '';
     } else if (

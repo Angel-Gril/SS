@@ -197,16 +197,15 @@ test('settings-view requests optional host permissions synchronously in submit f
   ui.aliyun.elements.apiKey.value = KEY;
   ui.aliyun.elements.baseUrl.value = 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
   await ui.aliyun.submit();
-  assert.equal(events[0], 'perm:https://token-plan.cn-beijing.maas.aliyuncs.com/*,https://*.aliyuncs.com/*',
-    '必须在首个 await 之前同步申请阿里云站点权限');
+  assert.equal(events.some((e) => e.startsWith('perm:')), false,
+    '保存阿里云密钥不应弹出强制浏览器权限框');
 
   events.length = 0;
   grantNext = false;
   ui.image.elements.baseUrl.value = 'https://shinyapi.com/v1';
   ui.image.elements.apiKey.value = KEY;
   await ui.image.submit();
-  assert.equal(events[0], 'perm:https://shinyapi.com/*,https://*.alicdn.com/*,https://*/*',
-    '必须在首个 await 之前同步申请生图与参考图站点权限');
-  assert.equal(ui.image.status.warned, true);
-  assert.match(ui.image.status.textContent, /未授予.*权限/u);
+  assert.equal(events.some((e) => e.startsWith('perm:')), false,
+    '保存生图服务密钥不应弹出强制浏览器权限框');
+  assert.equal(ui.image.status.warned, false);
 });
