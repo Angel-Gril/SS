@@ -181,6 +181,7 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   assert.deepEqual([await statusOf('ozon'), await statusOf('aliyun'), await statusOf('image')],
     ['还没填', '还没填：标题和描述用规则生成；如已配置生图服务则详情图自动兜底汉译俄', '还没填']);
   assert.match(await statusOf('erp'), /未连接 ERP/);
+  await pressInFrame('[data-settings-tab="ai"]', 'switch to AI settings tab');
   await typeInto(keyInput('aliyun'), 'sk-smoke-0123456789abcdef');
   await pressInFrame('#jingpu-settings-aliyun button[type="submit"]', 'save the Aliyun key');
   await until(async () => /已保存：文案 qwen3-max（视觉默认关闭）/.test(await statusOf('aliyun')), 'Aliyun key saved with vision off by default');
@@ -189,6 +190,7 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
     return [saved.apiKey, saved.baseUrl, saved.visionModel, saved.textModel, saved.visionEnabled, document.querySelector(${JSON.stringify(keyInput('aliyun'))}).value];
   })`), ['sk-smoke-0123456789abcdef', '', '', '', false, ''], '视觉默认关闭，Key 存下后输入框清空');
   // 保存两家 Ozon 店铺，验证多店铺列表和顶栏下拉框
+  await pressInFrame('[data-settings-tab="ozon"]', 'switch to Ozon settings tab');
   await typeInto('#jingpu-settings-ozon input[name="label"]', '测试店A');
   await typeInto('#jingpu-settings-ozon input[name="clientId"]', '1234567');
   await typeInto(keyInput('ozon'), 'smoke-ozon-api-key-0123456789');
@@ -200,6 +202,7 @@ await withLoadedExtensionBrowser({ route, interceptPatterns: ['https://detail.16
   await pressInFrame('#jingpu-settings-ozon button[type="submit"]', 'save Ozon store B');
   await until(async () => /Client-Id 7654321/.test(await statusOf('ozon')), 'Ozon store B saved');
   assert.equal(await inFrame('document.querySelectorAll("#jingpu-store-menu [role=option]").length'), 2, '顶栏自定义磨砂店铺菜单列出两家店');
+  await pressInFrame('[data-settings-tab="ai"]', 'switch back to AI settings tab for image service');
   await typeInto('#jingpu-settings-image input[name="baseUrl"]', 'https://images.example.test/v1');
   await typeInto(keyInput('image'), 'smoke-image-key-0123');
   await pressInFrame('#jingpu-settings-image button[type="submit"]', 'save the image service');
