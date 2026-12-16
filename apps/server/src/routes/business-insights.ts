@@ -1077,4 +1077,200 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
       return reply.status(502).send({ code: 0, msg: `回写 Ozon 失败：${String(error?.message || error).slice(0, 200)}` });
     }
   });
+
+  // ═══════════════════════════════════════════════════════
+  // M15-P1: 租户级持久化「买家黑名单」「跟卖巡查」「竞品店铺监控」
+  // ═══════════════════════════════════════════════════════
+  const readTenantJson = async <T,>(key: string, fallback: T): Promise<T> => {
+    const row = await prisma.systemConfig.findUnique({ where: { key } }).catch(() => null);
+    if (!row?.value) return fallback;
+    try { return JSON.parse(row.value) as T; } catch { return fallback; }
+  };
+  const writeTenantJson = async (key: string, value: unknown) => {
+    const serialized = JSON.stringify(value);
+    await prisma.systemConfig.upsert({
+      where: { key },
+      create: { key, value: serialized },
+      update: { value: serialized },
+    });
+  };
+
+  // 1) 买家黑名单（buyer_blacklist_v1:${userId}）
+  const blacklistItemSchema = z.object({
+    buyerId: z.string().trim().min(1).max(120),
+    reason: z.string().trim().max(120).optional().default('恶意退货 / 差评敲诈'),
+    note: z.string().trim().max(300).optional().default(''),
+    orderNumber: z.string().trim().max(80).optional().default(''),
+  });
+
+  app.get('/blacklist', async (request) => {
+    const { userId } = (request as any).user;
+    const rows = await readTenantJson<any[]>(`buyer_blacklist_v1:${userId}`, []);
+    return { code: 1, data: { rows } };
+  });
+
+  app.post('/blacklist', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const parsed = blacklistItemSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
+    const key = `buyer_blacklist_v1:${userId}`;
+    const rows = await readTenantJson<any[]>(key, []);
+    const nowIso = new Date().toISOString();
+    const nextItem = { ...parsed.data, updatedAt: nowIso, createdAt: nowIso };
+    const idx = rows.findIndex((r) => String(r.buyerId) === parsed.data.buyerId);
+    const next = idx >= 0
+      ? rows.map((r, i) => (i === idx ? { ...r, ...parsed.data, updatedAt: nowIso } : r))
+      : [nextItem, ...rows].slice(0, 500);
+    await writeTenantJson(key, next);
+    return reply.send({ code: 1, msg: '已加入买家黑名单', data: { rows: next } });
+  });
+
+  app.delete('/blacklist', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const parsed = z.object({ buyerIds: z.array(z.string().min(1)).min(1).max(100) }).safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ code: 0, msg: '请选择要移除的买家 ID' });
+    const removeSet = new Set(parsed.data.buyerIds);
+    const key = `buyer_blacklist_v1:${userId}`;
+    const rows = await readTenantJson<any[]>(key, []);
+    const next = rows.filter((r) => !removeSet.has(String(r.buyerId)));
+    await writeTenantJson(key, next);
+    return reply.send({ code: 1, msg: `已移除 ${rows.length - next.length} 条黑名单记录`, data: { rows: next } });
+  });
+
+  // 2) 跟卖巡查（follow_sale_patrol_v1:${userId}，复用 OzonAnalyticsCache 24h 共享缓存 + 扩展实时扫）
+  app.get('/follow-patrol', async (request) => {
+    const { userId } = (request as any).user;
+    const key = `follow_sale_patrol_v1:${userId}`;
+    const rows = await readTenantJson<any[]>(key, []);
+    const skus = rows.map((r) => String(r.sku || '')).filter(Boolean);
+    const caches = skus.length
+      ? await prisma.ozonAnalyticsCache.findMany({
+        where: { sku: { in: skus }, expiresAt: { gt: new Date() } },
+        orderBy: { capturedAt: 'desc' },
+      })
+      : [];
+    const cacheBySku = new Map<string, any>();
+    for (const c of caches) {
+      if (!cacheBySku.has(c.sku)) cacheBySku.set(c.sku, c);
+    }
+    const enriched = rows.map((row) => {
+      const hit = cacheBySku.get(String(row.sku || ''));
+      const m = hit?.metrics && typeof hit.metrics === 'object' ? (hit.metrics as Record<string, any>) : null;
+      return {
+        ...row,
+        sellerCount: m?.sellerCount ?? row.sellerCount ?? 0,
+        hasFollowSales: m?.hasFollowSales ?? (Number(m?.sellerCount ?? row.sellerCount ?? 0) > 1),
+        minFollowPriceRub: m?.minFollowPriceRub ?? row.minFollowPriceRub ?? null,
+        maxFollowPriceRub: m?.maxFollowPriceRub ?? row.maxFollowPriceRub ?? null,
+        sellerListText: m?.sellerListText ?? row.sellerListText ?? '',
+        lastCheckedAt: hit?.capturedAt ? hit.capturedAt.toISOString() : (row.lastCheckedAt || null),
+      };
+    });
+    return { code: 1, data: { rows: enriched } };
+  });
+
+  app.post('/follow-patrol', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const schema = z.object({
+      items: z.array(z.object({
+        sku: z.string().trim().min(1).max(60),
+        offerId: z.string().trim().max(120).optional().default(''),
+        title: z.string().trim().max(260).optional().default(''),
+        shopName: z.string().trim().max(80).optional().default(''),
+        myPrice: z.string().trim().max(40).optional().default(''),
+        sellerCount: z.number().int().min(0).optional(),
+        minFollowPriceRub: z.number().nullable().optional(),
+        maxFollowPriceRub: z.number().nullable().optional(),
+        sellerListText: z.string().max(400).optional(),
+        actionNote: z.string().max(200).optional(),
+      })).min(1).max(100),
+    });
+    const parsed = schema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
+    const key = `follow_sale_patrol_v1:${userId}`;
+    const existing = await readTenantJson<any[]>(key, []);
+    const map = new Map(existing.map((r) => [String(r.sku), r]));
+    const nowIso = new Date().toISOString();
+    for (const item of parsed.data.items) {
+      const prev = map.get(item.sku) || { createdAt: nowIso };
+      map.set(item.sku, {
+        ...prev,
+        ...item,
+        lastCheckedAt: item.sellerCount !== undefined ? nowIso : (prev.lastCheckedAt || null),
+        updatedAt: nowIso,
+      });
+    }
+    const next = [...map.values()].slice(0, 200);
+    await writeTenantJson(key, next);
+    return reply.send({ code: 1, msg: `已保存 ${parsed.data.items.length} 条跟卖巡查记录`, data: { rows: next } });
+  });
+
+  app.delete('/follow-patrol', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const parsed = z.object({ skus: z.array(z.string().min(1)).min(1).max(100) }).safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ code: 0, msg: '请选择要移出的 SKU' });
+    const drop = new Set(parsed.data.skus);
+    const key = `follow_sale_patrol_v1:${userId}`;
+    const rows = await readTenantJson<any[]>(key, []);
+    const next = rows.filter((r) => !drop.has(String(r.sku)));
+    await writeTenantJson(key, next);
+    return reply.send({ code: 1, msg: `已移出 ${rows.length - next.length} 个商品`, data: { rows: next } });
+  });
+
+  // 3) 竞品店铺监控（competitor_shop_monitor_v1:${userId}，每账号最多 30 家竞品 Ozon 店铺）
+  app.get('/competitor-shops', async (request) => {
+    const { userId } = (request as any).user;
+    const rows = await readTenantJson<any[]>(`competitor_shop_monitor_v1:${userId}`, []);
+    return { code: 1, data: { rows, limit: 30 } };
+  });
+
+  app.post('/competitor-shops', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const schema = z.object({
+      shopUrl: z.string().trim().min(5).max(300),
+      shopName: z.string().trim().min(1).max(100),
+      note: z.string().trim().max(240).optional().default(''),
+      productCount: z.number().int().min(0).optional(),
+      avgPriceRub: z.number().min(0).optional(),
+    });
+    const parsed = schema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '请填写有效的竞品店铺名称与链接' });
+    const key = `competitor_shop_monitor_v1:${userId}`;
+    const rows = await readTenantJson<any[]>(key, []);
+    const sellerMatch = parsed.data.shopUrl.match(/seller\/[^/]*?-(\d+)|seller\/(\d+)/i);
+    const ozonSellerId = sellerMatch ? (sellerMatch[1] || sellerMatch[2] || '') : '';
+    const id = ozonSellerId || parsed.data.shopUrl.toLowerCase();
+    const nowIso = new Date().toISOString();
+    const existsIdx = rows.findIndex((r) => r.id === id);
+    if (existsIdx < 0 && rows.length >= 30) {
+      return reply.status(400).send({ code: 0, msg: '最多同时监控 30 家竞品店铺，请先移除不关注的店铺' });
+    }
+    const record = {
+      id,
+      ozonSellerId,
+      shopName: parsed.data.shopName,
+      shopUrl: parsed.data.shopUrl,
+      note: parsed.data.note,
+      productCount: parsed.data.productCount ?? (existsIdx >= 0 ? rows[existsIdx].productCount : null),
+      avgPriceRub: parsed.data.avgPriceRub ?? (existsIdx >= 0 ? rows[existsIdx].avgPriceRub : null),
+      lastCheckedAt: parsed.data.productCount !== undefined ? nowIso : (existsIdx >= 0 ? rows[existsIdx].lastCheckedAt : null),
+      updatedAt: nowIso,
+      createdAt: existsIdx >= 0 ? rows[existsIdx].createdAt : nowIso,
+    };
+    const next = existsIdx >= 0 ? rows.map((r, i) => (i === existsIdx ? record : r)) : [record, ...rows];
+    await writeTenantJson(key, next);
+    return reply.send({ code: 1, msg: '已加入竞品店铺监控', data: { rows: next } });
+  });
+
+  app.delete('/competitor-shops', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const parsed = z.object({ ids: z.array(z.string().min(1)).min(1).max(30) }).safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ code: 0, msg: '请选择要移除的竞品店铺' });
+    const drop = new Set(parsed.data.ids);
+    const key = `competitor_shop_monitor_v1:${userId}`;
+    const rows = await readTenantJson<any[]>(key, []);
+    const next = rows.filter((r) => !drop.has(String(r.id)));
+    await writeTenantJson(key, next);
+    return reply.send({ code: 1, msg: `已移除 ${rows.length - next.length} 家竞品店铺`, data: { rows: next } });
+  });
 }

@@ -12,6 +12,7 @@ import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import { PlatformShopFilter, type ShopPlatformFilter, shopPlatformLabel } from '@/components/shops/platform-shop-filter';
+import { ProfitRankingBoard } from '@/components/finance/profit-ranking-board';
 
 interface Shop { id: string; name: string; platform: string; }
 
@@ -195,6 +196,8 @@ export default function ProfitPage() {
           <StatCard icon={Percent} label="平均利润率" value={`${summary.avgMargin}%`} sub={`${summary.orderCount} 笔订单`} />
         </div>
       )}
+
+      <ProfitRankingBoard rows={rows} />
 
       <Card>
         <CardHeader className="pb-2">

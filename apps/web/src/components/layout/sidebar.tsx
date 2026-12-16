@@ -94,6 +94,7 @@ const navigation: NavItem[] = [
       { label: '组包交仓', href: '/orders/carriage' },
       { label: '订单统计', href: '/orders/stats' },
       { label: '退货记录', href: '/orders/returns' },
+      { label: '买家黑名单', href: '/orders/blacklist' },
     ],
   },
   {
@@ -166,6 +167,8 @@ const navigation: NavItem[] = [
       { label: '智能经营诊断', href: '/business-insights' },
       { label: '促销防守', href: '/promotions' },
       { label: '广告分析', href: '/advertising' },
+      { label: '跟卖巡查', href: '/follow-patrol' },
+      { label: '竞品店铺监控', href: '/competitor-monitor' },
       { label: 'Agent / MCP', href: '/agent' },
     ],
   },

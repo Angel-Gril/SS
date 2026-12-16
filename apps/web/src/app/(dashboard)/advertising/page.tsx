@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Download, Key, Loader2, Megaphone, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Clock, Download, Key, Loader2, Megaphone, RefreshCw } from 'lucide-react';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -56,6 +57,8 @@ export default function AdvertisingPage() {
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
   const [skuMetrics, setSkuMetrics] = useState<SkuAdRow[]>([]);
   const [activeTab, setActiveTab] = useState<'campaigns' | 'skus'>('campaigns');
+  const [chartMetric, setChartMetric] = useState<'spend' | 'revenue' | 'impressions' | 'clicks' | 'ctrPct' | 'acosPct' | 'roi'>('spend');
+  const [moscowTime, setMoscowTime] = useState('');
   const [selectedShopId, setSelectedShopId] = useState('');
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
@@ -78,7 +81,36 @@ export default function AdvertisingPage() {
     setLoading(false);
   }
 
-  useEffect(() => { void loadSummary(); }, []);
+  useEffect(() => {
+    void loadSummary();
+    try {
+      setMoscowTime(new Intl.DateTimeFormat('zh-CN', {
+        timeZone: 'Europe/Moscow',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date()));
+    } catch { /* ignore */ }
+  }, []);
+
+  const AD_METRICS = [
+    { key: 'spend', label: '广告消耗' },
+    { key: 'revenue', label: '归因销售额' },
+    { key: 'impressions', label: '曝光量' },
+    { key: 'clicks', label: '点击量' },
+    { key: 'ctrPct', label: '点击率 CTR (%)' },
+    { key: 'acosPct', label: 'ACOS (%)' },
+    { key: 'roi', label: 'ROI (x)' },
+  ] as const;
+
+  const chartData = useMemo(() => {
+    const src = activeTab === 'campaigns' ? campaigns : skuMetrics;
+    return src.slice(0, 12).map((row) => ({
+      name: (row.title || ('sku' in row ? row.sku : row.id)).slice(0, 16),
+      value: Number(row[chartMetric]) || 0,
+    }));
+  }, [activeTab, campaigns, skuMetrics, chartMetric]);
 
   async function saveCredentials() {
     if (!selectedShopId || !clientId.trim() || !clientSecret.trim()) return;
@@ -151,9 +183,16 @@ export default function AdvertisingPage() {
             独立绑定 Ozon Performance 广告 API，追踪各计划曝光、点击、CTR、CPC、ROI 与 ACOS（广告费占比）
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={exportCsv} disabled={campaigns.length === 0}>
-          <Download className="h-3.5 w-3.5 mr-1.5" /> 导出 CSV
-        </Button>
+        <div className="flex items-center gap-2">
+          {moscowTime ? (
+            <Badge variant="outline" className="gap-1 text-xs font-normal">
+              <Clock className="h-3.5 w-3.5 text-primary" /> 莫斯科时间 (MSK) {moscowTime}
+            </Badge>
+          ) : null}
+          <Button size="sm" variant="outline" onClick={exportCsv} disabled={campaigns.length === 0}>
+            <Download className="h-3.5 w-3.5 mr-1.5" /> 导出 CSV
+          </Button>
+        </div>
       </div>
 
       {/* 5 项汇总指标 */}
@@ -174,6 +213,47 @@ export default function AdvertisingPage() {
           </Card>
         ))}
       </div>
+
+      {/* M15-P1: 左侧指标单选切换多维图表 */}
+      <Card className="border-border/60">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">多维指标分布对比（按当前维度 Top 12）</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 lg:grid-cols-[200px_minmax(0,1fr)]">
+          <div className="flex flex-wrap lg:flex-col gap-1.5">
+            {AD_METRICS.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => setChartMetric(m.key)}
+                className={`rounded-lg border px-3 py-1.5 text-left text-xs font-medium transition-colors ${
+                  chartMetric === m.key
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'border-border text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <div className="h-[240px]">
+            {chartData.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                暂无已同步广告指标（配置广告 API Key 并同步后自动渲染）
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                  <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} />
+                  <Tooltip />
+                  <Bar dataKey="value" name={AD_METRICS.find((m) => m.key === chartMetric)?.label || '数值'} fill="#6654f5" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* 独立广告 API 授权 */}
       <Card className="border-border/60">
