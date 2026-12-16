@@ -85,7 +85,7 @@ export function applyChange(drafts, change) {
 }
 
 /** 编辑表的行 + 库存和仓库 + 可选图片修改 → 交给 review.js 的 acceptReview 的内容。 */
-export function confirmationOf(drafts, { stock, warehouseId, imagesByOffer = null }) {
+export function confirmationOf(drafts, { stock, warehouseId, imagesByOffer = null, mergeMode = 'auto', mergeModelName = '' }) {
   return {
     items: drafts.map((draft) => ({
       offerId: draft.offerId,
@@ -95,6 +95,8 @@ export function confirmationOf(drafts, { stock, warehouseId, imagesByOffer = nul
     })),
     stock: Number(stock),
     warehouseId: Number(warehouseId) || null,
+    mergeMode: String(mergeMode || 'auto'),
+    mergeModelName: String(mergeModelName || '').trim(),
   };
 }
 
@@ -152,9 +154,14 @@ export function createReviewView({ ui, confirm, report, onRegenerateImage = null
     editing = null;
   });
 
-  ui.confirm.addEventListener('click', () => {
-    confirm(confirmationOf(drafts, { stock: ui.stock.value, warehouseId: ui.warehouse.value, imagesByOffer }));
+  const currentConfirmPayload = () => confirmationOf(drafts, {
+    stock: ui.stock.value,
+    warehouseId: ui.warehouse.value,
+    imagesByOffer,
+    mergeMode: ui.mergeMode?.value || 'auto',
+    mergeModelName: ui.mergeName?.value || '',
   });
+  ui.confirm.addEventListener('click', () => { confirm(currentConfirmPayload()); });
   ui.exportBtn?.addEventListener('click', () => {
     if (!prepared) return;
     triggerCsvDownload(buildReviewCsv(prepared), `jingpu-${prepared.offerBase || 'review'}.csv`);
@@ -184,9 +191,7 @@ export function createReviewView({ ui, confirm, report, onRegenerateImage = null
   }
 
   return Object.freeze({
-    getDraftPayload: () => (prepared
-      ? confirmationOf(drafts, { stock: ui.stock.value, warehouseId: ui.warehouse.value, imagesByOffer })
-      : null),
+    getDraftPayload: () => (prepared ? currentConfirmPayload() : null),
     render(record) {
       const entry = record?.stages.review;
       const waiting = entry?.status === STAGE_STATUS.WAITING && Boolean(entry.prepared?.cards);

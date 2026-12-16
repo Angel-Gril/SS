@@ -20,16 +20,51 @@ import {
 
 export const DIRECT_PROMPT_VERSION = 'direct-prompt-v1';
 
-// 槽位蓝图（与精铺 SHARED_SLOT_BLUEPRINTS 对齐，含俄文卖点）
+// 通用/百货类目槽位蓝图（含三视图 + 特写 + 场景 + 功能 + 规格 + 包装）
 export const SLOT_BLUEPRINTS = Object.freeze([
-  { slotId: 'shared_gallery_1', sortOrder: 1, goalType: 'scene_image',    brief: '使用场景 / 安装场景图，说明商品用在哪里', sellingPoint: 'Сценарий применения' },
-  { slotId: 'shared_gallery_2', sortOrder: 2, goalType: 'detail_image',   brief: '材质与细节特写，只聚焦一个纹理/边缘/工艺点', sellingPoint: 'Материал и фактура' },
-  { slotId: 'shared_gallery_3', sortOrder: 3, goalType: 'function_image', brief: '功能图，只讲一个核心功能，不与其他图重复', sellingPoint: 'Ключевая функция' },
-  { slotId: 'shared_gallery_4', sortOrder: 4, goalType: 'fitment_image',  brief: '适配或安装说明图，只能基于来源证据', sellingPoint: 'Совместимость и посадка' },
-  { slotId: 'shared_gallery_5', sortOrder: 5, goalType: 'spec_board',     brief: '规格或清单图，用非数字的结构/材质/功能/包装标签；具体尺寸在生成之外处理', sellingPoint: 'Характеристики без лишних цифр' },
-  { slotId: 'shared_gallery_6', sortOrder: 6, goalType: 'package_image',  brief: '包装或随附物品图，基于可见来源证据', sellingPoint: 'Комплектация' },
-  { slotId: 'shared_gallery_7', sortOrder: 7, goalType: 'poster_image',   brief: '综合卖点海报，一个独特卖点 + 同一视觉系统', sellingPoint: 'Главное преимущество' },
+  { slotId: 'shared_gallery_1', sortOrder: 1, goalType: 'three_view_side', brief: '侧面 / 45° 立体视角（三视图之一），完整呈现商品厚度、轮廓比例与侧面细节', sellingPoint: 'Вид сбоку и объём' },
+  { slotId: 'shared_gallery_2', sortOrder: 2, goalType: 'three_view_back', brief: '背面 / 底面完整视角（三视图之二），完整呈现背面结构、接口、背板或底座做工', sellingPoint: 'Вид сзади и конструкция' },
+  { slotId: 'shared_gallery_3', sortOrder: 3, goalType: 'detail_image',    brief: '材质与工艺细节微距特写，聚焦表面纹理、边缘做工或核心零部件质感', sellingPoint: 'Материал и фактура' },
+  { slotId: 'shared_gallery_4', sortOrder: 4, goalType: 'scene_image',     brief: '真实使用 / 摆放 / 安装场景图，清晰传达商品日常使用环境', sellingPoint: 'Сценарий применения' },
+  { slotId: 'shared_gallery_5', sortOrder: 5, goalType: 'function_image',  brief: '核心功能卖点图，直观展现一个真实核心功能，不与其他图重复', sellingPoint: 'Ключевая функция' },
+  { slotId: 'shared_gallery_6', sortOrder: 6, goalType: 'spec_board',      brief: '结构/材质/适配视觉一览图，禁止虚构数字尺寸，仅用商品结构与材质构图表达', sellingPoint: 'Характеристики без лишних цифр' },
+  { slotId: 'shared_gallery_7', sortOrder: 7, goalType: 'package_image',   brief: '整洁零售包装与随附完整配件陈列图，严格基于来源可见配件', sellingPoint: 'Комплектация' },
 ]);
+
+// 服饰/内衣/鞋包类目独立槽位蓝图（正面/侧面/背面三视图 + 面料微距 + 穿搭场景 + 舒适功能 + 包装）
+export const APPAREL_SLOT_BLUEPRINTS = Object.freeze([
+  { slotId: 'shared_gallery_1', sortOrder: 1, goalType: 'three_view_side', brief: '服饰侧面 / 45° 立体版型视角（三视图之一），展示剪裁线条、立体廓形与贴合度', sellingPoint: 'Посадка и силуэт сбоку' },
+  { slotId: 'shared_gallery_2', sortOrder: 2, goalType: 'three_view_back', brief: '服饰背面完整视角（三视图之二），展示后背结构、走线、搭扣、肩带或腰线剪裁', sellingPoint: 'Вид сзади и крой' },
+  { slotId: 'shared_gallery_3', sortOrder: 3, goalType: 'detail_image',    brief: '面料织纹与缝线工艺微距特写，聚焦透气纹理、车线、蕾丝/锁边或面料弹性质感', sellingPoint: 'Ткань и детали пошива' },
+  { slotId: 'shared_gallery_4', sortOrder: 4, goalType: 'scene_image',     brief: '自然日常穿搭/居家/出行使用场景图，展现上身氛围与风格搭配', sellingPoint: 'Образ на каждый день' },
+  { slotId: 'shared_gallery_5', sortOrder: 5, goalType: 'function_image',  brief: '核心穿着舒适度与结构亮点图（如透气、弹力、收腰、无痕支撑等可见结构）', sellingPoint: 'Комфорт и поддержка' },
+  { slotId: 'shared_gallery_6', sortOrder: 6, goalType: 'spec_board',      brief: '版型亮点与质感细节组合展示图，不虚构厘米尺码数字，突出做工品质', sellingPoint: 'Качество исполнения' },
+  { slotId: 'shared_gallery_7', sortOrder: 7, goalType: 'package_image',   brief: '整洁折叠成品与清新零售包装陈列图，干净商业棚拍质感', sellingPoint: 'Аккуратная упаковка' },
+]);
+
+const APPAREL_CATEGORY_RE = /(?:服装|服饰|女装|男装|童装|内衣|文胸|胸罩|内裤|睡衣|睡裙|连衣裙|半身裙|短裙|长裙|T恤|短袖|卫衣|毛衣|针织|衬衫|外套|大衣|羽绒服|夹克|裤|牛仔|袜|鞋|靴|包|帽|围巾|бюстгальтер|плать|юбк|футболк|толстовк|худи|свитер|рубашк|блузк|куртк|пальто|брюк|джинс|шорт|костюм|бель[её]|носк|колгот|пижам|сорочк|обув|кроссовк|ботинк|туфл|сумк|рюкзак|одежд|шапк)/iu;
+
+export function isApparelCategory(categoryName) {
+  return APPAREL_CATEGORY_RE.test(String(categoryName || ''));
+}
+
+export function slotBlueprintsFor(categoryName) {
+  return isApparelCategory(categoryName) ? APPAREL_SLOT_BLUEPRINTS : SLOT_BLUEPRINTS;
+}
+
+function summarizeVisionFacts(vision) {
+  if (!vision || typeof vision !== 'object') return '';
+  const pieces = [];
+  const add = (label, raw) => {
+    const val = Array.isArray(raw) ? raw.map((x) => clean(x, 60)).filter(Boolean).slice(0, 3).join(', ') : clean(raw, 160);
+    if (val) pieces.push(`${label}: ${val}`);
+  };
+  add('visual_summary', vision['视觉总结'] || vision.summary);
+  add('material', vision['材质判断'] || vision.material);
+  add('craft', vision['工艺判断'] || vision.craft);
+  add('highlights', vision['核心卖点'] || vision.sellingPoints);
+  return pieces.join('; ');
+}
 
 // 负面清单：逐条对应 Ozon 图片驳回原因（照抄精铺 DIRECT_FORBIDDEN_ITEMS）
 export const FORBIDDEN_ITEMS = Object.freeze([
@@ -97,10 +132,12 @@ export function buildNegativePrompt() {
  *   refs     selectReferences() 的结果
  *   variant  { label?, facts? }  SKU 变体
  */
-export function buildSlotPrompt({ product, slot, refs, variant }) {
+export function buildSlotPrompt({ product, slot, refs, variant, vision = null, customPrompt = '' }) {
   const facts = variant && variant.facts ? variant.facts : extractFacts(product && product.attributes);
   const title = clean(product && product.title, 180);
   const category = clean(product && product.categoryName, 80);
+  const visionLine = summarizeVisionFacts(vision);
+  const userCustom = clean(customPrompt, 260);
 
   const factLine = Object.entries(facts)
     .filter(([, v]) => v)
@@ -122,6 +159,8 @@ export function buildSlotPrompt({ product, slot, refs, variant }) {
       ? `Hidden product identity (do not render, transliterate or copy these words): ${title}.`
       : '',
     factLine ? `Grounded product facts (use as visual truth, never as invented numbers): ${factLine}.` : '',
+    visionLine ? `Verified visual inspection report (follow these exact observed materials and details): ${visionLine}.` : '',
+    userCustom ? `Additional visual art direction (no text/watermarks): ${userCustom}.` : '',
     refLines ? `Reference images and their roles:\n${refLines}` : '',
     `No added text, captions, lettering or badges. Convey the selling point through the product and composition.`,
     `Negative: ${buildNegativePrompt()}.`,
@@ -131,23 +170,18 @@ export function buildSlotPrompt({ product, slot, refs, variant }) {
 }
 
 /**
- * 生成整个计划：7 个共享槽位 + 每个 SKU 一张英雄图。
- *
- * @param {object} input
- *   product    { title, categoryName?, attributes?[] }
- *   media      projection.media
- *   skus       [{ key, label, facts? }]
- *   perSkuCount 每 SKU 图数（精铺默认 8）
+ * 生成整个计划：7 个共享槽位（服饰/百货自动分流，含三视图与细节特写）+ 每个 SKU 一张英雄图。
  */
-export function buildDirectPromptPlan({ product, media, skus, perSkuCount = 8 } = {}) {
+export function buildDirectPromptPlan({ product, media, skus, perSkuCount = 8, vision = null, customPrompt = '' } = {}) {
   const refs = selectReferences(media, SELECTED_REFERENCE_LIMIT);
   const variants = normalizeSkus(skus, product);
+  const blueprints = slotBlueprintsFor(product && product.categoryName);
 
-  const sharedSlots = SLOT_BLUEPRINTS.slice(0, 7).map((slot) => ({
+  const sharedSlots = blueprints.slice(0, 7).map((slot) => ({
     ...slot,
     scope: 'shared',
     inputImageUrls: refs.map((r) => r.url).slice(0, SELECTED_REFERENCE_LIMIT),
-    prompt: buildSlotPrompt({ product, slot, refs }),
+    prompt: buildSlotPrompt({ product, slot, refs, vision, customPrompt }),
   }));
 
   const perSku = variants.map((variant) => {
@@ -155,7 +189,7 @@ export function buildDirectPromptPlan({ product, media, skus, perSkuCount = 8 } 
       slotId: `sku_hero_${variant.key}`,
       sortOrder: 0,
       goalType: 'hero_image',
-      brief: '主图：完整商品占画面 68%~78%，干净商业布景，保留参考图的商品形状和规格',
+      brief: '主图：完整正面商品占画面 68%~78%，干净商业布景，严格保留参考图的颜色、形状与规格细节',
       sellingPoint: 'Главное изображение товара',
     };
     const urls = uniqueUrls([
@@ -170,11 +204,12 @@ export function buildDirectPromptPlan({ product, media, skus, perSkuCount = 8 } 
         ...hero,
         scope: 'sku',
         inputImageUrls: urls,
-        prompt: buildSlotPrompt({ product, slot: hero, refs, variant }),
+        prompt: buildSlotPrompt({ product, slot: hero, refs, variant, vision, customPrompt }),
       }],
     };
   });
 
+  const hasVision = Boolean(summarizeVisionFacts(vision));
   return {
     version: DIRECT_PROMPT_VERSION,
     aspectRatio: '3:4',
@@ -182,9 +217,8 @@ export function buildDirectPromptPlan({ product, media, skus, perSkuCount = 8 } 
     sharedGallery: sharedSlots,
     perSku,
     negativePrompt: buildNegativePrompt(),
-    // 明确记录：本计划不依赖任何视觉模型输出
     requiresVision: false,
-    usesVisionReport: false,
+    usesVisionReport: hasVision,
   };
 }
 

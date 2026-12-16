@@ -51,9 +51,13 @@
         </div>
         <div id="jingpu-image-mode" class="jingpu-mode-group" role="radiogroup" aria-label="图片处理模式"></div>
         <div id="jingpu-shared-count-wrap" class="jingpu-shared-row">
-          <span class="jingpu-hint">AI 套图共享详情图张数（默认 3 张 6 路并发 1 波出完最快）：</span>
+          <span class="jingpu-hint">AI 套图共享详情图张数（含三视图/特写/场景，选 7 张可凑满 8+ 图高分）：</span>
           <div id="jingpu-shared-count" class="jingpu-pill-group" role="radiogroup" aria-label="共享详情图张数"></div>
         </div>
+        <label class="jingpu-intro-opt" style="gap:8px;align-items:center;">
+          <span>主图精修提示词（选填）：</span>
+          <input id="jingpu-custom-prompt" type="text" maxlength="260" placeholder="例如：柔光高级棚拍质感 / 浅米色实木桌面场景（不填按类目自动出三视图与细节图）" style="flex:1;min-width:220px;">
+        </label>
         <label class="jingpu-intro-opt">
           <input id="jingpu-auto-publish" type="checkbox">
           <span>无异常时自动跳过审核表直接上架（有缺价、缺属性或冲突时仍停下人工核对）</span>
@@ -147,6 +151,14 @@
             <div class="jingpu-review-stock">
               <label>库存 <input id="jingpu-review-stock" type="number" min="0" max="100000" step="1" inputmode="numeric"></label>
               <label>仓库 <select id="jingpu-review-warehouse"></select></label>
+              <label>合卡模式
+                <select id="jingpu-review-merge-mode">
+                  <option value="auto">按规则自动</option>
+                  <option value="merge">强制合并变体</option>
+                  <option value="split">拆成独立单品</option>
+                </select>
+              </label>
+              <label>8292 型号名 <input id="jingpu-review-merge-name" type="text" maxlength="80" placeholder="留空按货号前缀"></label>
             </div>
           </div>
           <aside class="jingpu-review-right" aria-label="商品图片审核">
@@ -256,7 +268,9 @@
           <label>Client-Id <input name="clientId" inputmode="numeric" maxlength="12" required></label>
           <label>Api-Key <input name="apiKey" type="password" maxlength="200"></label>
           <label>ERP 店铺 ID（可选） <input name="erpShopId" maxlength="64" placeholder="用于同步与本地兜底"></label>
+          <label>店铺绑定水印（可选防呆） <input name="watermarkText" maxlength="40" placeholder="例如 BINI / 留空不打水印"></label>
         </div>
+        <label class="jingpu-check-row"><input name="watermarkLocked" type="checkbox"> 锁定本店默认水印（店群铺货时自动绑定本店水印防串店）</label>
         <div class="jingpu-form-footer">
           <p class="jingpu-hint" data-status role="status"></p>
           <button type="submit" class="jingpu-submit-btn">保存并设为当前店铺</button>

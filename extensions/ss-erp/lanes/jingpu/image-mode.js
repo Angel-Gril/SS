@@ -51,9 +51,11 @@ export async function readImagePreferences(storage) {
   try {
     const stored = await storage.get(IMAGE_MODE_KEY);
     if (typeof stored === 'string') return { mode: normalizeImageMode(stored), sharedCount: DEFAULT_SHARED_COUNT };
+    const customPrompt = text(stored?.customPrompt).slice(0, 260);
     return {
       mode: normalizeImageMode(stored?.mode),
       sharedCount: normalizeSharedCount(stored?.sharedCount),
+      ...(customPrompt ? { customPrompt } : {}),
     };
   } catch {
     return { mode: IMAGE_MODES.AI_SUITE, sharedCount: DEFAULT_SHARED_COUNT };
@@ -66,9 +68,13 @@ export async function readImageMode(storage) {
 
 export async function writeImagePreferences(storage, patch) {
   const current = await readImagePreferences(storage);
+  const customPrompt = patch?.customPrompt !== undefined
+    ? text(patch.customPrompt).slice(0, 260)
+    : text(current.customPrompt).slice(0, 260);
   const next = {
     mode: patch?.mode !== undefined ? normalizeImageMode(patch.mode) : current.mode,
     sharedCount: patch?.sharedCount !== undefined ? normalizeSharedCount(patch.sharedCount) : current.sharedCount,
+    ...(customPrompt ? { customPrompt } : {}),
   };
   await storage.set(IMAGE_MODE_KEY, { ...next, savedAt: Date.now() });
   return next;

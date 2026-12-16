@@ -24,9 +24,12 @@ function sanitizeStore(raw) {
   if (brandPolicy === BRAND_POLICIES.OWN && !ownBrand) brandPolicy = BRAND_POLICIES.NONE;
   const defaultStock = Number.isSafeInteger(Number(raw?.defaultStock)) && Number(raw?.defaultStock) >= 0 && Number(raw?.defaultStock) <= 100000 ? Number(raw.defaultStock) : undefined;
   const defaultWarehouseId = Number.isSafeInteger(Number(raw?.defaultWarehouseId)) && Number(raw?.defaultWarehouseId) > 0 ? Number(raw.defaultWarehouseId) : undefined;
+  const watermarkText = text(raw?.watermarkText).slice(0, 40);
+  const watermarkLocked = Boolean(raw?.watermarkLocked && watermarkText);
   return {
     clientId, apiKey, label: text(raw?.label).slice(0, 60) || `店铺 ${clientId}`,
     erpShopId: SHOP_ID_SHAPE.test(erpShopId) ? erpShopId : '', storeType, brandPolicy, ownBrand,
+    ...(watermarkText ? { watermarkText, watermarkLocked } : {}),
     ...(defaultStock !== undefined ? { defaultStock } : {}),
     ...(defaultWarehouseId !== undefined ? { defaultWarehouseId } : {}),
     savedAt: Number(raw?.savedAt) || 0,
@@ -65,9 +68,12 @@ export function prepareStoreEntry(input, previous) {
   if (brandPolicy === BRAND_POLICIES.OWN && !ownBrand) {
     throw new Error('选择「使用自有品牌」时请填写店铺自有品牌名');
   }
+  const watermarkText = text(input?.watermarkText !== undefined ? input.watermarkText : previous?.watermarkText).slice(0, 40);
+  const watermarkLocked = Boolean((input?.watermarkLocked !== undefined ? input.watermarkLocked : previous?.watermarkLocked) && watermarkText);
   return {
     clientId, apiKey, label: text(input?.label).slice(0, 60) || text(previous?.label).slice(0, 60) || `店铺 ${clientId}`,
     erpShopId, storeType, brandPolicy, ownBrand,
+    ...(watermarkText ? { watermarkText, watermarkLocked } : {}),
     ...(previous?.defaultStock !== undefined ? { defaultStock: previous.defaultStock } : {}),
     ...(previous?.defaultWarehouseId !== undefined ? { defaultWarehouseId: previous.defaultWarehouseId } : {}),
     savedAt: Date.now(),

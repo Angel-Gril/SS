@@ -266,7 +266,22 @@ export function acceptReview(value, prepared, allowedImages) {
   if (unknown.length) throw new Error(`确认的货号对不上草稿：${text(unknown[0]).slice(0, 80)}`);
   const problems = [];
   const chosen = [];
-  const cards = prepared.cards.map((card) => {
+  const mergeMode = ['merge', 'split'].includes(text(value?.mergeMode)) ? text(value.mergeMode) : 'auto';
+  const mergeModelName = text(value?.mergeModelName).slice(0, 80);
+  const schemaMergeId = MERGE_ATTR_IDS.find((id) => (prepared.fields || []).some((f) => Number(f?.attributeId ?? f?.id) === id)) || 8292;
+  const applyMergeOverride = (uploadItem) => {
+    const attrs = (uploadItem.attributes || []).map((a) => ({ ...a, values: [...(a.values || [])] }));
+    if (mergeMode === 'split') {
+      return { ...uploadItem, attributes: attrs.filter((a) => !MERGE_ATTR_IDS.includes(Number(a.id))) };
+    }
+    if (mergeModelName) {
+      const rest = attrs.filter((a) => Number(a.id) !== schemaMergeId);
+      rest.push({ id: schemaMergeId, values: [{ value: mergeModelName }] });
+      return { ...uploadItem, attributes: rest };
+    }
+    return { ...uploadItem, attributes: attrs };
+  };
+  let cards = prepared.cards.map((card) => {
     const items = [];
     for (const item of card.items) {
       const edit = edits.get(item.offerId);
@@ -277,11 +292,27 @@ export function acceptReview(value, prepared, allowedImages) {
       }
       const checked = checkedItem(item, edit);
       problems.push(...checked.problems);
-      items.push(checked.upload);
-      chosen.push({ ...checked.upload, colour: item.colour });
+      const finalUpload = applyMergeOverride(checked.upload);
+      items.push(finalUpload);
+      chosen.push({ ...finalUpload, colour: item.colour });
     }
     return { cardBase: card.cardBase, segment: card.segment, items };
   }).filter((card) => card.items.length);
+  if (mergeMode === 'split') {
+    cards = cards.flatMap((card) => card.items.map((item) => ({ cardBase: item.offerId, segment: card.segment, items: [item] })));
+  } else if (mergeMode === 'merge' && cards.length > 1) {
+    const allItems = cards.flatMap((card) => card.items);
+    const sharedModel = mergeModelName || prepared.offerBase;
+    cards = [{
+      cardBase: prepared.offerBase,
+      segment: '',
+      items: allItems.map((item) => {
+        const rest = (item.attributes || []).filter((a) => Number(a.id) !== schemaMergeId);
+        rest.push({ id: schemaMergeId, values: [{ value: sharedModel }] });
+        return { ...item, attributes: rest };
+      }),
+    }];
+  }
   if (!chosen.length) throw new Error('至少选一个要上传的货号');
   problems.push(...imageProblems(chosen, allowedImages));
   problems.push(...mergeProblems(cards, prepared.fields));

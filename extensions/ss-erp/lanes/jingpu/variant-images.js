@@ -28,15 +28,24 @@ const STYLE_HERO_PROMPT = [
   'Soft even studio light, complete product view, product fills about 75% of the frame, sharp commercial retouching.',
 ].join(' ');
 
-// 旧面板 runColourHeroes 的颜色封面提示词
-const colourHeroPrompt = (colour) => [
-  'Studio product photograph of the exact product in the reference image. Preserve the shape, material, details, and variant.',
-  `Use the selected variant colour (${colour}) for the product, preserving its other details.`,
+// 旧面板 runColourHeroes 的颜色封面提示词（强化颜色与规格严格忠于该 SKU 参考图）
+const colourHeroPrompt = (colour, specHint = '', customPrompt = '') => [
+  'Studio product photograph of the exact product in the reference image, aspect ratio 3:4. Preserve the exact shape, material, structure, details, and variant.',
+  `Use the selected variant colour (${colour}) for the product, strictly matching the colour and appearance shown in the reference SKU photo.`,
+  specHint ? `Exact SKU variant specification to preserve visually (do not render as text): ${specHint}.` : '',
+  customPrompt ? `Additional visual art direction (no text/watermarks): ${customPrompt}.` : '',
   'Full product view on a plain light background, product occupying 70-80% of the frame, no text, no watermark.',
-].join(' ');
+].filter(Boolean).join(' ');
+
+const specHeroPrompt = (specLabel, customPrompt = '') => [
+  STYLE_HERO_PROMPT,
+  `Exact SKU variant to preserve visually (do not render text): ${specLabel}. Match the exact shape, accessories, and colour shown in the supplied SKU reference image.`,
+  customPrompt ? `Additional visual art direction (no text/watermarks): ${customPrompt}.` : '',
+].filter(Boolean).join(' ');
 
 const text = (value) => String(value ?? '').trim();
 const httpsUrl = (value) => (/^https:\/\//u.test(text(value)) ? text(value) : '');
+const specKeyOf = (sku) => text(sku?.spec || sku?.style || sku?.colour || sku?.label || '').replace(/\s*[/|]\s*(?:XXS|XS|S|M|L|XL|XXL|2XL|3XL|XXXL|4XL|均码)\b.*$/iu, '').trim();
 
 /** SKU 的颜色：第 5 阶段对上字典的颜色行（俄文），没有就用规格名里的颜色。 */
 export function colourOf(sku, rows) {
@@ -45,7 +54,8 @@ export function colourOf(sku, rows) {
 }
 
 /**
- * 要单独出封面的组：[{ key, label, mode, skuKeys, reference }]。mode 是 style（拆卡，按款式）或 colour（按颜色）；
+ * 要单独出封面的组：[{ key, label, mode, skuKeys, reference, specHint }]。
+ * mode 是 style（拆卡按款式）、colour（多颜色按颜色）或 spec（同色/无色但不同规格款式且各有独立 1688 SKU 图）；
  * reference 是这一组第一个带图 SKU 的 1688 图，没有时为空。只有一组时返回空数组。
  */
 export function heroGroups({ skus, rows, split }) {
@@ -54,12 +64,25 @@ export function heroGroups({ skus, rows, split }) {
     const label = split ? styleOf(sku) : colourOf(sku, rows);
     if (!label) continue;
     const key = `${split ? 'style' : 'colour'}:${label}`;
-    if (!groups.has(key)) groups.set(key, { key, label, mode: split ? 'style' : 'colour', skuKeys: [], reference: '' });
+    if (!groups.has(key)) groups.set(key, { key, label, mode: split ? 'style' : 'colour', skuKeys: [], reference: '', specHint: specKeyOf(sku) });
     const group = groups.get(key);
     group.skuKeys.push(String(sku.key));
     if (!group.reference) group.reference = httpsUrl(sku.image);
   }
-  return groups.size >= 2 ? [...groups.values()] : [];
+  if (groups.size >= 2) return [...groups.values()];
+  if (split) return [];
+  // 未拆卡且未按颜色分出多组时：若不同非尺码规格各自带有不同 1688 SKU 图，仍按规格各自生成精准匹配的首图
+  const specGroups = new Map();
+  for (const sku of skus) {
+    const spec = specKeyOf(sku);
+    const ref = httpsUrl(sku.image);
+    if (!spec || !ref) continue;
+    const key = `spec:${spec}`;
+    if (!specGroups.has(key)) specGroups.set(key, { key, label: spec, mode: 'spec', skuKeys: [], reference: ref, specHint: spec });
+    specGroups.get(key).skuKeys.push(String(sku.key));
+  }
+  const distinctRefs = new Set([...specGroups.values()].map((g) => g.reference));
+  return specGroups.size >= 2 && distinctRefs.size >= 2 ? [...specGroups.values()] : [];
 }
 
 /**
@@ -67,20 +90,26 @@ export function heroGroups({ skus, rows, split }) {
  * 每张是 { id, kind, group, prompt, references }，kind 是 hero、main、gallery。
  * product = { title, typeName, attributes: [{ name, value }], mainImages }。
  */
-export function imageSlots({ product, groups, split, sharedCount = SHARED_GALLERY }) {
+export function imageSlots({ product, groups, split, sharedCount = SHARED_GALLERY, vision = null, customPrompt = '' }) {
   const mainImages = (product.mainImages || []).map(httpsUrl).filter(Boolean);
   const media = mainImages.map((url, index) => ({
     refId: `img${index + 1}`, url, sourceType: index === 0 ? 'main' : 'detail', visualRole: index === 0 ? 'front' : '',
   }));
+  const cleanCustom = text(customPrompt).slice(0, 260);
   const plan = buildDirectPromptPlan({
-    product: { title: product.title, categoryName: product.typeName, attributes: product.attributes || [] }, media, skus: [],
+    product: { title: product.title, categoryName: product.typeName, attributes: product.attributes || [] },
+    media, skus: [], vision, customPrompt: cleanCustom,
   });
   const shared = mainImages.slice(0, MAX_REFERENCES);
   const heroes = groups.map((group) => ({
     id: group.key, kind: 'hero', group: group.key,
-    prompt: group.mode === 'style' ? STYLE_HERO_PROMPT : colourHeroPrompt(group.label),
-    // 款式封面只用这个款式自己的图（没有时不带参考图）；颜色封面没有自己的图时用商品主图
-    references: group.reference ? [group.reference] : (group.mode === 'style' ? [] : mainImages.slice(0, 2)),
+    prompt: group.mode === 'style'
+      ? (cleanCustom ? `${STYLE_HERO_PROMPT} Additional visual art direction: ${cleanCustom}.` : STYLE_HERO_PROMPT)
+      : group.mode === 'spec'
+        ? specHeroPrompt(group.label, cleanCustom)
+        : colourHeroPrompt(group.label, group.specHint, cleanCustom),
+    // 款式/规格封面只用这个款式自己的图（没有时不带参考图）；颜色封面没有自己的图时用商品主图
+    references: group.reference ? [group.reference] : (group.mode === 'colour' ? mainImages.slice(0, 2) : []),
   }));
   const main = { id: 'main', kind: 'main', group: null, prompt: plan.perSku[0].slots[0].prompt, references: shared };
   const galleryLimit = Number.isSafeInteger(Number(sharedCount)) && Number(sharedCount) >= 1

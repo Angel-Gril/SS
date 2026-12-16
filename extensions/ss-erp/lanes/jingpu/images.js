@@ -29,7 +29,7 @@ const text = (value) => String(value ?? '').trim();
 const errorText = (error) => String(error?.message || error).slice(0, 160);
 
 /** 第 1、2、3、5 阶段的产出 → 这次要生成的组和图（不发请求）。 */
-export function planImages(outputs, { sharedCount } = {}) {
+export function planImages(outputs, { sharedCount, customPrompt = '' } = {}) {
   const copy = outputs.copy;
   if (!copy?.skuKeys?.length) throw new Error('还没有文案和属性');
   const kept = new Set(copy.skuKeys);
@@ -39,13 +39,14 @@ export function planImages(outputs, { sharedCount } = {}) {
   const nameOf = new Map((copy.fields || []).map((field) => [Number(field.attributeId), text(field.name)]));
   const product = {
     title: text(outputs.collect?.product?.global_data?.product_name) || copy.title,
-    typeName: text(outputs.category?.ruName),
+    typeName: text(outputs.category?.ruName) || text(outputs.category?.zhName),
     attributes: copy.rows.filter((row) => row.skuKey === null || row.skuKey === copy.skuKeys[0])
       .map((row) => ({ name: nameOf.get(row.attributeId) || '', value: text(row.value) }))
       .filter((one) => one.name && one.value),
     mainImages: outputs.collect?.product?.global_data?.media_gallery?.main_images || [],
   };
-  return { groups, slots: imageSlots({ product, groups, split, sharedCount }) };
+  const vision = outputs.vision?.report || null;
+  return { groups, slots: imageSlots({ product, groups, split, sharedCount, vision, customPrompt }) };
 }
 
 // 转存失败时停下的说明：原来的地址还在就下次补转存，存不下来或过期了就下次重新生成
@@ -84,9 +85,9 @@ export function createImagesStage({ send, storage = null, concurrency = 1 }) {
         const catName = text(ctx.outputs?.category?.zhName) || text(ctx.outputs?.category?.ruName) || text(ctx.outputs?.category?.typeId) || '当前类目';
         throw new Error(`类目「${catName}」缺必填属性：${missingRequired.join('、')}（已提前拦截，未调用生图服务；请换更匹配的类目或开启视觉分析后重试）`);
       }
-      const { mode, sharedCount } = await readImagePreferences(storage);
+      const { mode, sharedCount, customPrompt } = await readImagePreferences(storage);
       if (mode === IMAGE_MODES.TRANSLATE_ONLY) return { groups: [], slots: [], mode };
-      const planned = planImages(ctx.outputs, { sharedCount });
+      const planned = planImages(ctx.outputs, { sharedCount, customPrompt });
       const { groups } = planned;
       const slots = mode === IMAGE_MODES.AI_MAIN_TRANSLATE
         ? planned.slots.filter((slot) => slot.kind !== 'gallery')

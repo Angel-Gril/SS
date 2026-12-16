@@ -186,6 +186,8 @@ export function createSettingsView({
     const { state, entry } = upsertStore(storeState, {
       clientId: valueOf(ui.ozon, 'clientId'), apiKey: valueOf(ui.ozon, 'apiKey'),
       label: valueOf(ui.ozon, 'label'), erpShopId: valueOf(ui.ozon, 'erpShopId'),
+      watermarkText: valueOf(ui.ozon, 'watermarkText'),
+      watermarkLocked: checkedOf(ui.ozon, 'watermarkLocked'),
     });
     const written = await send('ss-erp:direct-ozon-credentials-write', {
       clientId: entry.clientId, apiKey: entry.apiKey, label: entry.label,

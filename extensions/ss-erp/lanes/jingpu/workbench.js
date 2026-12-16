@@ -30,7 +30,7 @@ const ui = {
   close: $('jingpu-close'), product: $('jingpu-product'), notice: $('jingpu-notice'), stages: $('jingpu-stages'),
   stepper: $('jingpu-stepper'), start: $('jingpu-start'), abandon: $('jingpu-abandon'), autoPoll: $('jingpu-auto-poll'),
   intro: $('jingpu-intro'), imageMode: $('jingpu-image-mode'), autoPublish: $('jingpu-auto-publish'),
-  sharedCountWrap: $('jingpu-shared-count-wrap'), sharedCount: $('jingpu-shared-count'),
+  sharedCountWrap: $('jingpu-shared-count-wrap'), sharedCount: $('jingpu-shared-count'), customPrompt: $('jingpu-custom-prompt'),
   sku: $('jingpu-sku'), skuAll: $('jingpu-sku-all'), skuRows: $('jingpu-sku-rows'), skuConfirm: $('jingpu-sku-confirm'),
   skuBulkWrap: $('jingpu-sku-bulk-wrap'), skuBulkPrice: $('jingpu-sku-bulk-price'), skuBulkApply: $('jingpu-sku-bulk-apply'),
   progress: $('jingpu-progress'), progressTitle: $('jingpu-progress-title'), progressDetail: $('jingpu-progress-detail'),
@@ -55,7 +55,8 @@ const ui = {
     section: $('jingpu-review'), summary: $('jingpu-review-summary'), issues: $('jingpu-review-issues'),
     issuesBox: $('jingpu-review-issues-box'), issuesTitle: $('jingpu-review-issues-title'),
     editor: $('jingpu-review-editor'), gallery: $('jingpu-review-gallery'),
-    stock: $('jingpu-review-stock'), warehouse: $('jingpu-review-warehouse'), dialog: $('jingpu-review-text'),
+    stock: $('jingpu-review-stock'), warehouse: $('jingpu-review-warehouse'),
+    mergeMode: $('jingpu-review-merge-mode'), mergeName: $('jingpu-review-merge-name'), dialog: $('jingpu-review-text'),
     dialogTitle: $('jingpu-review-text-title'), dialogValue: $('jingpu-review-text-value'), dialogSave: $('jingpu-review-text-save'),
     confirm: $('jingpu-review-confirm'), exportBtn: $('jingpu-review-export'),
   },
@@ -141,6 +142,12 @@ async function main() {
   const prefs = await readImagePreferences(localArea);
   currentImageMode = prefs.mode;
   currentSharedCount = prefs.sharedCount;
+  if (ui.customPrompt) {
+    ui.customPrompt.value = prefs.customPrompt || '';
+    ui.customPrompt.addEventListener('change', () => {
+      writeImagePreferences(localArea, { customPrompt: ui.customPrompt.value }).catch((error) => setNotice(errorText(error)));
+    });
+  }
   if (ui.autoPublish) {
     autoPublishEnabled = Boolean(await localArea.get(AUTO_PUBLISH_KEY));
     ui.autoPublish.checked = autoPublishEnabled;

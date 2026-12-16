@@ -61,8 +61,9 @@ async function describeProductWithAiOnce(input, send) {
     model,
     temperature: 0.2,
     maxTokens: 1200,
-    // 视觉比纯文本慢：给 150 秒预算（SW 默认 60 秒实测会超时）
-    timeoutMs: 240000,
+    enableThinking: false,
+    // 关闭深度思考后实测 3~8 秒出 JSON；给 60 秒上限防长时间卡死（冷启动重试至多 1 次）
+    timeoutMs: 60000,
     messages: [{
       role: 'user',
       content: [
