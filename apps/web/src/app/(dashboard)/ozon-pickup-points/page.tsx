@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Copy, Loader2, MapPin, Crosshair, Search } f
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
@@ -220,72 +221,60 @@ export default function OzonPickupPointsPage() {
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">类型</label>
-              <select
+              <SelectMenu
                 value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value as any)}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-              >
-                <option value="">全部</option>
-                <option value="collect">集运点</option>
-                <option value="dispatch">发运点</option>
-              </select>
+                onChange={(v) => setTypeFilter(v as any)}
+                options={[
+                  { value: '', label: '全部' },
+                  { value: 'collect', label: '集运点' },
+                  { value: 'dispatch', label: '发运点' },
+                ]}
+              />
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">来源</label>
-              <select
+              <SelectMenu
                 value={sourceFilter}
-                onChange={(e) => setSourceFilter(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-              >
-                <option value="">全部</option>
-                <option value="ozon_seller">Ozon可选池</option>
-                <option value="manual">ERP自建</option>
-              </select>
+                onChange={setSourceFilter}
+                options={[
+                  { value: '', label: '全部' },
+                  { value: 'ozon_seller', label: 'Ozon可选池' },
+                  { value: 'manual', label: 'ERP自建' },
+                ]}
+              />
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">物流商</label>
-              <select
+              <SelectMenu
                 value={carrierFilter}
-                onChange={(e) => setCarrierFilter(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-              >
-                <option value="">全部</option>
-                {carrierOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.value}（{option.count}）
-                  </option>
-                ))}
-              </select>
+                onChange={setCarrierFilter}
+                options={[
+                  { value: '', label: '全部' },
+                  ...carrierOptions.map((option) => ({ value: option.value, label: `${option.value}（${option.count}）` })),
+                ]}
+              />
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">服务</label>
-              <select
+              <SelectMenu
                 value={serviceLevelFilter}
-                onChange={(e) => setServiceLevelFilter(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-              >
-                <option value="">全部</option>
-                {serviceLevelOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.value}（{option.count}）
-                  </option>
-                ))}
-              </select>
+                onChange={setServiceLevelFilter}
+                options={[
+                  { value: '', label: '全部' },
+                  ...serviceLevelOptions.map((option) => ({ value: option.value, label: `${option.value}（${option.count}）` })),
+                ]}
+              />
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">重量/规格</label>
-              <select
+              <SelectMenu
                 value={weightTierFilter}
-                onChange={(e) => setWeightTierFilter(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-              >
-                <option value="">全部</option>
-                {weightTierOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.value}（{option.count}）
-                  </option>
-                ))}
-              </select>
+                onChange={setWeightTierFilter}
+                options={[
+                  { value: '', label: '全部' },
+                  ...weightTierOptions.map((option) => ({ value: option.value, label: `${option.value}（${option.count}）` })),
+                ]}
+              />
             </div>
             <Button variant="outline" onClick={locate} disabled={locating} title="使用浏览器定位">
               {locating ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Crosshair className="h-4 w-4 mr-1" />定位</>}

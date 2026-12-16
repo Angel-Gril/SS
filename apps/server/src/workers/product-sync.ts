@@ -24,6 +24,31 @@ import { reservePlatformSync, readSyncPayload, startPlatformSyncRun } from '../s
 
 const QUEUE_NAME = 'product-sync';
 const PRODUCT_UPSERT_CONCURRENCY = 8;
+export const PRODUCT_ATTR_REFRESH_TTL_MS = 12 * 60 * 60 * 1000;
+
+export function selectAttributeRefreshProductIds(
+  productIds: number[],
+  existingByPlatformId: Map<string, { attributes?: unknown; weight?: number | null; lastOzonSyncAt?: Date | null }>,
+  nowMs: number = Date.now(),
+): number[] {
+  const result: number[] = [];
+  for (const id of productIds) {
+    const existing = existingByPlatformId.get(String(id));
+    if (!existing) {
+      result.push(id);
+      continue;
+    }
+    const hasAttrs = Array.isArray(existing.attributes)
+      ? existing.attributes.length > 0
+      : Boolean(existing.attributes && typeof existing.attributes === 'object');
+    const lastSyncMs = existing.lastOzonSyncAt ? existing.lastOzonSyncAt.getTime() : 0;
+    const isStale = !Number.isFinite(lastSyncMs) || lastSyncMs <= 0 || (nowMs - lastSyncMs >= PRODUCT_ATTR_REFRESH_TTL_MS);
+    if (!hasAttrs || existing.weight == null || isStale) {
+      result.push(id);
+    }
+  }
+  return result;
+}
 
 export const productSyncQueue: Queue | null = redisDisabled ? null : new Queue(QUEUE_NAME, { connection });
 
@@ -96,16 +121,26 @@ async function syncProductsCore(shopId: string, shop: any): Promise<number> {
     if (!list.items.length) break;
 
     const productIds = list.items.map((i) => i.product_id);
-    // 3 个独立 Ozon 批量接口并发拉取（替代串行等待，单批网络耗时降 ~60%）
+    // 冷热分层：已入库且 12h 内已拉过完整属性/重量的 SKU 跳过重型 getProductInfoAttributes，仅拉价格/状态/库存
+    const existingRows = await prisma.product.findMany({
+      where: { shopId, platformProductId: { in: productIds.map(String) } },
+      select: { platformProductId: true, attributes: true, weight: true, lastOzonSyncAt: true, images: true },
+    });
+    const existingByPlatformId = new Map(existingRows.map((row) => [String(row.platformProductId), row]));
+    const attrRefreshIds = selectAttributeRefreshProductIds(productIds, existingByPlatformId, syncStartedAt.getTime());
+
+    // 3 个独立 Ozon 批量接口并发拉取（替代串行等待，且热态 SKU 免拉重型属性包）
     const [details, attributesResult, stockResult] = await Promise.all([
       client.getProductInfoList(productIds),
-      client.getProductInfoAttributes({
-        product_id: productIds.map(String),
-        limit: productIds.length,
-      }).catch((e: any) => {
-        console.warn(`[ProductSync] Product attribute image sync failed for shop ${shopId}:`, e.message?.slice(0, 200));
-        return [] as any[];
-      }),
+      attrRefreshIds.length > 0
+        ? client.getProductInfoAttributes({
+            product_id: attrRefreshIds.map(String),
+            limit: attrRefreshIds.length,
+          }).catch((e: any) => {
+            console.warn(`[ProductSync] Product attribute image sync failed for shop ${shopId}:`, e.message?.slice(0, 200));
+            return [] as any[];
+          })
+        : Promise.resolve([] as any[]),
       client.getProductStocks(productIds).catch((e: any) => {
         console.warn(`[ProductSync] Warehouse stock detail sync failed for shop ${shopId}:`, e.message?.slice(0, 200));
         return [] as any[];
@@ -129,8 +164,12 @@ async function syncProductsCore(shopId: string, shop: any): Promise<number> {
         : info.stocks?.stocks?.reduce((sum, s) => sum + s.present, 0) ?? 0;
       const modelId = info.model_info?.model_id ? String(info.model_info.model_id) : null;
       const productAttributes = attributesByProductId.get(String(info.id));
+      const existingCached = existingByPlatformId.get(String(info.id));
       const description = info.description || productAttributes?.attributes?.find((attribute: { id: number }) => attribute.id === 4191)?.values?.map((value: { value?: string }) => value.value || '').filter(Boolean).join('\n') || null;
-      const images = resolveOzonProductImages(info, productAttributes);
+      const resolvedImages = resolveOzonProductImages(info, productAttributes);
+      const images = resolvedImages.length > 0
+        ? resolvedImages
+        : (Array.isArray(existingCached?.images) ? (existingCached.images as string[]) : []);
       const weight = resolveOzonPackageWeightG(productAttributes);
       const ozonSku = normalizeOzonSku(info.sku);
       const syncMeta = buildProductSyncMeta({
@@ -140,6 +179,7 @@ async function syncProductsCore(shopId: string, shop: any): Promise<number> {
       }, warehouseStocks);
       const syncCategory = getProductSyncCategory(syncMeta);
       const platformProductId = String(info.id);
+      const attrUpdated = Boolean(productAttributes);
       await upsertSyncedOzonProduct({
         product: prisma.product,
         shopId,
@@ -180,7 +220,7 @@ async function syncProductsCore(shopId: string, shop: any): Promise<number> {
           currency: info.currency_code || 'RUB',
           stock: totalStock,
           weight: weight ?? undefined,
-          images,
+          ...(resolvedImages.length > 0 ? { images } : {}),
           modelId,
           status: info.statuses?.status || null,
           visibility: info.is_archived ? 'ARCHIVED' : info.stocks?.has_stock ? 'VISIBLE' : 'HIDDEN',
@@ -188,7 +228,7 @@ async function syncProductsCore(shopId: string, shop: any): Promise<number> {
           syncStatus: 'SYNCED',
           ozonCreatedAt: parseOzonDate(info.created_at),
           ozonUpdatedAt: parseOzonDate(info.updated_at),
-          lastOzonSyncAt: syncStartedAt,
+          ...(attrUpdated ? { lastOzonSyncAt: syncStartedAt } : {}),
         },
       });
       totalSynced++;

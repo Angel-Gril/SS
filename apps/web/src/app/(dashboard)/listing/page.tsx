@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
@@ -319,14 +320,13 @@ export default function ListingPage() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="space-y-1">
               <Label className="text-xs">目标店铺 *</Label>
-              <select
+              <SelectMenu
                 value={shopId}
-                onChange={(e) => setShopId(e.target.value)}
-                className="w-full h-8 rounded-md border border-input bg-background px-2 text-sm"
-              >
-                {shops.length === 0 && <option value="">请先添加 OZON 店铺</option>}
-                {shops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
+                onChange={setShopId}
+                compact
+                placeholder="请先添加 OZON 店铺"
+                options={shops.map((s) => ({ value: s.id, label: s.name }))}
+              />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">加价比例 %</Label>

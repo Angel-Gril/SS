@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SelectMenu } from '@/components/ui/select-menu';
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
@@ -213,18 +214,19 @@ export default function FinancePage() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">交易流水</CardTitle>
-          <select
+          <SelectMenu
             value={typeFilter}
-            onChange={(e) => { setTypeFilter(e.target.value); setPage(0); }}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-          >
-            <option value="all">全部类型</option>
-            <option value="recharge">充值</option>
-            <option value="deduct_service">服务费</option>
-            <option value="deduct_shipping">快递费</option>
-            <option value="refund">退款</option>
-            <option value="adjustment">调整</option>
-          </select>
+            onChange={(v) => { setTypeFilter(v); setPage(0); }}
+            className="w-36"
+            options={[
+              { value: 'all', label: '全部类型' },
+              { value: 'recharge', label: '充值' },
+              { value: 'deduct_service', label: '服务费' },
+              { value: 'deduct_shipping', label: '快递费' },
+              { value: 'refund', label: '退款' },
+              { value: 'adjustment', label: '调整' },
+            ]}
+          />
         </CardHeader>
         <CardContent className="p-0">
           <Table>
@@ -435,14 +437,14 @@ function RechargeDialog({
               </div>
               <div className="space-y-2">
                 <Label>充值方式</Label>
-                <select
+                <SelectMenu
                   value={paymentType}
-                  onChange={(e) => setPaymentType(e.target.value as 'auto' | 'manual')}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option value="auto" disabled={methods.auto.length === 0}>在线支付</option>
-                  <option value="manual" disabled={methods.manual.length === 0}>人工转账</option>
-                </select>
+                  onChange={(v) => setPaymentType(v as 'auto' | 'manual')}
+                  options={[
+                    { value: 'auto', label: '在线支付', disabled: methods.auto.length === 0 },
+                    { value: 'manual', label: '人工转账', disabled: methods.manual.length === 0 },
+                  ]}
+                />
               </div>
             </div>
 
@@ -450,45 +452,41 @@ function RechargeDialog({
               <div className="grid gap-3 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label>支付网关</Label>
-                  <select
+                  <SelectMenu
                     value={providerId}
-                    onChange={(e) => {
-                      const next = methods.auto.find((p) => p.id === e.target.value);
-                      setProviderId(e.target.value);
+                    onChange={(v) => {
+                      const next = methods.auto.find((p) => p.id === v);
+                      setProviderId(v);
                       setPaymentMethod(next?.supportedMethods[0] || 'alipay');
                     }}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    {methods.auto.map((provider) => (
-                      <option key={provider.id} value={provider.id}>{provider.name}</option>
-                    ))}
-                  </select>
+                    placeholder="选择支付网关"
+                    options={methods.auto.map((provider) => ({ value: provider.id, label: provider.name }))}
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label>支付渠道</Label>
-                  <select
+                  <SelectMenu
                     value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    {(methods.auto.find((p) => p.id === providerId)?.supportedMethods || ['alipay', 'wxpay']).map((method) => (
-                      <option key={method} value={method}>{methodLabel(method)}</option>
-                    ))}
-                  </select>
+                    onChange={setPaymentMethod}
+                    options={(methods.auto.find((p) => p.id === providerId)?.supportedMethods || ['alipay', 'wxpay']).map((method) => ({
+                      value: method,
+                      label: methodLabel(method),
+                    }))}
+                  />
                 </div>
               </div>
             ) : (
               <div className="space-y-2">
                 <Label>收款渠道</Label>
-                <select
+                <SelectMenu
                   value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  {[...new Set(methods.manual.map((q) => q.method))].map((method) => (
-                    <option key={method} value={method}>{methodLabel(method)}</option>
-                  ))}
-                </select>
+                  onChange={setPaymentMethod}
+                  placeholder="选择收款渠道"
+                  options={[...new Set(methods.manual.map((q) => q.method))].map((method) => ({
+                    value: method,
+                    label: methodLabel(method),
+                  }))}
+                />
               </div>
             )}
             <DialogFooter>

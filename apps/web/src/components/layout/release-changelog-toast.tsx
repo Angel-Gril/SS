@@ -5,14 +5,14 @@ import Link from 'next/link';
 import { Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
-const CURRENT_RELEASE_VERSION = 'v1.0.522';
+const CURRENT_RELEASE_VERSION = 'v1.0.523';
 const STORAGE_KEY = `ss-erp:changelog-dismissed:${CURRENT_RELEASE_VERSION}`;
 
 const HIGHLIGHTS = [
-  '全站品牌图标与网页正规度全面升级：定制矢量 Logo、清橙色旧 Favicon 缓存、精修侧栏与官网顶栏',
-  '工作台接口 4 轮串行合并单轮并行批查 + 15 秒短缓存与 5 分钟汇率缓存，后台轮询降频 67%',
-  '促销统一价格 400 真止损闭环（已实测适配 Ozon 跨境店 403 权限降级保护）',
-  '商品自动同步默认调优至 30 分钟含失败退避与 Webhook 降频，大幅降低 VPS 与 API 负载',
+  '全栈深度提效：商品同步冷热分层（12h 免重拉属性包）、单品订单 SQL 过滤、类目旧快照自动清理',
+  '跟卖巡查与竞品监控升级静默 Ozon 标签页上下文 + 风控状态机 + 弹窗跟卖全量解析，大幅降 403',
+  '运营区全部页面 100% 统一 SelectMenu，运维状态页新增核心数据库表体积与自动留存清理监控',
+  '全站定制矢量 BrandMark 与缓存刷新 Favicon、工作台单轮并行批查与 90s 轻量化轮询',
 ];
 
 export function ReleaseChangelogToast() {

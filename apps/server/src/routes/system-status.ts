@@ -395,6 +395,40 @@ export async function systemStatusRoutes(app: FastifyInstance) {
       detail: corsOrigin || '未配置 CORS_ORIGIN',
     };
 
+    let dbTables: Array<{ name: string; totalSize: string; totalBytes: number; liveRows: number; deadRows: number }> = [];
+    let retention: { dryRun: boolean; syncSuccessDays: number; syncFailedDays: number } | null = null;
+    try {
+      const [rows, dryRun, syncSuccessDays, syncFailedDays] = await Promise.all([
+        prisma.$queryRaw<Array<{ relname: string; total_size: string; total_bytes: bigint | number; n_live_tup: bigint | number; n_dead_tup: bigint | number }>>`
+          SELECT relname,
+                 pg_size_pretty(pg_total_relation_size(relid)) AS total_size,
+                 pg_total_relation_size(relid) AS total_bytes,
+                 n_live_tup,
+                 n_dead_tup
+          FROM pg_stat_user_tables
+          ORDER BY pg_total_relation_size(relid) DESC
+          LIMIT 8
+        `,
+        getConfig('retention_cleanup_dry_run').catch(() => true),
+        getConfig('retention_sync_success_days').catch(() => 30),
+        getConfig('retention_sync_failed_days').catch(() => 180),
+      ]);
+      dbTables = rows.map((r) => ({
+        name: String(r.relname),
+        totalSize: String(r.total_size),
+        totalBytes: Number(r.total_bytes || 0),
+        liveRows: Number(r.n_live_tup || 0),
+        deadRows: Number(r.n_dead_tup || 0),
+      }));
+      retention = {
+        dryRun: Boolean(dryRun),
+        syncSuccessDays: Number(syncSuccessDays || 30),
+        syncFailedDays: Number(syncFailedDays || 180),
+      };
+    } catch {
+      /* optional telemetry */
+    }
+
     return reply.send({
       code: 1,
       data: {
@@ -402,6 +436,8 @@ export async function systemStatusRoutes(app: FastifyInstance) {
         version: process.env.APP_VERSION || 'dev',
         nodeEnv: process.env.NODE_ENV || 'development',
         uptimeSeconds: Math.round(process.uptime()),
+        dbTables,
+        retention,
       },
     });
   });

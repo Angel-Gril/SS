@@ -18,6 +18,7 @@ try { importScripts('../shared/ozon/risk-control-guard.js'); } catch (e) { conso
 
 // Import collect/analytics background module
 try { importScripts('collect-background.js'); } catch (e) { console.warn('[SS ERP] collect-background load error:', e); }
+try { importScripts('../shared/ozon/patrol-and-competitor.js'); } catch (e) { console.warn('[SS ERP] ozon patrol-and-competitor load error:', e); }
 
 // Import runtime mode detection (cloud/local)
 try { importScripts('../shared/erp-adapter/runtime-mode.js'); } catch (e) { console.warn('[SS ERP] runtime-mode load error:', e); }
@@ -6141,52 +6142,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // M16 P0 #2A：跟卖巡查批量实时扫描（复用 Ozon 前台 entrypoint-api.bx 裸 JSON，不消耗代理费）
+  // M18：跟卖巡查批量实时扫描（委派 shared/ozon/patrol-and-competitor.js 走静默 Ozon 标签页上下文 + 风控状态机 + 弹窗跟卖解析）
   if (message.type === 'ss-erp:batch-follow-patrol') {
     (async () => {
       try {
-        const skus = (Array.isArray(message.skus) ? message.skus : []).map((s) => String(s || '').replace(/[^\d]/g, '')).filter(Boolean).slice(0, 20);
-        if (!skus.length) { sendResponse({ ok: false, error: '缺少待巡查 SKU' }); return; }
-        const items = [];
-        for (const sku of skus) {
-          try {
-            const resp = await fetch(`https://www.ozon.ru/api/entrypoint-api.bx/page/json/v2?url=${encodeURIComponent(`/product/${sku}/`)}`, {
-              credentials: 'include', headers: { Accept: 'application/json', 'x-o3-language': 'ru' },
-              signal: AbortSignal.timeout(18000),
-            });
-            if (!resp.ok) { items.push({ sku, ok: false, error: `HTTP ${resp.status}` }); continue; }
-            const j = await resp.json().catch(() => null);
-            const ws = j && j.widgetStates && typeof j.widgetStates === 'object' ? j.widgetStates : {};
-            let sellerCount = 1;
-            const prices = [];
-            const sellers = [];
-            for (const [k, raw] of Object.entries(ws)) {
-              const txt = typeof raw === 'string' ? raw : JSON.stringify(raw || '');
-              if (/webOtherOffers|otherSellers|sellerList/i.test(k)) {
-                const cntMatch = txt.match(/(?:ещ[её]|други[ех]|предложен\w*|sellersCount["':\s]+)(\d{1,3})/iu);
-                if (cntMatch) sellerCount = Math.max(sellerCount, Number(cntMatch[1]) + 1);
-                const pm = txt.match(/(\d[\d\s ]{1,7})\s*₽/gu) || [];
-                for (const p of pm) { const n = Number(p.replace(/[^\d]/g, '')); if (n > 0) prices.push(n); }
-              }
-              if (/webCurrentSeller|webSeller/i.test(k)) {
-                try {
-                  const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
-                  const sname = String(obj?.name || obj?.seller?.name || '').trim();
-                  if (sname && !sellers.includes(sname)) sellers.push(sname);
-                } catch { /* ignore */ }
-              }
-            }
-            items.push({
-              sku, ok: true, sellerCount,
-              minFollowPriceRub: prices.length ? Math.min(...prices) : null,
-              maxFollowPriceRub: prices.length ? Math.max(...prices) : null,
-              sellerListText: sellers.slice(0, 8).join(', '),
-            });
-          } catch (e) {
-            items.push({ sku, ok: false, error: String(e && e.message || e).slice(0, 120) });
-          }
+        const mod = globalThis.SS_ERP_OZON_PATROL_AND_COMPETITOR;
+        if (!mod || typeof mod.scanFollowPatrolBatch !== 'function') {
+          sendResponse({ ok: false, error: '跟卖巡查模块未加载，请重载扩展后重试' });
+          return;
         }
-        sendResponse({ ok: true, items });
+        sendResponse(await mod.scanFollowPatrolBatch(message.skus));
       } catch (err) {
         sendResponse({ ok: false, error: String(err && err.message || err) });
       }
@@ -6194,46 +6159,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // M16 P0 #2B：竞品店铺监控一键巡查（抓店铺在售商品数与前页均价带）
+  // M18：竞品店铺监控一键巡查（委派 shared/ozon/patrol-and-competitor.js 走静默 Ozon 标签页上下文 + 风控状态机）
   if (message.type === 'ss-erp:scan-competitor-shop') {
     (async () => {
       try {
-        const shopUrl = String(message.shopUrl || '').trim();
-        let pathOnly = '';
-        try {
-          const u = new URL(shopUrl);
-          if (!/ozon\.(ru|kz|by)$/i.test(u.hostname)) throw new Error('仅支持 Ozon 店铺链接');
-          pathOnly = `${u.pathname}${u.search}`;
-        } catch {
-          sendResponse({ ok: false, error: '竞品店铺链接格式无效' });
+        const mod = globalThis.SS_ERP_OZON_PATROL_AND_COMPETITOR;
+        if (!mod || typeof mod.scanCompetitorShop !== 'function') {
+          sendResponse({ ok: false, error: '竞品巡查模块未加载，请重载扩展后重试' });
           return;
         }
-        const resp = await fetch(`https://www.ozon.ru/api/entrypoint-api.bx/page/json/v2?url=${encodeURIComponent(pathOnly)}`, {
-          credentials: 'include', headers: { Accept: 'application/json', 'x-o3-language': 'ru' },
-          signal: AbortSignal.timeout(20000),
-        });
-        if (!resp.ok) { sendResponse({ ok: false, error: `抓取店铺失败 HTTP ${resp.status}` }); return; }
-        const j = await resp.json().catch(() => null);
-        const ws = j && j.widgetStates && typeof j.widgetStates === 'object' ? j.widgetStates : {};
-        const prices = [];
-        let productCount = 0;
-        for (const [k, raw] of Object.entries(ws)) {
-          const txt = typeof raw === 'string' ? raw : JSON.stringify(raw || '');
-          if (/searchResultsV2|tileGrid/i.test(k)) {
-            let parsed = null;
-            try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { continue; }
-            const tiles = Array.isArray(parsed?.items) ? parsed.items : [];
-            productCount = Math.max(productCount, tiles.length);
-            for (const tile of tiles) {
-              const pm = JSON.stringify(tile?.mainState || tile?.price || '').match(/(\d[\d\s ]{1,7})\s*₽/u);
-              if (pm) { const n = Number(pm[1].replace(/[^\d]/g, '')); if (n > 0) prices.push(n); }
-            }
-          }
-          const totalMatch = txt.match(/"totalFound"\s*:\s*(\d+)/i);
-          if (totalMatch) productCount = Math.max(productCount, Number(totalMatch[1]));
-        }
-        const avgPriceRub = prices.length ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length) : 0;
-        sendResponse({ ok: true, productCount, avgPriceRub, sampledCount: prices.length });
+        sendResponse(await mod.scanCompetitorShop(message.shopUrl));
       } catch (err) {
         sendResponse({ ok: false, error: String(err && err.message || err) });
       }

@@ -9,11 +9,25 @@ import { api } from '@/lib/api';
 import { AiCostReconciliationPanel } from '@/components/admin/ai-cost-reconciliation-panel';
 import { AiProviderReconciliationPanel } from '@/components/admin/ai-provider-reconciliation-panel';
 
+interface DbTableStat {
+  name: string;
+  totalSize: string;
+  totalBytes: number;
+  liveRows: number;
+  deadRows: number;
+}
+
 interface OpsResponse {
   checks: Record<string, { status: string; detail?: string }>;
   version: string;
   nodeEnv: string;
   uptimeSeconds: number;
+  dbTables?: DbTableStat[];
+  retention?: {
+    dryRun: boolean;
+    syncSuccessDays: number;
+    syncFailedDays: number;
+  } | null;
 }
 
 export default function AdminOpsPage() {
@@ -97,8 +111,60 @@ export default function AdminOpsPage() {
               <KvRow label="版本" value={data.version} />
               <KvRow label="NODE_ENV" value={data.nodeEnv} />
               <KvRow label="进程已运行" value={formatUptime(data.uptimeSeconds)} />
+              {data.retention && (
+                <KvRow
+                  label="定时数据留存清理"
+                  value={
+                    data.retention.dryRun
+                      ? `演练模式（dry-run，不删除数据；成功同步 ${data.retention.syncSuccessDays} 天 / 失败 ${data.retention.syncFailedDays} 天）`
+                      : `已正式开启（成功同步保留 ${data.retention.syncSuccessDays} 天 / 失败 ${data.retention.syncFailedDays} 天 / 类目旧快照自动清理）`
+                  }
+                />
+              )}
             </CardContent>
           </Card>
+
+          {Array.isArray(data.dbTables) && data.dbTables.length > 0 && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <div>
+                  <h2 className="font-medium">核心数据库表体积 Top 8</h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    实时监控大表膨胀与死元组数量，配合留存清理与 VACUUM 防止磁盘告警
+                  </p>
+                </div>
+                {data.retention && (
+                  <Badge variant={data.retention.dryRun ? 'secondary' : 'default'}>
+                    {data.retention.dryRun ? '清理演练中' : '自动清理已开启'}
+                  </Badge>
+                )}
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b text-left text-xs text-muted-foreground">
+                        <th className="py-2 pr-4 font-medium">表名</th>
+                        <th className="py-2 pr-4 font-medium text-right">总占用</th>
+                        <th className="py-2 pr-4 font-medium text-right">活跃行数</th>
+                        <th className="py-2 font-medium text-right">死元组</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {data.dbTables.map((t) => (
+                        <tr key={t.name} className="hover:bg-muted/30">
+                          <td className="py-2 pr-4 font-mono text-xs">{t.name}</td>
+                          <td className="py-2 pr-4 text-right font-medium tabular-nums">{t.totalSize}</td>
+                          <td className="py-2 pr-4 text-right tabular-nums text-muted-foreground">{t.liveRows.toLocaleString()}</td>
+                          <td className="py-2 text-right tabular-nums text-muted-foreground">{t.deadRows.toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
         </>
       )}
 

@@ -181,6 +181,46 @@ export async function cleanupOnce(): Promise<DataRetentionCleanupResult> {
     }
   }
 
+  // 6c. Prune unreferenced superseded ozon_category_catalog_snapshots (>7 days old, keeping latest superseded per shop)
+  if (typeof (prisma as any).$queryRaw === 'function' && typeof (prisma as any).$executeRaw === 'function') {
+    try {
+      const snapshotCutoff = daysAgo(7);
+      const staleSnapshots = await prisma.$queryRaw<Array<{ id: string; shop_id: string; revision: number }>>`
+        WITH ranked AS (
+          SELECT s.id, s.shop_id, s.revision, s.fetched_at,
+                 ROW_NUMBER() OVER (PARTITION BY s.shop_id ORDER BY s.revision DESC) AS rn
+          FROM "ozon_category_catalog_snapshots" s
+          WHERE s.is_current = false
+            AND s.fetched_at < ${snapshotCutoff}
+            AND NOT EXISTS (
+              SELECT 1 FROM "ozon_publish_attempts" a
+              WHERE a.catalog_snapshot_id = s.id
+                AND a.shop_id = s.shop_id
+                AND a.catalog_revision = s.revision
+            )
+        )
+        SELECT id, shop_id, revision FROM ranked WHERE rn > 1
+        LIMIT 20
+      `;
+      if (staleSnapshots.length > 0) {
+        const snapshotIds = staleSnapshots.map((s) => s.id);
+        if (!cfg.dryRun) {
+          await prisma.$executeRaw`
+            DELETE FROM "ozon_category_catalog"
+            WHERE snapshot_id = ANY(${snapshotIds}::text[])
+          `;
+          await prisma.$executeRaw`
+            DELETE FROM "ozon_category_catalog_snapshots"
+            WHERE id = ANY(${snapshotIds}::text[]) AND is_current = false
+          `;
+        }
+        console.log(`${prefix} ozon_category_catalog_snapshots_pruned=${staleSnapshots.length}`);
+      }
+    } catch (err: any) {
+      console.warn('[retention] ozon_category_catalog snapshot prune skipped:', err?.message?.slice(0, 160));
+    }
+  }
+
   // 7. Temp images (local filesystem)
   const tempDirs = ['public/watermarked', 'public/resized', 'public/uploads/tmp'];
   const tempCutoff = daysAgo(cfg.tempImagesDays);

@@ -604,37 +604,54 @@ export async function productRoutes(app: FastifyInstance) {
       } catch {}
     }
 
-    // Query related orders by matching offer_id or sku in items JSON
+    // Query related orders scoped to this shop with DB-side JSONB text filtering (avoids pulling all user orders into RAM)
     let relatedOrders: any[] = [];
     try {
-      const userShops = await prisma.shop.findMany({ where: { userId }, select: { id: true } });
-      const shopIds = userShops.map((s) => s.id);
-      const allOrders = await prisma.order.findMany({
-        where: { shopId: { in: shopIds }, items: { not: 'null' } } as any,
-        orderBy: { createdAt: 'desc' },
-        select: { id: true, platformOrderId: true, postingNumber: true, status: true, totalAmount: true, currency: true, items: true, inProcessAt: true },
-        take: 200,
-      });
-      const offerId = product.offerId;
-      const sku = product.sku;
-      for (const order of allOrders) {
-        if (relatedOrders.length >= 10) break;
-        const orderItems = order.items as any[];
-        if (!Array.isArray(orderItems)) continue;
-        const matched = orderItems.some((item: any) =>
-          (offerId && (item.offer_id === offerId || item.offerId === offerId)) ||
-          (sku && item.sku === sku)
-        );
-        if (matched) {
-          relatedOrders.push({
-            id: order.id,
-            platformOrderId: order.platformOrderId,
-            postingNumber: order.postingNumber,
-            status: order.status,
-            totalAmount: order.totalAmount?.toString() ?? null,
-            currency: order.currency,
-            inProcessAt: order.inProcessAt,
-          });
+      const offerId = product.offerId ? String(product.offerId).trim() : '';
+      const sku = product.sku ? String(product.sku).trim() : '';
+      if (offerId || sku) {
+        const offerPattern = offerId ? `%${offerId.replace(/[%_\\]/g, '\\$&')}%` : null;
+        const skuPattern = sku ? `%${sku.replace(/[%_\\]/g, '\\$&')}%` : null;
+        const candidateOrders = await prisma.$queryRaw<Array<{
+          id: string;
+          platform_order_id: string | null;
+          posting_number: string | null;
+          status: string | null;
+          total_amount: unknown;
+          currency: string | null;
+          items: unknown;
+          in_process_at: Date | null;
+        }>>`
+          SELECT id, platform_order_id, posting_number, status, total_amount, currency, items, in_process_at
+          FROM orders
+          WHERE shop_id = ${product.shopId}
+            AND items IS NOT NULL
+            AND (
+              (${offerPattern}::text IS NOT NULL AND items::text ILIKE ${offerPattern} ESCAPE '\\')
+              OR (${skuPattern}::text IS NOT NULL AND items::text ILIKE ${skuPattern} ESCAPE '\\')
+            )
+          ORDER BY created_at DESC
+          LIMIT 30
+        `;
+        for (const order of candidateOrders) {
+          if (relatedOrders.length >= 10) break;
+          const orderItems = order.items as any[];
+          if (!Array.isArray(orderItems)) continue;
+          const matched = orderItems.some((item: any) =>
+            (offerId && (String(item.offer_id || '') === offerId || String(item.offerId || '') === offerId)) ||
+            (sku && String(item.sku || '') === sku)
+          );
+          if (matched) {
+            relatedOrders.push({
+              id: order.id,
+              platformOrderId: order.platform_order_id,
+              postingNumber: order.posting_number,
+              status: order.status,
+              totalAmount: order.total_amount != null ? String(order.total_amount) : null,
+              currency: order.currency,
+              inProcessAt: order.in_process_at,
+            });
+          }
         }
       }
     } catch {}
