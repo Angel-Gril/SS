@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { LegalProfile } from 'shared';
+import { BrandMark } from '@/components/brand-logo';
 
 export function LegalDocumentLayout({
   profile,
@@ -18,7 +19,7 @@ export function LegalDocumentLayout({
       <header className="border-b border-slate-200/80 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4 sm:px-8">
           <a href="/login" className="flex items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary font-bold text-primary-foreground shadow-sm">SS</span>
+            <BrandMark size={40} />
             <span>
               <span className="block font-semibold leading-tight">{profile.platformName}</span>
               <span className="block text-xs text-slate-500">{profile.operatorDisplayName}</span>

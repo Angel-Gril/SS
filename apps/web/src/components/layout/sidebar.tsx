@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
+import { BrandMark } from '@/components/brand-logo';
 import { useEffect, useRef, useState } from 'react';
 
 const PREFETCH_API_BY_HREF: Record<string, string[]> = {
@@ -316,34 +317,36 @@ export function Sidebar({
         }
       }}
     >
-      <div className="h-16 flex items-center justify-center border-b border-border shrink-0 px-3">
+      <div className="h-16 flex items-center justify-center border-b border-border/80 shrink-0 px-3">
         {renderCollapsed ? (
-          <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold text-base shadow-sm">
-            SS
-          </div>
+          <Link href="/" onClick={onMobileClose} title="松鼠跨境 ERP · 工作台" className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+            <BrandMark size={36} />
+          </Link>
         ) : (
-          <div className="flex items-center gap-2.5 w-full px-1">
-            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold shadow-sm shrink-0">
-              SS
-            </div>
+          <Link href="/" onClick={onMobileClose} className="group flex items-center gap-2.5 w-full px-1 py-1 rounded-xl hover:bg-muted/40 transition-colors">
+            <BrandMark size={34} className="transition-transform duration-200 group-hover:scale-[1.03]" />
             <div className="min-w-0 leading-tight">
-              <div className="text-[15px] font-semibold tracking-tight text-foreground truncate">松鼠跨境 ERP</div>
-              <div className="text-[10px] text-muted-foreground truncate">OZON 运营工作台</div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[15px] font-bold tracking-tight text-foreground truncate">松鼠跨境 ERP</span>
+              </div>
+              <div className="text-[10px] font-medium tracking-wide text-muted-foreground truncate mt-0.5">
+                OZON 多店运营工作台
+              </div>
             </div>
-          </div>
+          </Link>
         )}
       </div>
 
       {role === 'ADMIN' && !renderCollapsed && (
         <div className="px-3 pt-3 pb-1 shrink-0">
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted/70 p-1 text-xs">
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-border/60 bg-muted/55 p-1 text-xs">
             <button
               type="button"
               onClick={() => setWorkspaceMode('ops')}
               className={cn(
-                'rounded-md py-1.5 font-medium transition-colors',
+                'rounded-md py-1.5 font-medium transition-all',
                 workspaceMode === 'ops'
-                  ? 'bg-card text-foreground shadow-sm'
+                  ? 'bg-card text-foreground shadow-xs ring-1 ring-border/50'
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -353,9 +356,9 @@ export function Sidebar({
               type="button"
               onClick={() => setWorkspaceMode('admin')}
               className={cn(
-                'rounded-md py-1.5 font-medium transition-colors',
+                'rounded-md py-1.5 font-medium transition-all',
                 workspaceMode === 'admin'
-                  ? 'bg-card text-foreground shadow-sm'
+                  ? 'bg-card text-foreground shadow-xs ring-1 ring-border/50'
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -466,7 +469,7 @@ function NavGroup({
         href={item.href!}
         onClick={onMobileClose}
         className={cn(
-          'dock-item flex items-center gap-3 px-3.5 py-2.5 mb-0.5 rounded-lg text-sm font-medium',
+          'relative dock-item flex items-center gap-3 px-3.5 py-2.5 mb-0.5 rounded-lg text-sm font-medium',
           pathname === item.href
             ? 'bg-primary/[0.08] text-primary font-semibold'
             : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
@@ -476,7 +479,7 @@ function NavGroup({
         {pathname === item.href && !collapsed && (
           <span
             aria-hidden
-            className="absolute left-1 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary"
+            className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-primary"
           />
         )}
         <item.icon className={cn('shrink-0', collapsed ? 'h-5 w-5' : 'h-4 w-4')} />
@@ -499,7 +502,7 @@ function NavGroup({
       <button
         onClick={() => setOpen(!open)}
         className={cn(
-          'dock-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium',
+          'relative dock-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium',
           isActive
             ? 'bg-primary/[0.06] text-foreground font-semibold'
             : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
@@ -509,7 +512,7 @@ function NavGroup({
         {isActive && !collapsed && (
           <span
             aria-hidden
-            className="absolute left-1 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary"
+            className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-primary"
           />
         )}
         <item.icon className={cn('shrink-0', collapsed ? 'h-5 w-5' : 'h-4 w-4', isActive && 'text-primary')} />

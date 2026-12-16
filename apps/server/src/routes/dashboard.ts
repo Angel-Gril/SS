@@ -2,6 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 
+const FX_RATE_CACHE_TTL_MS = 5 * 60 * 1000;
+const DASHBOARD_STATS_CACHE_TTL_MS = 15 * 1000;
+const DASHBOARD_STATS_CACHE_MAX_ENTRIES = 500;
+
+let cachedRubRate: { value: number; expiresAt: number } | null = null;
+const statsCache = new Map<string, { payload: unknown; expiresAt: number }>();
+
 function fxToCny(currency: string | null | undefined, rubRate: number): number {
   const code = String(currency || 'RUB').trim().toUpperCase();
   if (code === 'CNY' || code === 'RMB') return 1;
@@ -11,6 +18,10 @@ function fxToCny(currency: string | null | undefined, rubRate: number): number {
 }
 
 async function resolveRubToCnyRate(): Promise<number> {
+  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+  if (!isTestEnv && cachedRubRate && cachedRubRate.expiresAt > Date.now()) {
+    return cachedRubRate.value;
+  }
   try {
     const row = await Promise.resolve(
       prisma.exchangeRate?.findFirst?.({
@@ -20,7 +31,11 @@ async function resolveRubToCnyRate(): Promise<number> {
       }),
     ).catch(() => null);
     const rate = Number((row as any)?.rate);
-    return Number.isFinite(rate) && rate > 0 ? rate : 0.078;
+    const resolved = Number.isFinite(rate) && rate > 0 ? rate : 0.078;
+    if (!isTestEnv) {
+      cachedRubRate = { value: resolved, expiresAt: Date.now() + FX_RATE_CACHE_TTL_MS };
+    }
+    return resolved;
   } catch {
     return 0.078;
   }
@@ -31,6 +46,17 @@ export async function dashboardRoutes(app: FastifyInstance) {
 
   app.get('/stats', async (request) => {
     const { userId } = (request as any).user;
+    const query = (request.query || {}) as { refresh?: string };
+    const bypassCache = query.refresh === '1' || query.refresh === 'true';
+    const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+
+    if (!isTestEnv && !bypassCache) {
+      const hit = statsCache.get(userId);
+      if (hit && hit.expiresAt > Date.now()) {
+        return hit.payload;
+      }
+    }
+
     const userShops = await prisma.shop.findMany({
       where: { userId, status: { not: 'DISABLED' } },
       select: { id: true, config: true },
@@ -50,24 +76,28 @@ export async function dashboardRoutes(app: FastifyInstance) {
     }
 
     const shopCount = shopIds.length;
-    const productCount = shopIds.length > 0
-      ? await prisma.product.count({ where: { shopId: { in: shopIds } } })
-      : 0;
-
     const now = new Date();
     const today = new Date(now);
     today.setHours(0, 0, 0, 0);
     const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const prevMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+    const hasSyncJobCount = Boolean(prisma.syncJob?.count);
 
+    // 合并此前 4 轮串行查询为 1 轮并行批查，显著降低工作台首屏 RT
     const [
+      productCount,
       orderCount,
       pendingOrders,
       overdueOrders,
       todayRevenue,
       rubRate,
+      failedListingJobs,
+      runningListingJobs,
+      twoMonthOrders,
+      prevMonthOverdueOrders,
     ] = await Promise.all([
+      shopIds.length > 0 ? prisma.product.count({ where: { shopId: { in: shopIds } } }) : 0,
       shopIds.length > 0 ? prisma.order.count({ where: { shopId: { in: shopIds } } }) : 0,
       shopIds.length > 0
         ? prisma.order.count({
@@ -90,70 +120,66 @@ export async function dashboardRoutes(app: FastifyInstance) {
           })
         : { _sum: { totalAmount: null } },
       resolveRubToCnyRate(),
-    ]);
-
-    const [failedListingJobs, runningListingJobs] = shopIds.length > 0 && prisma.syncJob?.count
-      ? await Promise.all([
-          prisma.syncJob.count({
+      shopIds.length > 0 && hasSyncJobCount
+        ? prisma.syncJob.count({
             where: {
               shopId: { in: shopIds },
               type: 'PRODUCT_PUSH',
               status: 'FAILED',
               createdAt: { gte: last24h },
             },
-          }),
-          prisma.syncJob.count({
+          })
+        : 0,
+      shopIds.length > 0 && hasSyncJobCount
+        ? prisma.syncJob.count({
             where: {
               shopId: { in: shopIds },
               type: 'PRODUCT_PUSH',
               status: { in: ['PENDING', 'RUNNING'] },
             },
-          }),
-        ])
-      : [0, 0];
+          })
+        : 0,
+      shopIds.length > 0
+        ? prisma.order.findMany({
+            where: { shopId: { in: shopIds }, createdAt: { gte: prevMonthStart } },
+            select: {
+              createdAt: true,
+              status: true,
+              totalAmount: true,
+              currency: true,
+              purchaseAmount: true,
+            },
+          })
+        : [],
+      shopIds.length > 0
+        ? prisma.order.count({
+            where: {
+              shopId: { in: shopIds },
+              createdAt: { gte: prevMonthStart, lt: monthStart },
+              status: { in: ['awaiting_packaging', 'awaiting_deliver'] },
+              shipmentDate: { lt: monthStart },
+            },
+          })
+        : 0,
+    ]);
 
     let monthOrderCount = 0;
     let prevMonthOrderCount = 0;
     let monthRevenueCny = 0;
     let prevMonthRevenueCny = 0;
     let monthPurchaseCostCny = 0;
-    let prevMonthOverdueOrders = 0;
 
-    if (shopIds.length > 0) {
-      const [twoMonthOrders, prevOverdue] = await Promise.all([
-        prisma.order.findMany({
-          where: { shopId: { in: shopIds }, createdAt: { gte: prevMonthStart } },
-          select: {
-            createdAt: true,
-            status: true,
-            totalAmount: true,
-            currency: true,
-            purchaseAmount: true,
-          },
-        }),
-        prisma.order.count({
-          where: {
-            shopId: { in: shopIds },
-            createdAt: { gte: prevMonthStart, lt: monthStart },
-            status: { in: ['awaiting_packaging', 'awaiting_deliver'] },
-            shipmentDate: { lt: monthStart },
-          },
-        }),
-      ]);
-      prevMonthOverdueOrders = prevOverdue;
-
-      for (const order of twoMonthOrders) {
-        const isCurrentMonth = order.createdAt >= monthStart;
-        const cancelled = order.status === 'cancelled';
-        const revCny = cancelled ? 0 : Number(order.totalAmount || 0) * fxToCny(order.currency, rubRate);
-        if (isCurrentMonth) {
-          monthOrderCount++;
-          monthRevenueCny += revCny;
-          if (!cancelled) monthPurchaseCostCny += Number(order.purchaseAmount || 0);
-        } else {
-          prevMonthOrderCount++;
-          prevMonthRevenueCny += revCny;
-        }
+    for (const order of twoMonthOrders) {
+      const isCurrentMonth = order.createdAt >= monthStart;
+      const cancelled = order.status === 'cancelled';
+      const revCny = cancelled ? 0 : Number(order.totalAmount || 0) * fxToCny(order.currency, rubRate);
+      if (isCurrentMonth) {
+        monthOrderCount++;
+        monthRevenueCny += revCny;
+        if (!cancelled) monthPurchaseCostCny += Number(order.purchaseAmount || 0);
+      } else {
+        prevMonthOrderCount++;
+        prevMonthRevenueCny += revCny;
       }
     }
 
@@ -161,7 +187,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const monthEstimatedProfitCny = round2(monthRevenueCny - monthPurchaseCostCny);
     const avgOrderValueCny = monthOrderCount > 0 ? round2(monthRevenueCny / monthOrderCount) : 0;
 
-    return {
+    const payload = {
       code: 1,
       msg: 'ok',
       data: {
@@ -186,6 +212,16 @@ export async function dashboardRoutes(app: FastifyInstance) {
         avgOrderValueCny,
       },
     };
+
+    if (!isTestEnv) {
+      if (statsCache.size >= DASHBOARD_STATS_CACHE_MAX_ENTRIES) {
+        const oldestKey = statsCache.keys().next().value;
+        if (oldestKey) statsCache.delete(oldestKey);
+      }
+      statsCache.set(userId, { payload, expiresAt: Date.now() + DASHBOARD_STATS_CACHE_TTL_MS });
+    }
+
+    return payload;
   });
 
   app.get('/order-trend', async (request) => {

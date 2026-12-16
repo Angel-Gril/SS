@@ -6,10 +6,18 @@ import { Providers } from '@/components/providers';
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans' });
 
 export const metadata: Metadata = {
-  title: '松鼠跨境 ERP',
-  description: '跨境电商多平台管理系统',
+  title: {
+    default: '松鼠跨境 ERP · OZON 多店智能运营工作台',
+    template: '%s · 松鼠跨境 ERP',
+  },
+  description: '专注 OZON 多店卖家的一站式智能跨境 ERP：1688 精铺采集、AI 改图水印、多店打单与跨币种利润精算',
   icons: {
-    icon: '/favicon.ico',
+    icon: [
+      { url: '/brand-mark.svg?v=20261217', type: 'image/svg+xml' },
+      { url: '/favicon.ico?v=20261217', sizes: 'any' },
+    ],
+    shortcut: '/brand-mark.svg?v=20261217',
+    apple: '/brand-mark.svg?v=20261217',
   },
   other: {
     'ss-erp-app': 'true',

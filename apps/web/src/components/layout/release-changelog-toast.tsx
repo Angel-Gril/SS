@@ -5,14 +5,14 @@ import Link from 'next/link';
 import { Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
-const CURRENT_RELEASE_VERSION = 'v1.0.521';
+const CURRENT_RELEASE_VERSION = 'v1.0.522';
 const STORAGE_KEY = `ss-erp:changelog-dismissed:${CURRENT_RELEASE_VERSION}`;
 
 const HIGHLIGHTS = [
-  '促销统一价格 400 真止损闭环（适配 Ozon 跨境店 403 权限自动降级保护）',
-  '跟卖巡查与竞品店铺监控接通扩展一键实时抓数，商品表支持批量加入巡查',
-  '订单与客服黑名单全面切服务端持久化，商品同步默认 30 分钟含失败退避',
-  '利润排行看板 / 广告多维图 / 店铺分析 4 Tab / 全站 SelectMenu 与页签汉化收口',
+  '全站品牌图标与网页正规度全面升级：定制矢量 Logo、清橙色旧 Favicon 缓存、精修侧栏与官网顶栏',
+  '工作台接口 4 轮串行合并单轮并行批查 + 15 秒短缓存与 5 分钟汇率缓存，后台轮询降频 67%',
+  '促销统一价格 400 真止损闭环（已实测适配 Ozon 跨境店 403 权限降级保护）',
+  '商品自动同步默认调优至 30 分钟含失败退避与 Webhook 降频，大幅降低 VPS 与 API 负载',
 ];
 
 export function ReleaseChangelogToast() {

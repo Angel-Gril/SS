@@ -14,6 +14,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { BrandMark } from '@/components/brand-logo';
 import {
   deploymentOrigin,
   resolvePublicApiOrigin,
@@ -32,15 +33,22 @@ const localExtensionHref = `${extensionApiPrefix}/api/extensions/download/local`
 export default function DownloadPage() {
   return (
     <main className="min-h-screen bg-background">
-      <header className="border-b">
-        <div className="container mx-auto flex items-center justify-between px-4 py-4">
-          <Link href="/" className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="h-4 w-4" />
-            返回官网
-          </Link>
-          <div className="flex items-center gap-3">
-            <Link href={loginHref}><Button variant="ghost">登录 ERP</Button></Link>
-            <Link href={registerHref}><Button>申请试用</Button></Link>
+      <header className="border-b bg-card/95 backdrop-blur">
+        <div className="container mx-auto flex items-center justify-between px-4 py-3.5">
+          <div className="flex items-center gap-4">
+            <Link href="/" className="flex items-center gap-2.5">
+              <BrandMark size={32} />
+              <span className="text-sm font-bold tracking-tight text-foreground">松鼠跨境 ERP</span>
+            </Link>
+            <span className="hidden sm:inline-block h-4 w-px bg-border" aria-hidden />
+            <Link href="/" className="hidden sm:inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              返回官网
+            </Link>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Link href={loginHref}><Button variant="outline" size="sm">登录工作台</Button></Link>
+            <Link href={registerHref}><Button size="sm">免费试用</Button></Link>
           </div>
         </div>
       </header>

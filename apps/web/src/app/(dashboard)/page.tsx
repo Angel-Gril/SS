@@ -70,11 +70,11 @@ export default function DashboardPage() {
   const [shops, setShops] = useState<ShopHealthSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
-  async function loadAll() {
+  async function loadAll(forceRefresh = false) {
     setLoading(true);
     const [statsRes, shopsRes] = await Promise.all([
-      api.get<DashboardStats>('/api/dashboard/stats'),
-      api.get<ShopHealthSummary[]>('/api/shops'),
+      api.get<DashboardStats>(forceRefresh ? '/api/dashboard/stats?refresh=1' : '/api/dashboard/stats', forceRefresh ? { noCache: true } : undefined),
+      api.get<ShopHealthSummary[]>('/api/shops', forceRefresh ? { noCache: true } : undefined),
     ]);
     if (statsRes.code === 1 && statsRes.data) setStats(statsRes.data);
     if (shopsRes.code === 1 && Array.isArray(shopsRes.data)) setShops(shopsRes.data);
@@ -250,7 +250,7 @@ export default function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={() => void loadAll(true)} disabled={loading}>
             <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
             刷新数据
           </Button>

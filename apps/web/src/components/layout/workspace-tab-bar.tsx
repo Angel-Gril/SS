@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { X } from 'lucide-react';
+import { Home, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface WorkspaceTab {
@@ -171,21 +171,24 @@ export function WorkspaceTabBar({ pathname }: { pathname: string }) {
   }
 
   return (
-    <div className="flex items-center justify-between gap-2 border-b bg-muted/35 px-4 py-1.5 text-xs shrink-0">
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+    <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-card/75 px-4 py-1.5 text-xs shrink-0">
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         {tabs.map((tab) => {
           const active = tab.path === pathname;
           return (
             <div
               key={tab.path}
               className={cn(
-                'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition-all whitespace-nowrap shrink-0 border',
+                'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-all whitespace-nowrap shrink-0 border',
                 active
-                  ? 'border-border/80 bg-card text-primary font-semibold shadow-xs'
-                  : 'border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground',
+                  ? 'border-primary/20 bg-primary/[0.08] text-primary font-semibold shadow-2xs'
+                  : 'border-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground',
               )}
             >
-              <Link href={tab.path}>{tab.label}</Link>
+              <Link href={tab.path} className="inline-flex items-center gap-1.5">
+                {tab.path === '/' && <Home className="h-3 w-3 shrink-0" />}
+                <span>{tab.label}</span>
+              </Link>
               {tab.path !== '/' && (
                 <button
                   type="button"
@@ -204,7 +207,7 @@ export function WorkspaceTabBar({ pathname }: { pathname: string }) {
         <button
           type="button"
           onClick={closeOtherTabs}
-          className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground whitespace-nowrap px-2 py-0.5 rounded hover:bg-card"
+          className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground whitespace-nowrap px-2 py-1 rounded-md hover:bg-muted/70 transition-colors"
         >
           关闭其他
         </button>

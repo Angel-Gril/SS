@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { BrandMark } from '@/components/brand-logo';
 import { toast } from '@/components/ui/use-toast';
 import {
   HumanChallenge,
@@ -225,8 +226,8 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-100 via-slate-50 to-blue-50/70 p-4 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
       <Card className="w-full max-w-md border-slate-200/80 shadow-lg dark:border-slate-800">
         <CardHeader className="text-center space-y-2">
-          <div className="mx-auto w-12 h-12 bg-primary rounded-xl flex items-center justify-center mb-2 shadow-sm">
-            <span className="text-2xl font-bold text-primary-foreground">SS</span>
+          <div className="mx-auto mb-2 flex justify-center">
+            <BrandMark size={48} />
           </div>
           <CardTitle className="text-2xl tracking-tight">松鼠跨境 ERP</CardTitle>
           <CardDescription>厦门常青藤上云 · 登录您的账号</CardDescription>

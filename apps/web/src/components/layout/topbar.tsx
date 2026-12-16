@@ -97,7 +97,7 @@ export function Topbar({ user, onToggle }: TopbarProps) {
       void loadAnnouncementUnread();
     };
     refreshBadges();
-    const interval = setInterval(refreshBadges, 30000);
+    const interval = setInterval(refreshBadges, 90_000);
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') refreshBadges();
     };

@@ -1,6 +1,9 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { BrandMark } from '@/components/brand-logo';
+import { tokenStore } from '@/lib/api';
 import {
   ArrowRight,
   BarChart3,
@@ -124,18 +127,31 @@ const FAQS = [
 ];
 
 export default function LandingPage() {
+  const [hasSession, setHasSession] = useState(false);
+
+  useEffect(() => {
+    try {
+      setHasSession(Boolean(tokenStore.get()));
+    } catch {
+      setHasSession(false);
+    }
+  }, []);
+
   return (
     <div className="min-h-screen bg-[#F5F7FB] text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
       {/* 顶部清爽商业导航栏 */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#2563EB] text-sm font-bold text-white shadow-sm shadow-blue-600/25">
-              SS
-            </span>
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex h-[68px] max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link href="/" className="group flex items-center gap-3">
+            <BrandMark size={38} className="transition-transform duration-200 group-hover:scale-[1.03]" />
             <div className="leading-tight">
-              <div className="text-base font-bold tracking-tight text-slate-900">松鼠跨境 ERP</div>
-              <div className="text-[11px] text-slate-500">专注 OZON 多店卖家的智能工作台</div>
+              <div className="flex items-center gap-2">
+                <span className="text-[17px] font-bold tracking-tight text-slate-900">松鼠跨境 ERP</span>
+                <span className="hidden sm:inline-flex items-center rounded-md border border-blue-200/80 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#2553c7]">
+                  云端版
+                </span>
+              </div>
+              <div className="text-[11px] font-medium text-slate-500 mt-0.5">专注 OZON 多店卖家的智能工作台</div>
             </div>
           </Link>
 
@@ -148,19 +164,32 @@ export default function LandingPage() {
           </nav>
 
           <div className="flex items-center gap-2.5">
-            <a
-              href={loginHref}
-              className="rounded-lg px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors"
-            >
-              登录工作台
-            </a>
-            <a
-              href={registerHref}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-blue-600/25 hover:bg-blue-700 transition-colors"
-            >
-              免费试用
-              <ArrowRight className="h-4 w-4" />
-            </a>
+            {hasSession ? (
+              <a
+                href={appOrigin || '/'}
+                className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#1e40af] to-[#2563EB] px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 hover:opacity-95 transition-opacity"
+              >
+                <span className="h-2 w-2 rounded-full bg-emerald-300" aria-hidden />
+                进入工作台
+                <ArrowRight className="h-4 w-4" />
+              </a>
+            ) : (
+              <>
+                <a
+                  href={loginHref}
+                  className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-2xs hover:border-slate-300 hover:bg-slate-50 transition-colors"
+                >
+                  登录工作台
+                </a>
+                <a
+                  href={registerHref}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#1e40af] to-[#2563EB] px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-blue-600/25 hover:opacity-95 transition-opacity"
+                >
+                  免费试用
+                  <ArrowRight className="h-4 w-4" />
+                </a>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -484,12 +513,10 @@ export default function LandingPage() {
       {/* 正式页脚 */}
       <footer className="border-t border-slate-200 bg-[#F8FAFC] py-10 text-xs text-slate-500">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2">
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#2563EB] text-[10px] font-bold text-white">
-              SS
-            </span>
+          <div className="flex items-center gap-2.5">
+            <BrandMark size={26} />
             <span className="font-semibold text-slate-700">松鼠跨境 ERP</span>
-            <span>· 专注 OZON 跨境卖家的一站式智能运营平台</span>
+            <span>· 专注 OZON 跨境卖家的一站式智能运营平台 · 厦门常青藤上云</span>
           </div>
           <div className="flex flex-wrap items-center gap-5">
             <a href={loginHref} className="hover:text-slate-800">登录工作台</a>
