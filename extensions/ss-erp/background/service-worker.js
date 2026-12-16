@@ -16,8 +16,8 @@ try { importScripts('../shared/ozon/sku-workbench.js'); } catch (e) { console.wa
 try { importScripts('../shared/ozon/pricing-formula.js'); } catch (e) { console.warn('[SS ERP] ozon pricing formula load error:', e); }
 try { importScripts('../shared/ozon/risk-control-guard.js'); } catch (e) { console.warn('[SS ERP] ozon risk control guard load error:', e); }
 
-// Import collect/analytics & patrol-and-competitor background modules
-try { importScripts('collect-background.js', '../shared/ozon/patrol-and-competitor.js'); } catch (e) { console.warn('[SS ERP] collect-background/patrol load error:', e); }
+// Import collect/analytics background module
+try { importScripts('collect-background.js'); } catch (e) { console.warn('[SS ERP] collect-background load error:', e); }
 
 // Import runtime mode detection (cloud/local)
 try { importScripts('../shared/erp-adapter/runtime-mode.js'); } catch (e) { console.warn('[SS ERP] runtime-mode load error:', e); }

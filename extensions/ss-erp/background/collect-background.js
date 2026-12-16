@@ -6887,3 +6887,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return true;
 });
+
+// Load follow-patrol & competitor-shop module co-located with getOzonPublicTab
+try { importScripts('../shared/ozon/patrol-and-competitor.js'); } catch (e) { console.warn('[SS ERP] patrol-and-competitor load error:', e); }
