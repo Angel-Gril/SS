@@ -6082,9 +6082,47 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           : estimatedNetProfitCny <= 0
             ? 'SKIP'
             : (estimatedNetProfitCny >= 15 && estimatedMarginPct >= 18 ? 'RECOMMEND' : 'CAUTION');
+        // M14-2：顺手提取 Top 2 同款竞品中差评痛点，写入 24h 缓存供精铺详情描述反向背书
+        const painPoints = [];
+        const PAIN_RULES = [
+          { bucket: 'sizing', re: /(?:маломер|большемер|не\s+подош[её]л\s+размер|узк|коротк|тесн)/iu, zhSummary: '尺码偏码/不合身', ruTrustConstraint: 'Укажи точное соответствие российской размерной сетке и таблицу размеров.' },
+          { bucket: 'packaging', re: /(?:упаковк|мят[аоы]|порван|поврежд|разбит|не\s+хватает)/iu, zhSummary: '包装压损或少配件', ruTrustConstraint: 'Подчеркни аккуратную защитную упаковку и проверку комплектации.' },
+          { bucket: 'fabric', re: /(?:просвечива|тонк(?:ая|ий)|нитк|линя|катышк|швы\s+крив)/iu, zhSummary: '面料偏薄/线头/起球', ruTrustConstraint: 'Отметь плотность ткани, ровные швы и бережный уход.' },
+          { bucket: 'smell', re: /(?:запах|пахн|воня)/iu, zhSummary: '开箱异味', ruTrustConstraint: 'Упомяни комфортный материал без постороннего запаха.' },
+          { bucket: 'durability', re: /(?:сломалс|молния|застежк|замок|хлипк|треснул)/iu, zhSummary: '做工/扣件易损', ruTrustConstraint: 'Опиши надежность конструкции и фурнитуры по факту товара.' },
+        ];
+        try {
+          const hitCounts = new Map();
+          for (const comp of items.filter((x) => x.sku).slice(0, 2)) {
+            const revResp = await fetch(`https://www.ozon.ru/api/entrypoint-api.bx/page/json/v2?url=${encodeURIComponent(`/product/${comp.sku}/`)}`, {
+              credentials: 'include', headers: { Accept: 'application/json', 'x-o3-language': 'ru' },
+            }).catch(() => null);
+            if (!revResp || !revResp.ok) continue;
+            const revJson = await revResp.json().catch(() => null);
+            const rws = revJson && revJson.widgetStates && typeof revJson.widgetStates === 'object' ? revJson.widgetStates : {};
+            for (const [rk, rraw] of Object.entries(rws)) {
+              if (!/review/i.test(rk)) continue;
+              const txt = typeof rraw === 'string' ? rraw : JSON.stringify(rraw || '');
+              for (const rule of PAIN_RULES) {
+                if (rule.re.test(txt)) hitCounts.set(rule.bucket, (hitCounts.get(rule.bucket) || 0) + 1);
+              }
+            }
+          }
+          for (const rule of PAIN_RULES) {
+            if (hitCounts.has(rule.bucket)) {
+              painPoints.push({ bucket: rule.bucket, count: hitCounts.get(rule.bucket), zhSummary: rule.zhSummary, ruTrustConstraint: rule.ruTrustConstraint });
+            }
+          }
+          if (painPoints.length) {
+            await chrome.storage.local.set({
+              'ss-erp:jingpu:last-competitor-pain-points:v1': { painPoints, savedAt: Date.now(), expiresAt: Date.now() + 24 * 60 * 60 * 1000 },
+            }).catch(() => {});
+          }
+        } catch { /* 痛点抓取失败不阻断雷达 */ }
         sendResponse({
           ok: true,
           searchUrl,
+          painPoints,
           radar: {
             competitorCount: items.length,
             avgPriceRub,
@@ -6540,6 +6578,94 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             }
           }
           return { keywords: collected, source: source || 'none', cached: false };
+        })());
+      // M14-2：读取缓存的竞品中差评痛点（供第 5 阶段 AI 描述生成正向信任背书）
+      case 'ss-erp:direct-competitor-pain-points':
+        return reply((async () => {
+          const rec = (await chrome.storage.local.get('ss-erp:jingpu:last-competitor-pain-points:v1'))['ss-erp:jingpu:last-competitor-pain-points:v1'];
+          if (rec && Array.isArray(rec.painPoints) && Number(rec.expiresAt) > Date.now()) {
+            return { painPoints: rec.painPoints };
+          }
+          return { painPoints: [] };
+        })());
+      // M14-1：跨 Tab 卖家后台 Cookie 登录态兜底发品（POST /api/v1/item/create，仅官方 Seller API 凭证缺失或 401/403 时使用）
+      case 'ss-erp:direct-publish-seller-tab-fallback':
+        return reply((async () => {
+          const rawItems = Array.isArray(payload && payload.items) ? payload.items : [];
+          if (!rawItems.length) throw new Error('没有待兜底发品的商品条目');
+          const sellerTabs = await chrome.tabs.query({
+            url: ['https://seller.ozon.ru/*', 'https://seller.ozonru.cn/*', 'https://seller.lotmi.cn/*', 'https://seller.lotmi-market.com/*'],
+          });
+          const activeSellerTab = sellerTabs && sellerTabs[0] ? sellerTabs[0] : null;
+          if (!activeSellerTab) {
+            throw new Error('未检测到已登录的 Ozon / Lotmi 卖家后台标签页，请先打开卖家后台登录后重试');
+          }
+          const storedCid = await chrome.storage.local.get([OZON_SYNC_SESSION_COMPANY_ID_KEY, OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY]);
+          const compId = String(storedCid[OZON_SYNC_SESSION_COMPANY_ID_KEY] || storedCid[OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY] || '').trim();
+          const exec = await chrome.scripting.executeScript({
+            target: { tabId: activeSellerTab.id },
+            args: [rawItems, compId],
+            func: async (itemsList, companyId) => {
+              const results = [];
+              let authFailed = false;
+              for (const item of itemsList) {
+                try {
+                  const dims = item.dimensions || {};
+                  const imgs = (Array.isArray(item.images) ? item.images : []).filter((u) => /^https:\/\//.test(String(u))).slice(0, 15);
+                  const body = {
+                    ...(companyId ? { company_id: companyId } : {}),
+                    offer_id: String(item.offerId || ''),
+                    name: String(item.name || '').slice(0, 200),
+                    description: String(item.description || '').slice(0, 6000),
+                    description_category_id: Number(item.categoryId) || 0,
+                    type_id: Number(item.typeId) || 0,
+                    price: String(item.price || ''),
+                    ...(item.oldPrice ? { old_price: String(item.oldPrice) } : {}),
+                    currency_code: String(item.currency || 'CNY'),
+                    vat: String(item.vat ?? '0'),
+                    weight: Number(item.weight) || 250,
+                    weight_unit: 'g',
+                    width: Number(dims.width) || 200,
+                    height: Number(dims.height) || 40,
+                    depth: Number(dims.depth) || 250,
+                    dimension_unit: 'mm',
+                    primary_image: imgs[0] || '',
+                    images: imgs,
+                    attributes: Array.isArray(item.attributes) ? item.attributes : [],
+                  };
+                  const headers = {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json, text/plain, */*',
+                    'x-o3-app-name': 'seller-ui',
+                  };
+                  if (companyId) headers['x-o3-company-id'] = companyId;
+                  const resp = await fetch('/api/v1/item/create', {
+                    method: 'POST', credentials: 'include', headers, body: JSON.stringify(body),
+                  });
+                  if (resp.status === 401 || resp.status === 403) authFailed = true;
+                  const j = await resp.json().catch(() => null);
+                  if (!resp.ok) {
+                    results.push({ offerId: item.offerId, ok: false, status: resp.status, error: (j && (j.message || j.error)) || `HTTP ${resp.status}` });
+                  } else {
+                    const itemId = Number((j && (j.item_id || j.product_id || (j.result && (j.result.item_id || j.result.product_id)))) || 0);
+                    results.push({ offerId: item.offerId, ok: true, itemId });
+                  }
+                } catch (e) {
+                  results.push({ offerId: item.offerId, ok: false, error: String(e && e.message || e) });
+                }
+              }
+              return { ok: results.some((r) => r.ok), authFailed, items: results };
+            },
+          });
+          const out = exec && exec[0] && exec[0].result ? exec[0].result : { ok: false, authFailed: false, items: [] };
+          if (out.authFailed) {
+            await chrome.storage.local.remove([OZON_SYNC_SESSION_COMPANY_ID_KEY, OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY]).catch(() => {});
+          }
+          if (!out.ok) {
+            const firstErr = (out.items && out.items[0] && out.items[0].error) || '卖家后台 Cookie 兜底发品被拒';
+            throw new Error(firstErr);
+          }
+          return { ok: true, via: 'seller-tab-cookie-fallback', items: out.items };
         })());
       case 'ss-erp:direct-publish':
         if (!publishClient) return reply(Promise.reject(new Error('上架客户端未加载')));

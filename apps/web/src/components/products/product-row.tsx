@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useState } from 'react';
-import { Archive, Check, ExternalLink, Pencil, X } from 'lucide-react';
+import { Archive, Check, ExternalLink, Pencil, Sparkles, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,6 +36,7 @@ export interface ProductTableRowProps {
   onSavePrice: (productId: string, form: InlinePriceForm) => Promise<boolean>;
   onSaveStock: (productId: string, stockValue: string) => Promise<boolean>;
   onArchiveProduct: (productId: string, archive: boolean) => void;
+  onSeoOptimize?: (productId: string) => void;
 }
 
 export const ProductTableRow = memo(function ProductTableRow({
@@ -50,6 +51,7 @@ export const ProductTableRow = memo(function ProductTableRow({
   onSavePrice,
   onSaveStock,
   onArchiveProduct,
+  onSeoOptimize,
 }: ProductTableRowProps) {
   // 行内改价与改库存状态完全隔离在单行内部，避免编辑输入导致整张商品表重渲染
   const [editingPrice, setEditingPrice] = useState(false);
@@ -380,6 +382,20 @@ export const ProductTableRow = memo(function ProductTableRow({
             >
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
+          )}
+          {!isYandex && onSeoOptimize && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2"
+              disabled={!p.platformProductId}
+              title="按类目 7 天真词库优化标题与 23171 #Хештеги"
+              onClick={() => onSeoOptimize(p.id)}
+            >
+              <Sparkles className="h-3 w-3" />
+              真词
+            </Button>
           )}
           {!isYandex && (
             <Button

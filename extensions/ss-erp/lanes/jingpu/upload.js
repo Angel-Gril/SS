@@ -10,6 +10,7 @@
 // 库存「还在审核」时按 8 秒递增等；这里每次「继续」只查一轮，没好的留到下一次，由人隔一会儿再点。
 // check（重试前）：导入请求发出后结果不确定（sending）的货号，先按货号查 Ozon 上有没有建出商品，建出来了就不再导入；
 // 图片、价格、库存的请求结果不确定时直接重发（Ozon 对同货号是覆盖写）。
+import { isSellerApiFallbackEligibleError, trySellerTabFallbackImport } from '../../shared/ozon/seller-tab-publish-fallback.js';
 import { createLedger } from './ledger.js';
 import { UNKNOWN_OUTCOME } from './messages.js';
 import { isRunLost } from './workflow.js';
@@ -98,6 +99,10 @@ export function createUploadStage({ send, storage, fastHandoff = false }) {
       if (isRunLost(error)) throw error;
       if (error?.outcome === UNKNOWN_OUTCOME) throw error;
       const message = errorText(error);
+      if (isSellerApiFallbackEligibleError(message) && await trySellerTabFallbackImport({ send, pending, offers, apiErrorMessage: message })) {
+        await save();
+        return '';
+      }
       const limited = RATE_LIMITED.test(message);
       for (const item of pending) Object.assign(offers[item.offerId], limited ? { state: 'new' } : { state: 'failed', errors: [message] });
       await save();

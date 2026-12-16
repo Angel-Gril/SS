@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/table';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
+import { SeoOptimizeDialog } from '@/components/business-insights/seo-optimize-dialog';
 import { OzonSyncActionDialog } from '@/components/ozon/sync-action-dialog';
 import {
   shopPlatformLabel,
@@ -78,6 +79,7 @@ function ProductsPageInner() {
   const [batchStockOpen, setBatchStockOpen] = useState(false);
   const [detailProductId, setDetailProductId] = useState<string | null>(null);
   const [previewProductId, setPreviewProductId] = useState<string | null>(null);
+  const [seoOptimizeProductId, setSeoOptimizeProductId] = useState<string | null>(null);
   const [stockSyncOpen, setStockSyncOpen] = useState(false);
   const [warehouses, setWarehouses] = useState<OzonWarehouse[]>([]);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<number | null>(null);
@@ -695,6 +697,7 @@ function ProductsPageInner() {
                     onSavePrice={handleSavePrice}
                     onSaveStock={handleSaveStock}
                     onArchiveProduct={handleArchiveProduct}
+                    onSeoOptimize={setSeoOptimizeProductId}
                   />
                 ))
               )}
@@ -745,6 +748,11 @@ function ProductsPageInner() {
           warehouses={warehouses}
         />
       )}
+      <SeoOptimizeDialog
+        productId={seoOptimizeProductId}
+        onClose={() => setSeoOptimizeProductId(null)}
+        onApplied={loadProducts}
+      />
       {previewProductId && (
         <ProductPreviewDialog
           productId={previewProductId}

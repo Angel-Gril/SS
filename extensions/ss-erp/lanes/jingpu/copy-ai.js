@@ -128,6 +128,14 @@ export function createCopyWriter({ send, config, vision }) {
         notes.push(`标题用规则生成：AI 没写成（${errorText(error)}）`);
       }
     }
+    // M14-2：非阻断读取竞品中差评痛点（来自 Ozon 市场雷达或同品缓存），反向写入详情描述信任背书
+    let painPoints = [];
+    if (typeof send === 'function' && categoryId > 0 && typeId > 0) {
+      try {
+        const painRes = await send('ss-erp:direct-competitor-pain-points', { categoryId, typeId, typeName });
+        if (Array.isArray(painRes?.painPoints)) painPoints = painRes.painPoints.slice(0, 4);
+      } catch { /* 痛点读取失败不阻断文案主流程 */ }
+    }
     let description = '';
     try {
       description = text(await generateDescriptionWithAi({
@@ -136,8 +144,12 @@ export function createCopyWriter({ send, config, vision }) {
         titleRu: title || ruleTitle,
         summary: text(report?.['视觉总结']) || text(vision?.summary),
         sellingPoints: Array.isArray(report?.['核心卖点']) ? report['核心卖点'].map(text) : [],
+        painPoints,
       }, send));
       notes.push(`描述是 AI（${config.textModel}）写的${split ? '，各张卡共用' : ''}`);
+      if (painPoints.length) {
+        notes.push(`已吸收竞品中差评痛点写入详情背书：${painPoints.map((p) => p?.zhSummary || p?.bucket).filter(Boolean).join('、')}`);
+      }
     } catch (error) {
       notes.push(`描述用规则生成：AI 没写成（${errorText(error)}）`);
     }

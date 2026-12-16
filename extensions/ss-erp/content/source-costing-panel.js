@@ -101,11 +101,16 @@
       }
       var r = resp.radar || {};
       var verdictText = r.verdict === 'RECOMMEND' ? '推荐精铺' : r.verdict === 'SKIP' ? '亏损风险·慎选' : r.verdict === 'CAUTION' ? '利润偏紧·谨慎评估' : '已生成同款搜图页';
+      var painList = Array.isArray(resp.painPoints) ? resp.painPoints : [];
+      var painHtml = painList.length
+        ? '<div style="margin-top:4px;font-size:12px;color:#b45309;">竞品中差评痛点（精铺将自动反向背书）：' + escapeHtml(painList.map(function (p) { return p.zhSummary || p.bucket; }).join('、')) + '</div>'
+        : '';
       card.innerHTML = [
         '<div><strong>Ozon 市场容量雷达 · ' + escapeHtml(verdictText) + '</strong></div>',
         r.avgPriceRub
           ? '<div style="margin-top:4px;font-size:12px;">同款采样 ' + Number(r.competitorCount || 0) + ' 款 · 均价 ' + Number(r.avgPriceRub) + ' ₽（≈¥' + Number(r.avgPriceCny || 0) + '）· 区间 ' + Number(r.minPriceRub || 0) + '~' + Number(r.maxPriceRub || 0) + ' ₽ · 预估净利 ¥' + Number(r.estimatedNetProfitCny || 0) + '（' + Number(r.estimatedMarginPct || 0) + '%）</div>'
           : '<div style="margin-top:4px;font-size:12px;">已完成 Ozon 以图搜图上传，点击下方链接直接查看同款竞品：</div>',
+        painHtml,
         resp.searchUrl ? '<div style="margin-top:6px;"><a href="' + escapeHtml(resp.searchUrl) + '" target="_blank" rel="noopener noreferrer">在 Ozon 查看站内同款 →</a></div>' : '',
       ].join('');
     }).catch(function (err) {

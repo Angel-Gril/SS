@@ -345,6 +345,8 @@
     'ss-erp:direct-image-host',
     'ss-erp:direct-erp-sync',
     'ss-erp:direct-category-keywords',
+    'ss-erp:direct-competitor-pain-points',
+    'ss-erp:direct-publish-seller-tab-fallback',
   ]);
 
   // 2026-12：完整设置页（pages/settings.html）仅可读写直连密钥配置（Ozon 店铺 / 生图服务），
