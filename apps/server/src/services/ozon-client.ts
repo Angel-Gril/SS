@@ -333,7 +333,7 @@ export class OzonClient {
         /unified\s*price|auto[_\s-]?action|not\s+allowed\s+to\s+deactivate|automatic\s+promotion|min[_\s-]?price/iu.test(rawMsg);
       if (!isUnifiedPriceReject) throw error;
 
-      const pricePayloads = items
+      const basePayloads = items
         .filter((x) => Number.isSafeInteger(Number(x.productId)) && Number(x.productId) > 0 && Number(x.price) > 0)
         .map((x) => ({
           product_id: Number(x.productId),
@@ -341,12 +341,22 @@ export class OzonClient {
           ...(Number(x.oldPrice) > Number(x.price) ? { old_price: Number(x.oldPrice).toFixed(2) } : {}),
           ...(Number(x.minPrice) > 0 ? { min_price: Number(x.minPrice).toFixed(2) } : {}),
           currency_code: String(x.currencyCode || 'CNY').toUpperCase(),
-          auto_action_enabled: 'DISABLED' as const,
-          auto_add_to_ozon_actions_list_enabled: 'DISABLED' as const,
         }));
-      if (!pricePayloads.length) throw error;
+      if (!basePayloads.length) throw error;
 
-      const updated = await this.updatePrices(pricePayloads);
+      // Cross-border Ozon accounts reject auto_add_to_ozon_actions_list_enabled with HTTP 403 PermissionDenied;
+      // prefer auto_action_enabled: 'DISABLED', and gracefully degrade to min_price-only if an account forbids it too.
+      let updated: Awaited<ReturnType<OzonClient['updatePrices']>>;
+      try {
+        updated = await this.updatePrices(basePayloads.map((p) => ({ ...p, auto_action_enabled: 'DISABLED' as const })));
+      } catch (priceErr: any) {
+        const priceErrMsg = String(priceErr?.publicMessage || priceErr?.message || priceErr || '');
+        const isAutoFlagPermissionDenied =
+          Number(priceErr?.status) === 403
+          || /permission\s+check\s+failed|cannot\s+use\s+auto_action_enabled|PermissionDenied/iu.test(priceErrMsg);
+        if (!isAutoFlagPermissionDenied) throw priceErr;
+        updated = await this.updatePrices(basePayloads);
+      }
       const okCount = (updated.result || []).filter((r) => r && r.updated).length;
       return { mode: 'unified_price_protection', raw: updated, protectedCount: okCount };
     }

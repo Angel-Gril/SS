@@ -5,13 +5,13 @@ import Link from 'next/link';
 import { Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
-const CURRENT_RELEASE_VERSION = 'v1.0.520';
+const CURRENT_RELEASE_VERSION = 'v1.0.521';
 const STORAGE_KEY = `ss-erp:changelog-dismissed:${CURRENT_RELEASE_VERSION}`;
 
 const HIGHLIGHTS = [
-  '促销统一价格 400 真止损闭环：自动关闭自动入促并上调最低价保护线',
+  '促销统一价格 400 真止损闭环（适配 Ozon 跨境店 403 权限自动降级保护）',
   '跟卖巡查与竞品店铺监控接通扩展一键实时抓数，商品表支持批量加入巡查',
-  '订单与客服黑名单全面切服务端持久化，同步间隔优化至 30 分钟含失败退避',
+  '订单与客服黑名单全面切服务端持久化，商品同步默认 30 分钟含失败退避',
   '利润排行看板 / 广告多维图 / 店铺分析 4 Tab / 全站 SelectMenu 与页签汉化收口',
 ];
 
