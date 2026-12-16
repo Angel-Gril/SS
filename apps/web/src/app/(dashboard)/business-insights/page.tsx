@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
+import { SeoAuditPanel } from '@/components/business-insights/seo-audit-panel';
 
 interface DiagnosisItem {
   id: string;
@@ -265,6 +266,9 @@ export default function BusinessInsightsPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* M13-3: SEO 词根覆盖体检 & 老品一键真词优化 */}
+      <SeoAuditPanel />
 
       {/* 店铺分组管理 */}
       <Card className="border-border/60">

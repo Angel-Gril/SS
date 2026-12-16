@@ -92,11 +92,22 @@ export function titlePairs({ fields, rows, report }) {
  * title、description 是 AI 写成并通过检查的（description 还没收尾、去链接，见 copy.js），空串表示用规则版。
  */
 export function createCopyWriter({ send, config, vision }) {
-  return async ({ fields, rows, ruleTitle, split, sourceTitle, typeName, dictionary }) => {
+  return async ({ fields, rows, ruleTitle, split, sourceTitle, typeName, categoryId = 0, typeId = 0, dictionary }) => {
     if (!config) return { title: '', description: '', searchTags: [], optionalAttributes: [], notes: ['没填阿里云 Key：标题和描述用规则生成'] };
     const ai = { baseUrl: config.baseUrl, apiKey: config.apiKey, model: config.textModel };
     const report = vision?.report && typeof vision.report === 'object' ? vision.report : null;
     const notes = [];
+    // M13-2：非阻断读取 7 天类目真词池（ERP 共享缓存 → 卖家后台 all_queries/v2 → Ozon 搜索联想词）
+    let realKeywords = [];
+    let realKeywordSource = '';
+    if (typeof send === 'function' && categoryId > 0 && typeId > 0) {
+      try {
+        const kwRes = await send('ss-erp:direct-category-keywords', { categoryId, typeId, typeName });
+        const rawList = Array.isArray(kwRes?.keywords) ? kwRes.keywords : [];
+        realKeywords = normalizeOzonSearchTags(rawList.map((k) => (typeof k === 'string' ? k : k?.keyword)), 25);
+        realKeywordSource = text(kwRes?.source);
+      } catch { /* 拉词失败不阻断文案主流程 */ }
+    }
     let title = '';
     if (split) {
       notes.push('按款式拆卡：每张卡用规则标题');
@@ -104,7 +115,7 @@ export function createCopyWriter({ send, config, vision }) {
       try {
         const multiColor = distinctColoursOf(rows).size > 1;
         const written = await generateTitleWithAi({
-          ...ai, sourceTitle, typeName, multiColor, attributes: titlePairs({ fields, rows, report }),
+          ...ai, sourceTitle, typeName, multiColor, realKeywords, attributes: titlePairs({ fields, rows, report }),
         }, send);
         const candidateTitle = multiColor ? stripSingleColorWordsRu(written.title) : text(written.title);
         const problem = titleProblem(candidateTitle, typeName);
@@ -161,11 +172,15 @@ export function createCopyWriter({ send, config, vision }) {
           typeName,
           titleRu: title || ruleTitle,
           sourceTitle,
+          realKeywords,
           summary: [text(report?.['视觉总结']), text(vision?.summary), description.slice(0, 320)].filter(Boolean).join(' '),
           optionalFields,
         }, send);
-        searchTags = normalizeOzonSearchTags(seo.searchTags);
+        searchTags = normalizeOzonSearchTags([...(seo.searchTags || []), ...realKeywords], 20);
         optionalAttributes = Array.isArray(seo.optionalAttributes) ? seo.optionalAttributes : [];
+        if (realKeywords.length) {
+          notes.push(`已采纳 Ozon 真实热搜词（来源：${realKeywordSource || 'cache'}）：${realKeywords.slice(0, 8).join('、')}`);
+        }
         if (searchTags.length) notes.push(`已生成 ${searchTags.length} 个俄文 SEO 搜索标签（#Хэштеги）`);
         if (optionalAttributes.length) notes.push(`AI 补充了 ${optionalAttributes.length} 项可选类目特征（按字典自动校验）`);
       } catch (_error) { /* SEO/可选属性增强失败不阻断主流程 */ }

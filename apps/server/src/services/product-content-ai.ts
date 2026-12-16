@@ -99,6 +99,7 @@ export interface GenerateProductContentDraftParams {
     resolvedNegativePrompt: string;
     registryAuthority?: ProductContentRegistryPromptAuthority;
   }>>;
+  realKeywords?: string[];
   now?: () => Date;
 }
 
@@ -418,7 +419,7 @@ function structuredFromObject(field: ProductContentField, object: Record<string,
   if (field === 'title') structured.title = text;
   else structured.description = text;
   const bulletPoints = cleanDraftList(object.bulletPoints ?? object.bullets, 6, 180);
-  const searchTags = cleanDraftList(object.searchTags ?? object.tags ?? object.keywords, 8, 80);
+  const searchTags = cleanDraftList(object.searchTags ?? object.tags ?? object.keywords, 20, 28);
   const warnings = cleanDraftList(object.warnings ?? object.reviewWarnings ?? object.risks, 8, 180);
   const richContentBlocks = cleanRichContentBlocks(richContentBlockSource(object));
   const confidence = cleanConfidence(object.confidence);
@@ -582,7 +583,14 @@ export async function generateProductContentDraft(params: GenerateProductContent
     const prompt = override?.resolvedPrompt.trim() || promptForField(params.config, field).trim();
     if (!prompt) return { ok: false, error: field === 'title' ? 'AI 商品标题提示词为空' : 'AI 商品描述提示词为空', drafts, limit: latestLimit };
     const namespace = namespaceForField(field);
-    const legacyUserPrompt = buildProductContentInput(params.item, field);
+    const baseLegacyUserPrompt = buildProductContentInput(params.item, field);
+    const cleanRealKeywords = (Array.isArray(params.realKeywords) ? params.realKeywords : [])
+      .map((kw) => cleanText(kw))
+      .filter((kw) => kw.length >= 2 && kw.length <= 28 && !CJK_RE.test(kw) && CYRILLIC_RE.test(kw))
+      .slice(0, 25);
+    const legacyUserPrompt = cleanRealKeywords.length
+      ? `${baseLegacyUserPrompt}\n\nReal Ozon Russian buyer search keywords for this category (prioritize the most relevant ones naturally in title and 15-20 searchTags): ${cleanRealKeywords.join(', ')}`
+      : baseLegacyUserPrompt;
     const compiled = override
       ? compileProductContentRequest(
           field,

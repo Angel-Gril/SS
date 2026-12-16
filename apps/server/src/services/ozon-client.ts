@@ -824,6 +824,56 @@ export class OzonClient {
     return this.request('/v1/finance/accrual/types', { body: {} });
   }
 
+  /**
+   * 官方 OpenAPI：拉取店铺商品在 Ozon 搜索中的真实出词与曝光/点击/转化数据
+   * POST /v1/analytics/product-queries（纯 Seller API Key，零网页风控）
+   */
+  async getAnalyticsProductQueries(params: {
+    dateFrom: string;
+    dateTo: string;
+    skus: string[];
+    pageSize?: number;
+    sortBy?: 'BY_SEARCHES' | 'BY_VIEWS' | 'BY_POSITION' | 'BY_CONVERSION' | 'BY_GMV';
+    sortDir?: 'DESCENDING' | 'ASCENDING';
+  }): Promise<Array<{
+    sku: string;
+    query: string;
+    impressions: number;
+    clicks: number;
+    orders: number;
+    gmv: number;
+    position: number | null;
+  }>> {
+    const skus = Array.from(new Set((params.skus || []).map((s) => String(s || '').trim()).filter(Boolean))).slice(0, 100);
+    if (!skus.length) return [];
+    const data = await this.request<any>('/v1/analytics/product-queries', {
+      body: {
+        date_from: params.dateFrom,
+        date_to: params.dateTo,
+        skus,
+        page_size: Math.min(1000, Math.max(10, Number(params.pageSize) || 100)),
+        sort_by: params.sortBy || 'BY_SEARCHES',
+        sort_dir: params.sortDir || 'DESCENDING',
+      },
+    });
+    const rawItems = Array.isArray(data?.items)
+      ? data.items
+      : Array.isArray(data?.analytics_data)
+        ? data.analytics_data
+        : [];
+    return rawItems
+      .map((row: any) => ({
+        sku: String(row?.sku ?? ''),
+        query: String(row?.query ?? row?.search_query ?? row?.name ?? '').trim(),
+        impressions: Number(row?.impressions ?? row?.views ?? row?.unique_search_users ?? 0) || 0,
+        clicks: Number(row?.clicks ?? row?.unique_view_users ?? 0) || 0,
+        orders: Number(row?.orders ?? row?.order_count ?? 0) || 0,
+        gmv: Number(row?.gmv ?? row?.revenue ?? 0) || 0,
+        position: Number.isFinite(Number(row?.position ?? row?.avg_position)) ? Number(row?.position ?? row?.avg_position) : null,
+      }))
+      .filter((row: any) => row.query.length >= 2);
+  }
+
 }
 
 function hasValidCoordinates(value: { latitude: number; longitude: number } | undefined): value is { latitude: number; longitude: number } {

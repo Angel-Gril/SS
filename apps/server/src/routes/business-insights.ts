@@ -5,6 +5,17 @@ import { prisma } from '../lib/prisma.js';
 import { decrypt } from '../lib/crypto.js';
 import { OzonClient } from '../services/ozon-client.js';
 import { normalizePromotionProducts } from '../services/product-promotions.js';
+import {
+  cleanRussianKeyword,
+  evaluateProductSeoCoverage,
+  extractKeywordsFromTitlesRu,
+  readCachedCategoryKeywords,
+  upsertCachedCategoryKeywords,
+} from '../services/ozon-category-keywords.js';
+import {
+  buildOzonSearchTagsAttribute,
+  OZON_SEARCH_TAGS_ATTR_ID,
+} from '../services/ozon-rich-content.js';
 
 export type DiagnosisAnomalyType =
   | 'NEGATIVE_MARGIN'
@@ -717,5 +728,353 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
       updated++;
     }
     return reply.send({ code: 1, msg: `已更新 ${updated} 个店铺分组`, data: { updated } });
+  });
+
+  // ═══════════════════════════════════════════════════════
+  // M13-3: SEO 词根覆盖体检 & 官方 OpenAPI 真实出词反哺 & 老品一键真词优化
+  // ═══════════════════════════════════════════════════════
+  app.get('/seo-audit', async (request) => {
+    const { userId } = (request as any).user;
+    const shops = await prisma.shop.findMany({
+      where: { userId, platform: 'OZON', status: { not: 'DISABLED' } },
+      select: { id: true, name: true },
+    });
+    const shopMap = new Map(shops.map((s) => [s.id, s.name]));
+    const shopIds = shops.map((s) => s.id);
+    if (!shopIds.length) {
+      return {
+        code: 1,
+        data: { summary: { totalChecked: 0, lowCoverageCount: 0, lowExposure14dCount: 0, cachedCategoryCount: 0 }, items: [] },
+      };
+    }
+
+    const products = await prisma.product.findMany({
+      where: { shopId: { in: shopIds }, status: { in: ['ACTIVE', 'ON_SALE', 'active'] } },
+      select: {
+        id: true, shopId: true, sku: true, offerId: true, categoryId: true, platformProductId: true,
+        title: true, stock: true, attributes: true, createdAt: true,
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 120,
+    });
+
+    const catCache = new Map<string, { keywords: string[]; source: string }>();
+    const titlesByCat = new Map<string, string[]>();
+    for (const p of products) {
+      const meta = (p.attributes && typeof p.attributes === 'object' && !Array.isArray(p.attributes) ? p.attributes : {}) as Record<string, any>;
+      const cid = Number(meta.descriptionCategoryId ?? meta.ozonSync?.descriptionCategoryId ?? p.categoryId ?? 0);
+      const tid = Number(meta.typeId ?? meta.ozonSync?.typeId ?? 0);
+      if (cid > 0 && tid > 0) {
+        const key = `${cid}:${tid}`;
+        if (!titlesByCat.has(key)) titlesByCat.set(key, []);
+        titlesByCat.get(key)!.push(p.title);
+      }
+    }
+
+    let cachedCategoryCount = 0;
+    for (const key of titlesByCat.keys()) {
+      const [cid = 0, tid = 0] = key.split(':').map(Number);
+      if (cid <= 0 || tid <= 0) continue;
+      const cached = await readCachedCategoryKeywords(cid, tid).catch(() => ({ hit: false, keywords: [], source: '' }));
+      if (cached.hit && cached.keywords.length) {
+        cachedCategoryCount += 1;
+        catCache.set(key, { keywords: cached.keywords.map((k) => k.keyword), source: cached.source });
+      } else {
+        const fallback = extractKeywordsFromTitlesRu(titlesByCat.get(key) || [], 20);
+        catCache.set(key, { keywords: fallback, source: 'catalog-titles' });
+      }
+    }
+
+    const nowMs = Date.now();
+    const items = products.map((p) => {
+      const meta = (p.attributes && typeof p.attributes === 'object' && !Array.isArray(p.attributes) ? p.attributes : {}) as Record<string, any>;
+      const cid = Number(meta.descriptionCategoryId ?? meta.ozonSync?.descriptionCategoryId ?? p.categoryId ?? 0);
+      const tid = Number(meta.typeId ?? meta.ozonSync?.typeId ?? 0);
+      const catKey = cid > 0 && tid > 0 ? `${cid}:${tid}` : '';
+      const poolInfo = catKey ? catCache.get(catKey) : undefined;
+      const topCategoryKeywords = poolInfo?.keywords || [];
+      const existingTags = Array.isArray(meta.ozonHashtags)
+        ? (meta.ozonHashtags as string[])
+        : String(meta.ozonHashtags || '').split(/\s+/u).filter(Boolean);
+      const audit = evaluateProductSeoCoverage(p.title, existingTags, topCategoryKeywords);
+      const ageDays = Math.max(0, Math.floor((nowMs - p.createdAt.getTime()) / (24 * 3600 * 1000)));
+      const views30d = Number(meta.views30d ?? meta.analytics?.views30d ?? 0) || 0;
+      const lowExposure14d = ageDays >= 14 && views30d < 30;
+      return {
+        productId: p.id,
+        shopId: p.shopId,
+        shopName: shopMap.get(p.shopId) || '',
+        sku: p.sku || p.offerId || '',
+        offerId: p.offerId || p.sku || '',
+        platformProductId: p.platformProductId,
+        title: p.title,
+        descriptionCategoryId: cid || null,
+        typeId: tid || null,
+        ageDays,
+        views30d,
+        lowExposure14d,
+        keywordSource: poolInfo?.source || '',
+        coveragePct: audit.coveragePct,
+        lowCoverage: audit.lowCoverage,
+        matchedKeywords: audit.matchedKeywords.slice(0, 10),
+        missingKeywords: audit.missingKeywords.slice(0, 12),
+        topCategoryKeywords: topCategoryKeywords.slice(0, 20),
+      };
+    });
+
+    items.sort((a, b) => Number(b.lowExposure14d) - Number(a.lowExposure14d) || a.coveragePct - b.coveragePct);
+
+    return {
+      code: 1,
+      data: {
+        summary: {
+          totalChecked: items.length,
+          lowCoverageCount: items.filter((i) => i.lowCoverage).length,
+          lowExposure14dCount: items.filter((i) => i.lowExposure14d).length,
+          cachedCategoryCount,
+        },
+        items: items.slice(0, 80),
+      },
+    };
+  });
+
+  // 手动触发一次官方 OpenAPI /v1/analytics/product-queries 真实出词同步并写入 7 天类目词池
+  app.post('/seo-audit/sync-queries', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const shops = await prisma.shop.findMany({
+      where: { userId, platform: 'OZON', status: 'ACTIVE', clientId: { not: null } },
+      select: { id: true, name: true, clientId: true, apiKeyEncrypted: true },
+    });
+    const now = new Date();
+    const dateTo = now.toISOString().slice(0, 10);
+    const dateFrom = new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+
+    let shopsSynced = 0;
+    let queriesImported = 0;
+    let categoriesUpdated = 0;
+
+    for (const shop of shops) {
+      if (!shop.clientId || !shop.apiKeyEncrypted) continue;
+      try {
+        const products = await prisma.product.findMany({
+          where: { shopId: shop.id, status: { in: ['ACTIVE', 'ON_SALE', 'active'] } },
+          select: { sku: true, offerId: true, categoryId: true, attributes: true },
+          take: 100,
+        });
+        const skuToCat = new Map<string, { cid: number; tid: number }>();
+        const skus: string[] = [];
+        for (const p of products) {
+          const meta = (p.attributes && typeof p.attributes === 'object' && !Array.isArray(p.attributes) ? p.attributes : {}) as Record<string, any>;
+          const cid = Number(meta.descriptionCategoryId ?? meta.ozonSync?.descriptionCategoryId ?? p.categoryId ?? 0);
+          const tid = Number(meta.typeId ?? meta.ozonSync?.typeId ?? 0);
+          const ozonSku = String(meta.ozonSku ?? meta.ozonSync?.sku ?? p.sku ?? '').trim();
+          if (cid > 0 && tid > 0 && /^\d+$/.test(ozonSku)) {
+            skuToCat.set(ozonSku, { cid, tid });
+            skus.push(ozonSku);
+          }
+        }
+        if (!skus.length) continue;
+        const client = new OzonClient({ clientId: shop.clientId, apiKey: decrypt(shop.apiKeyEncrypted) });
+        const rows = await client.getAnalyticsProductQueries({ dateFrom, dateTo, skus: skus.slice(0, 80), pageSize: 200 });
+        shopsSynced += 1;
+        const byCat = new Map<string, { cid: number; tid: number; items: Array<{ keyword: string; frequency: number; source: 'openapi-product-queries' }> }>();
+        for (const row of rows) {
+          const cat = skuToCat.get(row.sku);
+          const kw = cleanRussianKeyword(row.query);
+          if (!cat || !kw) continue;
+          const k = `${cat.cid}:${cat.tid}`;
+          if (!byCat.has(k)) byCat.set(k, { cid: cat.cid, tid: cat.tid, items: [] });
+          byCat.get(k)!.items.push({ keyword: kw, frequency: Math.max(1, row.impressions + row.orders * 50), source: 'openapi-product-queries' });
+          queriesImported += 1;
+        }
+        for (const b of byCat.values()) {
+          if (!b.items.length) continue;
+          await upsertCachedCategoryKeywords({
+            userId,
+            descriptionCategoryId: b.cid,
+            typeId: b.tid,
+            keywords: b.items,
+            source: 'openapi-product-queries',
+          });
+          categoriesUpdated += 1;
+        }
+      } catch {
+        /* continue next shop */
+      }
+    }
+
+    return reply.send({
+      code: 1,
+      msg: `已从 ${shopsSynced} 家店铺同步 ${queriesImported} 条真实搜索词，更新 ${categoriesUpdated} 个类目词库`,
+      data: { shopsSynced, queriesImported, categoriesUpdated },
+    });
+  });
+
+  // 预览对比老品「真词优化标题与 23171 #Хештеги」（零 Ozon 写入）
+  const seoPreviewSchema = z.object({
+    productId: z.string().min(1),
+    customKeywords: z.array(z.string().max(40)).max(30).optional(),
+  });
+
+  app.post('/seo-optimize/preview', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const parsed = seoPreviewSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ code: 0, msg: '参数错误' });
+
+    const product = await prisma.product.findFirst({
+      where: { id: parsed.data.productId, shop: { userId } },
+      include: { shop: { select: { id: true, name: true } } },
+    });
+    if (!product) return reply.status(404).send({ code: 0, msg: '商品不存在或无权限' });
+
+    const meta = (product.attributes && typeof product.attributes === 'object' && !Array.isArray(product.attributes) ? product.attributes : {}) as Record<string, any>;
+    const cid = Number(meta.descriptionCategoryId ?? meta.ozonSync?.descriptionCategoryId ?? product.categoryId ?? 0);
+    const tid = Number(meta.typeId ?? meta.ozonSync?.typeId ?? 0);
+    const cached = (cid > 0 && tid > 0)
+      ? await readCachedCategoryKeywords(cid, tid).catch(() => ({ hit: false, keywords: [] as Array<{ keyword: string }>, source: '' }))
+      : { hit: false, keywords: [] as Array<{ keyword: string }>, source: '' };
+
+    const basePool = [
+      ...(parsed.data.customKeywords || []),
+      ...cached.keywords.map((k) => k.keyword),
+      ...extractKeywordsFromTitlesRu([product.title], 10),
+    ];
+    const cleanPool = Array.from(new Set(basePool.map(cleanRussianKeyword).filter(Boolean))).slice(0, 20);
+    const oldHashtags = String(meta.ozonHashtags || '').trim();
+    const audit = evaluateProductSeoCoverage(product.title, oldHashtags ? oldHashtags.split(/\s+/u) : [], cleanPool);
+
+    // 温和拼接前 2 个未覆盖的核心俄文词根（总长严格 ≤ 140 字符，不破坏核心品类名词开头）
+    const titleAdditions = audit.missingKeywords.filter((kw) => kw.length <= 22).slice(0, 2);
+    let newTitle = product.title.trim();
+    for (const add of titleAdditions) {
+      const next = `${newTitle} ${add}`.trim();
+      if (next.length <= 140) newTitle = next;
+    }
+
+    const tagsAttr = buildOzonSearchTagsAttribute(cleanPool);
+    const newHashtags = tagsAttr?.values?.[0]?.value || '';
+
+    return reply.send({
+      code: 1,
+      data: {
+        productId: product.id,
+        shopName: product.shop.name,
+        sku: product.sku,
+        oldTitle: product.title,
+        newTitle,
+        oldHashtags,
+        newHashtags,
+        adoptedKeywords: cleanPool,
+        missingKeywords: audit.missingKeywords.slice(0, 12),
+        keywordSource: cached.source || 'catalog-titles',
+      },
+    });
+  });
+
+  // 确认后回写 Ozon（更新标题与 23171 #Хештеги，自动剥离误填的 22232）
+  const seoApplySchema = z.object({
+    productId: z.string().min(1),
+    title: z.string().trim().min(5).max(200),
+    hashtags: z.string().trim().max(950),
+  });
+
+  app.post('/seo-optimize/apply', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const parsed = seoApplySchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
+
+    const product = await prisma.product.findFirst({
+      where: { id: parsed.data.productId, shop: { userId } },
+      include: { shop: { select: { id: true, name: true, clientId: true, apiKeyEncrypted: true } } },
+    });
+    if (!product || !product.shop.clientId || !product.shop.apiKeyEncrypted) {
+      return reply.status(404).send({ code: 0, msg: '商品或店铺 Ozon API 凭证不存在' });
+    }
+
+    const clientId = product.shop.clientId;
+    const apiKey = decrypt(product.shop.apiKeyEncrypted);
+    const ozonCall = async (apiPath: string, body: unknown) => {
+      const resp = await fetch(`https://api-seller.ozon.ru${apiPath}`, {
+        method: 'POST',
+        headers: { 'Client-Id': clientId, 'Api-Key': apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const raw = await resp.text();
+      if (!resp.ok) throw new Error(`Ozon ${apiPath} HTTP ${resp.status}: ${raw.slice(0, 200)}`);
+      return JSON.parse(raw);
+    };
+
+    try {
+      const targetOfferId = String(product.offerId || product.sku || '').trim();
+      if (!targetOfferId) {
+        return reply.status(400).send({ code: 0, msg: '该商品缺少 Ozon 货号（offerId / sku）' });
+      }
+      const attrData = await ozonCall('/v4/product/info/attributes', {
+        filter: { offer_id: [targetOfferId], visibility: 'ALL' },
+        limit: 1,
+      });
+      const infoData = await ozonCall('/v3/product/info/list', { offer_id: [targetOfferId] });
+      const row = attrData?.result?.[0];
+      const info = infoData?.items?.[0];
+      if (!row || !info) {
+        return reply.status(404).send({ code: 0, msg: `Ozon 上未找到货号 ${targetOfferId}` });
+      }
+
+      const rawTagTokens = parsed.data.hashtags.split(/[\s,;#，；]+/u).map((s) => s.replace(/^#+/u, '').replace(/_/gu, ' ')).filter(Boolean);
+      const tagsAttr = buildOzonSearchTagsAttribute(rawTagTokens);
+      const attrs = (Array.isArray(row.attributes) ? row.attributes : [])
+        .filter((a: any) => Number(a.id) !== OZON_SEARCH_TAGS_ATTR_ID && Number(a.id) !== 22232)
+        .map((a: any) => ({
+          id: Number(a.id),
+          values: (Array.isArray(a.values) ? a.values : []).map((v: any) =>
+            v.dictionary_value_id ? { dictionary_value_id: Number(v.dictionary_value_id), value: String(v.value || '') } : { value: String(v.value || '') },
+          ),
+        }));
+      if (tagsAttr) attrs.push(tagsAttr);
+
+      const imgs = Array.from(new Set([row.primary_image, ...(Array.isArray(row.images) ? row.images : [])].filter(Boolean))).slice(0, 15);
+      const imp = await ozonCall('/v3/product/import', {
+        items: [{
+          offer_id: row.offer_id,
+          name: parsed.data.title,
+          description_category_id: row.description_category_id,
+          type_id: row.type_id,
+          price: String(info.price || product.price || '100'),
+          ...(info.old_price ? { old_price: String(info.old_price) } : {}),
+          currency_code: String(info.currency_code || product.currency || 'CNY'),
+          vat: '0',
+          weight: row.weight || 250,
+          weight_unit: row.weight_unit || 'g',
+          width: row.width || 200,
+          height: row.height || 40,
+          depth: row.depth || 250,
+          dimension_unit: row.dimension_unit || 'mm',
+          primary_image: imgs[0],
+          images: imgs,
+          attributes: attrs,
+        }],
+      });
+
+      const prevMeta = (product.attributes && typeof product.attributes === 'object' && !Array.isArray(product.attributes) ? product.attributes : {}) as Record<string, any>;
+      await prisma.product.update({
+        where: { id: product.id },
+        data: {
+          title: parsed.data.title,
+          attributes: {
+            ...prevMeta,
+            ozonHashtags: tagsAttr?.values?.[0]?.value || parsed.data.hashtags,
+            seoOptimizedAt: new Date().toISOString(),
+          } as any,
+        },
+      });
+
+      return reply.send({
+        code: 1,
+        msg: '已提交 Ozon 更新标题与 #Хештеги 标签',
+        data: { taskId: imp?.result?.task_id ?? null, title: parsed.data.title, hashtags: tagsAttr?.values?.[0]?.value || '' },
+      });
+    } catch (error: any) {
+      return reply.status(502).send({ code: 0, msg: `回写 Ozon 失败：${String(error?.message || error).slice(0, 200)}` });
+    }
   });
 }

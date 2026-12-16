@@ -75,11 +75,15 @@ export async function generateSeoTagsAndOptionalAttrsWithAi(input, send) {
     name: String(f.name || ''),
     options: Array.isArray(f.sampleOptions) ? f.sampleOptions.slice(0, 25) : [],
   }));
+  const realKwLine = Array.isArray(input.realKeywords) && input.realKeywords.length
+    ? `Реальные высокочастотные поисковые запросы покупателей Ozon в этой категории (приоритетно включи наиболее релевантные 15-20 фраз в searchTags): ${input.realKeywords.slice(0, 25).join(', ')}`
+    : '';
   const user = [
     `Категория Ozon: ${input.typeName || '—'}`,
     `Название (RU): ${input.titleRu || '—'}`,
     `Исходное название (ZH): ${String(input.sourceTitle || '').slice(0, 240)}`,
     `Визуальное описание / особенности: ${String(input.summary || '').slice(0, 600)}`,
+    realKwLine,
     optionalSchema.length ? `Опциональные атрибуты (выбирай значение ТОЧНО из options, если options не пуст; не уверен — пропусти):\n${JSON.stringify(optionalSchema)}` : '',
     '',
     'Верни СТРОГО один JSON-объект без Markdown и комментариев:',
@@ -162,10 +166,14 @@ export async function generateDescriptionWithAi(input, send) {
 export async function generateTitleWithAi(input, send) {
   const baseUrl = String(input.baseUrl || '').replace(/\/+$/, '');
   if (!/^https:\/\//.test(baseUrl)) throw new Error('AI baseUrl 必须是 https 地址');
+  const realKwHint = Array.isArray(input.realKeywords) && input.realKeywords.length
+    ? `Популярные реальные поисковые запросы Ozon в этой категории (органично используй 1–2 самые точные ключевые фразы без спама): ${input.realKeywords.slice(0, 12).join(', ')}`
+    : '';
   const user = [
     `Тип товара (категория Ozon): ${input.typeName || '—'}`,
     `Исходное название (китайский, 1688): ${input.sourceTitle || '—'}`,
     `Заполненные атрибуты: ${(input.attributes || []).map((one) => `${one.name}=${one.value}`).join('; ') || '—'}`,
+    ...(realKwHint ? [realKwHint] : []),
     ...(input.multiColor ? ['ВАЖНО: товар продаётся в нескольких цветах (мультицвет) — НЕ указывай конкретный цвет (чёрный, белый, красный, синий, зелёный, бежевый, коричневый и т.д.) в названии, даже если цвет есть в китайском названии.'] : []),
     'Напиши название товара для Ozon.',
   ].join('\n');

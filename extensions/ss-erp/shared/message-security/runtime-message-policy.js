@@ -343,6 +343,7 @@
     // 旧工作台同样发不出：PRIVATE_PREPARATION_TYPES 里没有这两条。
     'ss-erp:direct-image-host',
     'ss-erp:direct-erp-sync',
+    'ss-erp:direct-category-keywords',
   ]);
 
   // 2026-12：完整设置页（pages/settings.html）仅可读写直连密钥配置（Ozon 店铺 / 生图服务），

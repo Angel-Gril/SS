@@ -163,7 +163,9 @@ export async function planCopyWithSplit(input, write) {
   const decision = splitDecision({ skus: kept, rows: whole.rows, blockers: whole.blockers });
   const written = write ? await write({
     fields: input.fields, rows: whole.rows, ruleTitle: whole.title, split: decision.enabled,
-    sourceTitle: text(input.sourceTitle), typeName: text(input.category.ruName), dictionary: input.dictionary,
+    sourceTitle: text(input.sourceTitle), typeName: text(input.category.ruName),
+    categoryId: Number(input.category.categoryId || 0), typeId: Number(input.category.typeId || 0),
+    dictionary: input.dictionary,
   }) : { title: '', description: '', searchTags: [], optionalAttributes: [], notes: [] };
   if (written.title || written.description || written.searchTags?.length || written.optionalAttributes?.length) {
     whole = await planCopy(input, written);

@@ -2,6 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
+import {
+  readCachedCategoryKeywords,
+  upsertCachedCategoryKeywords,
+} from '../services/ozon-category-keywords.js';
 
 export const ANALYTICS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -219,5 +223,47 @@ export async function ozonAnalyticsRoutes(app: FastifyInstance) {
       msg: `已清理 ${deleted.count} 条过期数据`,
       data: { deleted: deleted.count },
     });
+  });
+
+  // 7 天共享类目真实俄文热搜词池：50ms 秒命中，避免重复打 Ozon
+  app.get('/category-keywords', async (request, reply) => {
+    const q = request.query as { descriptionCategoryId?: string; typeId?: string };
+    const cid = Math.trunc(Number(q.descriptionCategoryId));
+    const tid = Math.trunc(Number(q.typeId));
+    if (!Number.isSafeInteger(cid) || cid <= 0 || !Number.isSafeInteger(tid) || tid <= 0) {
+      return reply.status(400).send({ code: 0, msg: '缺少有效的 descriptionCategoryId / typeId' });
+    }
+    const data = await readCachedCategoryKeywords(cid, tid);
+    return reply.send({ code: 1, data });
+  });
+
+  const categoryKeywordsBodySchema = z.object({
+    descriptionCategoryId: z.coerce.number().int().positive(),
+    typeId: z.coerce.number().int().positive(),
+    source: z.enum(['openapi-product-queries', 'seller-all-queries', 'ozon-autocomplete', 'bestseller-titles']).optional(),
+    keywords: z.array(z.union([
+      z.string().min(1).max(60),
+      z.object({
+        keyword: z.string().min(1).max(60),
+        frequency: z.coerce.number().nonnegative().optional(),
+        source: z.enum(['openapi-product-queries', 'seller-all-queries', 'ozon-autocomplete', 'bestseller-titles']).optional(),
+      }),
+    ])).min(1).max(80),
+  });
+
+  app.post('/category-keywords', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const parsed = categoryKeywordsBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
+    }
+    const result = await upsertCachedCategoryKeywords({
+      userId,
+      descriptionCategoryId: parsed.data.descriptionCategoryId,
+      typeId: parsed.data.typeId,
+      keywords: parsed.data.keywords,
+      source: parsed.data.source,
+    });
+    return reply.send({ code: 1, msg: `已更新 ${result.savedCount} 个类目真词`, data: result });
   });
 }

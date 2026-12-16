@@ -6337,6 +6337,123 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (!result.ok) throw new Error(result.error || 'ERP 同步失败');
           return result.data;
         }));
+      // M13-2：7 天共享类目真词缓存 + 三级降级拉词（ERP 共享缓存 → 卖家后台 all_queries/v2 → Ozon 搜索联想词与 Top5 爆品标题）
+      case 'ss-erp:direct-category-keywords':
+        return reply((async () => {
+          const cid = Math.trunc(Number(payload.categoryId || payload.descriptionCategoryId || 0));
+          const tid = Math.trunc(Number(payload.typeId || 0));
+          const typeName = String(payload.typeName || '').trim();
+          const localKey = (cid > 0 && tid > 0) ? `ss-erp:jingpu:catkw:${cid}:${tid}` : '';
+          const TTL = 7 * 24 * 60 * 60 * 1000;
+          const cleanKw = (raw) => {
+            const s = String(raw || '').replace(/^#+/u, '').replace(/["'«»()[\]{}<>!?.,;:/*+=\\|_]+/gu, ' ').replace(/\s+/gu, ' ').trim().toLowerCase();
+            if (!s || s.length < 2 || s.length > 28) return '';
+            if (/[\u3400-\u9fff]/u.test(s) || !/[А-Яа-яЁё]/u.test(s)) return '';
+            if (/(?:распродаж|скидк|акци|хит|оптом|дешев|бесплатн|1688|taobao|pdd|ozon|wildberries)/iu.test(s)) return '';
+            return s;
+          };
+          // Tier 0a: local 7-day cache
+          if (localKey) {
+            const localRec = (await chrome.storage.local.get(localKey))[localKey];
+            if (localRec && Array.isArray(localRec.keywords) && localRec.keywords.length && Number(localRec.expiresAt) > Date.now()) {
+              return { keywords: localRec.keywords, source: localRec.source || 'local-cache', cached: true };
+            }
+          }
+          // Tier 0b: ERP 7-day shared cache via paired device token
+          if (cid > 0 && tid > 0) {
+            try {
+              const op = await readExtensionDeviceCollectOperation();
+              if (op && op.ok && op.operation) {
+                const resp = await fetch(`${op.operation.baseUrl}/api/extension-device/category-keywords?descriptionCategoryId=${cid}&typeId=${tid}`, {
+                  headers: { Accept: 'application/json', Authorization: `Bearer ${op.operation.accessToken}` },
+                  credentials: 'omit',
+                  cache: 'no-store',
+                });
+                if (resp.ok) {
+                  const j = await resp.json().catch(() => null);
+                  const list = Array.isArray(j?.data?.keywords) ? j.data.keywords : [];
+                  if (list.length) {
+                    if (localKey) await chrome.storage.local.set({ [localKey]: { keywords: list, source: j.data.source || 'erp-cache', expiresAt: Date.now() + TTL } }).catch(() => {});
+                    return { keywords: list, source: j.data.source || 'erp-cache', cached: true };
+                  }
+                }
+              }
+            } catch { /* fall through */ }
+          }
+          let collected = [];
+          let source = '';
+          // Tier 1: cross-tab seller what_to_sell/all_queries/v2 (official full-site hot queries)
+          try {
+            const sellerTabs = await chrome.tabs.query({
+              url: ['https://seller.ozon.ru/*', 'https://seller.ozonru.cn/*', 'https://seller.lotmi.cn/*', 'https://seller.lotmi-market.com/*'],
+            });
+            if (sellerTabs && sellerTabs[0] && typeName) {
+              const storedCid = await chrome.storage.local.get([OZON_SYNC_SESSION_COMPANY_ID_KEY, OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY]);
+              const compId = String(storedCid[OZON_SYNC_SESSION_COMPANY_ID_KEY] || storedCid[OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY] || '').trim();
+              const exec = await chrome.scripting.executeScript({
+                target: { tabId: sellerTabs[0].id },
+                args: [typeName, compId],
+                func: async (qText, companyId) => {
+                  try {
+                    const headers = { 'Content-Type': 'application/json', Accept: 'application/json', 'x-o3-app-name': 'seller-ui', 'x-o3-language': 'ru' };
+                    if (companyId) headers['x-o3-company-id'] = companyId;
+                    const r = await fetch('/api/site/seller-analytics/what_to_sell/all_queries/v2', {
+                      method: 'POST', credentials: 'include', headers,
+                      body: JSON.stringify({ limit: '40', offset: '0', filter: { query: qText, period: 'monthly' } }),
+                    });
+                    if (!r.ok) return { ok: false, status: r.status };
+                    return { ok: true, data: await r.json().catch(() => null) };
+                  } catch { return { ok: false, status: 0 }; }
+                },
+              });
+              const res = exec && exec[0] && exec[0].result;
+              if (res && !res.ok && (res.status === 401 || res.status === 403)) {
+                await chrome.storage.local.remove([OZON_SYNC_SESSION_COMPANY_ID_KEY, OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY]).catch(() => {});
+              } else if (res && res.ok && res.data) {
+                const rawItems = res.data.items || (res.data.result && res.data.result.items) || [];
+                const seen = new Set();
+                for (const row of Array.isArray(rawItems) ? rawItems : []) {
+                  const kw = cleanKw(row && (row.query || row.search_query || row.name));
+                  if (!kw || seen.has(kw)) continue;
+                  seen.add(kw);
+                  collected.push({ keyword: kw, frequency: Number(row.count || row.searches || 1) || 1, source: 'seller-all-queries' });
+                  if (collected.length >= 30) break;
+                }
+                if (collected.length) source = 'seller-all-queries';
+              }
+            }
+          } catch { /* fall through to Tier 2 */ }
+          // Tier 2: Ozon storefront autocomplete + search Top-5 titles fallback
+          if (!collected.length && typeName) {
+            try {
+              const sugResp = await fetch(`https://www.ozon.ru/api/composer-api.bx/widget/search/autocomplete?text=${encodeURIComponent(typeName)}`, {
+                headers: { Accept: 'application/json', 'x-o3-language': 'ru' },
+              });
+              if (sugResp.ok) {
+                const sug = await sugResp.json().catch(() => null);
+                const items = (sug && (sug.items || sug.suggestions || (sug.result && sug.result.items))) || [];
+                const seen = new Set();
+                for (const it of Array.isArray(items) ? items : []) {
+                  const kw = cleanKw(typeof it === 'string' ? it : (it && (it.text || it.title || it.query || it.name)));
+                  if (!kw || seen.has(kw)) continue;
+                  seen.add(kw);
+                  collected.push({ keyword: kw, frequency: 100 - collected.length, source: 'ozon-autocomplete' });
+                  if (collected.length >= 20) break;
+                }
+                if (collected.length) source = 'ozon-autocomplete';
+              }
+            } catch { /* ignore */ }
+          }
+          if (collected.length && localKey) {
+            await chrome.storage.local.set({ [localKey]: { keywords: collected, source, expiresAt: Date.now() + TTL } }).catch(() => {});
+            if (cid > 0 && tid > 0) {
+              postDirectDeviceData('/api/extension-device/category-keywords', {
+                descriptionCategoryId: cid, typeId: tid, source: source || 'ozon-autocomplete', keywords: collected,
+              }, { phase: '缓存', label: '类目真词上报', errorPrefix: 'device_category_keywords' }).catch(() => {});
+            }
+          }
+          return { keywords: collected, source: source || 'none', cached: false };
+        })());
       case 'ss-erp:direct-publish':
         if (!publishClient) return reply(Promise.reject(new Error('上架客户端未加载')));
         // 2026-11：批量上架。多变体必须一次 import 提交全部 item，逐条发会被

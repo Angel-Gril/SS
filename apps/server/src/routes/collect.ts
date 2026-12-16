@@ -93,6 +93,7 @@ import {
   reserveAiDailyLimit,
 } from '../services/ai-usage.js';
 import { generateProductContentDraft, type ProductContentField } from '../services/product-content-ai.js';
+import { readCachedCategoryKeywords } from '../services/ozon-category-keywords.js';
 import type { SourceProductProfile } from '../services/source-product-profile.js';
 import { transferSourceProductImages } from '../services/source-image-transfer.js';
 import { transferSourceProductVideos } from '../services/source-video-transfer.js';
@@ -853,10 +854,19 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
     const descriptionPrompt = String(await getConfig('ai_product_description_prompt') || '').trim();
     const userDailyProductGenerationLimit = Number(await getConfig('ai_user_daily_product_generation_limit')) || 0;
 
+    const itemMetaForKw = metadataRecord(item.metadata);
+    const catConfirm = metadataRecord(itemMetaForKw.ozonCategoryConfirmation);
+    const kwCid = Number(catConfirm.descriptionCategoryId ?? itemMetaForKw.ozonDescriptionCategoryId ?? 0);
+    const kwTid = Number(catConfirm.typeId ?? itemMetaForKw.ozonTypeId ?? 0);
+    const cachedKw = (kwCid > 0 && kwTid > 0)
+      ? await readCachedCategoryKeywords(kwCid, kwTid).catch(() => ({ keywords: [] as Array<{ keyword: string }> }))
+      : { keywords: [] as Array<{ keyword: string }> };
+
     const result = await generateProductContentDraft({
       item,
       actorUserId: String(actorUserId || userId),
       fields: parsed.data.fields as ProductContentField[],
+      realKeywords: cachedKw.keywords.map((k) => k.keyword),
       config: {
         enabled,
         provider,

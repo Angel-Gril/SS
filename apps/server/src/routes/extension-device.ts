@@ -1,4 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import {
+  readCachedCategoryKeywords,
+  upsertCachedCategoryKeywords,
+} from '../services/ozon-category-keywords.js';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
@@ -577,6 +581,55 @@ export async function extensionDeviceRoutes(
       }
       const data = await syncDirectListing({ ownerUserId: device.ownerUserId, payload: parsed.data });
       return reply.send({ code: 1, msg: 'ok', data });
+    });
+  }
+
+  if (options.authenticateCollectDevice) {
+    app.get('/category-keywords', {
+      preHandler: [options.authenticateCollectDevice],
+    }, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const device = deviceScopeContext(request, reply, 'capture:write');
+      if (!device) return reply;
+      const q = request.query as { descriptionCategoryId?: string; typeId?: string };
+      const cid = Math.trunc(Number(q.descriptionCategoryId));
+      const tid = Math.trunc(Number(q.typeId));
+      if (!Number.isSafeInteger(cid) || cid <= 0 || !Number.isSafeInteger(tid) || tid <= 0) {
+        return invalidInput(reply);
+      }
+      const data = await readCachedCategoryKeywords(cid, tid);
+      return reply.send({ code: 1, data });
+    });
+
+    app.post('/category-keywords', {
+      preHandler: [options.authenticateCollectDevice],
+    }, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const device = deviceScopeContext(request, reply, 'capture:write');
+      if (!device) return reply;
+      const schema = z.object({
+        descriptionCategoryId: z.coerce.number().int().positive(),
+        typeId: z.coerce.number().int().positive(),
+        source: z.enum(['openapi-product-queries', 'seller-all-queries', 'ozon-autocomplete', 'bestseller-titles']).optional(),
+        keywords: z.array(z.union([
+          z.string().min(1).max(60),
+          z.object({
+            keyword: z.string().min(1).max(60),
+            frequency: z.coerce.number().nonnegative().optional(),
+            source: z.enum(['openapi-product-queries', 'seller-all-queries', 'ozon-autocomplete', 'bestseller-titles']).optional(),
+          }),
+        ])).min(1).max(80),
+      });
+      const parsed = schema.safeParse(request.body);
+      if (!parsed.success) return invalidInput(reply);
+      const result = await upsertCachedCategoryKeywords({
+        userId: device.ownerUserId,
+        descriptionCategoryId: parsed.data.descriptionCategoryId,
+        typeId: parsed.data.typeId,
+        keywords: parsed.data.keywords,
+        source: parsed.data.source,
+      });
+      return reply.send({ code: 1, data: result });
     });
   }
 
