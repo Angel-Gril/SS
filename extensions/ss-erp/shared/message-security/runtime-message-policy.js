@@ -90,6 +90,7 @@
     'ss-erp:source-batch-collect-enqueue',
     'ss-erp:source-batch-collect-status',
     'ss-erp:source-batch-collect-action',
+    'ss-erp:source-ozon-market-radar',
     'ss-erp:image-search-create',
     'ozon-calculator:status',
     'spb-self-hosted:get-config',

@@ -72,6 +72,49 @@
     });
   }
 
+  function runOzonMarketRadar() {
+    var panel = document.getElementById(PANEL_ID);
+    if (!panel) return;
+    var btn = panel.querySelector('[data-action="ozon-market-radar"]');
+    var card = panel.querySelector('[data-role="radar-card"]');
+    var img = (state.product && Array.isArray(state.product.images) && state.product.images[0])
+      || (state.product && state.product.mainImage)
+      || (document.querySelector('meta[property="og:image"]') && document.querySelector('meta[property="og:image"]').content)
+      || '';
+    if (!img) {
+      if (card) { card.hidden = false; card.textContent = '未找到商品主图，请先点右上角刷新采集后再测雷达。'; }
+      return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = '雷达扫描中…'; }
+    sendRuntimeMessage({
+      type: 'ss-erp:source-ozon-market-radar',
+      imageUrl: img,
+      sourceCostCny: Number(state.inputs.cost || 0),
+      fxRate: Number(state.inputs.fxRate || 0.08),
+      commissionPct: Number(state.inputs.commissionPct || 15),
+    }).then(function (resp) {
+      if (!card) return;
+      card.hidden = false;
+      if (!resp || !resp.ok) {
+        card.textContent = 'Ozon 市场雷达探测失败：' + escapeHtml((resp && resp.error) || '请检查 Ozon 网络连通性');
+        return;
+      }
+      var r = resp.radar || {};
+      var verdictText = r.verdict === 'RECOMMEND' ? '推荐精铺' : r.verdict === 'SKIP' ? '亏损风险·慎选' : r.verdict === 'CAUTION' ? '利润偏紧·谨慎评估' : '已生成同款搜图页';
+      card.innerHTML = [
+        '<div><strong>Ozon 市场容量雷达 · ' + escapeHtml(verdictText) + '</strong></div>',
+        r.avgPriceRub
+          ? '<div style="margin-top:4px;font-size:12px;">同款采样 ' + Number(r.competitorCount || 0) + ' 款 · 均价 ' + Number(r.avgPriceRub) + ' ₽（≈¥' + Number(r.avgPriceCny || 0) + '）· 区间 ' + Number(r.minPriceRub || 0) + '~' + Number(r.maxPriceRub || 0) + ' ₽ · 预估净利 ¥' + Number(r.estimatedNetProfitCny || 0) + '（' + Number(r.estimatedMarginPct || 0) + '%）</div>'
+          : '<div style="margin-top:4px;font-size:12px;">已完成 Ozon 以图搜图上传，点击下方链接直接查看同款竞品：</div>',
+        resp.searchUrl ? '<div style="margin-top:6px;"><a href="' + escapeHtml(resp.searchUrl) + '" target="_blank" rel="noopener noreferrer">在 Ozon 查看站内同款 →</a></div>' : '',
+      ].join('');
+    }).catch(function (err) {
+      if (card) { card.hidden = false; card.textContent = 'Ozon 雷达异常：' + String(err && err.message || err); }
+    }).finally(function () {
+      if (btn) { btn.disabled = false; btn.textContent = 'Ozon 市场雷达'; }
+    });
+  }
+
   function renderShell() {
     if (document.getElementById(PANEL_ID)) return;
 
@@ -101,8 +144,10 @@
       '  <div class="ss-erp-source-cost"><span>采购成本</span><strong data-role="cost">--</strong></div>',
       '  <section class="ss-erp-source-section" data-role="input-card"></section>',
       '  <section class="ss-erp-source-section" data-role="result-card"></section>',
+      '  <section class="ss-erp-source-section" data-role="radar-card" hidden></section>',
       '  <div class="ss-erp-source-actions">',
       '    <button type="button" class="primary" data-action="run-costing">重新计算</button>',
+      '    <button type="button" data-action="ozon-market-radar" title="用当前货源主图一键以图搜 Ozon 同款，评估均价带与毛利空间">Ozon 市场雷达</button>',
       '  </div>',
       '  <div class="ss-erp-source-status" data-role="status" role="status" aria-live="polite" aria-atomic="true"></div>',
       '</div>'
@@ -128,6 +173,7 @@
       ensureLoaded({ force: true });
     });
     panel.querySelector('[data-action="run-costing"]').addEventListener('click', runCosting);
+    panel.querySelector('[data-action="ozon-market-radar"]').addEventListener('click', runOzonMarketRadar);
     panel.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') {
         event.preventDefault();

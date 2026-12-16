@@ -131,11 +131,16 @@ export async function generateDescriptionWithAi(input, send) {
   const baseUrl = String(input.baseUrl || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(baseUrl)) throw new Error("AI baseUrl 必须是 https 地址");
   const points = (input.sellingPoints || []).slice(0, 5).join("; ");
+  const painBlock = Array.isArray(input.painPoints) && input.painPoints.length
+    ? "Сомнения покупателей из отзывов конкурентов (сними их фактами, без выдуманных гарантий): "
+      + input.painPoints.slice(0, 4).map((p) => (typeof p === 'string' ? p : p?.ruTrustConstraint || p?.zhSummary || '')).filter(Boolean).join("; ")
+    : "";
   const user = [
     `Тип товара (категория Ozon): ${input.typeName || "—"}`,
     `Название для Ozon: ${input.titleRu || "—"}`,
     `Исходное описание (может быть на китайском): ${String(input.summary || "").slice(0, 1200)}`,
     `Ключевые особенности: ${points || "—"}`,
+    ...(painBlock ? [painBlock] : []),
     "",
     "Напиши описание товара для Ozon на русском языке, 500–900 символов.",
     "Только русский текст, без китайских иероглифов, без эмодзи, без Markdown.",

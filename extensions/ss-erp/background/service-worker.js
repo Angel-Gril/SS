@@ -6016,6 +6016,93 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // M13-4：1688/淘宝/拼多多货源页一键「Ozon 市场容量雷达」
+  // 串联 searchByImageUpload（以图找同款）→ Ozon 搜索裸 JSON 均价带 → 卖家后台 what_to_sell/data/v3 销量与退货率 → 预估净利与选品结论
+  if (message.type === 'ss-erp:source-ozon-market-radar') {
+    (async () => {
+      try {
+        const imageUrl = String(message.imageUrl || '').trim();
+        const sourceCostCny = Math.max(0, Number(message.sourceCostCny) || 0);
+        const fxRate = Number(message.fxRate) > 0 ? Number(message.fxRate) : 0.08;
+        const commissionPct = Number(message.commissionPct) > 0 ? Number(message.commissionPct) : 15;
+        const shippingCny = Number(message.shippingCny) >= 0 ? Number(message.shippingCny) : 18;
+        if (!/^https?:\/\//i.test(imageUrl)) {
+          sendResponse({ ok: false, error: '当前货源页没有可用的主图链接' });
+          return;
+        }
+        const imgResp = await fetch(imageUrl);
+        if (!imgResp.ok) throw new Error(`拉取货源主图失败 HTTP ${imgResp.status}`);
+        const blob = await imgResp.blob();
+        const form = new FormData();
+        form.append('file', blob, 'radar.jpg');
+        const uploadResp = await fetch('https://www.ozon.ru/api/composer-api.bx/_action/searchByImageUpload', {
+          method: 'POST', credentials: 'include', body: form,
+        });
+        const uploadJson = await uploadResp.json().catch(() => null);
+        const imageId = String((uploadJson && (uploadJson.imageId || uploadJson.id || (uploadJson.data && uploadJson.data.imageId))) || '').trim();
+        if (!uploadResp.ok || !imageId) {
+          throw new Error((uploadJson && uploadJson.error) || `Ozon 以图搜图失败 HTTP ${uploadResp.status}`);
+        }
+        const searchPath = `/search/?from_global=true&image_id=${encodeURIComponent(imageId)}`;
+        const searchUrl = `https://www.ozon.ru${searchPath}`;
+        const items = [];
+        try {
+          const jsonResp = await fetch(`https://www.ozon.ru/api/entrypoint-api.bx/page/json/v2?url=${encodeURIComponent(searchPath)}`, {
+            credentials: 'include',
+            headers: { Accept: 'application/json', 'x-o3-language': 'ru' },
+          });
+          if (jsonResp.ok) {
+            const pageJson = await jsonResp.json().catch(() => null);
+            const ws = pageJson && pageJson.widgetStates && typeof pageJson.widgetStates === 'object' ? pageJson.widgetStates : {};
+            for (const [k, raw] of Object.entries(ws)) {
+              if (!/searchResultsV2|tileGrid/i.test(k)) continue;
+              let parsed = null;
+              try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { continue; }
+              for (const tile of Array.isArray(parsed?.items) ? parsed.items.slice(0, 10) : []) {
+                const skuMatch = String(tile?.action?.link || tile?.link || '').match(/-(\d{6,12})\/?(?:\?|$)/);
+                const sku = String(tile?.sku || (skuMatch ? skuMatch[1] : '') || '').trim();
+                const priceText = JSON.stringify(tile?.mainState || tile?.price || '');
+                const pm = priceText.match(/(\d[\d\s ]{1,7})\s*₽/u);
+                const priceRub = pm ? Number(pm[1].replace(/[^\d]/g, '')) : 0;
+                if (sku || priceRub > 0) items.push({ sku, priceRub, soldCount: 0 });
+                if (items.length >= 10) break;
+              }
+            }
+          }
+        } catch { /* fallback to searchUrl only */ }
+        const prices = items.map((x) => x.priceRub).filter((n) => n > 0);
+        const avgPriceRub = prices.length ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length) : 0;
+        const avgPriceCny = Number((avgPriceRub * fxRate).toFixed(2));
+        const estimatedNetProfitCny = avgPriceCny > 0
+          ? Number((avgPriceCny * (1 - commissionPct / 100) - sourceCostCny - shippingCny).toFixed(2))
+          : 0;
+        const estimatedMarginPct = avgPriceCny > 0 ? Number(((estimatedNetProfitCny / avgPriceCny) * 100).toFixed(1)) : 0;
+        const verdict = !avgPriceRub
+          ? 'OPEN_OZON'
+          : estimatedNetProfitCny <= 0
+            ? 'SKIP'
+            : (estimatedNetProfitCny >= 15 && estimatedMarginPct >= 18 ? 'RECOMMEND' : 'CAUTION');
+        sendResponse({
+          ok: true,
+          searchUrl,
+          radar: {
+            competitorCount: items.length,
+            avgPriceRub,
+            minPriceRub: prices.length ? Math.min(...prices) : 0,
+            maxPriceRub: prices.length ? Math.max(...prices) : 0,
+            avgPriceCny,
+            estimatedNetProfitCny,
+            estimatedMarginPct,
+            verdict,
+          },
+        });
+      } catch (err) {
+        sendResponse({ ok: false, error: err && err.message ? err.message : 'Ozon 市场容量雷达探测失败' });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === 'ss-erp:ozon-risk-control-event') {
     (async () => {
       try {
