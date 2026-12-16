@@ -191,7 +191,7 @@ export const SystemConfigSchema = {
   sync_auto_orders_enabled: z.boolean().default(true),
   sync_auto_orders_interval_minutes: z.number().int().min(5).max(1440).default(5),
   sync_auto_products_enabled: z.boolean().default(true),
-  sync_auto_products_interval_minutes: z.number().int().min(5).max(1440).default(5),
+  sync_auto_products_interval_minutes: z.number().int().min(5).max(1440).default(30),
 
   // ─── listing / Ozon publish workers ───
   listing_task_refresh_interval_ms: z.number().int().min(5000).max(300000).default(30000),

@@ -68,12 +68,25 @@ const ROUTE_LABELS: Record<string, string> = {
   '/admin/security': '安全设置',
   '/admin/ozon-probe': 'OZON 接口探测',
   '/admin/logistics-rules': '物流规则管理',
+  '/admin/warehouse-commands': '仓库指令管理',
   '/domestic-addresses': '国内收货地址',
+  '/supply/domestic': '国内货源台账',
+  '/express/returns': '退件申请',
+  '/express/issues': '问题处理',
+  '/ozon-pickup-points': 'OZON 发运点',
+  '/settings/staff': '员工管理',
+  '/settings/sub-accounts': '子账号管理',
+  '/provider': '服务商中心',
+  '/user-color-tags': '颜色标签设置',
   '/warehouse': '中转仓工作台',
   '/warehouse/print': '中转仓 · 面单打印',
   '/warehouse/inspection': '中转仓 · 质检验视',
   '/warehouse/tracking': '中转仓 · 物流追踪',
-  '/warehouse/express/returns': '中转仓 · 退件管理',
+  '/warehouse/inbound': '中转仓 · 快递入库',
+  '/warehouse/outbound': '中转仓 · 库存发货',
+  '/warehouse/scan': '中转仓 · 扫码打单',
+  '/warehouse/scan-in': '中转仓 · 扫码入库',
+  '/warehouse/scan-out': '中转仓 · 扫码出库',
   '/warehouse-commands': '仓库指令',
 };
 
@@ -91,7 +104,7 @@ function pinHomeFirst(list: WorkspaceTab[]): WorkspaceTab[] {
   for (const item of list) {
     if (!item?.path || seen.has(item.path)) continue;
     seen.add(item.path);
-    rest.push({ path: item.path, label: item.label || labelForPath(item.path) });
+    rest.push({ path: item.path, label: ROUTE_LABELS[item.path] || item.label || labelForPath(item.path) });
   }
   return [HOME_TAB, ...rest.slice(-9)];
 }

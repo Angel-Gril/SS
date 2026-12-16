@@ -740,8 +740,8 @@ echo "[deploy] Generating Prisma client"
 run_in_dir "$RELEASE_DIR/apps/server" exec-build npx prisma generate
 
 echo "[deploy] Building server and web"
-run_in_dir "$RELEASE_DIR" exec-build pnpm --filter server build
-run_in_dir "$RELEASE_DIR" exec-build pnpm --filter web build
+run_in_dir "$RELEASE_DIR" exec-build nice -n 10 pnpm --filter server build
+run_in_dir "$RELEASE_DIR" exec-build nice -n 10 pnpm --filter web build
 
 PREVIOUS_RELEASE="$current_target"
 echo "[deploy] Staging the prebuilt cloud and local extension release"

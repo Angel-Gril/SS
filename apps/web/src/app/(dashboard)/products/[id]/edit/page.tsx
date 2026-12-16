@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/use-toast';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { api, apiUrl } from '@/lib/api';
 import { getOzonAttrName } from '@/lib/ozon-attr-names';
 
@@ -489,16 +490,20 @@ export default function ProductEditPage() {
             <p className="text-sm text-muted-foreground">将对当前商品的所有图片添加水印，并提交到 OZON 替换原图</p>
             <div>
               <Label>选择水印模板</Label>
-              <select
-                value={wmSelectedTemplate}
-                onChange={(e) => setWmSelectedTemplate(e.target.value)}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm mt-1"
-              >
-                <option value="">— 请选择 —</option>
-                {wmTemplates.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}{t.isDefault ? ' (默认)' : ''}</option>
-                ))}
-              </select>
+              <div className="mt-1">
+                <SelectMenu
+                  ariaLabel="选择水印模板"
+                  className="w-full"
+                  searchable
+                  value={wmSelectedTemplate}
+                  onChange={setWmSelectedTemplate}
+                  placeholder="— 请选择 —"
+                  options={[
+                    { value: '', label: '— 请选择 —' },
+                    ...wmTemplates.map((t) => ({ value: t.id, label: `${t.name}${t.isDefault ? ' (默认)' : ''}` })),
+                  ]}
+                />
+              </div>
             </div>
           </div>
           <DialogFooter>

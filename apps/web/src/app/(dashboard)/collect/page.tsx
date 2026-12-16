@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { useSystemDialog } from '@/components/system-dialog-provider';
 import { toast } from '@/components/ui/use-toast';
 import { CollectWorkflowTabs } from '@/components/collect-workflow-tabs';
@@ -790,18 +791,21 @@ export default function CollectPage() {
 
                 <div className="space-y-2">
                   <Label>目标店铺 *</Label>
-                  <select
+                  <SelectMenu
+                    ariaLabel="选择上架目标店铺"
+                    className="w-full"
+                    searchable
                     value={publishShopId}
-                    onChange={(e) => {
-                      const next = e.target.value;
+                    onChange={(next) => {
                       setPublishShopId(next);
                       try { window.localStorage.setItem('ss-erp:collect:last-shop-id', next); } catch { /* ignore */ }
                     }}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="">选择店铺</option>
-                    {shops.filter((s) => s.platform === 'OZON').map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
+                    placeholder="选择店铺"
+                    options={[
+                      { value: '', label: '选择店铺' },
+                      ...shops.filter((s) => s.platform === 'OZON').map((s) => ({ value: s.id, label: s.name })),
+                    ]}
+                  />
                 </div>
 
                 <CollectBrandRiskCard

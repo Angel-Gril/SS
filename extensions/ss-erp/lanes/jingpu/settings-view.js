@@ -162,6 +162,40 @@ export function createSettingsView({
       if (ui.image.elements.model) ui.image.elements.model.value = preset.model;
     });
   }
+  const aliyunModelsBtn = ui.aliyun?.querySelector?.('#jingpu-aliyun-models-btn');
+  if (typeof aliyunModelsBtn?.addEventListener === 'function') {
+    aliyunModelsBtn.addEventListener('click', async () => {
+      aliyunModelsBtn.disabled = true;
+      setFormStatus(ui.aliyun, '正在拉取阿里云可用模型…');
+      try {
+        const stored = await storage.get(ALIYUN_KEY);
+        const apiKey = valueOf(ui.aliyun, 'apiKey') || String(stored?.apiKey || '');
+        const baseUrl = valueOf(ui.aliyun, 'baseUrl') || String(stored?.baseUrl || MODEL_DEFAULTS.aliyunBaseUrl);
+        const res = await send('ss-erp:direct-ai-models', { apiKey, baseUrl });
+        const list = Array.isArray(res?.models) ? res.models.slice(0, 18) : [];
+        const box = ui.aliyun?.querySelector?.('#jingpu-aliyun-models-list');
+        if (box && typeof box.replaceChildren === 'function') {
+          const doc = box.ownerDocument;
+          box.replaceChildren(...(doc ? list.map((m) => {
+            const btn = doc.createElement('button');
+            btn.type = 'button';
+            btn.className = 'jingpu-store-chip';
+            btn.textContent = String(m);
+            btn.addEventListener('click', () => {
+              const target = /vl|flash/i.test(m) ? ui.aliyun.elements.visionModel : ui.aliyun.elements.textModel;
+              if (target) target.value = String(m);
+            });
+            return btn;
+          }) : []));
+        }
+        setFormStatus(ui.aliyun, list.length ? `已拉取 ${list.length} 个模型，点击即可回填` : '接口可达但未返回模型列表');
+      } catch (error) {
+        setFormStatus(ui.aliyun, `拉取失败：${errorText(error)}`, true);
+      } finally {
+        aliyunModelsBtn.disabled = false;
+      }
+    });
+  }
   const imageTestBtn = ui.image?.querySelector?.('#jingpu-image-test');
   if (typeof imageTestBtn?.addEventListener === 'function') {
     imageTestBtn.addEventListener('click', async () => {

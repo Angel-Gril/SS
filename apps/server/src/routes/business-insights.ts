@@ -554,20 +554,34 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
       });
     });
 
-    const losingIds = evaluated.filter((e) => e.unprofitable && e.productId > 0).map((e) => e.productId);
+    const losingRows = evaluated.filter((e) => e.unprofitable && e.productId > 0);
+    const losingIds = losingRows.map((e) => e.productId);
     let deactivatedCount = 0;
-    if (!dryRun && losingIds.length > 0) {
-      await client.deactivatePromotionProducts(actionId, losingIds);
-      deactivatedCount = losingIds.length;
+    let actionMode: 'deactivated' | 'unified_price_protection' = 'deactivated';
+    if (!dryRun && losingRows.length > 0) {
+      const resProtect = await client.deactivateOrProtectPromotionProducts(
+        actionId,
+        losingRows.map((row) => ({
+          productId: row.productId,
+          price: row.originalPrice > 0 ? row.originalPrice : row.actionPrice,
+          minPrice: row.originalPrice > 0 ? Number((row.originalPrice * 0.95).toFixed(2)) : undefined,
+          currencyCode: row.currency || 'CNY',
+        })),
+      );
+      deactivatedCount = resProtect.protectedCount;
+      actionMode = resProtect.mode;
     }
 
     return reply.send({
       code: 1,
       msg: dryRun
         ? `扫描完成：共 ${evaluated.length} 件促销品，发现 ${losingIds.length} 件低于毛利红线`
-        : `已自动将 ${deactivatedCount} 件亏本商品移出促销活动`,
+        : actionMode === 'unified_price_protection'
+          ? `该店已启用 Ozon 统一价格逻辑：已为 ${deactivatedCount} 件亏本品关闭自动入促并上调最低保护价`
+          : `已自动将 ${deactivatedCount} 件亏本商品移出促销活动`,
       data: {
         dryRun,
+        actionMode,
         rubToCnyRate,
         totalScanned: evaluated.length,
         losingCount: losingIds.length,

@@ -1,6 +1,8 @@
-// 跨 Tab 卖家后台登录态兜底发品辅助（POST /api/v1/item/create）：
-//   - 仅当官方 Seller API /v3/product/import 因凭证未配置/失效/401/403 权限不足被拒时触发兜底；
+// 跨 Tab 卖家后台登录态兜底发品辅助（POST /api/v1/item/create，EXPERIMENTAL 实验性降级通道）：
+//   - 仅当官方 Seller API /v3/product/import 因凭证未配置/失效/401/403 权限不足被拒时触发实验性兜底；
 //   - 普通校验错误（缺必填属性、价格越界、429 限流、502 网关抖动）绝不误走兜底，避免重复建品。
+//   - 注意：卖家后台内部 /api/v1/item/create 契约随 Ozon 前端迭代可能变动，主发品仍严格以官方 Seller API 为准。
+export const SELLER_TAB_FALLBACK_EXPERIMENTAL = true;
 
 const FALLBACK_ELIGIBLE_RE = /(?:401|403|Api-Key|Client-Id|未配置\s*Ozon|凭证|权限|permission|unauthorized|unauthenticated|forbidden|company\s+is\s+blocked)/iu;
 const NON_FALLBACK_RE = /\b(?:429|502|503|504)\b|missing_attribute|price_out_of_range|discount_for_low_price/iu;

@@ -5,6 +5,7 @@ import { Loader2, Truck, CheckCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { SelectMenu } from '@/components/ui/select-menu';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
@@ -126,15 +127,17 @@ export default function LogisticsBillPage() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">账单明细</CardTitle>
-          <select
+          <SelectMenu
+            ariaLabel="按账单状态筛选"
+            className="min-w-[130px]"
             value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-          >
-            <option value="all">全部状态</option>
-            <option value="pending">待结算</option>
-            <option value="settled">已结算</option>
-          </select>
+            onChange={(v) => { setStatusFilter(v); setPage(0); }}
+            options={[
+              { value: 'all', label: '全部状态' },
+              { value: 'pending', label: '待结算' },
+              { value: 'settled', label: '已结算' },
+            ]}
+          />
         </CardHeader>
         <CardContent className="p-0">
           <Table>

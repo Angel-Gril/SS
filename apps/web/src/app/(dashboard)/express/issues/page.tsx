@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/use-toast';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import { PlatformShopFilter, type ShopPlatformFilter } from '@/components/shops/platform-shop-filter';
@@ -97,17 +98,19 @@ export default function ExpressIssuesPage() {
       <Card>
         <CardHeader className="pb-3">
           <div className="flex items-center gap-3 flex-wrap">
-            <select
+            <SelectMenu
+              ariaLabel="按异常状态筛选"
+              className="min-w-[130px]"
               value={statusFilter}
-              onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
-              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-            >
-              <option value="">全部状态</option>
-              <option value="open">待处理</option>
-              <option value="processing">处理中</option>
-              <option value="resolved">已解决</option>
-              <option value="closed">已关闭</option>
-            </select>
+              onChange={(v) => { setStatusFilter(v); setPage(0); }}
+              options={[
+                { value: '', label: '全部状态' },
+                { value: 'open', label: '待处理' },
+                { value: 'processing', label: '处理中' },
+                { value: 'resolved', label: '已解决' },
+                { value: 'closed', label: '已关闭' },
+              ]}
+            />
             <PlatformShopFilter shops={shops} platform={platform} shopId={shopId} compact onPlatformChange={(next) => { setPlatform(next); setShopId(''); setPage(0); }} onShopChange={(next) => { setShopId(next); setPage(0); }} />
             <form className="flex gap-2 flex-1 max-w-sm" onSubmit={(e) => { e.preventDefault(); setSearch(searchInput); setPage(0); }}>
               <Input placeholder="搜索标题 / 单号" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} className="h-9" />
@@ -229,19 +232,30 @@ function CreateIssueDialog({ open, shops, onClose, onCreated }: {
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label className="text-xs">店铺 *</Label>
-              <select value={shopId} onChange={(e) => setShopId(e.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
-                {shops.map((s) => <option key={s.id} value={s.id}>[{s.platform}] {s.name}</option>)}
-              </select>
+              <SelectMenu
+                ariaLabel="选择店铺"
+                className="w-full"
+                searchable
+                value={shopId}
+                onChange={setShopId}
+                options={shops.map((s) => ({ value: s.id, label: `[${s.platform}] ${s.name}` }))}
+              />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">类型 *</Label>
-              <select value={type} onChange={(e) => setType(e.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
-                <option value="lost">丢件</option>
-                <option value="damaged">破损</option>
-                <option value="delayed">延误</option>
-                <option value="wrong_item">错发</option>
-                <option value="other">其他</option>
-              </select>
+              <SelectMenu
+                ariaLabel="选择异常类型"
+                className="w-full"
+                value={type}
+                onChange={setType}
+                options={[
+                  { value: 'lost', label: '丢件' },
+                  { value: 'damaged', label: '破损' },
+                  { value: 'delayed', label: '延误' },
+                  { value: 'wrong_item', label: '错发' },
+                  { value: 'other', label: '其他' },
+                ]}
+              />
             </div>
           </div>
           <div className="space-y-1">

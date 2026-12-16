@@ -519,11 +519,33 @@ function ProductsPageInner() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-2.5">
           <h1 className="text-xl font-semibold tracking-tight">商品管理</h1>
           <span className="text-xs text-muted-foreground">查看、编辑价格/库存与批量同步</span>
         </div>
+        {selected.size > 0 && isOzon && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 text-xs"
+            onClick={async () => {
+              const items = selectedProducts
+                .map((p) => ({
+                  sku: String(p.sku || p.platformProductId || '').replace(/[^\d]/g, ''),
+                  offerId: String(p.offerId || ''),
+                  title: p.title,
+                  shopName: selectedShop?.name || '',
+                }))
+                .filter((x) => x.sku);
+              if (!items.length) { toast({ title: '所选商品缺少数字 Ozon SKU', variant: 'destructive' }); return; }
+              const res = await api.post('/api/business-insights/follow-patrol', { items });
+              toast({ title: res.code === 1 ? `已将 ${items.length} 个商品加入跟卖巡查` : (res.msg || '加入失败'), variant: res.code === 1 ? 'default' : 'destructive' });
+            }}
+          >
+            加入跟卖巡查（已选 {selected.size}）
+          </Button>
+        )}
       </div>
 
       <ProductFilterCard

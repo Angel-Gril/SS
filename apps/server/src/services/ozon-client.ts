@@ -302,6 +302,56 @@ export class OzonClient {
     });
   }
 
+  /**
+   * 促销止损真闭环：优先调用 /v2/actions/products/deactivate；若店铺已切入 Ozon「统一价格 / 自动入促」
+   * 导致旧接口报 400，自动走 /v1/product/import/prices 关闭 auto_action_enabled + auto_add_to_ozon_actions_list_enabled 并抬高 min_price。
+   */
+  async deactivateOrProtectPromotionProducts(
+    actionId: number,
+    items: Array<{
+      productId: number;
+      price?: string | number | null;
+      oldPrice?: string | number | null;
+      minPrice?: string | number | null;
+      currencyCode?: string | null;
+    }>,
+  ): Promise<{
+    mode: 'deactivated' | 'unified_price_protection';
+    raw: unknown;
+    protectedCount: number;
+  }> {
+    const productIds = Array.from(new Set(items.map((x) => Number(x.productId)).filter((n) => Number.isSafeInteger(n) && n > 0)));
+    if (!productIds.length) {
+      return { mode: 'deactivated', raw: { result: { product_ids: [], rejected: [] } }, protectedCount: 0 };
+    }
+    try {
+      const raw = await this.deactivatePromotionProducts(actionId, productIds);
+      return { mode: 'deactivated', raw, protectedCount: productIds.length };
+    } catch (error: any) {
+      const rawMsg = String(error?.publicMessage || error?.message || error || '');
+      const isUnifiedPriceReject =
+        /unified\s*price|auto[_\s-]?action|not\s+allowed\s+to\s+deactivate|automatic\s+promotion|min[_\s-]?price/iu.test(rawMsg);
+      if (!isUnifiedPriceReject) throw error;
+
+      const pricePayloads = items
+        .filter((x) => Number.isSafeInteger(Number(x.productId)) && Number(x.productId) > 0 && Number(x.price) > 0)
+        .map((x) => ({
+          product_id: Number(x.productId),
+          price: Number(x.price).toFixed(2),
+          ...(Number(x.oldPrice) > Number(x.price) ? { old_price: Number(x.oldPrice).toFixed(2) } : {}),
+          ...(Number(x.minPrice) > 0 ? { min_price: Number(x.minPrice).toFixed(2) } : {}),
+          currency_code: String(x.currencyCode || 'CNY').toUpperCase(),
+          auto_action_enabled: 'DISABLED' as const,
+          auto_add_to_ozon_actions_list_enabled: 'DISABLED' as const,
+        }));
+      if (!pricePayloads.length) throw error;
+
+      const updated = await this.updatePrices(pricePayloads);
+      const okCount = (updated.result || []).filter((r) => r && r.updated).length;
+      return { mode: 'unified_price_protection', raw: updated, protectedCount: okCount };
+    }
+  }
+
   async getProductList(params: {
     last_id?: string;
     limit?: number;
@@ -621,7 +671,15 @@ export class OzonClient {
   }
 
   async updatePrices(
-    prices: { product_id: number; price: string; old_price: string; min_price?: string; currency_code?: string }[],
+    prices: {
+      product_id: number;
+      price: string;
+      old_price?: string;
+      min_price?: string;
+      currency_code?: string;
+      auto_action_enabled?: 'ENABLED' | 'DISABLED' | 'UNKNOWN';
+      auto_add_to_ozon_actions_list_enabled?: 'ENABLED' | 'DISABLED' | 'UNKNOWN';
+    }[],
   ): Promise<{ result: { updated: boolean; errors?: unknown[] }[] }> {
     if (prices.length <= 100) {
       return this.request('/v1/product/import/prices', { body: { prices } });

@@ -289,6 +289,11 @@
             <label>视觉模型 <input name="visionModel" maxlength="100"></label>
             <label>文案模型 <input name="textModel" maxlength="100"></label>
           </div>
+          <div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button id="jingpu-aliyun-models-btn" type="button" class="jingpu-ghost">拉取可用模型</button>
+            <span class="jingpu-hint">点击下方模型一键填入（视觉选带 flash/vl，文案选 max/plus）</span>
+          </div>
+          <div id="jingpu-aliyun-models-list" class="jingpu-store-list" aria-label="阿里云可用模型列表"></div>
         </details>
         <div class="jingpu-form-footer">
           <p class="jingpu-hint" data-status role="status"></p>

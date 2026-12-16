@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/use-toast';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { useSystemDialog } from '@/components/system-dialog-provider';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
@@ -255,12 +256,18 @@ function CreateSupplyDialog({ open, onClose, onCreated }: { open: boolean; onClo
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label className="text-xs">来源平台</Label>
-              <select value={sourcePlatform} onChange={(e) => setSourcePlatform(e.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
-                <option value="1688">1688</option>
-                <option value="pinduoduo">拼多多</option>
-                <option value="taobao">淘宝</option>
-                <option value="other">其他</option>
-              </select>
+              <SelectMenu
+                ariaLabel="选择货源平台"
+                className="w-full"
+                value={sourcePlatform}
+                onChange={setSourcePlatform}
+                options={[
+                  { value: '1688', label: '1688' },
+                  { value: 'pinduoduo', label: '拼多多' },
+                  { value: 'taobao', label: '淘宝' },
+                  { value: 'other', label: '其他' },
+                ]}
+              />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">采购价 (CNY)</Label>

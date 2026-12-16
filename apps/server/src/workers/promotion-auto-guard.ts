@@ -60,7 +60,7 @@ export async function runScheduledPromotionAutoGuard() {
       for (const act of actions.slice(0, 10)) {
         const rawPromoProducts = await client.getPromotionProducts(act.id, { limit: 100 });
         const normalized = normalizePromotionProducts(rawPromoProducts);
-        const losingIds = normalized.products
+        const losingRows = normalized.products
           .map((item) => {
             const local = localMap.get(String(item.productId)) || null;
             const sku = item.offerId || local?.sku || String(item.productId);
@@ -75,12 +75,19 @@ export async function runScheduledPromotionAutoGuard() {
               minProfitCny,
             });
           })
-          .filter((row) => row.unprofitable && row.productId > 0)
-          .map((row) => row.productId);
+          .filter((row) => row.unprofitable && row.productId > 0);
 
-        if (losingIds.length > 0) {
-          await client.deactivatePromotionProducts(act.id, losingIds);
-          shopDeactivated += losingIds.length;
+        if (losingRows.length > 0) {
+          const outcome = await client.deactivateOrProtectPromotionProducts(
+            act.id,
+            losingRows.map((row) => ({
+              productId: row.productId,
+              price: row.originalPrice > 0 ? row.originalPrice : row.actionPrice,
+              minPrice: row.originalPrice > 0 ? Number((row.originalPrice * 0.95).toFixed(2)) : undefined,
+              currencyCode: row.currency || 'CNY',
+            })),
+          );
+          shopDeactivated += outcome.protectedCount;
         }
       }
 

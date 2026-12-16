@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { api } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { toast } from '@/components/ui/use-toast';
+import { SelectMenu } from '@/components/ui/select-menu';
 
 interface Metrics {
   allOrderCount: number;
@@ -267,26 +268,27 @@ export default function OrderStatsPage() {
           <p className="text-muted-foreground text-sm mt-1">近 12 个月有效订单/销售额趋势对比，以及单月按账户/店铺精细财务报表（已排除取消单重复干扰）</p>
         </div>
         <div className="flex gap-2 items-center flex-wrap">
-          <select
+          <SelectMenu
+            ariaLabel="筛选店铺"
+            className="min-w-[170px]"
+            searchable
             value={selectedShopId}
-            onChange={(e) => setSelectedShopId(e.target.value)}
-            className="h-9 rounded-md border bg-background px-3 text-sm"
-            aria-label="筛选店铺"
-          >
-            <option value="">全部活跃店铺</option>
-            {(monthlySummary?.shops ?? []).map((s) => (
-              <option key={s.id} value={s.id}>{s.name} ({s.platform})</option>
-            ))}
-          </select>
-          <select
+            onChange={setSelectedShopId}
+            options={[
+              { value: '', label: '全部活跃店铺' },
+              ...(monthlySummary?.shops ?? []).map((s) => ({ value: s.id, label: `${s.name} (${s.platform})` })),
+            ]}
+          />
+          <SelectMenu
+            ariaLabel="月度范围"
+            className="min-w-[110px]"
             value={String(rangeMonths)}
-            onChange={(e) => setRangeMonths(Number(e.target.value))}
-            className="h-9 rounded-md border bg-background px-3 text-sm"
-            aria-label="月度范围"
-          >
-            <option value="6">近 6 个月</option>
-            <option value="12">近 12 个月</option>
-          </select>
+            onChange={(v) => setRangeMonths(Number(v))}
+            options={[
+              { value: '6', label: '近 6 个月' },
+              { value: '12', label: '近 12 个月' },
+            ]}
+          />
           <Button
             size="sm"
             variant="outline"
@@ -296,16 +298,13 @@ export default function OrderStatsPage() {
             <Download className="h-4 w-4 mr-1" />
             导出月报 CSV
           </Button>
-          <select
-            value={yearMonth}
-            onChange={(e) => setYearMonth(e.target.value)}
-            className="h-9 rounded-md border bg-background px-3 text-sm"
-            aria-label="选择明细月份"
-          >
-            {getRecentMonths(12).map((m) => (
-              <option key={m} value={m}>{m}</option>
-            ))}
-          </select>
+          <SelectMenu
+            ariaLabel="选择明细月份"
+            className="min-w-[120px]"
+            value={yearMonth || ''}
+            onChange={setYearMonth}
+            options={getRecentMonths(12).map((m) => ({ value: m, label: m }))}
+          />
           <Button size="sm" variant="outline" onClick={handleFinanceSync} disabled={syncing}>
             {syncing ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}
             同步财务流水

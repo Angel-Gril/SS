@@ -134,25 +134,35 @@ export default function OrdersPage() {
   const [blacklistedKeys, setBlacklistedKeys] = useState<Set<string>>(new Set());
 
   useEffect(() => {
+    const mergeInto = (items: unknown[]) => {
+      const next = new Set<string>();
+      for (const item of items) {
+        if (typeof item === 'string' && item.trim()) next.add(item.trim().toLowerCase());
+        else if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          for (const k of ['buyerId', 'orderNumber', 'postingNumber', 'chatId', 'buyer']) {
+            const v = String(rec[k] || '').trim().toLowerCase();
+            if (v) next.add(v);
+          }
+        }
+      }
+      setBlacklistedKeys(next);
+    };
     try {
       const raw = window.localStorage.getItem('ss-erp:chat:blacklist:v1');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          const next = new Set<string>();
-          for (const item of parsed) {
-            if (typeof item === 'string' && item.trim()) next.add(item.trim().toLowerCase());
-            else if (item && typeof item === 'object') {
-              const id = String((item as Record<string, unknown>).postingNumber || (item as Record<string, unknown>).chatId || (item as Record<string, unknown>).buyer || '').trim().toLowerCase();
-              if (id) next.add(id);
-            }
-          }
-          setBlacklistedKeys(next);
-        }
+        if (Array.isArray(parsed)) mergeInto(parsed);
       }
-    } catch {
-      /* ignore */
-    }
+    } catch { /* ignore */ }
+    void api.get<{ rows: Array<{ buyerId: string; orderNumber?: string }> }>('/api/business-insights/blacklist').then((res) => {
+      if (res.code === 1 && Array.isArray(res.data?.rows)) {
+        mergeInto(res.data.rows);
+        try {
+          window.localStorage.setItem('ss-erp:chat:blacklist:v1', JSON.stringify(res.data.rows.map((r) => r.buyerId)));
+        } catch { /* ignore */ }
+      }
+    });
   }, []);
 
   const [status, setStatus] = useState('');

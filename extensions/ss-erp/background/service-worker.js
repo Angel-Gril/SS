@@ -6141,6 +6141,106 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // M16 P0 #2A：跟卖巡查批量实时扫描（复用 Ozon 前台 entrypoint-api.bx 裸 JSON，不消耗代理费）
+  if (message.type === 'ss-erp:batch-follow-patrol') {
+    (async () => {
+      try {
+        const skus = (Array.isArray(message.skus) ? message.skus : []).map((s) => String(s || '').replace(/[^\d]/g, '')).filter(Boolean).slice(0, 20);
+        if (!skus.length) { sendResponse({ ok: false, error: '缺少待巡查 SKU' }); return; }
+        const items = [];
+        for (const sku of skus) {
+          try {
+            const resp = await fetch(`https://www.ozon.ru/api/entrypoint-api.bx/page/json/v2?url=${encodeURIComponent(`/product/${sku}/`)}`, {
+              credentials: 'include', headers: { Accept: 'application/json', 'x-o3-language': 'ru' },
+              signal: AbortSignal.timeout(18000),
+            });
+            if (!resp.ok) { items.push({ sku, ok: false, error: `HTTP ${resp.status}` }); continue; }
+            const j = await resp.json().catch(() => null);
+            const ws = j && j.widgetStates && typeof j.widgetStates === 'object' ? j.widgetStates : {};
+            let sellerCount = 1;
+            const prices = [];
+            const sellers = [];
+            for (const [k, raw] of Object.entries(ws)) {
+              const txt = typeof raw === 'string' ? raw : JSON.stringify(raw || '');
+              if (/webOtherOffers|otherSellers|sellerList/i.test(k)) {
+                const cntMatch = txt.match(/(?:ещ[её]|други[ех]|предложен\w*|sellersCount["':\s]+)(\d{1,3})/iu);
+                if (cntMatch) sellerCount = Math.max(sellerCount, Number(cntMatch[1]) + 1);
+                const pm = txt.match(/(\d[\d\s ]{1,7})\s*₽/gu) || [];
+                for (const p of pm) { const n = Number(p.replace(/[^\d]/g, '')); if (n > 0) prices.push(n); }
+              }
+              if (/webCurrentSeller|webSeller/i.test(k)) {
+                try {
+                  const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                  const sname = String(obj?.name || obj?.seller?.name || '').trim();
+                  if (sname && !sellers.includes(sname)) sellers.push(sname);
+                } catch { /* ignore */ }
+              }
+            }
+            items.push({
+              sku, ok: true, sellerCount,
+              minFollowPriceRub: prices.length ? Math.min(...prices) : null,
+              maxFollowPriceRub: prices.length ? Math.max(...prices) : null,
+              sellerListText: sellers.slice(0, 8).join(', '),
+            });
+          } catch (e) {
+            items.push({ sku, ok: false, error: String(e && e.message || e).slice(0, 120) });
+          }
+        }
+        sendResponse({ ok: true, items });
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err && err.message || err) });
+      }
+    })();
+    return true;
+  }
+
+  // M16 P0 #2B：竞品店铺监控一键巡查（抓店铺在售商品数与前页均价带）
+  if (message.type === 'ss-erp:scan-competitor-shop') {
+    (async () => {
+      try {
+        const shopUrl = String(message.shopUrl || '').trim();
+        let pathOnly = '';
+        try {
+          const u = new URL(shopUrl);
+          if (!/ozon\.(ru|kz|by)$/i.test(u.hostname)) throw new Error('仅支持 Ozon 店铺链接');
+          pathOnly = `${u.pathname}${u.search}`;
+        } catch {
+          sendResponse({ ok: false, error: '竞品店铺链接格式无效' });
+          return;
+        }
+        const resp = await fetch(`https://www.ozon.ru/api/entrypoint-api.bx/page/json/v2?url=${encodeURIComponent(pathOnly)}`, {
+          credentials: 'include', headers: { Accept: 'application/json', 'x-o3-language': 'ru' },
+          signal: AbortSignal.timeout(20000),
+        });
+        if (!resp.ok) { sendResponse({ ok: false, error: `抓取店铺失败 HTTP ${resp.status}` }); return; }
+        const j = await resp.json().catch(() => null);
+        const ws = j && j.widgetStates && typeof j.widgetStates === 'object' ? j.widgetStates : {};
+        const prices = [];
+        let productCount = 0;
+        for (const [k, raw] of Object.entries(ws)) {
+          const txt = typeof raw === 'string' ? raw : JSON.stringify(raw || '');
+          if (/searchResultsV2|tileGrid/i.test(k)) {
+            let parsed = null;
+            try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { continue; }
+            const tiles = Array.isArray(parsed?.items) ? parsed.items : [];
+            productCount = Math.max(productCount, tiles.length);
+            for (const tile of tiles) {
+              const pm = JSON.stringify(tile?.mainState || tile?.price || '').match(/(\d[\d\s ]{1,7})\s*₽/u);
+              if (pm) { const n = Number(pm[1].replace(/[^\d]/g, '')); if (n > 0) prices.push(n); }
+            }
+          }
+          const totalMatch = txt.match(/"totalFound"\s*:\s*(\d+)/i);
+          if (totalMatch) productCount = Math.max(productCount, Number(totalMatch[1]));
+        }
+        const avgPriceRub = prices.length ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length) : 0;
+        sendResponse({ ok: true, productCount, avgPriceRub, sampledCount: prices.length });
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err && err.message || err) });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === 'ss-erp:ozon-risk-control-event') {
     (async () => {
       try {
@@ -6665,7 +6765,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             const firstErr = (out.items && out.items[0] && out.items[0].error) || '卖家后台 Cookie 兜底发品被拒';
             throw new Error(firstErr);
           }
-          return { ok: true, via: 'seller-tab-cookie-fallback', items: out.items };
+          return { ok: true, via: 'seller-tab-cookie-fallback', experimental: true, items: out.items };
+        })());
+      // P1 #2：探测阿里云/OpenAI 兼容接口的 /models 列表（零额度消耗）
+      case 'ss-erp:direct-ai-models':
+        return reply((async () => {
+          const base = String(payload && payload.baseUrl || 'https://dashscope.aliyuncs.com/compatible-mode/v1').trim().replace(/\/+$/, '');
+          const apiKey = String(payload && payload.apiKey || '').trim();
+          if (!/^https:\/\//i.test(base) || !apiKey) throw new Error('请先填写阿里云 API Key 与 https 地址');
+          const r = await fetch(`${base}/models`, {
+            headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+            signal: AbortSignal.timeout(20000),
+          });
+          if (!r.ok) throw new Error(`拉取模型列表失败 HTTP ${r.status}`);
+          const j = await r.json().catch(() => ({}));
+          const models = (Array.isArray(j?.data) ? j.data : []).map((m) => String(m?.id || '').trim()).filter(Boolean).slice(0, 30);
+          return { ok: true, models };
         })());
       case 'ss-erp:direct-publish':
         if (!publishClient) return reply(Promise.reject(new Error('上架客户端未加载')));

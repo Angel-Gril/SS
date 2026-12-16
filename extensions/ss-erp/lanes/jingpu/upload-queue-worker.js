@@ -8,25 +8,16 @@
 (function (root) {
   'use strict';
 
-  const UPLOAD_QUEUE_KEY = 'ss-erp:jingpu:upload-queue:v1';
-  const UPLOAD_QUEUE_ALARM = 'ss-erp-jingpu-upload-queue';
-  const OZON_STORES_KEY = 'ss-erp:jingpu:ozon-stores:v1';
-  const DIRECT_CREDENTIALS_KEY = 'ss-erp:ozon:direct-credentials:v1';
-  const RUN_KEY_PREFIX = 'ss-erp:jingpu:run:v1:';
-  const LEDGER_KEY_PREFIX = 'ss-erp:jingpu:ledger:v1:';
-  const PLATFORM_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
-  const PRODUCT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u;
-  const CLIENT_ID_PATTERN = /^\d{4,12}$/u;
-  const SHOP_ID_PATTERN = /^[A-Za-z0-9_-]{4,64}$/u;
+  const UPLOAD_QUEUE_KEY = 'ss-erp:jingpu:upload-queue:v1', UPLOAD_QUEUE_ALARM = 'ss-erp-jingpu-upload-queue';
+  const OZON_STORES_KEY = 'ss-erp:jingpu:ozon-stores:v1', DIRECT_CREDENTIALS_KEY = 'ss-erp:ozon:direct-credentials:v1';
+  const RUN_KEY_PREFIX = 'ss-erp:jingpu:run:v1:', LEDGER_KEY_PREFIX = 'ss-erp:jingpu:ledger:v1:';
+  const PLATFORM_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u, PRODUCT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u;
+  const CLIENT_ID_PATTERN = /^\d{4,12}$/u, SHOP_ID_PATTERN = /^[A-Za-z0-9_-]{4,64}$/u;
   const STOP_AUTO_ERROR = /\b(?:429|502)\b|TOO_MANY_REQUESTS|periodic_limit_exceeded/iu;
   const STOCK_LATER = new Set(['PRODUCT_IS_NOT_CREATED', 'TOO_MANY_REQUESTS', 'NOT_PASS_MODERATION']);
-  const IMPORTED = new Set(['imported', 'partial_success']);
-  const AUTO_WAIT_STATES = new Set(['polling', 'imported', 'created']);
+  const IMPORTED = new Set(['imported', 'partial_success']), AUTO_WAIT_STATES = new Set(['polling', 'imported', 'created']);
   const ACTIVE_JOB_STATUSES = new Set(['queued', 'polling', 'syncing']);
-  const MAX_JOBS = 60;
-  const MAX_SYNC_ITEMS = 100;
-  const MAX_SYNC_IMAGES = 15;
-  const RUN_LOST = 'JINGPU_RUN_LOST';
+  const MAX_JOBS = 60, MAX_SYNC_ITEMS = 100, MAX_SYNC_IMAGES = 15, RUN_LOST = 'JINGPU_RUN_LOST';
 
   const text = (v) => String(v ?? '').trim();
   const errorText = (e) => String((e && e.message) || e || '未知错误').slice(0, 240);
@@ -42,27 +33,15 @@
   const ledgerKey = (platform, productId) => sourceKey(LEDGER_KEY_PREFIX, platform, productId);
 
   function pageUrlOf(value) {
-    try {
-      const url = new URL(text(value));
-      if (url.protocol !== 'https:' || url.username || url.password) return '';
-      url.search = '';
-      url.hash = '';
-      return url.href.length <= 2000 ? url.href : '';
-    } catch { return ''; }
+    try { const u = new URL(text(value)); if (u.protocol !== 'https:' || u.username || u.password) return ''; u.search = ''; u.hash = ''; return u.href.length <= 2000 ? u.href : ''; } catch { return ''; }
   }
-
-  function httpsUrls(list) {
-    return (Array.isArray(list) ? list : []).map(text)
-      .filter((url) => /^https:\/\/\S+$/u.test(url) && url.length <= 2000).slice(0, MAX_SYNC_IMAGES);
-  }
+  const httpsUrls = (list) => (Array.isArray(list) ? list : []).map(text).filter((u) => /^https:\/\/\S+$/u.test(u) && u.length <= 2000).slice(0, MAX_SYNC_IMAGES);
 
   function summarizeOffers(offers) {
     const entries = Object.entries(offers || {});
     const count = (...states) => entries.filter(([, one]) => one && states.includes(one.state)).length;
-    const done = count('done');
-    const total = entries.length;
-    const troubled = entries.filter(([, one]) => Array.isArray(one?.errors) && one.errors.length)
-      .map(([id, one]) => `${id} ${one.errors.join(',')}`);
+    const done = count('done'), total = entries.length;
+    const troubled = entries.filter(([, one]) => Array.isArray(one?.errors) && one.errors.length).map(([id, one]) => `${id} ${one.errors.join(',')}`);
     const message = [
       `上传还没完成：完成 ${done}/${total}`,
       count('sending', 'polling', 'imported') ? `等 Ozon 处理导入 ${count('sending', 'polling', 'imported')}` : '',
@@ -73,11 +52,10 @@
     return { done, total, message };
   }
 
-  function offersWaitable(offers) {
+  const offersWaitable = (offers) => {
     const list = Object.values(offers || {});
-    return list.length > 0 && list.some((one) => AUTO_WAIT_STATES.has(one?.state))
-      && list.every((one) => one?.state === 'done' || one?.fatal === true || AUTO_WAIT_STATES.has(one?.state));
-  }
+    return list.length > 0 && list.some((one) => AUTO_WAIT_STATES.has(one?.state)) && list.every((one) => one?.state === 'done' || one?.fatal === true || AUTO_WAIT_STATES.has(one?.state));
+  };
 
   function markFatalRow(entry, row) {
     if (!entry || !Array.isArray(row?.errors) || !row.errors.length || Number(row?.sku) > 0) return false;
@@ -90,29 +68,13 @@
     if (!offers.length) throw new Error('第 8 阶段没有做完的货号，没有可同步的');
     const reviewed = new Map((record?.stages?.review?.output?.cards || []).flatMap((c) => c.items || []).map((i) => [i.offerId, i]));
     const items = offers.slice(0, MAX_SYNC_ITEMS).map((offer) => {
-      const item = reviewed.get(offer.offerId) || {};
-      const id = positiveId(offer.productId), price = text(item.price), oldPrice = text(item.oldPrice);
-      const currency = text(item.currency).toUpperCase();
-      return {
-        offerId: text(offer.offerId).slice(0, 200),
-        ...(id ? { productId: String(id) } : {}),
-        ...(price ? { price: price.slice(0, 40) } : {}),
-        ...(oldPrice ? { oldPrice: oldPrice.slice(0, 40) } : {}),
-        ...(currency.length >= 3 ? { currency: currency.slice(0, 8) } : {}),
-        images: httpsUrls(item.images),
-      };
+      const item = reviewed.get(offer.offerId) || {}, id = positiveId(offer.productId), price = text(item.price), oldPrice = text(item.oldPrice), currency = text(item.currency).toUpperCase();
+      return { offerId: text(offer.offerId).slice(0, 200), ...(id ? { productId: String(id) } : {}), ...(price ? { price: price.slice(0, 40) } : {}), ...(oldPrice ? { oldPrice: oldPrice.slice(0, 40) } : {}), ...(currency.length >= 3 ? { currency: currency.slice(0, 8) } : {}), images: httpsUrls(item.images) };
     });
     const title = text(offers.map((o) => reviewed.get(o.offerId)?.name).find((n) => text(n))).slice(0, 500);
     if (!title) throw new Error('上架的货号没有标题，没有同步');
-    const sourceUrl = pageUrlOf(record?.stages?.collect?.output?.sourceUrl);
-    const categoryId = positiveId(record?.stages?.category?.output?.categoryId);
-    const typeId = positiveId(record?.stages?.category?.output?.typeId);
-    const cleanShopId = SHOP_ID_PATTERN.test(text(shopId)) ? text(shopId) : '';
-    const payload = {
-      sourcePlatform: text(platform).toLowerCase(), sourceProductId: text(productId), title, items,
-      ...(cleanShopId ? { shopId: cleanShopId } : {}), ...(sourceUrl ? { sourceUrl } : {}),
-      ...(categoryId ? { categoryId } : {}), ...(typeId ? { typeId } : {}),
-    };
+    const sourceUrl = pageUrlOf(record?.stages?.collect?.output?.sourceUrl), categoryId = positiveId(record?.stages?.category?.output?.categoryId), typeId = positiveId(record?.stages?.category?.output?.typeId), cleanShopId = SHOP_ID_PATTERN.test(text(shopId)) ? text(shopId) : '';
+    const payload = { sourcePlatform: text(platform).toLowerCase(), sourceProductId: text(productId), title, items, ...(cleanShopId ? { shopId: cleanShopId } : {}), ...(sourceUrl ? { sourceUrl } : {}), ...(categoryId ? { categoryId } : {}), ...(typeId ? { typeId } : {}) };
     const notes = offers.length > MAX_SYNC_ITEMS ? [`ERP 一次最多收 ${MAX_SYNC_ITEMS} 个货号，后面 ${offers.length - MAX_SYNC_ITEMS} 个没有同步`] : [];
     return { payload, notes };
   }
@@ -176,18 +138,9 @@
       if (!CLIENT_ID_PATTERN.test(targetId)) throw new Error('队列任务缺少有效的 Ozon Client-Id，任务已暂停');
       const stores = Array.isArray((await getLocal(OZON_STORES_KEY))?.stores) ? (await getLocal(OZON_STORES_KEY)).stores : [];
       const matched = stores.find((s) => s && text(s.clientId) === targetId && text(s.apiKey).length >= 20);
-      if (matched) {
-        return {
-          clientId: targetId,
-          apiKey: text(matched.apiKey),
-          label: text(matched.label) || `店铺 ${targetId}`,
-          erpShopId: SHOP_ID_PATTERN.test(text(matched.erpShopId)) ? text(matched.erpShopId) : '',
-        };
-      }
+      if (matched) return { clientId: targetId, apiKey: text(matched.apiKey), label: text(matched.label) || `店铺 ${targetId}`, erpShopId: SHOP_ID_PATTERN.test(text(matched.erpShopId)) ? text(matched.erpShopId) : '' };
       const direct = await getLocal(DIRECT_CREDENTIALS_KEY);
-      if (direct && text(direct.clientId) === targetId && text(direct.apiKey).length >= 20) {
-        return { clientId: targetId, apiKey: text(direct.apiKey), label: text(direct.label) || `店铺 ${targetId}`, erpShopId: '' };
-      }
+      if (direct && text(direct.clientId) === targetId && text(direct.apiKey).length >= 20) return { clientId: targetId, apiKey: text(direct.apiKey), label: text(direct.label) || `店铺 ${targetId}`, erpShopId: '' };
       throw new Error(`找不到店铺 ${targetId} 的直连凭据（可能已删除），任务已暂停`);
     }
 
@@ -513,17 +466,14 @@
 
     async function read() {
       const state = await readQueueRaw();
-      const alarmActive = chromeApi?.alarms?.get
-        ? Boolean(await chromeApi.alarms.get(UPLOAD_QUEUE_ALARM))
-        : state.jobs.some((j) => ACTIVE_JOB_STATUSES.has(j.status));
+      const alarmActive = chromeApi?.alarms?.get ? Boolean(await chromeApi.alarms.get(UPLOAD_QUEUE_ALARM)) : state.jobs.some((j) => ACTIVE_JOB_STATUSES.has(j.status));
       return snapshotOf(state, alarmActive);
     }
 
     async function tick() {
       if (tickInFlight) return tickInFlight;
       tickInFlight = (async () => {
-        const active = (await readQueueRaw()).jobs.filter((j) => ACTIVE_JOB_STATUSES.has(j.status));
-        for (const job of active) {
+        for (const job of (await readQueueRaw()).jobs.filter((j) => ACTIVE_JOB_STATUSES.has(j.status))) {
           const outcome = await processJob(job);
           if (outcome?.stopTick) break;
         }
@@ -548,11 +498,8 @@
       await withLock(key, async () => {
         const rec = await getLocal(key);
         if (!rec) return;
-        for (const entry of Object.values(rec.stages || {})) {
-          if (entry?.status === 'running') { entry.status = 'failed'; entry.error = { message: '已手动解锁并交回后台队列重试' }; }
-        }
-        rec.lock = null;
-        rec.updatedAt = now();
+        for (const entry of Object.values(rec.stages || {})) if (entry?.status === 'running') { entry.status = 'failed'; entry.error = { message: '已手动解锁并交回后台队列重试' }; }
+        rec.lock = null; rec.updatedAt = now();
         await setLocal(key, rec);
       });
       return finish(await patchJob(id, { status: 'queued', lastMessage: '已手动解锁，等待后台下一轮复查' }));

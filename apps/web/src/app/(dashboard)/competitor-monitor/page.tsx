@@ -29,6 +29,37 @@ export default function CompetitorMonitorPage() {
   const [shopUrl, setShopUrl] = useState('');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [scanningId, setScanningId] = useState<string | null>(null);
+
+  async function scanShopWithExtension(row: CompetitorShopRow) {
+    setScanningId(row.id);
+    const requestId = `comp-${Date.now()}`;
+    const extRes = await new Promise<any>((resolve) => {
+      const timer = window.setTimeout(() => { window.removeEventListener('message', onMsg); resolve({ ok: false, error: '未检测到 SS ERP 扩展响应（请确认已安装扩展并刷新页面）' }); }, 30000);
+      function onMsg(event: MessageEvent) {
+        if (event.origin !== window.location.origin || !event.data || event.data.direction !== 'ss-erp:from-extension' || event.data.requestId !== requestId) return;
+        window.clearTimeout(timer);
+        window.removeEventListener('message', onMsg);
+        resolve(event.data.response || { ok: false, error: '扩展未返回数据' });
+      }
+      window.addEventListener('message', onMsg);
+      window.postMessage({ direction: 'ss-erp:to-extension', requestId, message: { type: 'ss-erp:scan-competitor-shop', shopUrl: row.shopUrl } }, window.location.origin);
+    });
+    if (extRes?.ok) {
+      await api.post('/api/business-insights/competitor-shops', {
+        shopName: row.shopName,
+        shopUrl: row.shopUrl,
+        note: row.note,
+        productCount: Number(extRes.productCount || 0),
+        avgPriceRub: Number(extRes.avgPriceRub || 0),
+      });
+      toast({ title: `已更新「${row.shopName}」：在售 ${extRes.productCount || 0} 款，均价 ${extRes.avgPriceRub || 0} ₽` });
+      await load();
+    } else {
+      toast({ title: extRes?.error || '扩展抓数失败', variant: 'destructive' });
+    }
+    setScanningId(null);
+  }
 
   async function load() {
     setLoading(true);
@@ -123,9 +154,18 @@ export default function CompetitorMonitorPage() {
                       {row.ozonSellerId ? <Badge variant="outline" className="text-[11px] font-mono">ID {row.ozonSellerId}</Badge> : null}
                     </div>
                     <div className="text-xs text-muted-foreground truncate">{row.shopUrl}</div>
+                    <div className="text-xs text-muted-foreground">
+                      在售：<strong className="text-foreground">{row.productCount != null ? `${row.productCount} 款` : '待抓数'}</strong>
+                      {' · '}均价：<strong className="text-foreground">{row.avgPriceRub ? `${row.avgPriceRub} ₽` : '—'}</strong>
+                      {row.lastCheckedAt ? ` · 更新于 ${new Date(row.lastCheckedAt).toLocaleString('zh-CN')}` : ''}
+                    </div>
                     {row.note ? <div className="text-xs text-muted-foreground">备注：{row.note}</div> : null}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    <Button size="sm" variant="default" className="h-8 text-xs gap-1" disabled={scanningId === row.id} onClick={() => void scanShopWithExtension(row)}>
+                      {scanningId === row.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                      扩展抓数
+                    </Button>
                     <Button asChild size="sm" variant="outline" className="h-8 text-xs gap-1">
                       <a href={row.shopUrl} target="_blank" rel="noopener noreferrer">
                         <ExternalLink className="h-3.5 w-3.5" /> 巡查店铺

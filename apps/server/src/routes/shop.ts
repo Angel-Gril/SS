@@ -997,8 +997,36 @@ export async function shopRoutes(app: FastifyInstance) {
 
     try {
       const client = new OzonClient({ clientId: shop.clientId!, apiKey: decrypt(shop.apiKeyEncrypted) });
-      const raw = await client.deactivatePromotionProducts(numericActionId, parsed.data.productIds);
-      const summary = summarizePromotionDeactivateResult(raw, parsed.data.productIds);
+      const localProds = await prisma.product.findMany({
+        where: { shopId: shop.id, platformProductId: { in: parsed.data.productIds.map(String) } },
+        select: { platformProductId: true, price: true, oldPrice: true, minPrice: true, currency: true },
+      });
+      const localMap = new Map(localProds.map((p) => [String(p.platformProductId), p]));
+      const outcome = await client.deactivateOrProtectPromotionProducts(
+        numericActionId,
+        parsed.data.productIds.map((pid) => {
+          const p = localMap.get(String(pid));
+          const priceNum = Number(p?.price || 0);
+          const minFloor = Math.max(Number(p?.minPrice || 0), priceNum > 0 ? Number((priceNum * 0.95).toFixed(2)) : 0);
+          return {
+            productId: pid,
+            price: priceNum || null,
+            oldPrice: Number(p?.oldPrice || 0) || null,
+            minPrice: minFloor || null,
+            currencyCode: p?.currency || 'CNY',
+          };
+        }),
+      );
+      if (outcome.mode === 'unified_price_protection') {
+        return reply.send({
+          code: outcome.protectedCount > 0 ? 1 : 0,
+          msg: outcome.protectedCount > 0
+            ? `该店已切 Ozon 统一价格逻辑：已自动为 ${outcome.protectedCount} 件商品关闭自动入促（auto_action_enabled=DISABLED）并锁高最低价保护线`
+            : 'Ozon 统一价格保护未更新任何商品，请核对商品原价配置',
+          data: { mode: outcome.mode, successCount: outcome.protectedCount, failureCount: parsed.data.productIds.length - outcome.protectedCount },
+        });
+      }
+      const summary = summarizePromotionDeactivateResult(outcome.raw, parsed.data.productIds);
       if (summary.successCount > 0) {
         const { addProductSyncJob } = await import('../workers/product-sync.js');
         await addProductSyncJob(shop.id, {

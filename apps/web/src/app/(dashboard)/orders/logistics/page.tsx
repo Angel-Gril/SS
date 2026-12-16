@@ -14,6 +14,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/use-toast';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { api } from '@/lib/api';
 import { defaultTrackUrl } from '@/lib/tracking';
 import { resolveOrderFulfillmentStage } from 'shared/order-fulfillment-stage';
@@ -430,15 +431,14 @@ function DomesticTrackingDialog({ order, onClose, onSuccess }: {
               <>
                 <div className="space-y-1">
                   <Label className="text-xs">快递公司 *</Label>
-                  <select
+                  <SelectMenu
+                    ariaLabel="选择国内快递公司"
+                    className="w-full"
+                    searchable
                     value={carrier}
-                    onChange={(e) => setCarrier(e.target.value)}
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    {DOMESTIC_CARRIERS.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
+                    onChange={setCarrier}
+                    options={DOMESTIC_CARRIERS.map((c) => ({ value: c, label: c }))}
+                  />
                 </div>
 
                 <div className="space-y-1">
@@ -455,16 +455,13 @@ function DomesticTrackingDialog({ order, onClose, onSuccess }: {
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label className="text-xs">采购平台</Label>
-                      <select
+                      <SelectMenu
+                        ariaLabel="选择采购平台"
+                        className="w-full"
                         value={purchasePlatform}
-                        onChange={(e) => setPurchasePlatform(e.target.value)}
-                        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                      >
-                        <option value="">请选择</option>
-                        {PURCHASE_PLATFORMS.map((p) => (
-                          <option key={p.value} value={p.value}>{p.label}</option>
-                        ))}
-                      </select>
+                        onChange={setPurchasePlatform}
+                        options={[{ value: '', label: '请选择' }, ...PURCHASE_PLATFORMS.map((p) => ({ value: p.value, label: p.label }))]}
+                      />
                     </div>
                     <div className="space-y-1">
                       <Label className="text-xs">采购金额 (CNY)</Label>

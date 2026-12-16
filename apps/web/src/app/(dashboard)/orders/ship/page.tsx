@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SelectMenu } from '@/components/ui/select-menu';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
@@ -624,9 +625,14 @@ export default function ShipOrdersPage() {
               <>
                 <div className="space-y-1">
                   <Label className="text-xs">快递公司 *</Label>
-                  <select value={bindCarrier} onChange={(e) => setBindCarrier(e.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
-                    {DOMESTIC_CARRIERS.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <SelectMenu
+                    ariaLabel="选择国内快递公司"
+                    className="w-full"
+                    searchable
+                    value={bindCarrier}
+                    onChange={setBindCarrier}
+                    options={DOMESTIC_CARRIERS.map((c) => ({ value: c, label: c }))}
+                  />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">快递单号 *</Label>
@@ -638,12 +644,18 @@ export default function ShipOrdersPage() {
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">采购平台</Label>
-                  <select value={bindPurchasePlatform} onChange={(e) => setBindPurchasePlatform(e.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
-                    <option value="1688">1688</option>
-                    <option value="taobao">淘宝</option>
-                    <option value="pinduoduo">拼多多</option>
-                    <option value="other">其他</option>
-                  </select>
+                  <SelectMenu
+                    ariaLabel="选择采购平台"
+                    className="w-full"
+                    value={bindPurchasePlatform}
+                    onChange={setBindPurchasePlatform}
+                    options={[
+                      { value: '1688', label: '1688' },
+                      { value: 'taobao', label: '淘宝' },
+                      { value: 'pinduoduo', label: '拼多多' },
+                      { value: 'other', label: '其他' },
+                    ]}
+                  />
                 </div>
               </>
             ) : (

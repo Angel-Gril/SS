@@ -11,7 +11,7 @@ describe('server owned automatic platform reads', () => {
   beforeEach(() => { vi.clearAllMocks(); m.configs.mockResolvedValue({ sync_auto_orders_enabled: true, sync_auto_orders_interval_minutes: 5, sync_auto_products_enabled: true, sync_auto_products_interval_minutes: 5 }); m.shops.mockResolvedValue([{ id: 's1' }]); m.jobs.mockResolvedValue([]); m.order.mockResolvedValue({ id: 'o' }); m.product.mockResolvedValue({ id: 'p' }); });
   it('defaults both streams on at five minutes with bounded admin configuration', () => {
     expect(getDefaultValue('sync_auto_orders_enabled' as any)).toBe(true);
-    expect(getDefaultValue('sync_auto_products_interval_minutes' as any)).toBe(5);
+    expect(getDefaultValue('sync_auto_products_interval_minutes' as any)).toBe(30);
     expect((SystemConfigSchema as any).sync_auto_orders_interval_minutes.safeParse(4).success).toBe(false);
     expect((SystemConfigMeta as any).sync_auto_orders_enabled.group).toBe('sync');
   });

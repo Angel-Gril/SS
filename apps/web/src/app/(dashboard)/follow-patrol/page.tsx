@@ -30,6 +30,48 @@ export default function FollowPatrolPage() {
   const [sku, setSku] = useState('');
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
+  const [scanning, setScanning] = useState(false);
+
+  async function scanWithExtension() {
+    if (!rows.length) {
+      toast({ title: '请先添加待巡查 SKU' });
+      return;
+    }
+    setScanning(true);
+    const requestId = `patrol-${Date.now()}`;
+    const skus = rows.map((r) => r.sku).slice(0, 20);
+    const extRes = await new Promise<any>((resolve) => {
+      const timer = window.setTimeout(() => { window.removeEventListener('message', onMsg); resolve({ ok: false, error: '未检测到 SS ERP 浏览器扩展响应（请确认已安装最新扩展并刷新页面）' }); }, 60000);
+      function onMsg(event: MessageEvent) {
+        if (event.origin !== window.location.origin || !event.data || event.data.direction !== 'ss-erp:from-extension' || event.data.requestId !== requestId) return;
+        window.clearTimeout(timer);
+        window.removeEventListener('message', onMsg);
+        resolve(event.data.response || { ok: false, error: '扩展未返回数据' });
+      }
+      window.addEventListener('message', onMsg);
+      window.postMessage({ direction: 'ss-erp:to-extension', requestId, message: { type: 'ss-erp:batch-follow-patrol', skus } }, window.location.origin);
+    });
+    if (!extRes?.ok || !Array.isArray(extRes.items)) {
+      setScanning(false);
+      toast({ title: extRes?.error || '扩展批量巡查失败', variant: 'destructive' });
+      return;
+    }
+    const updates = extRes.items.filter((i: any) => i && i.ok).map((i: any) => ({
+      sku: String(i.sku),
+      sellerCount: Number(i.sellerCount || 1),
+      minFollowPriceRub: i.minFollowPriceRub ?? null,
+      maxFollowPriceRub: i.maxFollowPriceRub ?? null,
+      sellerListText: String(i.sellerListText || ''),
+    }));
+    if (updates.length) {
+      await api.post('/api/business-insights/follow-patrol', { items: updates });
+      toast({ title: `扩展已实时巡查 ${updates.length}/${skus.length} 个 SKU 并更新跟卖记录` });
+      await load();
+    } else {
+      toast({ title: '扩展未从 Ozon 获取到有效跟卖记录（可能触发风控或页面为空）', variant: 'destructive' });
+    }
+    setScanning(false);
+  }
 
   async function load() {
     setLoading(true);
@@ -83,9 +125,15 @@ export default function FollowPatrolPage() {
             结合 SS ERP 扩展跟卖采集与 24 小时共享市场缓存，实时监控核心 SKU 的跟卖商家数量、最低跟卖价与应对台账
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} /> 刷新缓存巡查结果
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => void scanWithExtension()} disabled={scanning || rows.length === 0}>
+            {scanning ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Radar className="h-3.5 w-3.5 mr-1.5" />}
+            扩展一键实时巡查
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} /> 刷新缓存结果
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">

@@ -109,6 +109,13 @@ export default function ChatPage() {
       const savedLogs = window.localStorage.getItem(SENDLOG_KEY);
       if (savedLogs) setSendLogs(JSON.parse(savedLogs));
     } catch { /* ignore */ }
+    void api.get<{ rows: Array<{ buyerId: string }> }>('/api/business-insights/blacklist', { noCache: true }).then((res) => {
+      if (res.code === 1 && Array.isArray(res.data?.rows)) {
+        const ids = res.data.rows.map((r) => r.buyerId);
+        setBlacklist(ids);
+        try { window.localStorage.setItem(BLACKLIST_KEY, JSON.stringify(ids)); } catch { /* ignore */ }
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -235,7 +242,12 @@ export default function ChatPage() {
     const next = exists ? blacklist.filter((id) => id !== chatId) : [chatId, ...blacklist];
     setBlacklist(next);
     try { window.localStorage.setItem(BLACKLIST_KEY, JSON.stringify(next)); } catch { /* ignore */ }
-    toast({ title: exists ? '已移出买家黑名单' : '已加入买家黑名单预警' });
+    if (exists) {
+      void api.delete('/api/business-insights/blacklist', { body: JSON.stringify({ buyerIds: [chatId] }) });
+    } else {
+      void api.post('/api/business-insights/blacklist', { buyerId: chatId, reason: '客服聊天标记黑名单' });
+    }
+    toast({ title: exists ? '已移出买家黑名单（全站同步）' : '已加入买家黑名单预警（全站同步）' });
   }
 
   function addCustomTemplate() {
