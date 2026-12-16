@@ -60,8 +60,10 @@ const OZON_ENDPOINTS = {
 };
 
 const SELLER_OZON_ORIGIN = "https://seller.ozon.ru/*";
+const SELLER_OZON_CN_ORIGIN = "https://seller.ozonru.cn/*";
 const SELLER_LOTMI_ORIGIN = "https://seller.lotmi.cn/*";
-const SELLER_ORIGINS = [SELLER_OZON_ORIGIN, SELLER_LOTMI_ORIGIN];
+const SELLER_LOTMI_MARKET_ORIGIN = "https://seller.lotmi-market.com/*";
+const SELLER_ORIGINS = [SELLER_OZON_ORIGIN, SELLER_OZON_CN_ORIGIN, SELLER_LOTMI_ORIGIN, SELLER_LOTMI_MARKET_ORIGIN];
 const SELLER_OZON_PERMISSION_ERROR = "扩展未获得 seller.lotmi.cn / seller.ozon.ru 站点访问权限。请点击同步按钮时允许授权，或在 Chrome 扩展详情页把“网站访问权限”设为允许 seller.lotmi.cn 或 seller.ozon.ru，然后刷新 seller 页面重试。";
 const SELLER_OZON_PERMISSION_CHECK_ERROR = "无法确认 seller.lotmi.cn / seller.ozon.ru 站点权限，请重新加载扩展后重试。";
 const SELLER_OZON_PAGE_SCRIPT_ERROR = "seller.lotmi.cn / seller.ozon.ru 页面当前正在跳转或扩展页面上下文已失效。请等待页面加载完成或刷新 seller 页面后重试。";

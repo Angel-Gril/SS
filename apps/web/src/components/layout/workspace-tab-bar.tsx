@@ -66,6 +66,12 @@ const ROUTE_LABELS: Record<string, string> = {
   '/admin/ozon-probe': 'OZON 接口探测',
   '/admin/logistics-rules': '物流规则管理',
   '/domestic-addresses': '国内收货地址',
+  '/warehouse': '中转仓工作台',
+  '/warehouse/print': '中转仓 · 面单打印',
+  '/warehouse/inspection': '中转仓 · 质检验视',
+  '/warehouse/tracking': '中转仓 · 物流追踪',
+  '/warehouse/express/returns': '中转仓 · 退件管理',
+  '/warehouse-commands': '仓库指令',
 };
 
 function labelForPath(pathname: string): string {

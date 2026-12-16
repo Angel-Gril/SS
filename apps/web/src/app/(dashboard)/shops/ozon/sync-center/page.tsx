@@ -14,6 +14,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { toast } from '@/components/ui/use-toast';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { api, apiUrl } from '@/lib/api';
 import { OzonSyncActionDialog } from '@/components/ozon/sync-action-dialog';
 
@@ -82,6 +83,8 @@ export default function OzonSyncCenterPage() {
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
   const [trigger, setTrigger] = useState('');
+  const [showDisabledShops, setShowDisabledShops] = useState(false);
+  const [generatingAllTokens, setGeneratingAllTokens] = useState(false);
 
   const loadShops = useCallback(async () => {
     const res = await api.get<{ rows: SyncShop[] }>('/api/ozon-sync/shops');
@@ -182,6 +185,26 @@ export default function OzonSyncCenterPage() {
     await loadShops();
   }
 
+  async function generateAllActiveTokens() {
+    const targets = shops.filter((s) => s.status === 'ACTIVE' && !s.notificationEnabled);
+    if (!targets.length) {
+      toast({ title: '所有活跃店铺均已生成通知地址' });
+      return;
+    }
+    setGeneratingAllTokens(true);
+    let okCount = 0;
+    try {
+      for (const shop of targets) {
+        const res = await api.post(`/api/ozon-sync/shops/${shop.id}/notification-token`);
+        if (res.code === 1) okCount += 1;
+      }
+      toast({ title: `已为 ${okCount}/${targets.length} 个活跃店铺生成通知地址` });
+      await loadShops();
+    } finally {
+      setGeneratingAllTokens(false);
+    }
+  }
+
   async function copyUrl(path: string) {
     await navigator.clipboard.writeText(apiUrl(path));
     toast({ title: '通知 URL 已复制' });
@@ -218,52 +241,80 @@ export default function OzonSyncCenterPage() {
       </section>
 
       <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <BellRing className="h-4 w-4" />
-            Ozon 通知地址
-          </CardTitle>
+        <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <BellRing className="h-4 w-4" />
+              Ozon 通知地址（Webhook 实时推送）
+            </CardTitle>
+            <p className="mt-1 text-xs text-muted-foreground">
+              配置后 Ozon 新订单、改状态将毫秒级推入 ERP，无需等待轮询。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => void generateAllActiveTokens()} disabled={generatingAllTokens}>
+              {generatingAllTokens ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
+              一键全店生成通知
+            </Button>
+            {shops.some((s) => s.status !== 'ACTIVE') && (
+              <Button size="sm" variant="ghost" onClick={() => setShowDisabledShops((v) => !v)} className="text-xs">
+                {showDisabledShops
+                  ? '隐藏已停用店铺'
+                  : `已停用店铺 (${shops.filter((s) => s.status !== 'ACTIVE').length})`}
+              </Button>
+            )}
+          </div>
         </CardHeader>
-        <CardContent className="grid gap-3 lg:grid-cols-2">
-          {shops.length === 0 ? (
-            <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">暂无 Ozon 店铺，请先绑定店铺。</div>
-          ) : shops.map((shop) => (
-            <div key={shop.id} className="rounded-md border p-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">{shop.name}</span>
-                    <Badge variant={shop.status === 'ACTIVE' ? 'secondary' : 'destructive'}>{shop.status}</Badge>
-                    {shop.notificationEnabled && <Badge variant="outline">通知已配置</Badge>}
+        <CardContent className="space-y-4">
+          <details className="rounded-lg border bg-muted/30 px-3.5 py-2.5 text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-medium text-foreground">3 步完成 Ozon Seller 后台 Webhook 推送配置</summary>
+            <ol className="mt-2 list-decimal space-y-1 pl-4 leading-relaxed">
+              <li>点击下方对应店铺的「生成」并复制通知 URL（https 结尾）。</li>
+              <li>打开 Ozon / Lotmi 卖家后台 → 设置 → 推送通知（Push-уведомления / Webhook），填入该 URL 并点击「检查（Проверить）」。</li>
+              <li>勾选 <code>TYPE_NEW_POSTING</code>、<code>TYPE_POSTING_CANCELLED</code>、<code>TYPE_STATE_CHANGED</code> 后保存，再点本页「测试连通」确认绿灯。</li>
+            </ol>
+          </details>
+          <div className="grid gap-3 lg:grid-cols-2">
+            {(showDisabledShops ? shops : shops.filter((s) => s.status === 'ACTIVE')).length === 0 ? (
+              <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">暂无处于激活状态的 Ozon 店铺。</div>
+            ) : (showDisabledShops ? shops : shops.filter((s) => s.status === 'ACTIVE')).map((shop) => (
+              <div key={shop.id} className="rounded-md border p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{shop.name}</span>
+                      <Badge variant={shop.status === 'ACTIVE' ? 'secondary' : 'destructive'}>{shop.status}</Badge>
+                      {shop.notificationEnabled && <Badge variant="outline">通知已配置</Badge>}
+                    </div>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      上次同步：{shop.lastSyncAt ? new Date(shop.lastSyncAt).toLocaleString('zh-CN') : '暂无'}
+                    </div>
                   </div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    上次同步：{shop.lastSyncAt ? new Date(shop.lastSyncAt).toLocaleString('zh-CN') : '暂无'}
-                  </div>
+                  <Button size="sm" variant="outline" onClick={() => rotateToken(shop)}>
+                    {shop.notificationEnabled ? '重置' : '生成'}
+                  </Button>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => rotateToken(shop)}>
-                  {shop.notificationEnabled ? '重置' : '生成'}
-                </Button>
+                {shop.notifyPath && (
+                  <div className="mt-3 flex items-center gap-2 rounded-md bg-muted/50 px-2 py-1.5">
+                    <code className="min-w-0 flex-1 truncate text-xs">{apiUrl(shop.notifyPath)}</code>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      disabled={testingShopId === shop.id}
+                      onClick={() => testWebhook(shop)}
+                    >
+                      {testingShopId === shop.id ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <CheckCircle2 className="h-3.5 w-3.5 mr-1" />}
+                      测试连通
+                    </Button>
+                    <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => copyUrl(shop.notifyPath!)}>
+                      <Copy className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                )}
               </div>
-              {shop.notifyPath && (
-                <div className="mt-3 flex items-center gap-2 rounded-md bg-muted/50 px-2 py-1.5">
-                  <code className="min-w-0 flex-1 truncate text-xs">{apiUrl(shop.notifyPath)}</code>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-xs"
-                    disabled={testingShopId === shop.id}
-                    onClick={() => testWebhook(shop)}
-                  >
-                    {testingShopId === shop.id ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <CheckCircle2 className="h-3.5 w-3.5 mr-1" />}
-                    测试连通
-                  </Button>
-                  <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => copyUrl(shop.notifyPath!)}>
-                    <Copy className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              )}
-            </div>
-          ))}
+            ))}
+          </div>
         </CardContent>
       </Card>
 
@@ -274,24 +325,40 @@ export default function OzonSyncCenterPage() {
               <Settings2 className="h-4 w-4" />
               同步记录
             </div>
-            <select value={shopId} onChange={(event) => setShopId(event.target.value)} className="h-8 min-w-[180px] rounded-md border border-input bg-background px-2 text-sm">
-              <option value="">全部店铺</option>
-              {shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
-            </select>
-            <select value={type} onChange={(event) => setType(event.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-sm">
-              <option value="">全部类型</option>
-              {Object.entries(typeLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-            <select value={status} onChange={(event) => setStatus(event.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-sm">
-              <option value="">全部状态</option>
-              {Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-            <select value={trigger} onChange={(event) => setTrigger(event.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-sm">
-              <option value="">全部来源</option>
-              <option value="manual">手动</option>
-              <option value="scheduled">定时自动</option>
-              <option value="ozon_notification">Ozon 通知</option>
-            </select>
+            <SelectMenu
+              ariaLabel="按店铺筛选"
+              className="min-w-[180px]"
+              searchable
+              value={shopId}
+              onChange={setShopId}
+              options={[{ value: '', label: '全部店铺' }, ...shops.map((shop) => ({ value: shop.id, label: shop.name }))]}
+            />
+            <SelectMenu
+              ariaLabel="按同步类型筛选"
+              className="min-w-[130px]"
+              value={type}
+              onChange={setType}
+              options={[{ value: '', label: '全部类型' }, ...Object.entries(typeLabel).map(([value, label]) => ({ value, label }))]}
+            />
+            <SelectMenu
+              ariaLabel="按同步状态筛选"
+              className="min-w-[120px]"
+              value={status}
+              onChange={setStatus}
+              options={[{ value: '', label: '全部状态' }, ...Object.entries(statusLabel).map(([value, label]) => ({ value, label }))]}
+            />
+            <SelectMenu
+              ariaLabel="按触发来源筛选"
+              className="min-w-[130px]"
+              value={trigger}
+              onChange={setTrigger}
+              options={[
+                { value: '', label: '全部来源' },
+                { value: 'manual', label: '手动' },
+                { value: 'scheduled', label: '定时自动' },
+                { value: 'ozon_notification', label: 'Ozon 通知' },
+              ]}
+            />
             <Button size="sm" variant="outline" onClick={loadRuns}>
               <Search className="h-3.5 w-3.5" />
               查询

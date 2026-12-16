@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useSystemDialog } from '@/components/system-dialog-provider';
@@ -183,9 +184,43 @@ export function CarriageWorkbench() {
       <Button variant="outline" onClick={() => refresh()} disabled={loading || busy || !warehouseId}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />刷新</Button>
     </header>
     <div className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-2 xl:grid-cols-5">
-      <div className="space-y-1"><Label htmlFor="carriage-shop">Ozon 店铺</Label><select id="carriage-shop" className={`${selectClass} w-full`} value={shopId} onChange={e => setShopId(e.target.value)} disabled={busy}><option value="">选择 Ozon 店铺</option>{shops.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
-      <div className="space-y-1"><Label htmlFor="carriage-warehouse">仓库</Label><select id="carriage-warehouse" className={`${selectClass} w-full`} value={warehouseId} onChange={e => setWarehouseId(e.target.value)} disabled={!shopId || busy}><option value="">选择仓库</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></div>
-      <div className="space-y-1"><Label htmlFor="carriage-sort">分拣类型</Label><select id="carriage-sort" className={`${selectClass} w-full`} value={sortType} onChange={e => setSortType(e.target.value)} disabled={busy}><option value="sort">可分拣</option><option value="non-sort">不可分拣</option></select></div>
+      <div className="space-y-1">
+        <Label htmlFor="carriage-shop">Ozon 店铺</Label>
+        <SelectMenu
+          ariaLabel="选择 Ozon 店铺"
+          className="w-full"
+          searchable
+          disabled={busy}
+          value={shopId}
+          onChange={setShopId}
+          placeholder="选择 Ozon 店铺"
+          options={[{ value: '', label: '选择 Ozon 店铺' }, ...shops.map(s => ({ value: s.id, label: s.name }))]}
+        />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="carriage-warehouse">仓库</Label>
+        <SelectMenu
+          ariaLabel="选择仓库"
+          className="w-full"
+          searchable
+          disabled={!shopId || busy}
+          value={warehouseId}
+          onChange={setWarehouseId}
+          placeholder="选择仓库"
+          options={[{ value: '', label: '选择仓库' }, ...warehouses.map(w => ({ value: w.id, label: w.name }))]}
+        />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="carriage-sort">分拣类型</Label>
+        <SelectMenu
+          ariaLabel="分拣类型"
+          className="w-full"
+          disabled={busy}
+          value={sortType}
+          onChange={setSortType}
+          options={[{ value: 'sort', label: '可分拣' }, { value: 'non-sort', label: '不可分拣' }]}
+        />
+      </div>
       <div className="space-y-1"><Label htmlFor="carriage-from">创建日期起</Label><Input id="carriage-from" type="date" value={range.from} onChange={e => setRange(r => ({ ...r, from: e.target.value }))} disabled={busy} /></div>
       <div className="space-y-1"><Label htmlFor="carriage-to">创建日期止</Label><Input id="carriage-to" type="date" value={range.to} onChange={e => setRange(r => ({ ...r, to: e.target.value }))} disabled={busy} /></div>
     </div>
@@ -217,7 +252,7 @@ export function CarriageWorkbench() {
       </section>
     </div>
     {!!operations.length && <section className="space-y-3"><h2 className="font-semibold">最近操作</h2><div className="overflow-x-auto rounded-md border"><Table><TableHeader><TableRow><TableHead>操作</TableHead><TableHead>状态</TableHead><TableHead>结果</TableHead><TableHead className="text-right">核对</TableHead></TableRow></TableHeader><TableBody>{operations.map(op => <TableRow key={op.id}><TableCell>{operationNames[op.kind] || op.kind}</TableCell><TableCell><Badge variant={['FAILED', 'PARTIAL', 'UNKNOWN', 'CLOSED_UNKNOWN'].includes(op.status) ? 'destructive' : 'secondary'}>{operationStatuses[op.status] || op.status}</Badge></TableCell><TableCell className="max-w-md whitespace-normal break-words text-xs">{op.message || op.result?.container_ids?.join('、') || (op.taskId ? `任务 ${op.taskId}` : '—')}{op.result?.error_postings?.map((e, i) => <p key={i}>{e.posting_number}：{e.error_message}</p>)}{op.result?.error_containers?.map((e, i) => <p key={i}>{e.container_id}：{e.error_message}</p>)}</TableCell><TableCell className="text-right">{op.activeScope && <div className="flex flex-wrap justify-end gap-1"><Button variant="outline" size="sm" disabled={busy} onClick={() => recover(op)}>读取结果</Button><Button variant="ghost" size="sm" disabled={busy} onClick={() => closeUnknown(op)}>核对后关闭</Button></div>}</TableCell></TableRow>)}</TableBody></Table></div></section>}
-    <Dialog open={createOpen} onOpenChange={setCreateOpen}><DialogContent className="max-w-md"><DialogHeader><DialogTitle>新建箱子或托盘</DialogTitle><DialogDescription>将在当前仓库创建独立货位，之后再扫描加入订单。</DialogDescription></DialogHeader><div className="grid gap-4"><div className="space-y-1"><Label htmlFor="cargo-type">货位类型</Label><select id="cargo-type" className={`${selectClass} w-full`} value={cargoType} onChange={e => setCargoType(e.target.value)} disabled={busy}><option value="box">箱子</option><option value="pallet">托盘</option></select></div><div className="space-y-1"><Label htmlFor="cargo-count">数量（1–100）</Label><Input id="cargo-count" type="number" min={1} max={100} value={count} onChange={e => setCount(Number(e.target.value))} disabled={busy} /></div></div><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setCreateOpen(false)}>取消</Button><Button disabled={busy || locked || !!pendingCommand || !Number.isInteger(count) || count < 1 || count > 100} onClick={() => run('create', { cargoType, sortType, count })}>{busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}创建货位</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={createOpen} onOpenChange={setCreateOpen}><DialogContent className="max-w-md"><DialogHeader><DialogTitle>新建箱子或托盘</DialogTitle><DialogDescription>将在当前仓库创建独立货位，之后再扫描加入订单。</DialogDescription></DialogHeader><div className="grid gap-4"><div className="space-y-1"><Label htmlFor="cargo-type">货位类型</Label><SelectMenu ariaLabel="货位类型" className="w-full" disabled={busy} value={cargoType} onChange={setCargoType} options={[{ value: 'box', label: '箱子' }, { value: 'pallet', label: '托盘' }]} /></div><div className="space-y-1"><Label htmlFor="cargo-count">数量（1–100）</Label><Input id="cargo-count" type="number" min={1} max={100} value={count} onChange={e => setCount(Number(e.target.value))} disabled={busy} /></div></div><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setCreateOpen(false)}>取消</Button><Button disabled={busy || locked || !!pendingCommand || !Number.isInteger(count) || count < 1 || count > 100} onClick={() => run('create', { cargoType, sortType, count })}>{busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}创建货位</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={!!preview} onOpenChange={open => { if (!open) { setPreview(null); if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current); pdfUrl.current = null; } }}><DialogContent className="flex h-[85vh] max-w-5xl flex-col"><DialogHeader className="pr-8"><DialogTitle>组包文件预览</DialogTitle><DialogDescription>核对货位后下载或打印。</DialogDescription></DialogHeader><div className="flex flex-wrap gap-2">{preview && <Button asChild variant="outline"><a href={preview.url} download={preview.name}><Download className="mr-1 h-4 w-4" />下载 PDF</a></Button>}<Button disabled={!preview} onClick={() => frame.current?.contentWindow?.print()}>打印</Button></div>{preview && <iframe ref={frame} title="组包货签 PDF" src={preview.url} className="min-h-0 w-full flex-1 rounded-md border" />}</DialogContent></Dialog>
   </div>;
 }

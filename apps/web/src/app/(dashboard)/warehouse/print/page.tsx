@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import Link from 'next/link';
 import {
+  Box,
   ScanLine,
   Printer,
   CheckCircle2,
@@ -241,7 +243,13 @@ export default function PrintPage() {
           <h1 className="text-3xl font-bold">面单打印</h1>
           <p className="text-muted-foreground mt-1">扫码自动打印面单，或批量选择订单打印</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button asChild variant="outline" size="sm" className="gap-1.5">
+            <Link href="/orders/carriage">
+              <Box className="h-4 w-4" />
+              组包交仓与货签
+            </Link>
+          </Button>
           {/* Print mode toggle */}
           <div className="flex items-center gap-2 bg-muted rounded-lg p-1">
             <button

@@ -1,5 +1,18 @@
 import Link from 'next/link';
-import { ArrowLeft, Cable, CheckCircle2, Download, Key, Package, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  Cable,
+  CheckCircle2,
+  Download,
+  Image as ImageIcon,
+  Key,
+  Layers,
+  Package,
+  Radar,
+  Search,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   deploymentOrigin,
@@ -32,57 +45,80 @@ export default function DownloadPage() {
         </div>
       </header>
 
-      <section className="container mx-auto px-4 py-14">
-        <div className="mx-auto max-w-3xl text-center">
-          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-lg bg-primary/10">
-            <Package className="h-7 w-7 text-primary" />
-          </div>
-          <h1 className="text-4xl font-bold tracking-tight">SS ERP 浏览器扩展</h1>
-          <p className="mx-auto mt-4 max-w-2xl text-muted-foreground">
-            扩展用于读取当前浏览器页面里的 OZON/1688 商品数据，并把采集结果推送到你的 ERP 账号。
-            云端版和本地版使用不同连接地址，但绑定流程一致。
-          </p>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link href={loginHref}>
-              <Button size="lg" className="gap-2">
-                <Cable className="h-4 w-4" />
-                登录后一键连接
+      <section className="container mx-auto px-4 py-10">
+        <div className="mx-auto max-w-5xl overflow-hidden rounded-2xl bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-8 text-white shadow-xl sm:p-12">
+          <div className="mx-auto max-w-3xl text-center">
+            <div className="mx-auto mb-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1 text-xs font-medium text-indigo-100">
+              <Sparkles className="h-3.5 w-3.5" />
+              Ed25519 官方签名 · 固定扩展 ID · 零远程执行代码
+            </div>
+            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">SS ERP 松鼠跨境卖家助手</h1>
+            <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-slate-200 sm:text-base">
+              集 1688/淘宝/天猫/拼多多采集、精铺三视图 AI 套图、82+ 分 Ozon 内容评级、7 天共享热搜真词、一键市场容量雷达与采购单回填于一体的跨境运营旗舰扩展。
+            </p>
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <Button asChild size="lg" className="gap-2 bg-indigo-500 text-white hover:bg-indigo-400">
+                <a href={cloudExtensionHref}>
+                  <Download className="h-4 w-4" />
+                  下载云端旗舰扩展
+                </a>
               </Button>
-            </Link>
-            <Button asChild size="lg" variant="outline" className="gap-2">
-              <a href={cloudExtensionHref}>
-                <Download className="h-4 w-4" />
-                下载云端扩展
-              </a>
-            </Button>
-            <Button asChild size="lg" variant="ghost" className="gap-2">
-              <a href={localExtensionHref}>
-                <Download className="h-4 w-4" />
-                下载本地扩展
-              </a>
-            </Button>
+              <Link href={loginHref}>
+                <Button size="lg" variant="secondary" className="gap-2">
+                  <Cable className="h-4 w-4" />
+                  登录后一键连接
+                </Button>
+              </Link>
+              <Button asChild size="lg" variant="ghost" className="gap-2 text-slate-200 hover:bg-white/10 hover:text-white">
+                <a href={localExtensionHref}>
+                  <Download className="h-4 w-4" />
+                  下载本地便携版扩展
+                </a>
+              </Button>
+            </div>
+            <p className="mt-4 text-xs text-slate-300">
+              版本元数据和 ZIP 均由官网第一方接口提供；云端扩展连接 {appHostname || '当前 ERP'}，本地扩展连接 127.0.0.1:3001。
+            </p>
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">
-            版本元数据和 ZIP 均由官网第一方接口提供；云端扩展连接 {appHostname || '当前 ERP'}，本地扩展连接
-            127.0.0.1:3001。
-          </p>
         </div>
 
-        <div className="mx-auto mt-12 grid max-w-5xl gap-6 md:grid-cols-3">
+        <div className="mx-auto mt-10 grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            { icon: ImageIcon, tone: 'bg-indigo-500/10 text-indigo-600', title: '精铺三视图 AI 套图', desc: '服饰/百货独立蓝图、颜色与规格精准匹配首图、视觉 JSON 赋能与单图重绘。' },
+            { icon: Search, tone: 'bg-emerald-500/10 text-emerald-600', title: '7 天类目共享真词库', desc: '自动拉取 Ozon 真实热搜词注入俄文标题与 20 个 23171 #Хештеги 标签。' },
+            { icon: Radar, tone: 'bg-amber-500/10 text-amber-600', title: '1688 Ozon 市场容量雷达', desc: '货源页一键以图搜 Ozon 同款，5 秒看清均价带、净利空间与竞品差评痛点。' },
+            { icon: Layers, tone: 'bg-sky-500/10 text-sky-600', title: '82 分内容评级引擎', desc: '自动输出 Ozon v0.3 JSON 富内容、v0.1 原生尺码表与字典校核可选特征。' },
+            { icon: Package, tone: 'bg-rose-500/10 text-rose-600', title: '多平台采集与采购回填', desc: '支持 1688/淘宝/天猫/拼多多商品采集，以及拼多多/1688 采购单号一键回填。' },
+            { icon: ShieldCheck, tone: 'bg-violet-500/10 text-violet-600', title: '双通道兜底与防风控', desc: '官方 Seller API 为主 + 卖家后台登录态兜底，局部去 CSP 与 12h 滚动风控熔断。' },
+          ].map((feat) => {
+            const Icon = feat.icon;
+            return (
+              <div key={feat.title} className="rounded-xl border bg-card p-5 transition-shadow hover:shadow-sm">
+                <div className={`mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg ${feat.tone}`}>
+                  <Icon className="h-5 w-5" />
+                </div>
+                <h2 className="text-sm font-semibold">{feat.title}</h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{feat.desc}</p>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mx-auto mt-10 grid max-w-5xl gap-6 md:grid-cols-3">
           <StepCard
             icon={Download}
-            title="1. 安装扩展"
-            desc="从官网获取云端或本地 ZIP，首次解压到固定目录并用开发者模式加载；升级时保留同一路径。"
+            title="1. 解压并加载扩展"
+            desc="下载云端或本地 ZIP，解压到固定目录（目录内含安装教程图），打开 chrome://extensions 开启开发者模式加载。"
           />
           <StepCard
             icon={Key}
-            title="2. ERP 生成 Token"
-            desc="登录 ERP 后点击顶部“扩展连接”，生成 30 天有效 Token。Token 只用于写入当前 ERP 账号。"
+            title="2. 登录 ERP 自动连接"
+            desc="登录 ERP 后自动静默完成多店设备授权，也可点击顶部「扩展连接」随时切换授权店铺。"
           />
           <StepCard
             icon={Cable}
-            title="3. 一键连接"
-            desc="点击“一键连接”后，ERP 地址和 Token 会写入扩展本地存储；失败时仍可手动复制。"
+            title="3. 逛货源页一键开干"
+            desc="打开 1688/淘宝/拼多多/Ozon 页面，右下角悬浮胶囊直达市场雷达、货源核价与精铺上架。"
           />
         </div>
       </section>

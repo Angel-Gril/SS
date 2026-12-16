@@ -7,6 +7,7 @@ import { Sidebar } from '@/components/layout/sidebar';
 import { Topbar } from '@/components/layout/topbar';
 import { WorkspaceTabBar } from '@/components/layout/workspace-tab-bar';
 import { AnnouncementPopup } from '@/components/announcement-popup';
+import { ReleaseChangelogToast } from '@/components/layout/release-changelog-toast';
 import { Button } from '@/components/ui/button';
 import type { AuthUser } from 'shared';
 
@@ -167,6 +168,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </main>
       </div>
       <AnnouncementPopup />
+      <ReleaseChangelogToast />
     </div>
   );
 }

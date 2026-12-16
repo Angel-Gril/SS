@@ -4,6 +4,20 @@ import { z } from 'zod';
 import { decrypt } from '../lib/crypto.js';
 import { OzonApiError, OzonClient } from './ozon-client.js';
 
+export function formatCarriageRejectionMessage(error: unknown): string {
+  if (!(error instanceof OzonApiError)) {
+    return 'Ozon 拒绝了请求，请核对 API Key 权限及仓库业务准入';
+  }
+  const detail = String(error.publicMessage || error.message || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (error.status === 401 || error.status === 403) {
+    return `Ozon 拒绝了请求（HTTP ${error.status}：${detail || '权限不足'}）。请到 Ozon 后台核对 API Key 是否已勾选 Carriage / Container 组包写权限。`;
+  }
+  if (error.status === 400 || error.status === 404 || error.status === 422) {
+    return `Ozon 拒绝了请求（HTTP ${error.status}：${detail || '仓库或渠道不支持货位组包'}）。多数跨境物流仓（如 RETS / 邮政轻小件等非货位托盘渠道）不支持 Container 货位建箱，请直接使用「面单打印」或订单详情打印小面单发货。`;
+  }
+  return `Ozon 拒绝了请求（HTTP ${error.status}：${detail || '参数校验未通过'}），请核对仓库配置与 API Key 权限。`;
+}
+
 const id = z.union([z.string().regex(/^[1-9]\d{0,15}$/u), z.number().int().positive().safe()])
   .transform(String).refine(value => Number.isSafeInteger(Number(value)), '平台 ID 超出安全范围');
 const key = z.string().regex(/^[a-zA-Z0-9_-]{12,100}$/u);
@@ -196,7 +210,7 @@ export function createOzonCarriageService(database: Database, options: Options =
         const definite = error instanceof OzonApiError && error.status >= 400 && error.status < 500 && ![408, 409, 425, 429].includes(error.status);
         return transition(reserved, { status: definite ? 'FAILED' : 'UNKNOWN', activeScope: definite ? null : reserved.activeScope,
           ...(result ? { result } : {}),
-          message: definite ? 'Ozon 拒绝了请求，请核对 API Key 权限及仓库业务准入' : '平台处理结果未知。请核对原操作，不要重复提交。' });
+          message: definite ? formatCarriageRejectionMessage(error) : '平台处理结果未知。请核对原操作，不要重复提交。' });
       }
       // Database failure here must propagate: DISPATCHING stays locked and cannot resend.
       return transition(reserved, { status, result, ...(taskId ? { taskId } : {}), activeScope: terminal.has(status) ? null : reserved.activeScope, message: null });

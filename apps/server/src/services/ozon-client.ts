@@ -874,6 +874,60 @@ export class OzonClient {
       .filter((row: any) => row.query.length >= 2);
   }
 
+  /**
+   * 官方 OpenAPI：拉取店铺近 7/14/30 天经营分析数据（曝光、浏览、加购、下单件数、营收）
+   * POST /v1/analytics/data（纯 Seller API Key，无需浏览器插件）
+   */
+  async getAnalyticsData(params: {
+    dateFrom: string;
+    dateTo: string;
+    dimension: Array<'sku' | 'day' | 'week' | 'month' | 'category1' | 'category2' | 'category3' | 'brand'>;
+    metrics: string[];
+    limit?: number;
+    offset?: number;
+  }): Promise<{
+    data: Array<{ dimensions: Array<{ id: string; name: string }>; metrics: number[] }>;
+    totals: number[];
+  }> {
+    const res = await this.request<{
+      result?: {
+        data?: Array<{ dimensions?: Array<{ id?: string; name?: string }>; metrics?: number[] }>;
+        totals?: number[];
+      };
+    }>('/v1/analytics/data', {
+      body: {
+        date_from: params.dateFrom,
+        date_to: params.dateTo,
+        dimension: params.dimension,
+        metrics: params.metrics,
+        limit: Math.min(1000, Math.max(1, Number(params.limit) || 200)),
+        offset: Math.max(0, Number(params.offset) || 0),
+      },
+    });
+    const rows = Array.isArray(res?.result?.data) ? res.result.data : [];
+    return {
+      data: rows.map((row) => ({
+        dimensions: Array.isArray(row.dimensions)
+          ? row.dimensions.map((d) => ({ id: String(d?.id ?? ''), name: String(d?.name ?? '') }))
+          : [],
+        metrics: Array.isArray(row.metrics) ? row.metrics.map((m) => Number(m) || 0) : [],
+      })),
+      totals: Array.isArray(res?.result?.totals) ? res.result.totals.map((m) => Number(m) || 0) : [],
+    };
+  }
+
+}
+
+/** 把 Ozon 移出促销活动时的常见报错（特别是统一价格逻辑 / 自动入促）转成清晰的中文处理指引 */
+export function formatOzonPromotionDeactivateError(error: unknown): string {
+  const raw = String((error as any)?.publicMessage || (error as any)?.message || error || '').trim();
+  if (/unified\s*price|auto[_\s-]?action|not\s+allowed\s+to\s+deactivate|automatic\s+promotion|min[_\s-]?price/iu.test(raw)) {
+    return '该店铺已启用 Ozon「统一价格 / 自动入促」逻辑，平台禁止通过旧接口直接移出促销。请前往「在售商品」将商品最低价（min_price）提高至成本保护线以上，并在 Ozon 后台关闭该商品的自动入促（auto_action_enabled）。';
+  }
+  if (/403|permission|forbidden|unauthorized/iu.test(raw)) {
+    return `Ozon API Key 缺少促销管理（Actions）写权限：${raw.slice(0, 160)}`;
+  }
+  return raw ? `OZON 移出促销活动失败：${raw.slice(0, 220)}` : 'OZON 移出促销活动失败，请稍后重试';
 }
 
 function hasValidCoordinates(value: { latitude: number; longitude: number } | undefined): value is { latitude: number; longitude: number } {

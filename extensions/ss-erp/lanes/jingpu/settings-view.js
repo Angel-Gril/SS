@@ -174,6 +174,19 @@ export function createSettingsView({
         const provider = (baseUrl && apiKey) ? { baseUrl, apiKey, model } : undefined;
         const res = await send('ss-erp:direct-image-probe', { provider });
         setFormStatus(ui.image, res?.message || (res?.ok ? '生图服务连通正常' : '检测失败'), !res?.ok);
+        const modelsBox = ui.image?.querySelector?.('#jingpu-image-models-list');
+        const list = Array.isArray(res?.models) ? res.models.slice(0, 18) : [];
+        if (modelsBox && typeof modelsBox.replaceChildren === 'function') {
+          const doc = modelsBox.ownerDocument;
+          modelsBox.replaceChildren(...(doc ? list.map((m) => {
+            const btn = doc.createElement('button');
+            btn.type = 'button';
+            btn.className = 'jingpu-store-chip';
+            btn.textContent = String(m);
+            btn.addEventListener('click', () => { if (ui.image.elements.model) ui.image.elements.model.value = String(m); });
+            return btn;
+          }) : []));
+        }
       } catch (error) {
         setFormStatus(ui.image, `连通检测失败：${errorText(error)}`, true);
       } finally {

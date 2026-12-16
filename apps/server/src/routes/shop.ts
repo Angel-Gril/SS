@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { encrypt, decrypt } from '../lib/crypto.js';
-import { OzonClient } from '../services/ozon-client.js';
+import { formatOzonPromotionDeactivateError, OzonClient } from '../services/ozon-client.js';
 import { syncOzonShopWarehouses } from '../services/ozon-warehouse-sync.js';
 import {
   buildProductStatusCounts,
@@ -1016,7 +1016,94 @@ export async function shopRoutes(app: FastifyInstance) {
         data: summary,
       });
     } catch (e: any) {
-      return reply.send({ code: 0, msg: `OZON 移出促销活动失败: ${e.message}` });
+      return reply.send({ code: 0, msg: formatOzonPromotionDeactivateError(e) });
+    }
+  });
+
+  // 官方 OpenAPI 一键同步本店近 7/14/30 天经营分析（POST /v1/analytics/data，零浏览器依赖）
+  app.post('/:id/analytics/sync-openapi', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const { id } = request.params as { id: string };
+    const body = (request.body && typeof request.body === 'object' ? request.body : {}) as { days?: number };
+    const days = [7, 14, 30].includes(Number(body.days)) ? Number(body.days) : 30;
+
+    const shop = await prisma.shop.findFirst({ where: { id, userId, status: { not: 'DISABLED' } } });
+    if (!shop) return reply.status(404).send({ code: 0, msg: '店铺不存在' });
+    if (shop.platform !== 'OZON' || !shop.clientId || !shop.apiKeyEncrypted) {
+      return reply.status(400).send({ code: 0, msg: '该店铺缺少 Ozon API 凭证' });
+    }
+
+    const now = new Date();
+    const dateTo = now.toISOString().slice(0, 10);
+    const dateFrom = new Date(now.getTime() - (days - 1) * 86400_000).toISOString().slice(0, 10);
+    const metrics = ['session_view_pdp', 'hits_tocart_pdp', 'ordered_units', 'revenue', 'hits_view'];
+
+    try {
+      const client = new OzonClient({ clientId: shop.clientId, apiKey: decrypt(shop.apiKeyEncrypted) });
+      const [skuData, dayData] = await Promise.all([
+        client.getAnalyticsData({ dateFrom, dateTo, dimension: ['sku'], metrics, limit: 200 }),
+        client.getAnalyticsData({ dateFrom, dateTo, dimension: ['day'], metrics, limit: 35 }).catch(() => ({ data: [], totals: [] })),
+      ]);
+
+      const items = skuData.data.map((row) => {
+        const sku = String(row.dimensions[0]?.id || '').trim();
+        const name = String(row.dimensions[0]?.name || sku).trim();
+        const [viewsPdp = 0, cartPdp = 0, ordered = 0, revenue = 0, impressions = 0] = row.metrics;
+        const convToCartPdp = viewsPdp > 0 ? Number(((cartPdp / viewsPdp) * 100).toFixed(2)) : 0;
+        const convOrder = viewsPdp > 0 ? Number(((ordered / viewsPdp) * 100).toFixed(2)) : 0;
+        return {
+          sku,
+          name,
+          soldCount: Math.round(ordered),
+          soldSum: Number(revenue.toFixed(2)),
+          views: Math.round(viewsPdp),
+          impressions: Math.round(impressions),
+          addToCart: Math.round(cartPdp),
+          convToCartPdp,
+          convViewToOrder: convOrder,
+        };
+      });
+
+      const dailySeries = dayData.data.map((row) => ({
+        date: String(row.dimensions[0]?.id || ''),
+        views: Math.round(row.metrics[0] || 0),
+        addToCart: Math.round(row.metrics[1] || 0),
+        ordered: Math.round(row.metrics[2] || 0),
+        revenue: Number((row.metrics[3] || 0).toFixed(2)),
+        impressions: Math.round(row.metrics[4] || 0),
+      }));
+
+      const totalOrders = items.reduce((s, x) => s + x.soldCount, 0);
+      const totalSales = Number(items.reduce((s, x) => s + x.soldSum, 0).toFixed(2));
+      const snapshot = await prisma.shopAnalyticsSnapshot.create({
+        data: {
+          shopId: shop.id,
+          period: `${days}d`,
+          productCount: items.length,
+          totalOrders,
+          totalSales,
+          data: {
+            type: 'what_to_sell',
+            source: 'openapi_v1_analytics_data',
+            dateFrom,
+            dateTo,
+            items,
+            dailySeries,
+            totals: skuData.totals,
+          } as any,
+        },
+      });
+
+      return reply.send({
+        code: 1,
+        msg: `已通过 Ozon OpenAPI 同步近 ${days} 天分析数据（${items.length} 个 SKU）`,
+        data: { id: snapshot.id, productCount: items.length, totalOrders, totalSales, dateFrom, dateTo },
+      });
+    } catch (e: any) {
+      return reply.status(502).send({
+        code: 0,
+        msg: `OpenAPI 同步经营分析失败：${String(e?.publicMessage || e?.message || e).slice(0, 220)}（请确认 API Key 已勾选 Analytics 读权限）`,
+      });
     }
   });
 

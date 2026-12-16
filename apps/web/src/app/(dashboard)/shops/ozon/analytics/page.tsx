@@ -1,8 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpDown, BarChart3, Loader2, Package, ShoppingCart, TrendingUp } from 'lucide-react';
+import { ArrowUpDown, BarChart3, Loader2, Package, RefreshCw, ShoppingCart, TrendingUp } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { toast } from '@/components/ui/use-toast';
+import { SeoAuditPanel } from '@/components/business-insights/seo-audit-panel';
 import {
   Table,
   TableBody,
@@ -35,7 +38,33 @@ function ShopAnalyticsContent() {
   const [loading, setLoading] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('soldCount');
   const [sortAsc, setSortAsc] = useState(false);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('what_to_sell');
+  const [activeTab, setActiveTab] = useState<ActiveTab | 'search_queries'>('what_to_sell');
+  const [syncDays, setSyncDays] = useState<7 | 14 | 30>(30);
+  const [syncingOpenApi, setSyncingOpenApi] = useState(false);
+
+  async function reloadAnalytics(targetShopId: string) {
+    if (!targetShopId) return;
+    setLoading(true);
+    const res = await api.get<AnalyticsData>(`/api/shops/${targetShopId}/analytics`, { noCache: true });
+    if (res.code === 1 && res.data) setAnalytics(res.data);
+    else setAnalytics(null);
+    setLoading(false);
+  }
+
+  async function handleSyncOpenApi() {
+    if (!selectedShopId) return;
+    setSyncingOpenApi(true);
+    const res = await api.post<{ productCount: number }>(`/api/shops/${selectedShopId}/analytics/sync-openapi`, {
+      days: syncDays,
+    });
+    setSyncingOpenApi(false);
+    if (res.code === 1) {
+      toast({ title: res.msg || `已同步近 ${syncDays} 天 Ozon 官方分析数据` });
+      void reloadAnalytics(selectedShopId);
+    } else {
+      toast({ title: res.msg || '同步官方分析数据失败', variant: 'destructive' });
+    }
+  }
 
   useEffect(() => {
     api.get<Shop[]>('/api/shops').then((res) => {
@@ -99,14 +128,37 @@ function ShopAnalyticsContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">店铺分析</h1>
-          <p className="text-muted-foreground mt-1">
-            查看 OZON 店铺商品销售分析数据（30天）
+          <h1 className="text-2xl font-semibold tracking-tight">OZON 店铺分析</h1>
+          <p className="text-muted-foreground mt-1 text-sm">
+            支持官方 OpenAPI 一键同步近 7/14/30 天曝光、加购与销售漏斗，无需一直开着卖家后台网页
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center rounded-lg border bg-muted/40 p-0.5 text-xs">
+            {([7, 14, 30] as const).map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setSyncDays(d)}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  syncDays === d ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                近 {d} 天
+              </button>
+            ))}
+          </div>
+          <Button
+            size="sm"
+            onClick={() => void handleSyncOpenApi()}
+            disabled={!selectedShopId || syncingOpenApi}
+            className="gap-1.5"
+          >
+            {syncingOpenApi ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            一键同步近 {syncDays} 天数据
+          </Button>
           <SelectMenu
             ariaLabel="选择分析店铺"
             className="min-w-[190px]"
@@ -119,7 +171,7 @@ function ShopAnalyticsContent() {
         </div>
       </div>
 
-      <div className="flex gap-1 border-b">
+      <div className="flex flex-wrap gap-1 border-b">
         <button
           className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
             activeTab === 'what_to_sell'
@@ -128,7 +180,7 @@ function ShopAnalyticsContent() {
           }`}
           onClick={() => setActiveTab('what_to_sell')}
         >
-          商品分析 (What to Sell)
+          销售领先产品
         </button>
         <button
           className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
@@ -138,7 +190,7 @@ function ShopAnalyticsContent() {
           }`}
           onClick={() => setActiveTab('graphs')}
         >
-          经营图表 (Graphs)
+          销售漏斗与走势
         </button>
         <button
           className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
@@ -150,12 +202,24 @@ function ShopAnalyticsContent() {
         >
           促销活动
         </button>
+        <button
+          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+            activeTab === 'search_queries'
+              ? 'border-primary text-foreground'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          }`}
+          onClick={() => setActiveTab('search_queries')}
+        >
+          搜索词与排位优化
+        </button>
       </div>
 
       {activeTab === 'graphs' && selectedShopId ? (
         <GraphsTab shopId={selectedShopId} />
       ) : activeTab === 'promotions' && selectedShopId ? (
         <PromotionsTab shopId={selectedShopId} />
+      ) : activeTab === 'search_queries' ? (
+        <SeoAuditPanel />
       ) : (
         <>
           {analytics?.latest && (
