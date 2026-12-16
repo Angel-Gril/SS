@@ -17,7 +17,7 @@ test('M18-1: follow-patrol and competitor-shop scanners live in shared/ozon/patr
   assert.match(mod, /modal|otherOffers|webOtherOffers/iu, 'must parse folded other-sellers modal when present');
 
   const sw = read('extensions/ss-erp/background/service-worker.js');
-  assert.match(sw, /importScripts\(['"]\.\.\/shared\/ozon\/patrol-and-competitor\.js['"]\)/u);
+  assert.match(sw, /importScripts\([^)]*['"]\.\.\/shared\/ozon\/patrol-and-competitor\.js['"]/u);
   assert.match(sw, /SS_ERP_OZON_PATROL_AND_COMPETITOR/u);
   assert.match(sw, /scanFollowPatrolBatch/u);
   assert.match(sw, /scanCompetitorShop/u);
