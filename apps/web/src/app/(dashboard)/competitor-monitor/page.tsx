@@ -64,7 +64,7 @@ export default function CompetitorMonitorPage() {
   }
 
   async function handleRemove(id: string) {
-    const res = await api.delete('/api/business-insights/competitor-shops', { ids: [id] });
+    const res = await api.delete('/api/business-insights/competitor-shops', { body: JSON.stringify({ ids: [id] }) });
     if (res.code === 1) {
       toast({ title: '已移出竞品监控' });
       void load();

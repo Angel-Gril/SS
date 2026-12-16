@@ -65,7 +65,7 @@ export default function BuyerBlacklistPage() {
   }
 
   async function handleRemove(targetBuyerId: string) {
-    const res = await api.delete('/api/business-insights/blacklist', { buyerIds: [targetBuyerId] });
+    const res = await api.delete('/api/business-insights/blacklist', { body: JSON.stringify({ buyerIds: [targetBuyerId] }) });
     if (res.code === 1) {
       toast({ title: '已移出黑名单' });
       void load();

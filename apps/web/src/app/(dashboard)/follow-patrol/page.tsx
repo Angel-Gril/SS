@@ -63,7 +63,7 @@ export default function FollowPatrolPage() {
   }
 
   async function handleRemove(targetSku: string) {
-    const res = await api.delete('/api/business-insights/follow-patrol', { skus: [targetSku] });
+    const res = await api.delete('/api/business-insights/follow-patrol', { body: JSON.stringify({ skus: [targetSku] }) });
     if (res.code === 1) {
       toast({ title: '已移出巡查' });
       void load();
