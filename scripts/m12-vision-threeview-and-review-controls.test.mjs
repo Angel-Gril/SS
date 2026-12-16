@@ -43,6 +43,7 @@ test('M12-2: direct-prompt-plan & variant-images support apparel/general three-v
 
   assert.equal(typeof planMod.isApparelCategory, 'function');
   assert.equal(planMod.isApparelCategory('Бюстгальтер'), true);
+  assert.equal(planMod.isApparelCategory('Поло'), true);
   assert.equal(planMod.isApparelCategory('Кофр для хранения'), false);
 
   const apparelPlan = planMod.buildDirectPromptPlan({
