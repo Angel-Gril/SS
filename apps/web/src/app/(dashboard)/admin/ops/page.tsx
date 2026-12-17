@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2, Activity, Database, Cpu, Server } from 'lucide-react';
+import { Loader2, Activity, Bell, Database, Cpu, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
 import { AiCostReconciliationPanel } from '@/components/admin/ai-cost-reconciliation-panel';
 import { AiProviderReconciliationPanel } from '@/components/admin/ai-provider-reconciliation-panel';
@@ -28,11 +30,18 @@ interface OpsResponse {
     syncSuccessDays: number;
     syncFailedDays: number;
   } | null;
+  opsAlert?: {
+    configured: boolean;
+    host?: string;
+  };
 }
 
 export default function AdminOpsPage() {
   const [data, setData] = useState<OpsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [webhookInput, setWebhookInput] = useState('');
+  const [savingWebhook, setSavingWebhook] = useState(false);
+  const [testingWebhook, setTestingWebhook] = useState(false);
 
   useEffect(() => {
     load();
@@ -44,6 +53,32 @@ export default function AdminOpsPage() {
     const res = await api.get<OpsResponse>('/api/admin/system-status/ops');
     if (res.code === 1 && res.data) setData(res.data);
     setLoading(false);
+  }
+
+  async function saveWebhook(clear = false) {
+    setSavingWebhook(true);
+    const res = await api.post('/api/admin/system-status/ops/alert-webhook', {
+      webhookUrl: clear ? '' : webhookInput.trim(),
+    });
+    setSavingWebhook(false);
+    if (res.code === 1) {
+      toast({ title: res.msg || '已更新运维告警配置' });
+      setWebhookInput('');
+      void load();
+    } else {
+      toast({ title: res.msg || '保存失败', variant: 'destructive' });
+    }
+  }
+
+  async function testWebhook() {
+    setTestingWebhook(true);
+    const res = await api.post('/api/admin/system-status/ops/test-alert', {});
+    setTestingWebhook(false);
+    if (res.code === 1) {
+      toast({ title: res.msg || '测试告警已发送' });
+    } else {
+      toast({ title: res.msg || '测试发送失败', variant: 'destructive' });
+    }
   }
 
   const checks = data?.checks || {};
@@ -121,6 +156,46 @@ export default function AdminOpsPage() {
                   }
                 />
               )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <h2 className="font-medium flex items-center gap-2">
+                  <Bell className="h-4 w-4 text-primary" /> 运维异常 Webhook 告警
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  支持企业微信 / 钉钉 / 飞书 / 通用 HTTPS Webhook，定时备份失败或租约异常时自动去重推送（加密存储，未配置零开销）
+                </p>
+              </div>
+              <Badge variant={data.opsAlert?.configured ? 'default' : 'secondary'}>
+                {data.opsAlert?.configured ? `已配置（${data.opsAlert.host || 'HTTPS'}）` : '未配置'}
+              </Badge>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  type="url"
+                  value={webhookInput}
+                  onChange={(e) => setWebhookInput(e.target.value)}
+                  placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..."
+                  className="flex-1 min-w-[260px] h-9 text-xs"
+                />
+                <Button size="sm" disabled={savingWebhook || !webhookInput.trim()} onClick={() => void saveWebhook(false)}>
+                  {savingWebhook ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
+                  保存配置
+                </Button>
+                <Button size="sm" variant="outline" disabled={testingWebhook || !data.opsAlert?.configured} onClick={() => void testWebhook()}>
+                  {testingWebhook ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
+                  测试告警推送
+                </Button>
+                {data.opsAlert?.configured && (
+                  <Button size="sm" variant="ghost" className="text-destructive" disabled={savingWebhook} onClick={() => void saveWebhook(true)}>
+                    清空停用
+                  </Button>
+                )}
+              </div>
             </CardContent>
           </Card>
 

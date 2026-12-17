@@ -7,10 +7,15 @@ import { evaluateBusinessDiagnoses } from './business-insights.js';
 
 const LEGACY_MCP_KEYS_CONFIG_KEY = 'mcp_api_keys_v1';
 const MCP_TENANT_KEY_PREFIX = 'mcp_api_keys_v1:';
-const MCP_HASH_INDEX_KEY = 'mcp_api_key_hash_index_v1';
+const MCP_HASH_KEY_PREFIX = 'mcp_api_key_hash_v1:';
+const LEGACY_MCP_HASH_INDEX_KEY = 'mcp_api_key_hash_index_v1';
 
 function tenantKeyConfigKey(userId: string): string {
   return `${MCP_TENANT_KEY_PREFIX}${userId}`;
+}
+
+function hashOwnerConfigKey(keyHash: string): string {
+  return `${MCP_HASH_KEY_PREFIX}${keyHash}`;
 }
 
 export interface StoredMcpKey {
@@ -131,8 +136,8 @@ async function writeTenantKeys(userId: string, keys: StoredMcpKey[]): Promise<vo
   });
 }
 
-async function readHashIndex(): Promise<Record<string, string>> {
-  const row = await prisma.systemConfig.findUnique({ where: { key: MCP_HASH_INDEX_KEY } }).catch(() => null);
+async function readLegacyHashIndex(): Promise<Record<string, string>> {
+  const row = await prisma.systemConfig.findUnique({ where: { key: LEGACY_MCP_HASH_INDEX_KEY } }).catch(() => null);
   if (!row?.value) return {};
   try {
     const parsed = JSON.parse(row.value);
@@ -142,24 +147,36 @@ async function readHashIndex(): Promise<Record<string, string>> {
   }
 }
 
-async function upsertHashIndexEntry(keyHash: string, userId: string): Promise<void> {
-  const index = await readHashIndex();
-  index[keyHash] = userId;
+async function upsertHashOwnerEntry(keyHash: string, userId: string): Promise<void> {
+  const key = hashOwnerConfigKey(keyHash);
   await prisma.systemConfig.upsert({
-    where: { key: MCP_HASH_INDEX_KEY },
-    create: { key: MCP_HASH_INDEX_KEY, value: JSON.stringify(index) },
-    update: { value: JSON.stringify(index) },
+    where: { key },
+    create: { key, value: userId },
+    update: { value: userId },
   });
 }
 
 async function resolveKeyByHash(tokenHash: string): Promise<{ record: StoredMcpKey; tenantKeys: StoredMcpKey[]; isLegacy: boolean } | null> {
-  const index = await readHashIndex();
-  const indexedUserId = index[tokenHash];
-  if (indexedUserId) {
-    const tenantKeys = await readTenantKeys(indexedUserId);
+  // 1) 优先查单键隔离映射（零并发覆写）
+  const directRow = await prisma.systemConfig.findUnique({ where: { key: hashOwnerConfigKey(tokenHash) } }).catch(() => null);
+  const directUserId = String(directRow?.value || '').trim();
+  if (directUserId) {
+    const tenantKeys = await readTenantKeys(directUserId);
     const found = tenantKeys.find((k) => k.keyHash === tokenHash);
     if (found) return { record: found, tenantKeys, isLegacy: false };
   }
+  // 2) 向下兼容旧全局索引（命中后懒迁移写入单键）
+  const legacyIndex = await readLegacyHashIndex();
+  const indexedUserId = legacyIndex[tokenHash];
+  if (indexedUserId) {
+    const tenantKeys = await readTenantKeys(indexedUserId);
+    const found = tenantKeys.find((k) => k.keyHash === tokenHash);
+    if (found) {
+      void upsertHashOwnerEntry(tokenHash, indexedUserId).catch(() => {});
+      return { record: found, tenantKeys, isLegacy: false };
+    }
+  }
+  // 3) 向下兼容最初期全局单列表
   const legacy = await readLegacyKeys();
   const foundLegacy = legacy.find((k) => k.keyHash === tokenHash);
   if (foundLegacy) return { record: foundLegacy, tenantKeys: legacy.filter((k) => k.userId === foundLegacy.userId), isLegacy: true };
@@ -190,9 +207,23 @@ export async function mcpRoutes(app: FastifyInstance) {
       where: { userId, sourcePlatform: 'mcp_agent' },
       orderBy: { createdAt: 'desc' },
       take: 30,
-      select: { id: true, sku: true, title: true, purchasePrice: true, status: true, metadata: true, createdAt: true },
+      select: { id: true, sku: true, title: true, sourceUrl: true, purchasePrice: true, status: true, metadata: true, createdAt: true },
     }).catch(() => []);
     return { code: 1, msg: 'ok', data: { items } };
+  });
+
+  app.delete('/drafts/:id', { preHandler: [authenticate] }, async (request, reply) => {
+    const { userId } = (request as any).user;
+    const { id } = request.params as { id: string };
+    const existing = await prisma.supplyGoods.findFirst({
+      where: { id, userId, sourcePlatform: 'mcp_agent' },
+      select: { id: true },
+    });
+    if (!existing) {
+      return reply.status(404).send({ code: 0, msg: '草稿不存在或无权操作' });
+    }
+    await prisma.supplyGoods.delete({ where: { id: existing.id } });
+    return reply.send({ code: 1, msg: '已驳回并删除草稿' });
   });
 
   app.post('/keys', { preHandler: [authenticate] }, async (request, reply) => {
@@ -224,7 +255,7 @@ export async function mcpRoutes(app: FastifyInstance) {
 
     const existing = await readTenantKeys(userId);
     await writeTenantKeys(userId, [record, ...existing]);
-    await upsertHashIndexEntry(record.keyHash, userId);
+    await upsertHashOwnerEntry(record.keyHash, userId);
 
     const { keyHash: _omit, ...safe } = record;
     return reply.status(201).send({
@@ -272,7 +303,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     keyRecord.lastUsedAt = new Date().toISOString();
     if (resolved) {
       void writeTenantKeys(keyRecord.userId, resolved.tenantKeys).catch(() => {});
-      if (resolved.isLegacy) void upsertHashIndexEntry(keyRecord.keyHash, keyRecord.userId).catch(() => {});
+      if (resolved.isLegacy) void upsertHashOwnerEntry(keyRecord.keyHash, keyRecord.userId).catch(() => {});
     }
 
     const rpc = (request.body || {}) as { jsonrpc?: string; id?: string | number | null; method?: string; params?: any };

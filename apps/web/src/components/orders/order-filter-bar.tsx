@@ -16,6 +16,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { cn } from '@/lib/utils';
 import {
   PlatformShopFilter,
@@ -176,19 +177,20 @@ export const OrderFilterBar = memo(function OrderFilterBar({
           </div>
 
           <form onSubmit={handleSearch} className="flex items-center gap-1.5 flex-1 min-w-[260px] max-w-lg">
-            <select
+            <SelectMenu
               value={searchField}
-              onChange={(e) => onSearchFieldChange(e.target.value as OrderSearchField)}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm shrink-0"
-              title="搜索范围"
-            >
-              <option value="all">全字段</option>
-              <option value="posting">订单号</option>
-              <option value="tracking">物流单号</option>
-              <option value="sku">SKU</option>
-              <option value="product">产品名</option>
-              <option value="purchase">采购单号</option>
-            </select>
+              onChange={(val) => onSearchFieldChange(val as OrderSearchField)}
+              className="w-[104px] shrink-0"
+              ariaLabel="搜索范围"
+              options={[
+                { value: 'all', label: '全字段' },
+                { value: 'posting', label: '订单号' },
+                { value: 'tracking', label: '物流单号' },
+                { value: 'sku', label: 'SKU' },
+                { value: 'product', label: '产品名' },
+                { value: 'purchase', label: '采购单号' },
+              ]}
+            />
             <Input
               placeholder={
                 searchField === 'sku'
@@ -214,57 +216,57 @@ export const OrderFilterBar = memo(function OrderFilterBar({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap border-t border-border/60 pt-2.5">
-          <select
+          <SelectMenu
             value={userColorTagId}
-            onChange={(e) => onUserColorTagChange(e.target.value)}
-            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs"
-            title="按个人标记筛选"
-          >
-            <option value="">个人标记</option>
-            {userColorTags.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+            onChange={onUserColorTagChange}
+            compact
+            className="min-w-[108px]"
+            ariaLabel="按个人标记筛选"
+            options={[
+              { value: '', label: '个人标记' },
+              ...userColorTags.map((t) => ({ value: t.id, label: t.name })),
+            ]}
+          />
 
-          <select
+          <SelectMenu
             value={serviceTagId}
-            onChange={(e) => onServiceTagChange(e.target.value)}
-            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs"
-            title="按服务标签筛选"
-          >
-            <option value="">服务标签</option>
-            {serviceTags.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+            onChange={onServiceTagChange}
+            compact
+            className="min-w-[108px]"
+            ariaLabel="按服务标签筛选"
+            options={[
+              { value: '', label: '服务标签' },
+              ...serviceTags.map((t) => ({ value: t.id, label: t.name })),
+            ]}
+          />
 
-          <select
+          <SelectMenu
             value={shipmentUrgency}
-            onChange={(e) => onShipmentUrgencyChange(e.target.value as ShipmentUrgencyFilter)}
-            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs"
-            title="发货截止"
-          >
-            <option value="">发货截止</option>
-            <option value="overdue">已超时</option>
-            <option value="today">今日截止</option>
-            <option value="tomorrow">明日截止</option>
-            <option value="within3d">3 日内</option>
-          </select>
+            onChange={(val) => onShipmentUrgencyChange(val as ShipmentUrgencyFilter)}
+            compact
+            className="min-w-[108px]"
+            ariaLabel="发货截止"
+            options={[
+              { value: '', label: '发货截止' },
+              { value: 'overdue', label: '已超时' },
+              { value: 'today', label: '今日截止' },
+              { value: 'tomorrow', label: '明日截止' },
+              { value: 'within3d', label: '3 日内' },
+            ]}
+          />
 
-          <select
+          <SelectMenu
             value={hasTracking}
-            onChange={(e) => onHasTrackingChange(e.target.value as HasTrackingFilter)}
-            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs"
-            title="物流单号"
-          >
-            <option value="">物流单号</option>
-            <option value="yes">已有单号</option>
-            <option value="no">未填单号</option>
-          </select>
+            onChange={(val) => onHasTrackingChange(val as HasTrackingFilter)}
+            compact
+            className="min-w-[108px]"
+            ariaLabel="物流单号"
+            options={[
+              { value: '', label: '物流单号' },
+              { value: 'yes', label: '已有单号' },
+              { value: 'no', label: '未填单号' },
+            ]}
+          />
 
           <Button
             type="button"
@@ -285,68 +287,68 @@ export const OrderFilterBar = memo(function OrderFilterBar({
         {advancedOpen && (
           <div className="border-t pt-3 space-y-3">
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              <select
+              <SelectMenu
                 value={subStatus}
-                onChange={(e) => onSubStatusChange(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                title="Ozon 子状态"
-              >
-                <option value="">全部 Ozon 子状态</option>
-                <option value="posting_created">订单已创建</option>
-                <option value="posting_awaiting_passport_data">待护照信息</option>
-                <option value="posting_sent_by_seller">卖家已发货</option>
-                <option value="posting_canceled_by_client">买家已取消</option>
-              </select>
-              <select
+                onChange={onSubStatusChange}
+                className="w-full"
+                ariaLabel="Ozon 子状态"
+                options={[
+                  { value: '', label: '全部 Ozon 子状态' },
+                  { value: 'posting_created', label: '订单已创建' },
+                  { value: 'posting_awaiting_passport_data', label: '待护照信息' },
+                  { value: 'posting_sent_by_seller', label: '卖家已发货' },
+                  { value: 'posting_canceled_by_client', label: '买家已取消' },
+                ]}
+              />
+              <SelectMenu
                 value={purchaseState}
-                onChange={(e) => onPurchaseStateChange(e.target.value as PurchaseStateFilter)}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                title="采购单关联状态"
-              >
-                <option value="">采购关联</option>
-                <option value="unlinked">未关联采购单</option>
-                <option value="linked">已关联采购单</option>
-              </select>
+                onChange={(val) => onPurchaseStateChange(val as PurchaseStateFilter)}
+                className="w-full"
+                ariaLabel="采购单关联状态"
+                options={[
+                  { value: '', label: '采购关联' },
+                  { value: 'unlinked', label: '未关联采购单' },
+                  { value: 'linked', label: '已关联采购单' },
+                ]}
+              />
               <Input
                 value={shippingMethod}
                 onChange={(e) => onShippingMethodChange(e.target.value)}
                 className="h-9"
                 placeholder="物流方式，如 FBS"
               />
-              <select
+              <SelectMenu
                 value={sort}
-                onChange={(e) => onSortChange(e.target.value as OrderSortOption)}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                title="排序"
-              >
-                <option value="created_desc">下单时间：最新</option>
-                <option value="created_asc">下单时间：最早</option>
-                <option value="shipment_asc">发货截止：最近</option>
-                <option value="shipment_desc">发货截止：最晚</option>
-                <option value="amount_desc">订单金额：从高到低</option>
-                <option value="amount_asc">订单金额：从低到高</option>
-              </select>
+                onChange={(val) => onSortChange(val as OrderSortOption)}
+                className="w-full"
+                ariaLabel="排序"
+                options={[
+                  { value: 'created_desc', label: '下单时间：最新' },
+                  { value: 'created_asc', label: '下单时间：最早' },
+                  { value: 'shipment_asc', label: '发货截止：最近' },
+                  { value: 'shipment_desc', label: '发货截止：最晚' },
+                  { value: 'amount_desc', label: '订单金额：从高到低' },
+                  { value: 'amount_asc', label: '订单金额：从低到高' },
+                ]}
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <Bookmark className="h-4 w-4 text-muted-foreground" />
-              <select
-                defaultValue=""
-                onChange={(e) => {
-                  const filter = savedOrderFilters.find((item) => item.id === e.target.value);
+              <SelectMenu
+                value=""
+                onChange={(val) => {
+                  const filter = savedOrderFilters.find((item) => item.id === val);
                   if (filter) onApplySavedFilter(filter);
-                  e.target.value = '';
                 }}
-                className="h-9 min-w-[160px] rounded-md border border-input bg-background px-3 text-sm"
-                title="已保存筛选"
-              >
-                <option value="">已保存筛选</option>
-                {savedOrderFilters.map((filter) => (
-                  <option key={filter.id} value={filter.id}>
-                    {filter.name}
-                  </option>
-                ))}
-              </select>
+                className="min-w-[160px]"
+                ariaLabel="已保存筛选"
+                placeholder="已保存筛选"
+                options={[
+                  { value: '', label: '已保存筛选' },
+                  ...savedOrderFilters.map((filter) => ({ value: filter.id, label: filter.name })),
+                ]}
+              />
               <Input
                 value={savedFilterName}
                 onChange={(e) => setSavedFilterName(e.target.value)}

@@ -4,7 +4,8 @@ import { authenticate, requireSuperAdmin } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { redis } from '../lib/redis.js';
 import { getRuntimeConfigForStorage, getRuntimeMode } from '../adapters/runtime-config.js';
-import { getConfig } from '../config/system-config-schema.js';
+import { getConfig, setConfig } from '../config/system-config-schema.js';
+import { isAllowedOpsAlertWebhookUrl, sendOpsAlert } from '../services/ops-alert.js';
 import { getSmsRuntimeConfig } from '../lib/auth-challenge-config.js';
 import { isAliyunTemplateParamName } from '../lib/auth-provider-activation.js';
 import { getHumanChallengeRuntimeConfig, type HumanChallengeRuntimeConfig } from '../lib/human-challenge.js';
@@ -429,6 +430,12 @@ export async function systemStatusRoutes(app: FastifyInstance) {
       /* optional telemetry */
     }
 
+    const webhookUrl = String((await getConfig('ops_alert_webhook_url').catch(() => '')) || '').trim();
+    const opsAlert = {
+      configured: Boolean(webhookUrl),
+      host: webhookUrl ? (() => { try { return new URL(webhookUrl).hostname; } catch { return ''; } })() : '',
+    };
+
     return reply.send({
       code: 1,
       data: {
@@ -438,8 +445,45 @@ export async function systemStatusRoutes(app: FastifyInstance) {
         uptimeSeconds: Math.round(process.uptime()),
         dbTables,
         retention,
+        opsAlert,
       },
     });
+  });
+
+  app.post('/ops/alert-webhook', { preHandler: requireLiveAccountSession }, async (request, reply) => {
+    const body = (request.body || {}) as { webhookUrl?: string };
+    const url = String(body.webhookUrl || '').trim();
+    if (url && !isAllowedOpsAlertWebhookUrl(url)) {
+      return reply.status(400).send({
+        code: 0,
+        msg: '告警 Webhook 地址必须为公网 https:// 链接（支持企业微信/钉钉/飞书/通用 Webhook）',
+      });
+    }
+    await setConfig('ops_alert_webhook_url', url);
+    return reply.send({
+      code: 1,
+      msg: url ? '运维告警 Webhook 已加密保存' : '运维告警 Webhook 已清空停用',
+      data: { configured: Boolean(url) },
+    });
+  });
+
+  app.post('/ops/test-alert', { preHandler: requireLiveAccountSession }, async (_request, reply) => {
+    const result = await sendOpsAlert(
+      {
+        key: 'ops-manual-test',
+        level: 'info',
+        title: '运维告警链路测试成功',
+        detail: '这是一条来自 SS ERP /admin/ops 的手动测试消息，说明备份失败与关键异常推送通路已就绪。',
+      },
+      { skipCooldown: true },
+    );
+    if (!result.sent) {
+      const msg = result.reason === 'unconfigured'
+        ? '尚未配置运维告警 Webhook 地址'
+        : `测试推送失败：${result.error || result.reason || '未知错误'}`;
+      return reply.send({ code: 0, msg });
+    }
+    return reply.send({ code: 1, msg: '测试告警已发送，请在对应群聊/通道查收' });
   });
 
   app.post('/test/turnstile', { preHandler: requireLiveAccountSession }, async (_request, reply) => {

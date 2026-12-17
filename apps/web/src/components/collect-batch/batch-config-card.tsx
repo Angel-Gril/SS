@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SelectMenu } from '@/components/ui/select-menu';
 import {
   computeBatchPricePreview,
   type BatchBrandMode,
@@ -78,15 +79,18 @@ export function BatchConfigCard(props: BatchConfigCardProps) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="space-y-1">
             <Label className="text-xs">目标 Ozon 店铺</Label>
-            <select
+            <SelectMenu
               value={props.publishShopId}
-              onChange={(e) => props.onShopChange(e.target.value)}
+              onChange={props.onShopChange}
               disabled={props.collecting}
-              className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm"
-            >
-              <option value="">选择目标店铺</option>
-              {props.shops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+              searchable={props.shops.length > 6}
+              className="w-full"
+              placeholder="选择目标店铺"
+              options={[
+                { value: '', label: '选择目标店铺' },
+                ...props.shops.map((s) => ({ value: s.id, label: s.name })),
+              ]}
+            />
           </div>
 
           <div className="space-y-1">
@@ -108,16 +112,19 @@ export function BatchConfigCard(props: BatchConfigCardProps) {
                 自动加水印
               </label>
               {props.enableWatermark && (
-                <select
+                <SelectMenu
                   value={props.wmTemplateId}
-                  onChange={(e) => props.onWmTemplateChange(e.target.value)}
-                  className="flex-1 h-9 rounded-md border border-input bg-background px-2 text-xs"
-                >
-                  <option value="">请选择水印模板</option>
-                  {props.wmTemplates.map((t) => (
-                    <option key={t.id} value={t.id}>{t.name}{t.isDefault ? '（默认）' : ''}</option>
-                  ))}
-                </select>
+                  onChange={props.onWmTemplateChange}
+                  className="flex-1 min-w-0"
+                  placeholder="请选择水印模板"
+                  options={[
+                    { value: '', label: '请选择水印模板' },
+                    ...props.wmTemplates.map((t) => ({
+                      value: t.id,
+                      label: `${t.name}${t.isDefault ? '（默认）' : ''}`,
+                    })),
+                  ]}
+                />
               )}
             </div>
           </div>

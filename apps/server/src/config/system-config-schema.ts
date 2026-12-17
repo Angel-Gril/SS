@@ -245,6 +245,7 @@ export const SystemConfigSchema = {
   retention_notification_unread_days: z.number().int().min(1).max(3650).default(365),
   retention_temp_images_days: z.number().int().min(1).max(365).default(30),
   retention_cleanup_dry_run: z.boolean().default(true),
+  ops_alert_webhook_url: z.string().max(2048).default(''),
 
   // ─── OSS 对象生命周期 ───
   retention_oss_raw_days: z.number().int().min(1).max(365).default(15),
@@ -1087,6 +1088,13 @@ export const SystemConfigMeta: Record<SystemConfigKey, ConfigMeta> = {
     label: '清理 dry-run 模式',
     group: 'retention',
     description: '开启时只统计不删除，关闭后才真正执行清理',
+  },
+  ops_alert_webhook_url: {
+    label: '运维告警 Webhook 地址',
+    group: 'retention',
+    description: '可选 HTTPS Webhook（支持企业微信/钉钉/飞书/通用 JSON），备份失败或定时任务严重异常时推送告警',
+    sensitive: true,
+    encrypted: true,
   },
 
   retention_oss_raw_days: {

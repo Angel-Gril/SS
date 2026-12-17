@@ -1,13 +1,21 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Bot, Check, Copy, Key, Loader2, Plus, Trash2 } from 'lucide-react';
+import Link from 'next/link';
+import { Bot, Check, Copy, ExternalLink, Key, Loader2, Plus, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/components/ui/use-toast';
 import { api, getApiBase } from '@/lib/api';
+
+interface ShopOption {
+  id: string;
+  name: string;
+  platform: string;
+  status: string;
+}
 
 interface McpKeyItem {
   id: string;
@@ -31,6 +39,7 @@ interface McpDraftItem {
   id: string;
   sku: string;
   title: string;
+  sourceUrl?: string | null;
   purchasePrice: string | number | null;
   status: string;
   metadata?: { note?: string; mcpKeyLabel?: string } | null;
@@ -41,6 +50,8 @@ export default function AgentMcpPage() {
   const [keys, setKeys] = useState<McpKeyItem[]>([]);
   const [tools, setTools] = useState<McpTool[]>([]);
   const [drafts, setDrafts] = useState<McpDraftItem[]>([]);
+  const [shops, setShops] = useState<ShopOption[]>([]);
+  const [selectedShopIds, setSelectedShopIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [label, setLabel] = useState('');
   const [expiresInDays, setExpiresInDays] = useState('90');
@@ -54,9 +65,10 @@ export default function AgentMcpPage() {
 
   async function loadKeys() {
     setLoading(true);
-    const [keyRes, draftRes] = await Promise.all([
+    const [keyRes, draftRes, shopRes] = await Promise.all([
       api.get<{ keys: McpKeyItem[]; tools: McpTool[] }>('/api/mcp/keys'),
       api.get<{ items: McpDraftItem[] }>('/api/mcp/drafts'),
+      api.get<ShopOption[] | { items?: ShopOption[]; rows?: ShopOption[] }>('/api/shops'),
     ]);
     if (keyRes.code === 1 && keyRes.data) {
       setKeys(keyRes.data.keys || []);
@@ -65,10 +77,20 @@ export default function AgentMcpPage() {
     if (draftRes.code === 1 && draftRes.data) {
       setDrafts(draftRes.data.items || []);
     }
+    if (shopRes.code === 1 && shopRes.data) {
+      const rawShops = Array.isArray(shopRes.data)
+        ? shopRes.data
+        : (shopRes.data.items || shopRes.data.rows || []);
+      setShops(rawShops.filter((s) => s.status !== 'DISABLED'));
+    }
     setLoading(false);
   }
 
   useEffect(() => { void loadKeys(); }, []);
+
+  function toggleShopId(id: string) {
+    setSelectedShopIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
 
   async function createKey() {
     if (!label.trim()) return;
@@ -79,16 +101,28 @@ export default function AgentMcpPage() {
     const res = await api.post<{ key: McpKeyItem; plaintextToken: string }>('/api/mcp/keys', {
       label: label.trim(),
       expiresInDays: Number(expiresInDays) || 90,
+      shopIds: selectedShopIds,
       scopes,
     });
     setCreating(false);
     if (res.code === 1 && res.data) {
       setFreshToken(res.data.plaintextToken);
       setLabel('');
+      setSelectedShopIds([]);
       toast({ title: 'MCP 密钥已生成（明文仅显示一次）' });
       void loadKeys();
     } else {
       toast({ title: res.msg || '创建失败', variant: 'destructive' });
+    }
+  }
+
+  async function deleteDraft(draftId: string) {
+    const res = await api.delete(`/api/mcp/drafts/${encodeURIComponent(draftId)}`);
+    if (res.code === 1) {
+      setDrafts((prev) => prev.filter((d) => d.id !== draftId));
+      toast({ title: '已驳回并删除该草稿' });
+    } else {
+      toast({ title: res.msg || '删除失败', variant: 'destructive' });
     }
   }
 
@@ -166,6 +200,43 @@ export default function AgentMcpPage() {
               <span>允许创建待确认上货草稿（create_catalog_listing_draft）</span>
             </label>
           </div>
+          {shops.length > 0 && (
+            <div className="space-y-1.5 pt-1 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-foreground">
+                  限定授权店铺（不勾选表示授权名下全部 {shops.length} 家活跃店铺）：
+                </span>
+                {selectedShopIds.length > 0 && (
+                  <button
+                    type="button"
+                    className="text-[11px] text-primary hover:underline"
+                    onClick={() => setSelectedShopIds([])}
+                  >
+                    清空（恢复全店）
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {shops.map((s) => {
+                  const active = selectedShopIds.includes(s.id);
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => toggleShopId(s.id)}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+                        active
+                          ? 'border-primary bg-primary/10 text-primary font-medium'
+                          : 'border-border bg-background text-muted-foreground hover:bg-muted/60'
+                      }`}
+                    >
+                      {active ? '✓ ' : ''}{s.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {freshToken && (
             <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 space-y-1.5 text-xs">
@@ -206,6 +277,12 @@ export default function AgentMcpPage() {
                       </div>
                       <div className="font-mono text-[11px] text-muted-foreground">
                         {k.prefix} · 已调用 {k.requestCount} 次
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        授权范围：
+                        {Array.isArray(k.shopIds) && k.shopIds.length > 0
+                          ? k.shopIds.map((id) => shops.find((s) => s.id === id)?.name || id.slice(0, 8)).join('、')
+                          : '全部活跃店铺'}
                       </div>
                     </div>
                     {!k.revokedAt && (
@@ -272,6 +349,30 @@ export default function AgentMcpPage() {
                   <div className="flex items-center gap-2 shrink-0">
                     {d.purchasePrice != null && <span className="tabular-nums font-medium">¥{Number(d.purchasePrice).toFixed(2)}</span>}
                     <Badge variant="outline">{d.status}</Badge>
+                    {d.sourceUrl && /^https?:\/\//i.test(d.sourceUrl) && (
+                      <a
+                        href={d.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] hover:bg-muted/60"
+                      >
+                        <ExternalLink className="h-3 w-3" /> 源链
+                      </a>
+                    )}
+                    <Link
+                      href={`/supply/goods?search=${encodeURIComponent(d.sku)}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/5 px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/10"
+                    >
+                      去编辑/上架
+                    </Link>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-[11px] text-destructive"
+                      onClick={() => void deleteDraft(d.id)}
+                    >
+                      <Trash2 className="h-3 w-3 mr-1" /> 驳回
+                    </Button>
                   </div>
                 </div>
               ))}

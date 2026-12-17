@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { SelectMenu } from '@/components/ui/select-menu';
 import {
   Table,
   TableBody,
@@ -352,40 +353,37 @@ export function SelectionPoolPanel({ embedded = false, onHandoffToCollect }: Sel
                   搜索
                 </Button>
               </div>
-              <select
+              <SelectMenu
                 value={status}
-                onChange={(event) => { setPage(1); setStatus(event.target.value); }}
-                className="h-8 rounded-md border border-input bg-background px-2 text-sm"
-              >
-                {STATUS_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-              <select
+                onChange={(val) => { setPage(1); setStatus(val); }}
+                compact
+                className="w-[120px]"
+                options={STATUS_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+              />
+              <SelectMenu
                 value={tag}
-                onChange={(event) => { setPage(1); setTag(event.target.value); }}
-                className="h-8 min-w-[140px] rounded-md border border-input bg-background px-2 text-sm"
-              >
-                <option value="">全部标签</option>
-                {summary.tags.map((item) => (
-                  <option key={item.tag} value={item.tag}>{item.tag} ({item.count})</option>
-                ))}
-              </select>
+                onChange={(val) => { setPage(1); setTag(val); }}
+                compact
+                searchable={summary.tags.length > 6}
+                className="min-w-[140px]"
+                options={[
+                  { value: '', label: '全部标签' },
+                  ...summary.tags.map((item) => ({ value: item.tag, label: `${item.tag} (${item.count})` })),
+                ]}
+              />
               <Input
                 value={ruleId}
                 onChange={(event) => { setPage(1); setRuleId(event.target.value); }}
                 placeholder="规则ID"
                 className="h-8 w-40"
               />
-              <select
-                value={pageSize}
-                onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}
-                className="h-8 rounded-md border border-input bg-background px-2 text-sm"
-              >
-                {PAGE_SIZE_OPTIONS.map((option) => (
-                  <option key={option} value={option}>{option}/页</option>
-                ))}
-              </select>
+              <SelectMenu
+                value={String(pageSize)}
+                onChange={(val) => { setPage(1); setPageSize(Number(val)); }}
+                compact
+                className="w-[96px]"
+                options={PAGE_SIZE_OPTIONS.map((option) => ({ value: String(option), label: `${option}/页` }))}
+              />
             </div>
             {selectedSkus.size > 0 && (
               <div className="flex items-center gap-2">

@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
 import { runEnrichItemsFromOzon } from './collect-actions';
@@ -203,16 +204,16 @@ export function CollectOzonFetchDialog({
         <div className="space-y-4">
           <div className="space-y-2">
             <Label>选择店铺 *</Label>
-            <select
+            <SelectMenu
               value={shopId}
-              onChange={(e) => setShopId(e.target.value)}
-              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-            >
-              <option value="">选择OZON店铺</option>
-              {shops.filter((s) => s.platform === 'OZON').map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
+              onChange={setShopId}
+              className="w-full"
+              placeholder="选择OZON店铺"
+              options={[
+                { value: '', label: '选择OZON店铺' },
+                ...shops.filter((s) => s.platform === 'OZON').map((s) => ({ value: s.id, label: s.name })),
+              ]}
+            />
           </div>
           <div className="space-y-2">
             <Label>商品链接 / SKU / Product ID / Offer ID</Label>
@@ -309,16 +310,16 @@ export function CollectEnrichDialog({
           </p>
           <div className="space-y-2">
             <Label>来源店铺 *</Label>
-            <select
+            <SelectMenu
               value={shopId}
-              onChange={(e) => setShopId(e.target.value)}
-              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-            >
-              <option value="">选择OZON店铺</option>
-              {shops.filter((s) => s.platform === 'OZON').map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
+              onChange={setShopId}
+              className="w-full"
+              placeholder="选择OZON店铺"
+              options={[
+                { value: '', label: '选择OZON店铺' },
+                ...shops.filter((s) => s.platform === 'OZON').map((s) => ({ value: s.id, label: s.name })),
+              ]}
+            />
           </div>
           <p className="text-xs text-muted-foreground">
             将补全 {selectedItems.length} 件商品（仅对 SKU 为纯数字 product_id 的商品有效）
@@ -543,18 +544,19 @@ export function CollectWatermarkDialog({
           {templates.length > 0 && (
             <div>
               <Label>从模板选择</Label>
-              <select
+              <SelectMenu
                 value={selectedTemplate}
-                onChange={(e) => applyTemplate(e.target.value)}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm mt-1"
-              >
-                <option value="">— 自定义配置 —</option>
-                {templates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}{t.isDefault ? ' (默认)' : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={applyTemplate}
+                className="w-full mt-1"
+                placeholder="— 自定义配置 —"
+                options={[
+                  { value: '', label: '— 自定义配置 —' },
+                  ...templates.map((t) => ({
+                    value: t.id,
+                    label: `${t.name}${t.isDefault ? ' (默认)' : ''}`,
+                  })),
+                ]}
+              />
               <p className="text-[11px] text-muted-foreground mt-1">
                 在 <a href="/image-processing" className="text-primary underline" target="_blank" rel="noreferrer">图片处理</a> 页面管理模板
               </p>
@@ -562,14 +564,15 @@ export function CollectWatermarkDialog({
           )}
           <div>
             <Label>水印类型</Label>
-            <select
+            <SelectMenu
               value={wmType}
-              onChange={(e) => setWmType(e.target.value as 'text' | 'image')}
-              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm mt-1"
-            >
-              <option value="text">文字水印</option>
-              <option value="image">图片水印</option>
-            </select>
+              onChange={(val) => setWmType(val as 'text' | 'image')}
+              className="w-full mt-1"
+              options={[
+                { value: 'text', label: '文字水印' },
+                { value: 'image', label: '图片水印' },
+              ]}
+            />
           </div>
           {wmType === 'text' && (
             <div>
@@ -592,18 +595,19 @@ export function CollectWatermarkDialog({
           )}
           <div>
             <Label>位置</Label>
-            <select
+            <SelectMenu
               value={wmPosition}
-              onChange={(e) => setWmPosition(e.target.value as any)}
-              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm mt-1"
-            >
-              <option value="bottom-right">右下角</option>
-              <option value="bottom-left">左下角</option>
-              <option value="top-right">右上角</option>
-              <option value="top-left">左上角</option>
-              <option value="center">居中</option>
-              <option value="tile">平铺</option>
-            </select>
+              onChange={(val) => setWmPosition(val as any)}
+              className="w-full mt-1"
+              options={[
+                { value: 'bottom-right', label: '右下角' },
+                { value: 'bottom-left', label: '左下角' },
+                { value: 'top-right', label: '右上角' },
+                { value: 'top-left', label: '左上角' },
+                { value: 'center', label: '居中' },
+                { value: 'tile', label: '平铺' },
+              ]}
+            />
           </div>
           {wmType === 'text' && (
             <>

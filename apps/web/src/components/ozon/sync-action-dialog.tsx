@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { toast } from '@/components/ui/use-toast';
 import { api, apiUrl } from '@/lib/api';
 
@@ -241,15 +242,16 @@ export function OzonSyncActionDialog({
               {selectedTypes.has('ORDER_PULL') && (
                 <div>
                   <label className="text-xs text-muted-foreground">订单同步窗口（天）</label>
-                  <select
+                  <SelectMenu
                     value={sinceDays}
-                    onChange={(event) => setSinceDays(event.target.value)}
-                    className="mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="30">最近 30 天</option>
-                    <option value="90">最近 90 天</option>
-                    <option value="365">最近 1 年</option>
-                  </select>
+                    onChange={setSinceDays}
+                    className="mt-1 w-full"
+                    options={[
+                      { value: '30', label: '最近 30 天' },
+                      { value: '90', label: '最近 90 天' },
+                      { value: '365', label: '最近 1 年' },
+                    ]}
+                  />
                 </div>
               )}
 
