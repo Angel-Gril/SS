@@ -2,6 +2,24 @@ import { ProxyAgent, fetch as undiciFetch } from 'undici';
 import type { Prisma } from '@prisma/client';
 
 const SELLER_BASE_URL = 'https://seller.ozon.ru';
+const ALLOWED_OZON_SELLER_ORIGINS = new Set([
+  'https://seller.ozon.ru',
+  'https://seller.ozonru.cn',
+  'https://seller.lotmi.cn',
+  'https://seller.lotmi-market.com',
+]);
+
+export function resolveOzonSellerOrigin(raw?: string | null): string {
+  const input = String(raw || '').trim();
+  if (!input) return SELLER_BASE_URL;
+  try {
+    const parsed = new URL(input.startsWith('http') ? input : `https://${input}`);
+    const origin = parsed.origin.toLowerCase();
+    return ALLOWED_OZON_SELLER_ORIGINS.has(origin) ? origin : SELLER_BASE_URL;
+  } catch {
+    return SELLER_BASE_URL;
+  }
+}
 const WAREHOUSE_LIST_PATH = '/api/site/logistic-service/v2/warehouse/list';
 const DELIVERY_METHOD_LIST_PATH = '/api/posting-service/seller-ui/delivery-method/list';
 const PROVIDER_TEMPLATE_BY_LOCATION_PATH = '/api/delivery-method-service/v2/provider/template/by-location/list';
@@ -121,6 +139,7 @@ export function extractSellerDeliveryMethods(payload: unknown): SellerDeliveryMe
 export async function fetchOzonSellerDropoffPoints(params: {
   cookie: string;
   companyId: string | number;
+  sellerOrigin?: string | null;
   fetchImpl?: typeof globalThis.fetch;
   requireMethodBindings?: boolean;
 }): Promise<SellerDropoffFetchResult> {
@@ -129,9 +148,10 @@ export async function fetchOzonSellerDropoffPoints(params: {
   if (!cookie) throw new Error('Ozon seller cookie 为空');
   if (!companyId) throw new Error('Ozon company_id 为空');
 
+  const sellerOrigin = resolveOzonSellerOrigin(params.sellerOrigin);
   const fetchImpl = params.fetchImpl || defaultFetch;
-  const headers = sellerHeaders(cookie, companyId);
-  const discovery = await fetchSellerDeliveryMethodRefs(fetchImpl, headers, companyId);
+  const headers = sellerHeaders(cookie, companyId, sellerOrigin);
+  const discovery = await fetchSellerDeliveryMethodRefs(fetchImpl, headers, companyId, sellerOrigin);
   const methods = discovery.methods;
   const providers = mergeSellerProviderSources(discovery.methodProviders, discovery.templateProviders);
   const points = new Map<string, SellerDropoffPoint>();
@@ -145,7 +165,7 @@ export async function fetchOzonSellerDropoffPoints(params: {
     attempted += 1;
     const { providerId, providerName } = provider;
     try {
-      const payload = await fetchJson(fetchImpl, `${SELLER_BASE_URL}${DROPOFF_BY_PROVIDER_PATH}`, {
+      const payload = await fetchJson(fetchImpl, `${sellerOrigin}${DROPOFF_BY_PROVIDER_PATH}`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ company_id: companyId, provider_id: providerId }),
@@ -227,6 +247,7 @@ async function fetchSellerDeliveryMethodRefs(
   fetchImpl: typeof globalThis.fetch,
   headers: Record<string, string>,
   companyId: string,
+  sellerOrigin: string = SELLER_BASE_URL,
 ): Promise<{
   methods: SellerDeliveryMethodRef[];
   methodProviders: { providerId: number; providerName: string }[];
@@ -244,7 +265,7 @@ async function fetchSellerDeliveryMethodRefs(
   let templateError = '';
 
   try {
-    const warehousePayload = await fetchJson(fetchImpl, `${SELLER_BASE_URL}${WAREHOUSE_LIST_PATH}`, {
+    const warehousePayload = await fetchJson(fetchImpl, `${sellerOrigin}${WAREHOUSE_LIST_PATH}`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ company_id: toTemplateCompanyId(companyId) }),
@@ -268,7 +289,7 @@ async function fetchSellerDeliveryMethodRefs(
       while (true) {
         pageCount += 1;
         if (pageCount > 100) throw new Error('delivery-method/list exceeded page limit');
-        const methodPayload = await fetchJson(fetchImpl, `${SELLER_BASE_URL}${DELIVERY_METHOD_LIST_PATH}`, {
+        const methodPayload = await fetchJson(fetchImpl, `${sellerOrigin}${DELIVERY_METHOD_LIST_PATH}`, {
           method: 'POST',
           headers: { ...headers, 'x-o3-page-type': 'CbPostingsFbs' },
           body: JSON.stringify(buildDeliveryMethodListBody(companyId, statuses, cursor)),
@@ -291,7 +312,7 @@ async function fetchSellerDeliveryMethodRefs(
   }
 
   try {
-    const templatePayload = await fetchJson(fetchImpl, `${SELLER_BASE_URL}${PROVIDER_TEMPLATE_BY_LOCATION_PATH}`, {
+    const templatePayload = await fetchJson(fetchImpl, `${sellerOrigin}${PROVIDER_TEMPLATE_BY_LOCATION_PATH}`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -634,14 +655,14 @@ function mergeCookieHeaderReplacing(cookieHeader: string, replacementCookie: str
   return parts.join('; ');
 }
 
-function sellerHeaders(cookie: string, companyId: string): Record<string, string> {
+function sellerHeaders(cookie: string, companyId: string, sellerOrigin: string = SELLER_BASE_URL): Record<string, string> {
   return {
     'content-type': 'application/json',
     'cookie': cookie,
     'x-o3-app-name': 'seller-ui',
     'x-o3-company-id': companyId,
-    'origin': SELLER_BASE_URL,
-    'referer': `${SELLER_BASE_URL}/`,
+    'origin': sellerOrigin,
+    'referer': `${sellerOrigin}/`,
   };
 }
 

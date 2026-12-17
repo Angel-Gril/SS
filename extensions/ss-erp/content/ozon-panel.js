@@ -998,24 +998,30 @@
         + '<button type="button" class="secondary" data-action="switch-ozon-ru" style="white-space:nowrap;">一键切换俄语</button>'
         + '</div>'
       : '';
-    var computeCard = createCard('操作', [
+    var computeCard = createCard('快捷操作', [
       localeBannerHtml,
-      '<div class="ozon-calc-actions ozon-calc-compute-bar">',
-      '  <button type="button" data-action="compute">重新计算</button>',
-      '  <button type="button" class="secondary" data-action="search-sources">核价找货源</button>',
-      hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="ozon-image-search">站内查同款</button>' : '',
-      hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="copy-main-image">复制主图</button>' : '',
-      hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="extract-video-url">提取视频</button>' : '',
-      hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="add-selection-pool">加入选品池</button>' : '',
-      hasDetailQuickActions ? '  <button type="button" class="secondary" data-action="collect-to-erp">采集到 ERP</button>' : '',
+      '<div class="ozon-calc-primary-bar">',
+      '  <button type="button" data-action="compute">重新计算利润</button>',
+      hasDetailQuickActions
+        ? '  <button type="button" class="outline" data-action="collect-to-erp">采集到 ERP</button>'
+        : '  <button type="button" class="outline" data-action="search-sources">核价找货源</button>',
+      '</div>',
+      '<div class="ozon-calc-secondary-bar">',
+      hasDetailQuickActions ? '  <button type="button" data-action="add-selection-pool">加入选品池</button>' : '',
+      hasDetailQuickActions ? '  <button type="button" data-action="search-sources">核价找货源</button>' : '',
+      hasDetailQuickActions ? '  <button type="button" data-action="ozon-image-search">站内查同款</button>' : '',
+      hasDetailQuickActions ? '  <button type="button" data-action="copy-main-image">复制主图</button>' : '',
+      hasDetailQuickActions ? '  <button type="button" data-action="extract-video-url">提取视频</button>' : '',
       '</div>',
       hasDetailQuickActions ? '<div class="ozon-calc-muted" data-official-what-to-sell style="margin-top:8px;display:none;"></div>' : '',
       hasDetailQuickActions
-        ? '<div class="ozon-calc-muted" data-offer-id-rule-box style="margin-top:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'
-          + '<span>自定义货号规则：</span>'
-          + '<input type="text" data-offer-id-rule value="SS-{SKU}-{VAR}" style="width:130px;height:24px;padding:0 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px;" />'
-          + '<span data-offer-id-preview style="font-family:monospace;"></span>'
-          + '</div>'
+        ? '<details class="ozon-calc-rule-details" data-offer-id-rule-box>'
+          + '  <summary>高级：自定义采集货号规则</summary>'
+          + '  <div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'
+          + '    <input type="text" data-offer-id-rule value="SS-{SKU}-{VAR}" style="width:130px;height:24px;padding:0 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px;" />'
+          + '    <span data-offer-id-preview style="font-family:monospace;"></span>'
+          + '  </div>'
+          + '</details>'
         : '',
       '<div class="ozon-calc-action-note" data-quick-action-note style="display:none;margin-top:8px;"></div>'
     ].join(''));
@@ -1414,18 +1420,48 @@
       var statusLabels = {
         healthy: 'ERP 已发布规则',
         stale: 'ERP 规则处于宽限期',
-        local_fallback: '本地 HAR 兜底',
+        local_fallback: '卖家后台实时运费',
+        hot_config: 'ERP 云端 Ozon 标准运费表',
+        builtin_default: '内置 Ozon 跨境参考运费表',
         expired: 'ERP 规则已过期',
         authorization_expired: 'ERP 授权已过期',
         revoked: 'ERP 授权已撤销',
         no_config: '当前范围暂无发布规则',
         no_selected_services: '当前范围没有可用物流',
       };
+      var directSyncBtnHtml = '<button type="button" class="ozon-calc-direct-sync-btn" data-action="direct-sync-seller-tariffs">一键从已登录卖家后台同步实时运费（免抓 HAR）</button>';
+      function bindDirectSync(container) {
+        var btn = container.querySelector('[data-action="direct-sync-seller-tariffs"]');
+        if (!btn) return;
+        btn.addEventListener('click', function () {
+          btn.disabled = true;
+          btn.textContent = '正在直连 Ozon/Lotmi 卖家后台拉取最新运费...';
+          sendRuntimeMessage({ type: 'ozon-calculator:direct-sync-seller-tariffs' }).then(function (resp) {
+            if (resp && resp.ok && resp.snapshot) {
+              state.logisticsStatus = { state: 'local_fallback', source: 'local_fallback', quoteAllowed: true };
+              applyConfigSnapshot(state, resp.snapshot, resp.updatedAt);
+              renderConfigStatus(resp.snapshot, resp.updatedAt);
+              updateDimensionInputVisibility();
+              compute();
+              setQuickActionMessage('已直拉 ' + (resp.serviceCount || 0) + ' 个卖家后台实时运费模板（' + (resp.origin || 'Seller') + '），无需再手抓 HAR。');
+            } else {
+              btn.disabled = false;
+              btn.textContent = '一键从已登录卖家后台同步实时运费（免抓 HAR）';
+              setQuickActionMessage((resp && resp.error) || '同步卖家运费失败，请确认已在浏览器登录 Lotmi/Ozon 卖家后台。');
+            }
+          }).catch(function (err) {
+            btn.disabled = false;
+            btn.textContent = '一键从已登录卖家后台同步实时运费（免抓 HAR）';
+            setQuickActionMessage((err && err.message) || '同步卖家运费失败');
+          });
+        });
+      }
       if (!snapshot || !snapshot.userConfig || !snapshot.userConfig.selectedServiceIds || !snapshot.userConfig.selectedServiceIds.length) {
         var unavailableLabel = logisticsStatus && statusLabels[logisticsStatus.state]
           ? statusLabels[logisticsStatus.state]
           : '还没有同步物流配置';
-        configCard.innerHTML = '<h3>配置状态</h3><div class="ozon-calc-muted">' + escapeHtml(unavailableLabel) + '，无法进行权威核价。</div>';
+        configCard.innerHTML = '<h3>配置状态</h3><div class="ozon-calc-muted">' + escapeHtml(unavailableLabel) + '，无法进行权威核价。</div>' + directSyncBtnHtml;
+        bindDirectSync(configCard);
         return;
       }
       var serviceMap = new Map((snapshot.catalogSnapshot && snapshot.catalogSnapshot.services || []).map(function (service) {
@@ -1443,14 +1479,16 @@
         '  <span class="ozon-calc-collapsible-arrow">' + (state.configExpanded ? '▲' : '▼') + '</span>',
         '</button>',
         routeHtml,
-        !routeHtml && logisticsStatus ? '<div class="ozon-calc-muted" style="margin-top:8px;">来源：' + escapeHtml(statusLabels[logisticsStatus.state] || logisticsStatus.source || logisticsStatus.state) + '</div>' : '',
-        '<div class="ozon-calc-muted" style="margin-top:8px;">已同步物流模板：' + snapshot.userConfig.selectedServiceIds.length + ' 个</div>',
+        !routeHtml && logisticsStatus ? '<div class="ozon-calc-muted" style="margin-top:8px;">来源：' + escapeHtml(statusLabels[logisticsStatus.state] || logisticsStatus.sourceLabel || logisticsStatus.source || logisticsStatus.state) + '</div>' : '',
+        '<div class="ozon-calc-muted" style="margin-top:6px;">可用物流模板：' + snapshot.userConfig.selectedServiceIds.length + ' 个' + (snapshot.isReferenceFallback ? '（开箱参考运费，可一键替换为店铺实时表）' : '') + '</div>',
+        directSyncBtnHtml,
         state.configExpanded ? [
           '<div class="ozon-calc-muted" style="margin-top:8px;">命中策略：' + escapeHtml(snapshot.userConfig.resolutionMode) + '</div>',
           '<div class="ozon-calc-muted">同步时间：' + escapeHtml(updatedAt || '未记录') + '</div>',
           '<div class="ozon-calc-muted" style="margin-top:6px;">' + visibleNames + '</div>'
         ].join('') : ''
       ].join('');
+      bindDirectSync(configCard);
       var toggle = configCard.querySelector('[data-config-toggle]');
       if (toggle) {
         toggle.addEventListener('click', function () {
@@ -1743,15 +1781,33 @@
     scheduleProductSnapshotRefreshes();
 
     if (window.OZON_CALC_CONFIG_STORE && typeof window.OZON_CALC_CONFIG_STORE.readSnapshot === 'function') {
-      window.OZON_CALC_CONFIG_STORE.readSnapshot().then(function (result) {
-        state.logisticsStatus = result.logisticsStatus || null;
-        applyConfigSnapshot(state, result.snapshot, result.updatedAt);
-        renderConfigStatus(result.snapshot, result.updatedAt);
+      Promise.all([
+        window.OZON_CALC_CONFIG_STORE.readSnapshot(),
+        sendRuntimeMessage({ type: 'ss-erp:get-hot-config' }).catch(function () { return null; }),
+      ]).then(function (pair) {
+        var result = pair[0] || {};
+        var hotResp = pair[1];
+        var hotConfig = (hotResp && hotResp.ok && hotResp.data) ? hotResp.data : null;
+        var resolved = window.OZON_CALC_DEFAULT_LOGISTICS && typeof window.OZON_CALC_DEFAULT_LOGISTICS.resolveEffectiveSnapshot === 'function'
+          ? window.OZON_CALC_DEFAULT_LOGISTICS.resolveEffectiveSnapshot({
+              snapshot: result.snapshot,
+              logisticsStatus: result.logisticsStatus || null,
+              hotConfig: hotConfig,
+            })
+          : { snapshot: result.snapshot, logisticsStatus: result.logisticsStatus || null, usedFallback: false, blocked: false };
+        state.logisticsStatus = resolved.logisticsStatus || null;
+        var effectiveUpdatedAt = resolved.usedFallback
+          ? (resolved.snapshot && resolved.snapshot.generatedAt) || ''
+          : result.updatedAt;
+        applyConfigSnapshot(state, resolved.snapshot, effectiveUpdatedAt);
+        renderConfigStatus(resolved.snapshot, effectiveUpdatedAt);
         refreshAutoPriceFromProduct(state, inputCard);
         maybeAutoSyncMarketData(state, inputCard, compute);
         updateDimensionInputVisibility();
         if (state.sourceQuote && !state.lastResult) {
           syncInputFieldValue(inputCard, 'cost', state.inputs.cost, true);
+          compute();
+        } else if (!state.lastResult && state.inputs.priceRMB > 0 && state.inputs.weightG > 0) {
           compute();
         }
       }).catch(function (error) {
@@ -1808,6 +1864,126 @@
     });
   }
 
+  function mountInlineDetailSummaryBar(options) {
+    try {
+      var opts = options && typeof options === 'object' ? options : {};
+      var product = collectPageProduct();
+      if (!product || product.pageType !== 'detail' || !(product.sku || product.productId)) return null;
+      var existing = document.getElementById('ss-erp-inline-summary-bar');
+      if (existing) existing.remove();
+
+      var anchor = document.querySelector('h1')
+        || document.querySelector('[data-widget="webProductHeading"]')
+        || document.querySelector('main');
+      if (!anchor || !anchor.parentNode) return null;
+
+      var sku = String(product.sku || product.productId || '').trim();
+      var fx = 0.08;
+      var greenVal = Number(product.greenPriceValue || product.greenPrice || 0);
+      var blackVal = Number(product.blackPriceValue || product.blackPrice || product.pagePriceValue || 0);
+      var actualVal = Number(product.actualSellPrice || product.actualPriceValue || blackVal || greenVal || 0);
+      var cnyApprox = actualVal > 0 ? (actualVal * fx).toFixed(1) : '';
+
+      var bar = document.createElement('div');
+      bar.id = 'ss-erp-inline-summary-bar';
+      bar.className = 'notranslate';
+      bar.setAttribute('translate', 'no');
+      bar.setAttribute('lang', 'zh-CN');
+      bar.innerHTML = [
+        '<div class="ss-inline-top">',
+        '  <span class="ss-inline-brand"><span class="ss-inline-dot"></span>松鼠 ERP</span>',
+        '  <span class="ss-inline-chip clickable" data-inline-copy-sku title="点击复制 SKU">SKU ' + escapeHtml(sku) + '</span>',
+        greenVal > 0 ? '  <span class="ss-inline-chip">绿标 ₽' + Math.round(greenVal) + '</span>' : '',
+        blackVal > 0 ? '  <span class="ss-inline-chip">黑标 ₽' + Math.round(blackVal) + '</span>' : '',
+        cnyApprox ? '  <span class="ss-inline-chip">折合 ≈ ¥' + cnyApprox + '</span>' : '',
+        product.weightG > 0 ? '  <span class="ss-inline-chip">重量 ' + Math.round(product.weightG) + 'g</span>' : '',
+        '</div>',
+        '<div class="ss-inline-actions">',
+        '  <button type="button" class="ss-inline-btn primary" data-inline-action="collect">采集到 ERP</button>',
+        '  <button type="button" class="ss-inline-btn" data-inline-action="similar">站内查同款</button>',
+        '  <button type="button" class="ss-inline-btn" data-inline-action="calc">打开利润核价</button>',
+        '  <span data-inline-msg style="font-size:11px;color:#1d4ed8;margin-left:4px;"></span>',
+        '</div>',
+      ].join('');
+
+      var container = anchor.closest('[data-widget="webProductHeading"]') || anchor;
+      container.parentNode.insertBefore(bar, container.nextSibling);
+
+      var msgNode = bar.querySelector('[data-inline-msg]');
+      var setMsg = function (t) { if (msgNode) msgNode.textContent = String(t || ''); };
+
+      var copyChip = bar.querySelector('[data-inline-copy-sku]');
+      if (copyChip) {
+        copyChip.addEventListener('click', function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(sku).catch(function () {});
+          }
+          setMsg('已复制 SKU ' + sku);
+        });
+      }
+
+      var calcBtn = bar.querySelector('[data-inline-action="calc"]');
+      if (calcBtn && typeof opts.openCalculator === 'function') {
+        calcBtn.addEventListener('click', function () { opts.openCalculator(); });
+      }
+
+      var collectBtn = bar.querySelector('[data-inline-action="collect"]');
+      if (collectBtn) {
+        collectBtn.addEventListener('click', function () {
+          collectBtn.disabled = true;
+          collectBtn.textContent = '采集中...';
+          sendRuntimeMessage({
+            type: 'spb-self-hosted:fetch-ozon-product-to-erp',
+            productIds: [sku],
+            productUrls: [String(product.url || window.location.href)],
+            collectMode: 'complete',
+          }).then(function (resp) {
+            var pushed = resp && resp.data && resp.data.pushed;
+            var saved = pushed && pushed.data && pushed.data.saved;
+            if (resp && resp.ok === true && pushed && pushed.code === 1 && Number.isInteger(saved) && saved > 0) {
+              collectBtn.textContent = '✓ 已采集';
+              setMsg('已保存到 ERP 采集列表');
+            } else {
+              collectBtn.disabled = false;
+              collectBtn.textContent = '采集到 ERP';
+              setMsg((resp && (resp.error || resp.msg)) || '采集待确认');
+            }
+          }).catch(function (err) {
+            collectBtn.disabled = false;
+            collectBtn.textContent = '采集到 ERP';
+            setMsg((err && err.message) || '采集失败');
+          });
+        });
+      }
+
+      var similarBtn = bar.querySelector('[data-inline-action="similar"]');
+      if (similarBtn) {
+        similarBtn.addEventListener('click', function () {
+          var imgUrl = pickSearchImage(product) || String(product.imageUrl || product.image || '');
+          if (!imgUrl) { setMsg('未检测到主图'); return; }
+          similarBtn.disabled = true;
+          similarBtn.textContent = '搜图中...';
+          sendRuntimeMessage({ type: 'ss-erp:ozon-image-search-upload', imageUrl: imgUrl }).then(function (resp) {
+            if (resp && resp.searchUrl) {
+              window.open(resp.searchUrl, '_blank', 'noopener,noreferrer');
+              setMsg('已打开同款搜索页');
+            } else {
+              setMsg('站内搜图返回为空');
+            }
+          }).catch(function (err) {
+            setMsg((err && err.message) || '搜图失败');
+          }).finally(function () {
+            similarBtn.disabled = false;
+            similarBtn.textContent = '站内查同款';
+          });
+        });
+      }
+      return bar;
+    } catch (_e) {
+      return null;
+    }
+  }
+
   window.OZON_CALC_OZON_PANEL = {
     buildLogisticsRouteHtml,
     ensurePanelState,
@@ -1815,5 +1991,6 @@
     attachOfficialSample,
     applySourceQuoteToPanel,
     renderDrawerContent,
+    mountInlineDetailSummaryBar,
   };
 }());

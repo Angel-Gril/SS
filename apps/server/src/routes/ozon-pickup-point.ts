@@ -29,12 +29,47 @@ const createSchema = z.object({
 
 const updateSchema = createSchema.partial();
 const OZON_DROPOFF_IMPORT_BODY_LIMIT = 20 * 1024 * 1024;
-const DEFAULT_PICKUP_POINT_PAGE_SIZE = 100;
+const DEFAULT_PICKUP_POINT_PAGE_SIZE = 30;
 const MAX_PICKUP_POINT_PAGE_SIZE = 200;
 const MAX_GROUPED_PICKUP_POINT_ROWS = 50000;
+const WAREHOUSE_GROUP_CACHE_TTL_MS = 60_000;
+const WAREHOUSE_GROUP_CACHE_MAX_KEYS = 40;
 const OZON_SYNC_TOUCH_BATCH_SIZE = 500;
 const SERVICE_LEVELS = ['Economy', 'Standard', 'Express'] as const;
 const WEIGHT_TIERS = ['Premium Big', 'Premium Small', 'Extra Small', 'Budget', 'Small', 'Big'] as const;
+
+interface CachedWarehouseGroupEntry {
+  expiresAt: number;
+  groups: any[];
+  totalRows: number;
+  lastSyncedAt: string | null;
+}
+
+const warehouseGroupCache = new Map<string, CachedWarehouseGroupEntry>();
+
+export function invalidatePickupPointCache() {
+  warehouseGroupCache.clear();
+}
+
+const pickupPointWarehouseSelect = {
+  id: true,
+  city: true,
+  province: true,
+  type: true,
+  name: true,
+  address: true,
+  contact: true,
+  phone: true,
+  workingHours: true,
+  isActive: true,
+  sortOrder: true,
+  source: true,
+  externalId: true,
+  providerId: true,
+  providerName: true,
+  shopId: true,
+  syncedAt: true,
+};
 const pickupPointListSelect = {
   id: true,
   city: true,
@@ -141,16 +176,47 @@ export async function ozonPickupPointRoutes(app: FastifyInstance) {
     });
 
     if (isWarehouseView(view)) {
-      const rows = await prisma.ozonPickupPoint.findMany({
-        where,
-        select: pickupPointListSelect,
-        orderBy: [{ sortOrder: 'asc' }, { city: 'asc' }, { providerName: 'asc' }, { createdAt: 'desc' }],
-        take: MAX_GROUPED_PICKUP_POINT_ROWS,
+      const cacheKey = JSON.stringify({
+        keyword,
+        type: type || '',
+        includeInactive: user.role === 'ADMIN' ? String(includeInactive || '') : '',
+        providerId: Number.isFinite(providerIdNumber) && providerIdNumber > 0 ? providerIdNumber : 0,
+        source: source || '',
+        carrier: carrier || '',
+        serviceLevel: serviceLevel || '',
+        weightTier: weightTier || '',
       });
-      const groups = groupPickupPointRowsByWarehouse(rows.map(normalizePickupPointListRowForDisplay));
-      const total = groups.length;
+      const now = Date.now();
+      let cached = warehouseGroupCache.get(cacheKey);
+      if (!cached || cached.expiresAt <= now) {
+        const rows = await prisma.ozonPickupPoint.findMany({
+          where,
+          select: pickupPointWarehouseSelect,
+          take: MAX_GROUPED_PICKUP_POINT_ROWS,
+        });
+        let latestSyncMs = 0;
+        for (const r of rows) {
+          if (r.syncedAt) {
+            const ms = new Date(r.syncedAt).getTime();
+            if (ms > latestSyncMs) latestSyncMs = ms;
+          }
+        }
+        const groups = groupPickupPointRowsByWarehouse(rows.map(normalizePickupPointListRowForDisplay));
+        cached = {
+          expiresAt: now + WAREHOUSE_GROUP_CACHE_TTL_MS,
+          groups,
+          totalRows: rows.length,
+          lastSyncedAt: latestSyncMs > 0 ? new Date(latestSyncMs).toISOString() : null,
+        };
+        if (warehouseGroupCache.size >= WAREHOUSE_GROUP_CACHE_MAX_KEYS) {
+          const oldestKey = warehouseGroupCache.keys().next().value;
+          if (oldestKey) warehouseGroupCache.delete(oldestKey);
+        }
+        warehouseGroupCache.set(cacheKey, cached);
+      }
+      const total = cached.groups.length;
       const totalPages = Math.max(1, Math.ceil(total / currentPageSize));
-      const pageGroups = groups.slice((currentPage - 1) * currentPageSize, currentPage * currentPageSize);
+      const pageGroups = cached.groups.slice((currentPage - 1) * currentPageSize, currentPage * currentPageSize);
       return reply.send({
         code: 1,
         msg: 'ok',
@@ -159,10 +225,11 @@ export async function ozonPickupPointRoutes(app: FastifyInstance) {
           page: currentPage,
           pageSize: currentPageSize,
           total,
-          totalRows: rows.length,
+          totalRows: cached.totalRows,
           totalPages,
           hasNext: currentPage < totalPages,
-          truncated: rows.length >= MAX_GROUPED_PICKUP_POINT_ROWS,
+          truncated: cached.totalRows >= MAX_GROUPED_PICKUP_POINT_ROWS,
+          lastSyncedAt: cached.lastSyncedAt,
         },
       });
     }
@@ -285,7 +352,11 @@ export async function ozonPickupPointRoutes(app: FastifyInstance) {
         }
 
         try {
-          result = await fetchOzonSellerDropoffPoints({ cookie, companyId });
+          const sellerOrigin = String(
+            config.ozonSellerOrigin
+            || (config.ozonSellerSite === 'lotmi' ? 'https://seller.lotmi.cn' : ''),
+          ).trim() || undefined;
+          result = await fetchOzonSellerDropoffPoints({ cookie, companyId, sellerOrigin });
         } catch (error) {
           const message = formatOzonSellerDropoffSyncError(error);
           return reply.status(502).send({ code: 0, msg: message });
@@ -293,6 +364,7 @@ export async function ozonPickupPointRoutes(app: FastifyInstance) {
       }
 
       const summary = await upsertOzonSellerDropoffPoints(shop.id, result);
+      invalidatePickupPointCache();
 
       return reply.send({
         code: 1,
@@ -320,6 +392,7 @@ export async function ozonPickupPointRoutes(app: FastifyInstance) {
 
       const result = normalizeImportedSellerDropoffResult(parsed.data);
       const summary = await upsertOzonSellerDropoffPoints(shop.id, result);
+      invalidatePickupPointCache();
       return reply.send({
         code: 1,
         msg: `已从浏览器扩展导入 ${result.points.length} 个 Ozon 发运点`,
@@ -333,6 +406,7 @@ export async function ozonPickupPointRoutes(app: FastifyInstance) {
         return reply.status(400).send({ code: 0, msg: parsed.error.errors[0]?.message ?? '参数错误' });
       }
       const item = await prisma.ozonPickupPoint.create({ data: parsed.data });
+      invalidatePickupPointCache();
       return reply.send({ code: 1, msg: '已创建', data: item });
     });
 
@@ -343,12 +417,14 @@ export async function ozonPickupPointRoutes(app: FastifyInstance) {
         return reply.status(400).send({ code: 0, msg: parsed.error.errors[0]?.message ?? '参数错误' });
       }
       const item = await prisma.ozonPickupPoint.update({ where: { id }, data: parsed.data });
+      invalidatePickupPointCache();
       return reply.send({ code: 1, msg: '已更新', data: item });
     });
 
     admin.delete('/:id', async (request, reply) => {
       const { id } = request.params as { id: string };
       await prisma.ozonPickupPoint.delete({ where: { id } });
+      invalidatePickupPointCache();
       return reply.send({ code: 1, msg: '已删除' });
     });
   });

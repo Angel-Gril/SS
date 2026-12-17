@@ -107,14 +107,14 @@
     computed: '规则/计算',
   };
   const SS_ERP_LIST_THEME = {
-    primary: '#18181b',
-    primaryDark: '#09090b',
-    primaryDarker: '#18181b',
-    primarySoft: '#f4f4f5',
-    primarySoftAlt: '#fafafa',
-    border: '#e4e4e7',
-    borderStrong: '#d4d4d8',
-    blue: '#2553c7',
+    primary: '#2563eb',
+    primaryDark: '#1d4ed8',
+    primaryDarker: '#1e40af',
+    primarySoft: '#eff6ff',
+    primarySoftAlt: '#f8fafc',
+    border: '#e2e8f0',
+    borderStrong: '#cbd5e1',
+    blue: '#2563eb',
     surface: '#ffffff',
     surfaceAlt: '#f8fafc',
     text: '#111827',
@@ -1652,9 +1652,9 @@
       case 'brand':
         return lockedPremium(pickFlat(p, 'brand'));
       case 'soldCount':
-        return { value: pickSales(p) == null ? 'Premium' : formatNum(pickSales(p)), locked: pickSales(p) == null };
+        return { value: pickSales(p) == null ? '--（需 Premium）' : formatNum(pickSales(p)), locked: pickSales(p) == null };
       case 'soldSum':
-        return { value: pickGmv(p) == null ? 'Premium' : formatRub(pickGmv(p)), locked: pickGmv(p) == null };
+        return { value: pickGmv(p) == null ? '--（需 Premium）' : formatRub(pickGmv(p)), locked: pickGmv(p) == null };
       case 'salesDynamics':
         return { value: pickSalesDynamics(p) == null ? '--' : `${pickSalesDynamics(p)}%`, locked: pickSalesDynamics(p) == null };
       case 'adExpenseShare':
@@ -1678,11 +1678,11 @@
       case 'promoRevenueShare':
         return { value: formatPercentValue(pickFlat(p, 'promoRevenueShare')), locked: pickFlat(p, 'promoRevenueShare') == null };
       case 'productCardViews':
-        return { value: pickFlat(p, 'productCardViews') == null ? 'Premium' : formatNum(pickFlat(p, 'productCardViews')), locked: pickFlat(p, 'productCardViews') == null };
+        return { value: pickFlat(p, 'productCardViews') == null ? '--（需 Premium）' : formatNum(pickFlat(p, 'productCardViews')), locked: pickFlat(p, 'productCardViews') == null };
       case 'productCardAddToCartRate':
         return { value: formatPercentValue(firstPresentValue(pickFlat(p, 'productCardAddToCartRate'), pickFlat(p, 'convToCartPdp'))), locked: firstPresentValue(pickFlat(p, 'productCardAddToCartRate'), pickFlat(p, 'convToCartPdp')) == null };
       case 'searchCatalogViews':
-        return { value: pickFlat(p, 'searchCatalogViews') == null ? 'Premium' : formatNum(pickFlat(p, 'searchCatalogViews')), locked: pickFlat(p, 'searchCatalogViews') == null };
+        return { value: pickFlat(p, 'searchCatalogViews') == null ? '--（需 Premium）' : formatNum(pickFlat(p, 'searchCatalogViews')), locked: pickFlat(p, 'searchCatalogViews') == null };
       case 'searchCatalogAddToCartRate':
         return { value: formatPercentValue(pickFlat(p, 'searchCatalogAddToCartRate')), locked: pickFlat(p, 'searchCatalogAddToCartRate') == null };
       case 'showConversionRate':
@@ -1802,21 +1802,35 @@
       'overflow:visible',
     ].join(';');
 
+    const domPriceRub = parsePrice(dom && (dom.priceRub || dom.price || dom.cardPrice));
+    const approxCny = domPriceRub && domPriceRub > 0 ? `≈¥${(domPriceRub * 0.08).toFixed(1)}` : '';
     wrap.innerHTML = [
-      '<div class="ss-erp-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid #f1f5f9">',
-      '  <span style="display:inline-flex;align-items:center;gap:5px;font-weight:700;color:#111827;font-size:11px;letter-spacing:0.01em"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#18181b"></span>SS ERP</span>',
-      '  <span style="display:flex;align-items:center;gap:4px;min-width:0;">',
+      '<div class="ss-erp-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;padding-bottom:4px;border-bottom:1px solid #f1f5f9;gap:4px">',
+      `  <span class="ss-erp-card-quick-sku" data-role="copy-sku" data-sku="${escapeHtml(sku)}" title="点击复制 SKU ${escapeHtml(sku)}" style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:#1e293b;font-size:10.5px;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${SS_ERP_LIST_THEME.primary};flex-shrink:0"></span><span style="font-family:monospace">${escapeHtml(sku)}</span>${approxCny ? `<span style="color:${SS_ERP_LIST_THEME.primary};font-weight:700;margin-left:2px">${approxCny}</span>` : ''}</span>`,
+      '  <span style="display:flex;align-items:center;gap:4px;min-width:0;flex-shrink:0">',
       `    <span data-role="selection-pool-status" data-ss-erp-pool-sku="${escapeHtml(sku)}" style="display:none;align-items:center;border:1px solid #bbf7d0;background:#f0fdf4;color:#15803d;border-radius:999px;padding:1px 6px;font-size:10px;font-weight:700;line-height:1.4;white-space:nowrap;">已入池</span>`,
       '    <span class="ss-erp-status-pill" style="display:none">加载中…</span>',
       '  </span>',
       '</div>',
-      '<div class="ss-erp-selection-tags" style="display:none;align-items:center;gap:4px;flex-wrap:wrap;margin:-2px 0 6px 0;min-height:0;"></div>',
-      '<div class="ss-erp-metrics" style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:7px"></div>',
+      '<div class="ss-erp-selection-tags" style="display:none;align-items:center;gap:4px;flex-wrap:wrap;margin:-2px 0 5px 0;min-height:0;"></div>',
+      '<div class="ss-erp-metrics" style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px"></div>',
       '<div class="ss-erp-actions" style="display:flex;gap:5px;align-items:center">',
-      `  <button type="button" data-role="collect-follow" title="采集到 ERP，后续编辑与跟卖准备不自动发布" style="flex:1;height:27px;padding:0 8px;border:0;border-radius:7px;background:${SS_ERP_LIST_THEME.primary};color:#ffffff;cursor:pointer;font-size:11px;font-weight:600">采集/跟卖</button>`,
-      `  <button class="ss-erp-expand-btn" type="button" style="height:27px;padding:0 10px;border:1px solid ${SS_ERP_LIST_THEME.borderStrong};border-radius:7px;background:#ffffff;color:#374151;cursor:pointer;font-size:11px;font-weight:600;flex-shrink:0">展开</button>`,
+      `  <button type="button" data-role="collect-follow" title="采集到 ERP，后续编辑与跟卖准备不自动发布" style="flex:1;height:26px;padding:0 8px;border:0;border-radius:7px;background:${SS_ERP_LIST_THEME.primary};color:#ffffff;cursor:pointer;font-size:11px;font-weight:600">采集/跟卖</button>`,
+      `  <button class="ss-erp-expand-btn" type="button" style="height:26px;padding:0 10px;border:1px solid ${SS_ERP_LIST_THEME.borderStrong};border-radius:7px;background:#ffffff;color:#374151;cursor:pointer;font-size:11px;font-weight:600;flex-shrink:0">展开</button>`,
       '</div>',
     ].join('');
+
+    const quickSkuEl = wrap.querySelector('[data-role="copy-sku"]');
+    if (quickSkuEl) {
+      quickSkuEl.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(sku).catch(() => {});
+          quickSkuEl.title = `已复制 ${sku}`;
+        }
+      });
+    }
 
     renderMetrics(wrap, sku, dom, null);
     return wrap;

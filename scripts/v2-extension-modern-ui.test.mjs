@@ -6,9 +6,9 @@ import test from 'node:test';
 const repoRoot = process.cwd();
 const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
 
-test('V2-a: extension shared/ui/tokens.css upgrades from neon lavender (#6654f5) to refined minimalist obsidian-ink (#18181b)', () => {
+test('V2-a: extension shared/ui/tokens.css upgrades from neon lavender (#6654f5) to modern business blue (#2563eb)', () => {
   const tokens = read('extensions/ss-erp/shared/ui/tokens.css');
-  assert.match(tokens, /--ss-brand:\s*#18181b/iu);
+  assert.match(tokens, /--ss-brand:\s*#2563eb/iu);
   assert.doesNotMatch(tokens, /#6654f5/iu);
 });
 

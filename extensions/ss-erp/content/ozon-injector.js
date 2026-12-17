@@ -106,6 +106,12 @@
       }
     }
 
+    if (window.OZON_CALC_OZON_PANEL && typeof window.OZON_CALC_OZON_PANEL.mountInlineDetailSummaryBar === 'function') {
+      window.OZON_CALC_OZON_PANEL.mountInlineDetailSummaryBar({
+        openCalculator: function () { openDrawer({ manual: true }); },
+      });
+    }
+
     function onDrawerPointerMove(event) {
       if (!drawerPointerState) return;
       const nextLeft = drawerPointerState.startLeft + (event.clientX - drawerPointerState.startX);

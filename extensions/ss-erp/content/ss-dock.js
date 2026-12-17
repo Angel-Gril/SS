@@ -97,19 +97,21 @@
 
   function render() {
     if (!host) return;
-    list.replaceChildren.apply(list, TABS.map(function (tab) {
+    var visibleTabs = TABS.filter(function (tab) { return handlers.has(tab.id); });
+    list.replaceChildren.apply(list, visibleTabs.map(function (tab) {
       var handler = handlers.get(tab.id);
       var button = make('button', 'ss-dock-tab', (handler && handler.label) || tab.label);
       button.type = 'button';
       button.dataset.dockTab = tab.id;
-      button.disabled = !handler || Boolean(handler.isBusy && safe(handler.isBusy, false));
-      button.title = handler ? (handler.title || tab.label) : '当前页面不适用：' + tab.hint;
+      button.disabled = Boolean(handler && handler.isBusy && safe(handler.isBusy, false));
+      button.title = (handler && handler.title) || tab.label;
       if (isOpen(tab.id)) button.classList.add('is-active');
       button.addEventListener('click', function (event) {
         if (event && event.isTrusted) activate(tab.id);
       });
       return button;
     }));
+    list.hidden = visibleTabs.length === 0;
     extra.replaceChildren.apply(extra, Array.from(actions.entries()).map(function (entry) {
       var actionId = entry[0];
       var action = entry[1];

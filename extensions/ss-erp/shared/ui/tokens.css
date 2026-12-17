@@ -13,16 +13,16 @@
  */
 :root,
 :host {
-  /* 品牌：极简炭黑墨色（与 Web ERP 现代极简视觉体系一致 #18181b） */
-  --ss-brand: #18181b;
-  --ss-brand-strong: #09090b;
-  --ss-brand-2: #3f3f46;
-  --ss-brand-soft: #f4f4f5;
-  --ss-brand-softer: #fafafa;
-  --ss-brand-line: #e4e4e7;
-  --ss-brand-ring: rgba(24, 24, 27, 0.22);
-  --ss-brand-gradient: linear-gradient(135deg, #18181b, #3f3f46);
-  --ss-brand-wash: linear-gradient(90deg, rgba(24, 24, 27, 0.06), rgba(63, 63, 70, 0.02));
+  /* 品牌：现代商务蓝（与 Web ERP 主站 #2563EB 及渐变品牌徽标完全一致） */
+  --ss-brand: #2563eb;
+  --ss-brand-strong: #1d4ed8;
+  --ss-brand-2: #0284c7;
+  --ss-brand-soft: #eff6ff;
+  --ss-brand-softer: #f8fafc;
+  --ss-brand-line: #bfdbfe;
+  --ss-brand-ring: rgba(37, 99, 235, 0.22);
+  --ss-brand-gradient: linear-gradient(135deg, #2563eb, #0284c7);
+  --ss-brand-wash: linear-gradient(90deg, rgba(37, 99, 235, 0.08), rgba(2, 132, 199, 0.03));
 
   /* 文字 */
   --ss-text: #111827;

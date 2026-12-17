@@ -6266,6 +6266,186 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'ozon-calculator:direct-sync-seller-tariffs') {
+    (async () => {
+      try {
+        const sellerTabs = await chrome.tabs.query({
+          url: [
+            'https://seller.ozon.ru/*',
+            'https://seller.ozonru.cn/*',
+            'https://seller.lotmi.cn/*',
+            'https://seller.lotmi-market.com/*',
+          ],
+        });
+        const activeSellerTab = sellerTabs && sellerTabs[0] ? sellerTabs[0] : null;
+        if (!activeSellerTab) {
+          sendResponse({
+            ok: false,
+            error: '未检测到已打开的 Ozon/Lotmi 卖家后台标签页。请先在浏览器登录 seller.lotmi.cn 或 seller.ozon.ru 后再点一键同步。',
+          });
+          return;
+        }
+        const stored = await chrome.storage.local.get([
+          OZON_SYNC_SESSION_COMPANY_ID_KEY,
+          OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY,
+          OZON_CALC_CONFIG_SNAPSHOT_KEY,
+        ]);
+        const cachedCompanyId = String(
+          stored[OZON_SYNC_SESSION_COMPANY_ID_KEY] || stored[OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY] || '',
+        ).trim();
+
+        const execRes = await chrome.scripting.executeScript({
+          target: { tabId: activeSellerTab.id },
+          args: [cachedCompanyId],
+          func: async (initialCompanyId) => {
+            try {
+              let companyId = String(initialCompanyId || '').trim();
+              if (!companyId) {
+                const match = document.cookie.match(/(?:^|;\s*)sc_company_id=([^;]+)/);
+                if (match && match[1]) companyId = decodeURIComponent(match[1]).trim();
+              }
+              const headers = {
+                'Content-Type': 'application/json',
+                Accept: 'application/json, text/plain, */*',
+                'x-o3-app-name': 'seller-ui',
+              };
+              if (companyId) headers['x-o3-company-id'] = companyId;
+              const numCompanyId = /^\d+$/.test(companyId) ? Number(companyId) : companyId;
+
+              let point = { latitude: 24.480107, longitude: 118.085348 };
+              try {
+                const whResp = await fetch('/api/site/logistic-service/v2/warehouse/list', {
+                  method: 'POST',
+                  credentials: 'include',
+                  headers,
+                  body: JSON.stringify(companyId ? { company_id: numCompanyId } : {}),
+                });
+                if (whResp.ok) {
+                  const whJson = await whResp.json().catch(() => null);
+                  const rows = Array.isArray(whJson && whJson.result) ? whJson.result : [];
+                  for (const w of rows) {
+                    const lat = Number(w && (w.latitude || (w.address_info && w.address_info.latitude) || (w.point && w.point.latitude)));
+                    const lng = Number(w && (w.longitude || (w.address_info && w.address_info.longitude) || (w.point && w.point.longitude)));
+                    if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+                      point = { latitude: lat, longitude: lng };
+                      break;
+                    }
+                  }
+                }
+              } catch (_e) { /* fallback default CN coords */ }
+
+              const tplBody = {
+                available_integration_type: 1,
+                ...(companyId ? { company_id: numCompanyId } : {}),
+                item_info: {},
+                point,
+              };
+              const tplResp = await fetch('/api/delivery-method-service/v2/provider/template/by-location/list', {
+                method: 'POST',
+                credentials: 'include',
+                headers,
+                body: JSON.stringify(tplBody),
+              });
+              if (!tplResp.ok) {
+                return { ok: false, status: tplResp.status, error: '拉取卖家后台运费模板失败 HTTP ' + tplResp.status };
+              }
+              const tplText = await tplResp.text();
+
+              let catText = '{"result":[]}';
+              let speedText = '{"result":[]}';
+              try {
+                const catResp = await fetch('/api/delivery-method-service/v2/provider/template/category/list', {
+                  method: 'POST',
+                  credentials: 'include',
+                  headers,
+                  body: JSON.stringify(companyId ? { company_id: numCompanyId } : {}),
+                });
+                if (catResp.ok) catText = await catResp.text();
+              } catch (_e) {}
+              try {
+                const spResp = await fetch('/api/delivery-method-service/v2/provider/template/speed/list', {
+                  method: 'POST',
+                  credentials: 'include',
+                  headers,
+                  body: JSON.stringify(companyId ? { company_id: numCompanyId } : {}),
+                });
+                if (spResp.ok) speedText = await spResp.text();
+              } catch (_e) {}
+
+              return {
+                ok: true,
+                origin: window.location.origin,
+                companyId,
+                tplBodyText: JSON.stringify(tplBody),
+                tplText,
+                catText,
+                speedText,
+              };
+            } catch (e) {
+              return { ok: false, status: 0, error: String((e && e.message) || e) };
+            }
+          },
+        });
+
+        const r = execRes && execRes[0] && execRes[0].result ? execRes[0].result : { ok: false, error: '脚本执行无返回' };
+        if (!r.ok) {
+          if (r.status === 401 || r.status === 403) {
+            await chrome.storage.local.remove([OZON_SYNC_SESSION_COMPANY_ID_KEY, OZON_SYNC_LEGACY_COMPANY_ID_STORAGE_KEY]).catch(() => {});
+          }
+          sendResponse({ ok: false, error: r.error || ('同步失败 HTTP ' + (r.status || 0)) });
+          return;
+        }
+
+        const nowIso = new Date().toISOString();
+        const sellerHar = {
+          log: {
+            entries: [
+              {
+                startedDateTime: nowIso,
+                request: {
+                  url: `${r.origin}/api/delivery-method-service/v2/provider/template/by-location/list`,
+                  postData: { text: r.tplBodyText || '{}' },
+                },
+                response: { content: { text: r.tplText || '{}' } },
+              },
+              {
+                startedDateTime: nowIso,
+                request: { url: `${r.origin}/api/delivery-method-service/v2/provider/template/category/list` },
+                response: { content: { text: r.catText || '{"result":[]}' } },
+              },
+              {
+                startedDateTime: nowIso,
+                request: { url: `${r.origin}/api/delivery-method-service/v2/provider/template/speed/list` },
+                response: { content: { text: r.speedText || '{"result":[]}' } },
+              },
+            ],
+          },
+        };
+        const snapshot = buildConfigSnapshotFromSellerHar(
+          sellerHar,
+          undefined,
+          stored[OZON_CALC_CONFIG_SNAPSHOT_KEY] || null,
+        );
+        await chrome.storage.local.set({
+          [OZON_CALC_CONFIG_SNAPSHOT_KEY]: snapshot,
+          [OZON_CALC_CONFIG_UPDATED_AT_KEY]: nowIso,
+        });
+        sendResponse({
+          ok: true,
+          snapshot,
+          updatedAt: nowIso,
+          serviceCount: snapshot && snapshot.userConfig && snapshot.userConfig.selectedServiceIds
+            ? snapshot.userConfig.selectedServiceIds.length
+            : 0,
+          origin: r.origin,
+        });
+      } catch (err) {
+        sendResponse({ ok: false, error: err && err.message ? err.message : '直拉卖家后台运费失败' });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === 'ss-erp:seller-what-to-sell-v3') {
     (async () => {
       try {

@@ -65,17 +65,20 @@ interface PageMeta {
   total: number;
   totalPages: number;
   hasNext: boolean;
+  lastSyncedAt?: string | null;
 }
 
 const typeLabel = (t: string) => (t === 'collect' ? '集运点' : t === 'dispatch' ? '发运点' : t);
 
 const sourceLabel = (source: string | null | undefined) => (source === 'ozon_seller' ? 'Ozon可选池' : 'ERP自建');
-const PAGE_SIZE = 100;
+const DEFAULT_PAGE_SIZE = 30;
+const HOT_HUB_CITIES = ['深圳', '义乌', '广州', '东莞', '杭州', '宁波', '厦门', '泉州', '上海', '满洲里'] as const;
 
 export default function OzonPickupPointsPage() {
   const [items, setItems] = useState<PickupPointGroup[]>([]);
   const [providers, setProviders] = useState<ProviderOption[]>([]);
-  const [meta, setMeta] = useState<PageMeta>({ page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 1, hasNext: false });
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [meta, setMeta] = useState<PageMeta>({ page: 1, pageSize: DEFAULT_PAGE_SIZE, total: 0, totalPages: 1, hasNext: false, lastSyncedAt: null });
   const [loading, setLoading] = useState(true);
   const [locating, setLocating] = useState(false);
   const [keyword, setKeyword] = useState('');
@@ -89,7 +92,7 @@ export default function OzonPickupPointsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [keyword, typeFilter, carrierFilter, serviceLevelFilter, weightTierFilter, sourceFilter]);
+  }, [keyword, typeFilter, carrierFilter, serviceLevelFilter, weightTierFilter, sourceFilter, pageSize]);
 
   useEffect(() => {
     setCarrierFilter('');
@@ -102,7 +105,7 @@ export default function OzonPickupPointsPage() {
     const hasFilter = keyword || typeFilter || carrierFilter || serviceLevelFilter || weightTierFilter || sourceFilter;
     const timer = window.setTimeout(() => { fetchList(); }, hasFilter ? 250 : 0);
     return () => window.clearTimeout(timer);
-  }, [keyword, typeFilter, carrierFilter, serviceLevelFilter, weightTierFilter, sourceFilter, page]);
+  }, [keyword, typeFilter, carrierFilter, serviceLevelFilter, weightTierFilter, sourceFilter, page, pageSize]);
 
   async function fetchList() {
     setLoading(true);
@@ -115,12 +118,12 @@ export default function OzonPickupPointsPage() {
     if (weightTierFilter) params.set('weightTier', weightTierFilter);
     if (sourceFilter) params.set('source', sourceFilter);
     params.set('page', String(page));
-    params.set('pageSize', String(PAGE_SIZE));
+    params.set('pageSize', String(pageSize));
     const query = params.toString();
     const res = await api.get<PickupPointGroup[]>(`/api/ozon-pickup-points${query ? `?${query}` : ''}`);
     if (res.code === 1 && res.data) {
       setItems(res.data);
-      setMeta((res.meta as PageMeta | undefined) || { page, pageSize: PAGE_SIZE, total: res.data.length, totalPages: 1, hasNext: false });
+      setMeta((res.meta as PageMeta | undefined) || { page, pageSize, total: res.data.length, totalPages: 1, hasNext: false });
     }
     setLoading(false);
   }
@@ -143,11 +146,14 @@ export default function OzonPickupPointsPage() {
     setLocating(true);
     try {
       const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000 });
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 });
       });
       const { latitude, longitude } = pos.coords;
       const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&accept-language=zh-CN`;
-      const r = await fetch(url, { headers: { 'User-Agent': 'ss-erp/1.0' } });
+      const controller = new AbortController();
+      const abortTimer = window.setTimeout(() => controller.abort(), 4000);
+      const r = await fetch(url, { headers: { 'User-Agent': 'ss-erp/1.0' }, signal: controller.signal })
+        .finally(() => window.clearTimeout(abortTimer));
       const j = await r.json();
       const c = j?.address?.city || j?.address?.town || j?.address?.county || j?.address?.state || '';
       // 中文城市名常带"市"后缀，去掉以提高匹配率
@@ -205,15 +211,64 @@ export default function OzonPickupPointsPage() {
   }
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">OZON 发运点池查询</h1>
-        <p className="text-muted-foreground mt-1">
-          用自己的仓库地址、城市或承运商筛选 Ozon 可选发运点池，同时查看 ERP 自建点，便于在 Ozon 后台配置仓库物流。
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">OZON 发运点池查询</h1>
+          <p className="text-muted-foreground mt-1">
+            用自己的仓库地址、城市或承运商筛选 Ozon 可选发运点池，同时查看 ERP 自建点，便于在 Ozon 后台配置仓库物流。
+          </p>
+        </div>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          {meta.lastSyncedAt && (
+            <Badge variant="outline" className="font-normal">
+              最近同步：{new Date(meta.lastSyncedAt).toLocaleDateString('zh-CN')}
+            </Badge>
+          )}
+          <SelectMenu
+            value={String(pageSize)}
+            onChange={(v) => setPageSize(Number(v) || DEFAULT_PAGE_SIZE)}
+            compact
+            className="w-[100px]"
+            options={[
+              { value: '30', label: '30 条/页' },
+              { value: '60', label: '60 条/页' },
+              { value: '100', label: '100 条/页' },
+            ]}
+          />
+        </div>
       </div>
 
       <Card>
-        <CardContent className="pt-4">
+        <CardContent className="pt-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-muted-foreground mr-1">热门交仓城市：</span>
+            {HOT_HUB_CITIES.map((c) => {
+              const active = keyword.trim() === c;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setKeyword(active ? '' : c)}
+                  className={`rounded-full border px-2.5 py-0.5 transition-colors ${
+                    active
+                      ? 'border-primary bg-primary/10 text-primary font-medium'
+                      : 'border-border bg-background text-muted-foreground hover:bg-muted/60'
+                  }`}
+                >
+                  {c}
+                </button>
+              );
+            })}
+            {keyword && (
+              <button
+                type="button"
+                onClick={() => setKeyword('')}
+                className="text-primary hover:underline ml-1"
+              >
+                清空
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-[minmax(220px,2fr)_minmax(110px,auto)_minmax(120px,auto)_minmax(140px,auto)_minmax(120px,auto)_minmax(140px,auto)_auto_auto] gap-3 items-end">
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">仓库地址 / 城市 / 站点关键字</label>

@@ -767,6 +767,183 @@
   font-family: "JetBrains Mono", Menlo, Consolas, monospace;
   font-size: 17px;
   font-weight: 850;
+}
+
+/* M20: 修复首行输入框标签贴顶与主次分层按钮 */
+.ozon-calc-body > .ozon-calc-card:first-child {
+  margin-top: 2px;
+}
+
+.ozon-calc-primary-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ozon-calc-primary-bar button {
+  height: 36px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid var(--qe-calc-primary);
+  background: var(--ss-brand-gradient, linear-gradient(135deg, #2563eb, #0284c7));
+  color: #fff;
+  transition: opacity 0.15s ease, transform 0.1s ease;
+}
+
+.ozon-calc-primary-bar button:hover {
+  opacity: 0.94;
+}
+
+.ozon-calc-primary-bar button.outline {
+  background: var(--qe-calc-primary-soft);
+  color: var(--qe-calc-primary-dark);
+  border-color: var(--qe-calc-primary-line);
+}
+
+.ozon-calc-secondary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ozon-calc-secondary-bar button {
+  flex: 1 1 auto;
+  min-width: 78px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--qe-calc-line);
+  background: #fff;
+  color: var(--qe-calc-text-soft);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ozon-calc-secondary-bar button:hover {
+  border-color: var(--qe-calc-primary-line);
+  color: var(--qe-calc-primary-dark);
+  background: var(--qe-calc-primary-soft);
+}
+
+.ozon-calc-rule-details {
+  margin-top: 8px;
+  border-top: 1px dashed var(--qe-calc-line);
+  padding-top: 6px;
+  font-size: 11px;
+  color: var(--qe-calc-muted);
+}
+
+.ozon-calc-rule-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--qe-calc-text-soft);
+}
+
+.ozon-calc-direct-sync-btn {
+  margin-top: 8px;
+  width: 100%;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--qe-calc-primary-line);
+  background: var(--qe-calc-primary-soft);
+  color: var(--qe-calc-primary-dark);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ozon-calc-direct-sync-btn:hover {
+  background: #dbeafe;
+}
+
+/* M20: Ozon 详情页标题下方嵌入式紧凑选品条（对标成熟商业插件） */
+#ss-erp-inline-summary-bar {
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.08);
+  font-family: var(--ss-font, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#ss-erp-inline-summary-bar .ss-inline-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+}
+
+#ss-erp-inline-summary-bar .ss-inline-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 800;
+  color: #1d4ed8;
+}
+
+#ss-erp-inline-summary-bar .ss-inline-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #2563eb, #0284c7);
+}
+
+#ss-erp-inline-summary-bar .ss-inline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #dbeafe;
+  color: #1e40af;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#ss-erp-inline-summary-bar .ss-inline-chip.clickable {
+  cursor: pointer;
+}
+
+#ss-erp-inline-summary-bar .ss-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+#ss-erp-inline-summary-bar .ss-inline-btn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #1e293b;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+#ss-erp-inline-summary-bar .ss-inline-btn.primary {
+  border-color: #2563eb;
+  background: linear-gradient(135deg, #2563eb, #0284c7);
+  color: #fff;
+}
+
+#ss-erp-inline-summary-bar .ss-inline-btn:hover {
+  opacity: 0.92;
+}
   letter-spacing: 0;
 }
 

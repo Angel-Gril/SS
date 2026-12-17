@@ -203,6 +203,7 @@
     'ss-erp:ozon-image-search-upload',
     'ss-erp:seller-what-to-sell-v3',
     'ss-erp:ozon-risk-control-event',
+    'ozon-calculator:direct-sync-seller-tariffs',
   ]);
 
   var GENERAL_EXTENSION_TYPES = setOf([
@@ -297,6 +298,7 @@
     'ss-erp:ozon-image-search-upload',
     'ss-erp:seller-what-to-sell-v3',
     'ss-erp:ozon-risk-control-event',
+    'ozon-calculator:direct-sync-seller-tariffs',
   ]);
 
   function union() {

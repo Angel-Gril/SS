@@ -167,6 +167,7 @@
         "content/ss-dock.js",
         "shared/calculator-core/profit-engine.js",
         "shared/calculator-core/rule-engine.js",
+        "shared/calculator-core/default-logistics-snapshot.js",
         "shared/logistics-rules/version-policy.js",
         "shared/commission/commission-rates.js",
         "shared/currency/fx-rates.js",
