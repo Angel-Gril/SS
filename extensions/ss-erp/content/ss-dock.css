@@ -76,6 +76,8 @@
 }
 
 #ss-erp-dock .ss-dock-menu[hidden],
+#ss-erp-dock .ss-dock-tabs[hidden],
+#ss-erp-dock .ss-dock-tab[hidden],
 #ss-erp-dock .ss-dock-actions[hidden],
 #ss-erp-dock .ss-dock-status[hidden] {
   display: none;

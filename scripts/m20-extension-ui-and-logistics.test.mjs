@@ -57,7 +57,7 @@ test('M20-2: extension tokens.css uses business blue #2563eb aligned with ERP ma
 
 test('M20-3: ss-dock hides unavailable tabs on current page instead of showing disabled grey buttons', () => {
   const dock = fs.readFileSync(path.join(REPO, 'extensions/ss-erp/content/ss-dock.js'), 'utf8');
-  assert.match(dock, /handlers\.has\(tab\.id\)/u);
+  assert.match(dock, /button\.hidden\s*=\s*!handler/u);
 });
 
 test('M20-4: ozon-panel mounts inline product summary bar, uses default/hot-config fallback tariffs, and exposes direct seller tariff sync', () => {
