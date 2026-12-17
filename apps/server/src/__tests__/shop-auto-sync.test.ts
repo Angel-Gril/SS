@@ -41,4 +41,41 @@ describe('server owned automatic platform reads', () => {
     expect(await dispatchShopAutoSync({ now })).toMatchObject({ queued: 3, failed: 1 });
     m.configs.mockRejectedValue(Error('invalid persisted settings')); m.shops.mockClear(); await expect(dispatchShopAutoSync({ now })).rejects.toThrow(); expect(m.shops).not.toHaveBeenCalled();
   });
+  it('applies 24h backoff for permanent API key errors and resumes immediately after shop credentials are updated', async () => {
+    m.configs.mockResolvedValue({ sync_auto_orders_enabled: true, sync_auto_orders_interval_minutes: 5, sync_auto_products_enabled: false, sync_auto_products_interval_minutes: 30 });
+    const twelveHoursAgo = new Date(now.getTime() - 12 * 3600_000);
+    const twentyFiveHoursAgo = new Date(now.getTime() - 25 * 3600_000);
+
+    // 12h after "Api-key has expired" -> still suppressed (24h backoff, not 30m)
+    m.shops.mockResolvedValue([{ id: 's1', updatedAt: twentyFiveHoursAgo }]);
+    m.jobs.mockResolvedValue([{
+      shopId: 's1',
+      type: 'ORDER_PULL',
+      status: 'FAILED',
+      errorMessage: 'OZON API error 403 on /v3/posting/fbs/list: Api-key has expired',
+      createdAt: twelveHoursAgo,
+      finishedAt: twelveHoursAgo,
+    }]);
+    expect(await dispatchShopAutoSync({ now })).toMatchObject({ queued: 0 });
+    expect(m.order).not.toHaveBeenCalled();
+
+    // User updates shop API key (updatedAt > lastFailedAt) -> immediately resumes on next tick
+    m.shops.mockResolvedValue([{ id: 's1', updatedAt: new Date(now.getTime() - 60_000) }]);
+    expect(await dispatchShopAutoSync({ now })).toMatchObject({ queued: 1 });
+    expect(m.order).toHaveBeenCalledOnce();
+
+    // 25h after permanent error without update -> allowed a single daily retry
+    m.order.mockClear();
+    m.shops.mockResolvedValue([{ id: 's1', updatedAt: new Date(now.getTime() - 48 * 3600_000) }]);
+    m.jobs.mockResolvedValue([{
+      shopId: 's1',
+      type: 'ORDER_PULL',
+      status: 'FAILED',
+      errorMessage: 'OZON API error 403: Api-key is deactivated',
+      createdAt: twentyFiveHoursAgo,
+      finishedAt: twentyFiveHoursAgo,
+    }]);
+    expect(await dispatchShopAutoSync({ now })).toMatchObject({ queued: 1 });
+    expect(m.order).toHaveBeenCalledOnce();
+  });
 });

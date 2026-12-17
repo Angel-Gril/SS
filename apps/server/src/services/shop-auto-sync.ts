@@ -2,6 +2,14 @@ import { prisma } from '../lib/prisma.js';
 import { getStrictConfigSnapshot } from '../config/system-config-schema.js';
 
 export const SHOP_AUTO_SYNC_CONFIG_KEYS = ['sync_auto_orders_enabled', 'sync_auto_orders_interval_minutes', 'sync_auto_products_enabled', 'sync_auto_products_interval_minutes'] as const;
+export const PERMANENT_CREDENTIAL_FAILURE_BACKOFF_MS = 24 * 3600_000;
+
+const PERMANENT_CREDENTIAL_ERROR_PATTERN =
+  /api[\s_-]?key\s+(?:has\s+expired|is\s+deactivated|expired|deactivated|revoked)|invalid\s+api[\s_-]?key|api\s+access\s+disabled|client[\s_-]?id\s+is\s+invalid|401\s+unauthorized|company\s+is\s+blocked/iu;
+
+export function isPermanentShopCredentialError(errorMessage: string | null | undefined): boolean {
+  return Boolean(errorMessage && PERMANENT_CREDENTIAL_ERROR_PATTERN.test(String(errorMessage)));
+}
 
 /** Scheduling owns cadence only; the existing platform workers own reading and storage. */
 export async function dispatchShopAutoSync(options: { now?: Date; afterShopId?: string } = {}): Promise<{ queued: number; failed: number; lastShopId: string | null }> {
@@ -13,10 +21,10 @@ export async function dispatchShopAutoSync(options: { now?: Date; afterShopId?: 
   ].filter(stream => stream.enabled);
   if (!streams.length) return { queued: 0, failed: 0, lastShopId: null };
   // Keyset pagination gives every shop a turn without scanning unbounded tenant data.
-  const shops = await prisma.shop.findMany({ where: { status: 'ACTIVE', platform: { in: ['OZON', 'YANDEX'] }, user: { status: 'ACTIVE' }, ...(options.afterShopId ? { id: { gt: options.afterShopId } } : {}) }, select: { id: true, config: true }, orderBy: { id: 'asc' }, take: 100 });
+  const shops = await prisma.shop.findMany({ where: { status: 'ACTIVE', platform: { in: ['OZON', 'YANDEX'] }, user: { status: 'ACTIVE' }, ...(options.afterShopId ? { id: { gt: options.afterShopId } } : {}) }, select: { id: true, config: true, updatedAt: true }, orderBy: { id: 'asc' }, take: 100 });
   if (!shops.length) return { queued: 0, failed: 0, lastShopId: null };
   const recent = await prisma.syncJob.findMany({ where: { shopId: { in: shops.map(shop => shop.id) }, type: { in: streams.map(stream => stream.type) }, OR: [{ status: { in: ['PENDING', 'RUNNING'] } }, { createdAt: { gte: new Date(now.getTime() - 2 * 86400000) } }, { finishedAt: { gte: new Date(now.getTime() - 86400000) } }] },
-    distinct: ['shopId', 'type', 'status'], orderBy: { createdAt: 'desc' }, select: { shopId: true, type: true, status: true, createdAt: true, finishedAt: true } });
+    distinct: ['shopId', 'type', 'status'], orderBy: { createdAt: 'desc' }, select: { shopId: true, type: true, status: true, errorMessage: true, createdAt: true, finishedAt: true } });
   let queued = 0, failed = 0;
   for (const shop of shops) for (const stream of streams) {
     const history = recent.filter(job => job.shopId === shop.id && job.type === stream.type);
@@ -27,15 +35,24 @@ export async function dispatchShopAutoSync(options: { now?: Date; afterShopId?: 
     const effectiveIntervalMs = (stream.type === 'ORDER_PULL' && webhookActive)
       ? Math.max(stream.intervalMs, 30 * 60000)
       : stream.intervalMs;
-    // 失败退避：若最新任务为 FAILED（如 401/403 凭证失效），退避至 6 倍间隔（上限 6 小时），避免死循环打爆 Ozon 与 sync_jobs 表
+    // 失败退避：永久凭证错误（Key 过期/停用/禁用/无效）直接退避 24 小时，临时异常退避 6 倍间隔（上限 6 小时）；
+    // 一旦用户在店铺页更新了凭证（shop.updatedAt > lastFailedAt），立即解除退避恢复正常轮询。
     const latestSuccess = history.find(job => job.status === 'SUCCESS');
     const latestFailed = history.find(job => job.status === 'FAILED');
     const lastFailedAt = latestFailed ? (latestFailed.finishedAt ?? latestFailed.createdAt).getTime() : 0;
     const lastSuccessAt = latestSuccess ? (latestSuccess.finishedAt ?? latestSuccess.createdAt).getTime() : 0;
-    const failureBackoffMs = Math.min(6 * 3600_000, effectiveIntervalMs * 6);
-    if (!history.some(job => job.status === 'PENDING') && lastFailedAt > lastSuccessAt && lastFailedAt > now.getTime() - failureBackoffMs) continue;
+    const shopUpdatedAt = (shop as any).updatedAt instanceof Date ? (shop as any).updatedAt.getTime() : 0;
+    const credentialsUpdatedAfterFail = shopUpdatedAt > lastFailedAt;
+    const isPermanentCredErr = isPermanentShopCredentialError((latestFailed as any)?.errorMessage);
+    const failureBackoffMs = isPermanentCredErr
+      ? PERMANENT_CREDENTIAL_FAILURE_BACKOFF_MS
+      : Math.min(6 * 3600_000, effectiveIntervalMs * 6);
+    if (!history.some(job => job.status === 'PENDING') && !credentialsUpdatedAfterFail && lastFailedAt > lastSuccessAt && lastFailedAt > now.getTime() - failureBackoffMs) continue;
     // Re-enqueueing a PENDING reservation uses its stable queue ID, so lost enqueue acknowledgements recover safely.
-    if (!history.some(job => job.status === 'PENDING') && history.some(job => (job.finishedAt ?? job.createdAt).getTime() > now.getTime() - effectiveIntervalMs)) continue;
+    if (!history.some(job => job.status === 'PENDING') && history.some(job => {
+      if (credentialsUpdatedAfterFail && job.status === 'FAILED') return false;
+      return (job.finishedAt ?? job.createdAt).getTime() > now.getTime() - effectiveIntervalMs;
+    })) continue;
     try {
       const settings = { trigger: 'scheduled', automaticIntervalMs: effectiveIntervalMs };
       if (stream.type === 'ORDER_PULL') { const { addOrderSyncJob } = await import('../workers/order-sync.js'); await addOrderSyncJob(shop.id, undefined, settings); }
