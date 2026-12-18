@@ -203,12 +203,16 @@ function uniqueViolation(error: unknown, constraint?: string): boolean {
 
 async function serializable<T>(client: SqlClient, action: (tx: SqlClient) => Promise<T>): Promise<T> {
   let lastError: unknown;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
     try {
       return await client.$transaction(action, { isolationLevel: 'Serializable' });
     } catch (error) {
       if (!retryable(error)) throw error;
       lastError = error;
+      if (attempt < 7) {
+        const delayMs = 15 * (attempt + 1) + Math.floor(Math.random() * 15);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
     }
   }
   throw lastError;

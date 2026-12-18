@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -73,16 +73,22 @@ describe('one unused FULL_EDIT quarter reassigned to one exact INPAINT', () => {
     expect(trialDigest(frozen)).toBe('5eb14a9c633ebb77721710f3d8fc25f9acce1c63f2a5945f747d66d63794260a');
     const linked = frozen.replace(/from '(\.\/[^']+)\.js'/gu, (_match, specifier: string) =>
       `from '${pathToFileURL(resolve(repositoryRoot, 'apps/server/src/services', `${specifier}.ts`)).href}'`);
-    const entry = join(value.root, 'frozen-campaign-reader.ts');
+    const readerRoot = await mkdtemp(join(tmpdir(), 'wanx-reassignment-reader-'));
+    roots.push(readerRoot);
+    const entry = join(readerRoot, 'frozen-campaign-reader.ts');
     await writeFile(entry, linked, { mode: 0o600 });
-    await mkdir(join(value.root, 'node_modules'), { mode: 0o700 });
-    await symlink(join(repositoryRoot, 'apps/server/node_modules/zod'), join(value.root, 'node_modules/zod'), 'junction');
+    await mkdir(join(readerRoot, 'node_modules'), { mode: 0o700 });
+    await symlink(
+      join(repositoryRoot, 'apps/server/node_modules/zod'),
+      join(readerRoot, 'node_modules/zod'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
     const script = [
       "import { pathToFileURL } from 'node:url'; import net from 'node:net'; import tls from 'node:tls';",
       "const deny = () => { throw new Error('LEGACY_READER_NETWORK_FORBIDDEN'); }; globalThis.fetch = deny; net.connect = deny; tls.connect = deny;",
       "const { inspectAiImageWanxTrialCampaign } = await import(pathToFileURL(process.argv[1]).href);",
       "try { const result = await inspectAiImageWanxTrialCampaign(JSON.parse(process.argv[2])); process.stdout.write(JSON.stringify({ accepted: true, allocationCount: result.allocationCount })); }",
-      "catch (error) { process.stdout.write(JSON.stringify({ accepted: false, code: error.code })); }",
+      "catch (error) { process.stdout.write(JSON.stringify(error && error.code ? { accepted: false, code: error.code } : { accepted: false, message: String(error && error.message || error) })); }",
     ].join('\n');
     const legacy = async () => {
       const result = await execFileAsync(process.execPath, ['--import',
