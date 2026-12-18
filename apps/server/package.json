@@ -57,7 +57,7 @@
     "@fastify/multipart": "^9.4.0",
     "@fastify/rate-limit": "^10.2.1",
     "@prisma/client": "^6.2.1",
-    "@sentry/node": "^10.54.0",
+    "@sentry/node": "^10.78.2",
     "bcryptjs": "^2.4.3",
     "bullmq": "^5.34.8",
     "dotenv": "^16.4.7",

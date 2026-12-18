@@ -797,13 +797,25 @@ assert.match(
 );
 fs.copyFileSync(path.join(outDir, 'ss-erp-cloud-1.0.265.zip'), stagedCloudPath);
 if (process.platform !== 'win32') {
-  const nobody = spawnSync('id', ['-u', 'nobody'], { encoding: 'utf8' });
-  if (nobody.status === 0) {
-    fs.chmodSync(root, 0o755);
-    for (const filename of fs.readdirSync(stagedRoot)) {
+  const isRoot = typeof process.geteuid === 'function' && process.geteuid() === 0;
+  const nobody = isRoot ? spawnSync('id', ['-u', 'nobody'], { encoding: 'utf8' }) : { status: 1 };
+  fs.chmodSync(root, 0o755);
+  assert.equal(
+    fs.statSync(stagedRoot).mode & 0o555,
+    0o555,
+    'staged root directory must remain world-readable and traversable',
+  );
+  for (const filename of fs.readdirSync(stagedRoot)) {
+    const filePath = path.join(stagedRoot, filename);
+    assert.equal(
+      fs.statSync(filePath).mode & 0o444,
+      0o444,
+      `staged ${filename} must be readable by non-owner runtime user`,
+    );
+    if (nobody.status === 0) {
       const readable = spawnSync(
         'runuser',
-        ['-u', 'nobody', '--', 'test', '-r', path.join(stagedRoot, filename)],
+        ['-u', 'nobody', '--', 'test', '-r', filePath],
         { encoding: 'utf8' },
       );
       assert.equal(readable.status, 0, `runtime user must read staged ${filename}`);

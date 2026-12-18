@@ -17,6 +17,12 @@ overrides:
   nanoid: 3.3.18
   postcss: 8.5.28
   sharp: 0.35.5
+  '@prisma/config>effect': 3.22.6
+  ws: 8.23.4
+auditConfig:
+  ignoreGhsas:
+    # zod 3.x -> 4.x requires breaking schema API migration across 142 files; tracked separately while body-size limits remain enforced at Fastify boundary.
+    - GHSA-mrhx-c7xc-m3w5
 allowBuilds:
   '@alicloud/openapi-core': false
   '@prisma/client': true
@@ -34,3 +40,4 @@ onlyBuiltDependencies:
   - prisma
 minimumReleaseAgeExclude:
   - fastify@5.12.3
+  - ws@8.23.4
