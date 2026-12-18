@@ -1060,7 +1060,7 @@ const tamperedArchiveVerification = spawnSync(
 assert.notEqual(tamperedArchiveVerification.status, 0, 'ZIP CRC verification must reject changed bytes');
 assert.match(
   `${tamperedArchiveVerification.stdout}\n${tamperedArchiveVerification.stderr}`,
-  /ZIP CRC-32 mismatch/u,
+  /ZIP (?:CRC-32 mismatch|deflate decompression failed)/u,
 );
 
 for (const file of [

@@ -404,28 +404,45 @@ const SKIP_MINIFY = new Set([
   'shared/adapters/local-adapter.js',
 ]);
 let esbuildMod = null;
-try {
-  const req = createRequire(path.join(repoRoot, 'apps/server/package.json'));
-  esbuildMod = req('esbuild');
-} catch {
+const esbuildSearchRoots = [...new Set([
+  repoRoot,
+  process.env.SS_ERP_REPO_ROOT ? path.resolve(process.env.SS_ERP_REPO_ROOT) : '',
+  path.resolve(repoRoot, '..'),
+  path.resolve(repoRoot, '../..'),
+  path.resolve(repoRoot, '../../..'),
+].filter(Boolean))];
+for (const searchRoot of esbuildSearchRoots) {
+  if (esbuildMod) break;
   try {
-    const pnpmDir = path.join(repoRoot, 'node_modules', '.pnpm');
+    const pkgPath = path.join(searchRoot, 'apps/server/package.json');
+    if (existsSync(pkgPath)) {
+      esbuildMod = createRequire(pkgPath)('esbuild');
+      break;
+    }
+  } catch { /* try next */ }
+  try {
+    const pnpmDir = path.join(searchRoot, 'node_modules', '.pnpm');
     const dir = existsSync(pnpmDir) ? readdirSync(pnpmDir).find((d) => d.startsWith('esbuild@')) : '';
-    if (dir) esbuildMod = createRequire(import.meta.url)(path.join(pnpmDir, dir, 'node_modules', 'esbuild'));
-  } catch { /* fallback: keep original JS */ }
+    if (dir) {
+      esbuildMod = createRequire(import.meta.url)(path.join(pnpmDir, dir, 'node_modules', 'esbuild'));
+      break;
+    }
+  } catch { /* try next */ }
 }
 if (esbuildMod && typeof esbuildMod.transformSync === 'function') {
-  const walkJs = (dir) => {
+  const walkAssets = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) { walkJs(full); continue; }
-      if (!entry.name.endsWith('.js')) continue;
+      if (entry.isDirectory()) { walkAssets(full); continue; }
+      const isJs = entry.name.endsWith('.js');
+      const isCss = entry.name.endsWith('.css');
+      if (!isJs && !isCss) continue;
       const rel = path.relative(outDir, full).replaceAll(path.sep, '/');
       if (SKIP_MINIFY.has(rel)) continue;
       try {
         const src = readFileSync(full, 'utf8');
         const out = esbuildMod.transformSync(src, {
-          loader: 'js',
+          loader: isCss ? 'css' : 'js',
           minifyWhitespace: true,
           minifyIdentifiers: false,
           minifySyntax: false,
@@ -438,7 +455,7 @@ if (esbuildMod && typeof esbuildMod.transformSync === 'function') {
       } catch { /* keep original file if transform fails */ }
     }
   };
-  walkJs(outDir);
+  walkAssets(outDir);
 }
 
 console.log(JSON.stringify({

@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import { writeNewArtifactDurably } from './extension-release-artifact.mjs';
 
 const target = process.argv[2] || process.env.EXTENSION_TARGET || 'cloud';
@@ -173,6 +174,8 @@ function u32(value) {
   return buffer;
 }
 
+const INCOMPRESSIBLE_EXT = /\.(?:png|jpe?g|webp|gif|ico|woff2|zip|gz|br)$/iu;
+
 function createZip(entries) {
   const fileParts = [];
   const centralParts = [];
@@ -181,18 +184,23 @@ function createZip(entries) {
   for (const entry of entries) {
     const name = Buffer.from(entry.name, 'utf8');
     const crc = crc32(entry.data);
+    const shouldTryDeflate = entry.data.length > 64 && !INCOMPRESSIBLE_EXT.test(entry.name);
+    const deflated = shouldTryDeflate ? deflateRawSync(entry.data, { level: 6 }) : entry.data;
+    const useDeflate = shouldTryDeflate && deflated.length < entry.data.length;
+    const method = useDeflate ? 8 : 0;
+    const payload = useDeflate ? deflated : entry.data;
     const { date, time } = dosDateTime(entry.mtime);
     const local = Buffer.concat([
-      u32(0x04034b50), u16(20), u16(0x0800), u16(0), u16(time), u16(date),
-      u32(crc), u32(entry.data.length), u32(entry.data.length), u16(name.length), u16(0), name,
+      u32(0x04034b50), u16(20), u16(0x0800), u16(method), u16(time), u16(date),
+      u32(crc), u32(payload.length), u32(entry.data.length), u16(name.length), u16(0), name,
     ]);
-    fileParts.push(local, entry.data);
+    fileParts.push(local, payload);
     centralParts.push(Buffer.concat([
-      u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(0), u16(time), u16(date),
-      u32(crc), u32(entry.data.length), u32(entry.data.length), u16(name.length), u16(0), u16(0),
+      u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(method), u16(time), u16(date),
+      u32(crc), u32(payload.length), u32(entry.data.length), u16(name.length), u16(0), u16(0),
       u16(0), u16(0), u32(0), u32(offset), name,
     ]));
-    offset += local.length + entry.data.length;
+    offset += local.length + payload.length;
   }
 
   const central = Buffer.concat(centralParts);

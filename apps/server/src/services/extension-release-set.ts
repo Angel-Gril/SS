@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { inflateRawSync } from 'node:zlib';
 
 const RELEASE_EVIDENCE_PATTERN =
   /^ss-erp-extension-((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\.release-evidence\.json$/u;
@@ -437,8 +438,8 @@ function assertExtensionZipStructure(
       || hasInvalidCharacters
       || hasReservedSegment
       || (flags & ~0x0800) !== 0
-      || method !== 0
-      || compressedSize !== uncompressedSize
+      || !((method === 0 && compressedSize === uncompressedSize)
+        || (method === 8 && compressedSize <= MAX_EXTENSION_ZIP_ENTRY_BYTES))
       || entryDisk !== 0
       || ((externalAttributes >>> 16) & 0o170000) === 0o120000
       || uncompressedSize > MAX_EXTENSION_ZIP_ENTRY_BYTES
@@ -465,14 +466,29 @@ function assertExtensionZipStructure(
     );
     const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
     assertZipRange(bytes, dataOffset, localCompressedSize, `${target} extension ZIP entry data`);
-    const data = bytes.subarray(dataOffset, dataOffset + localCompressedSize);
+    const rawData = bytes.subarray(dataOffset, dataOffset + localCompressedSize);
     if (localFlags !== flags
       || localMethod !== method
       || localCrc !== expectedCrc
       || localCompressedSize !== compressedSize
       || localUncompressedSize !== uncompressedSize
-      || !localName.equals(nameBytes)
-      || crc32(data) !== expectedCrc) {
+      || !localName.equals(nameBytes)) {
+      fail(`${target} extension ZIP local entry does not match its central entry`);
+    }
+    let data: Buffer;
+    if (method === 8) {
+      try {
+        data = inflateRawSync(rawData, { maxOutputLength: uncompressedSize });
+      } catch {
+        fail(`${target} extension ZIP entry could not be inflated`);
+      }
+      if (data.length !== uncompressedSize) {
+        fail(`${target} extension ZIP entry uncompressed size mismatch`);
+      }
+    } else {
+      data = rawData;
+    }
+    if (crc32(data) !== expectedCrc) {
       fail(`${target} extension ZIP local entry does not match its central entry`);
     }
     localRanges.push({ start: localOffset, end: dataOffset + localCompressedSize });

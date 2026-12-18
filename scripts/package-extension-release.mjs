@@ -282,6 +282,7 @@ try {
           EXTENSION_OUT_DIR: outRoot,
           EXTENSION_PACKAGE_VERSION: version,
           EXTENSION_SOURCE_DIR: packagingSourceDir,
+          SS_ERP_REPO_ROOT: repoRoot,
         },
       },
     );

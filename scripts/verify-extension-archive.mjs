@@ -16,6 +16,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
 import { parseExpectedReleaseOrigins } from './extension-release-contract.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -165,8 +166,10 @@ export function parseStoredZip(buffer, expectedRoot) {
     const localOffset = buffer.readUInt32LE(cursor + 42);
     const centralEntryLength = 46 + nameLength + extraLength + commentLength;
     assertRange(buffer, cursor, centralEntryLength, 'ZIP central entry');
-    if ((flags & ~0x0800) !== 0 || method !== 0 || compressedSize !== uncompressedSize) {
-      throw new Error('extension ZIP entries must be unencrypted, stored, and size-stable');
+    const validStored = method === 0 && compressedSize === uncompressedSize;
+    const validDeflate = method === 8 && compressedSize <= MAX_ENTRY_BYTES;
+    if ((flags & ~0x0800) !== 0 || (!validStored && !validDeflate)) {
+      throw new Error('extension ZIP entries must be unencrypted, stored/deflated, and size-stable');
     }
     if (entryDisk !== 0 || ((externalAttributes >>> 16) & 0o170000) === 0o120000) {
       throw new Error('extension ZIP entries cannot use another disk or symbolic links');
@@ -209,9 +212,22 @@ export function parseStoredZip(buffer, expectedRoot) {
     }
     const dataOffset = localOffset + localHeaderLength;
     assertRange(buffer, dataOffset, compressedSize, `ZIP entry data ${name}`);
-    const data = buffer.subarray(dataOffset, dataOffset + compressedSize);
+    const rawData = buffer.subarray(dataOffset, dataOffset + compressedSize);
+    let data;
+    if (method === 8) {
+      try {
+        data = inflateRawSync(rawData, { maxOutputLength: uncompressedSize });
+      } catch {
+        throw new Error(`ZIP deflate decompression failed: ${name}`);
+      }
+      if (data.length !== uncompressedSize) {
+        throw new Error(`ZIP uncompressed size mismatch: ${name}`);
+      }
+    } else {
+      data = Buffer.from(rawData);
+    }
     if (crc32(data) !== expectedCrc) throw new Error(`ZIP CRC-32 mismatch: ${name}`);
-    entries.push({ name, parts, data: Buffer.from(data), start: localOffset, end: dataOffset + compressedSize });
+    entries.push({ name, parts, data, start: localOffset, end: dataOffset + compressedSize });
     totalBytes += uncompressedSize;
     cursor += centralEntryLength;
   }
