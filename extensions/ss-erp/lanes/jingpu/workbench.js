@@ -9,6 +9,7 @@ import { createHandlers } from './handlers.js';
 import { DEFAULT_SHARED_COUNT, IMAGE_MODES, readImagePreferences, writeImagePreferences } from './image-mode.js';
 import { createMessenger } from './messages.js';
 import { canRetryVision, createFleetDialog } from '../../shared/ozon/fleet-ui.js';
+import { enhanceCustomSelects } from '../../shared/ozon/custom-select.js';
 import {
   createSkuTable, defaultReviewPayload, describeResult,
   renderDoneCard, renderImageMode, renderProgressCard, renderStages, renderStepper,
@@ -319,6 +320,7 @@ async function main() {
     }
   });
   skuTable.bind();
+  enhanceCustomSelects(document);
   ui.start.addEventListener('click', () => {
     setNotice('');
     act(async () => {

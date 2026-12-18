@@ -26,6 +26,45 @@ body {
   font: 14px/1.5 var(--ss-font);
 }
 
+/* 统一全工作台输入框与选择控件基线，消灭原生黑直角框与不一致风格 */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
+textarea {
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid var(--ss-line-strong);
+  border-radius: 8px;
+  background: var(--ss-glass-card);
+  color: var(--ss-text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"])::placeholder,
+textarea::placeholder {
+  color: var(--ss-muted);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):hover,
+textarea:hover {
+  border-color: #94a3b8;
+  background: #ffffff;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):focus,
+textarea:focus {
+  border-color: var(--ss-brand);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  background: #ffffff;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--ss-brand);
+  cursor: pointer;
+}
+
 .jingpu-sr {
   position: absolute;
   width: 1px;
