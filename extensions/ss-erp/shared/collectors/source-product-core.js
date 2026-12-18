@@ -2468,37 +2468,55 @@
 
   function normalize1688ImageValues(value) {
     var images = [];
-    function push(raw) {
-      if (!raw) return;
+    var seenTexts = new Set();
+    var seenObjects = new WeakSet();
+    function push(raw, depth) {
+      var level = depth || 0;
+      if (!raw || level > 8) return;
       if (Array.isArray(raw)) {
-        raw.forEach(push);
+        if (seenObjects.has(raw)) return;
+        seenObjects.add(raw);
+        for (var i = 0; i < raw.length; i += 1) {
+          push(raw[i], level + 1);
+        }
         return;
       }
       if (raw && typeof raw === 'object') {
-        push(raw.url || raw.src || raw.imageUrl || raw.imgUrl || raw.originalUrl || raw.picUrl || raw.coverUrl || raw.thumbnail);
+        if (seenObjects.has(raw)) return;
+        seenObjects.add(raw);
+        push(raw.url || raw.src || raw.imageUrl || raw.imgUrl || raw.originalUrl || raw.picUrl || raw.coverUrl || raw.thumbnail, level + 1);
         return;
       }
       var text = String(raw || '').trim();
+      if (!text || seenTexts.has(text)) return;
+      seenTexts.add(text);
+      if (/^(?:https?:)?\/\/[^\s"'<>]+$/i.test(text)) {
+        images.push(text);
+        return;
+      }
       var htmlUrls = extract1688ImageUrlsFromText(text);
       if (htmlUrls.length) {
-        htmlUrls.forEach(push);
+        for (var j = 0; j < htmlUrls.length; j += 1) {
+          if (htmlUrls[j] !== text) push(htmlUrls[j], level + 1);
+        }
         return;
       }
       if (/^\/\//.test(text) || /^https?:\/\//i.test(text)) images.push(text);
     }
-    push(value);
+    push(value, 0);
     return images;
   }
 
   function extract1688ImageUrlsFromText(value) {
     var text = String(value || '');
+    if (/^(?:https?:)?\/\/[^\s"'<>]+$/i.test(text.trim())) return [];
     if (!/<|(?:src|data-src|data-lazy-src|url)\s*=/i.test(text)) return [];
     var rows = [];
     var regex = /(?:src|data-src|data-lazy-src|url)\s*=\s*["']([^"']+)["']|\b(https?:\/\/[^\s"'<>]+)|\/\/([^\s"'<>]+)/ig;
     var match;
     while ((match = regex.exec(text))) {
       var url = match[1] || match[2] || (match[3] ? '//' + match[3] : '');
-      if (url) rows.push(url);
+      if (url && url !== text) rows.push(url);
     }
     return dedupe1688TextValues(rows);
   }

@@ -28,23 +28,23 @@
 #ss-erp-source-costing-panel {
   position: fixed;
   right: 16px;
-  top: 64px;
+  top: 56px;
   z-index: 2147482992;
-  width: min(460px, calc(100vw - 24px));
+  width: min(356px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
-  height: calc(100vh - 80px);
-  max-height: calc(100vh - 80px);
+  height: auto;
+  max-height: calc(100vh - 156px);
   display: none;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--ss-glass-border, rgba(255, 255, 255, 0.65));
+  border: 1px solid var(--ss-glass-border, rgba(255, 255, 255, 0.75));
   border-radius: var(--ss-radius-md, 14px);
-  background: var(--ss-glass-shell, rgba(255, 255, 255, 0.88));
+  background: var(--ss-glass-shell, rgba(255, 255, 255, 0.94));
   -webkit-backdrop-filter: var(--ss-glass-blur, blur(18px) saturate(1.25));
   backdrop-filter: var(--ss-glass-blur, blur(18px) saturate(1.25));
-  color: var(--ss-text, #1b1a2e);
-  box-shadow: var(--ss-shadow-lg, 0 26px 90px rgba(46, 32, 120, 0.22));
-  font: 12px/1.45 var(--ss-font, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  color: var(--ss-text, #111827);
+  box-shadow: var(--ss-shadow-lg, 0 20px 52px rgba(15, 23, 42, 0.16));
+  font: 12px/1.4 var(--ss-font, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -74,9 +74,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--ss-line, #e3def5);
-  background: var(--ss-glass-bar, rgba(250, 248, 255, 0.78));
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ss-line, #e2e8f0);
+  background: var(--ss-glass-bar, rgba(248, 250, 252, 0.9));
   cursor: move;
   flex-shrink: 0;
   user-select: none;
@@ -89,10 +89,10 @@
 .ss-erp-source-mark {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 24px;
+  width: 30px;
+  height: 22px;
   border-radius: 6px;
-  background: var(--ss-brand-gradient, linear-gradient(135deg, #6654f5, #9b8cfa));
+  background: var(--ss-brand-gradient, linear-gradient(135deg, #2563eb, #0284c7));
   color: var(--ss-on-brand, #ffffff);
   font-size: 9px;
   font-weight: 900;
@@ -106,39 +106,39 @@
 
 .ss-erp-source-title strong {
   display: block;
-  color: var(--ss-brand-strong, #5443d6);
-  font-size: 13px;
+  color: var(--ss-brand-strong, #1d4ed8);
+  font-size: 12.5px;
   font-weight: 800;
 }
 
 .ss-erp-source-title span {
   display: block;
   overflow: hidden;
-  color: var(--ss-muted, #6b6a85);
-  font-size: 11px;
+  color: var(--ss-muted, #64748b);
+  font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ss-erp-source-icon-btn {
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   border: 0;
-  border-radius: var(--ss-radius-sm, 9px);
-  background: var(--ss-brand-soft, #f1eeff);
-  color: var(--ss-brand-strong, #5443d6);
+  border-radius: 7px;
+  background: var(--ss-brand-soft, #eff6ff);
+  color: var(--ss-brand-strong, #1d4ed8);
   cursor: pointer;
-  font-weight: 900;
+  font-weight: 800;
 }
 
 .ss-erp-source-body {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 10px;
+  padding: 9px 10px;
 }
 
 .ss-erp-source-body > * {
@@ -158,24 +158,25 @@
   border: 1px solid rgba(30, 41, 59, 0.1);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
-  padding: 12px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+  padding: 8px 10px;
 }
 
 .ss-erp-source-section h3 {
-  margin: 0 0 9px;
-  color: #6b7280;
-  font-size: 10px;
-  font-weight: 850;
+  margin: 0 0 6px;
+  color: #64748b;
+  font-size: 10.5px;
+  font-weight: 800;
   text-transform: uppercase;
 }
 
 .ss-erp-source-row {
   display: flex;
   justify-content: space-between;
-  gap: 10px;
-  padding: 4px 0;
+  gap: 8px;
+  padding: 2px 0;
   color: #475569;
+  font-size: 11.5px;
 }
 
 .ss-erp-source-row b {
@@ -230,42 +231,44 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px;
-  border-radius: var(--ss-radius-sm, 9px);
-  background: var(--ss-brand-soft, #f1eeff);
-  color: var(--ss-brand-strong, #5443d6);
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--ss-brand-soft, #eff6ff);
+  color: var(--ss-brand-strong, #1d4ed8);
 }
 
 .ss-erp-source-cost strong {
-  font-size: 22px;
+  font-size: 18px;
   line-height: 1;
 }
 
 .ss-erp-source-actions {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--ss-brand-line, #d9d2fb);
-  border-radius: var(--ss-radius-sm, 9px);
-  background: var(--ss-brand-softer, #f8f6ff);
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--ss-brand-line, #bfdbfe);
+  border-radius: 9px;
+  background: var(--ss-brand-softer, #f8fafc);
 }
 
 .ss-erp-source-actions button {
-  min-height: 44px;
-  border: 1px solid var(--ss-brand-line, #d9d2fb);
-  border-radius: var(--ss-radius-sm, 9px);
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--ss-brand-line, #bfdbfe);
+  border-radius: 7px;
   background: var(--ss-glass-card, #ffffff);
-  color: var(--ss-brand-strong, #5443d6);
+  color: var(--ss-brand-strong, #1d4ed8);
   cursor: pointer;
   font: inherit;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .ss-erp-source-actions button.primary {
-  border-color: var(--ss-brand, #6654f5);
-  background: var(--ss-brand, #6654f5);
+  border-color: var(--ss-brand, #2563eb);
+  background: var(--ss-brand, #2563eb);
   color: var(--ss-on-brand, #ffffff);
 }
 
@@ -291,12 +294,12 @@
 .ss-erp-source-input-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 6px;
 }
 
 .ss-erp-source-input {
   display: grid;
-  gap: 4px;
+  gap: 3px;
 }
 
 .ss-erp-source-input span {
@@ -304,7 +307,7 @@
   justify-content: space-between;
   gap: 4px;
   color: #64748b;
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
 .ss-erp-source-input em {
@@ -315,8 +318,8 @@
 .ss-erp-source-input input {
   width: 100%;
   min-width: 0;
-  height: 44px;
-  border: 1px solid rgba(30, 41, 59, 0.14);
+  height: 30px;
+  border: 1px solid rgba(30, 41, 59, 0.16);
   border-radius: 7px;
   padding: 0 7px;
   color: #111827;

@@ -72,6 +72,55 @@
     });
   }
 
+  function pickFallbackDomMainImage() {
+    try {
+      var og = document.querySelector('meta[property="og:image"]');
+      if (og && og.content && /^https?:\/\//i.test(og.content)) return og.content;
+      var imgs = Array.from(document.querySelectorAll('img') || []);
+      var best = '';
+      var bestArea = 0;
+      for (var i = 0; i < imgs.length && i < 120; i += 1) {
+        var el = imgs[i];
+        var raw = (el && (el.currentSrc || el.src || el.getAttribute('data-src') || el.getAttribute('data-lazy-src'))) || '';
+        if (!raw) continue;
+        if (raw.indexOf('//') === 0) raw = 'https:' + raw;
+        if (!/^https?:\/\//i.test(raw)) continue;
+        if (/(?:avatar|logo|icon|badge|sprite|placeholder|loading)/i.test(raw)) continue;
+        var rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+        var w = Math.max(Number(el.naturalWidth || 0), Number(rect && rect.width || 0));
+        var h = Math.max(Number(el.naturalHeight || 0), Number(rect && rect.height || 0));
+        if (w < 180 || h < 180) continue;
+        var area = w * h;
+        if (/(?:cbu01\.alicdn\.com|img\.alicdn\.com|pddpic\.com)/i.test(raw)) area *= 1.5;
+        if (area > bestArea) {
+          bestArea = area;
+          best = raw.replace(/_(?:sum|small|middle|large|\d+x\d+)\.(?:jpe?g|png|webp)$/i, '.jpg');
+        }
+      }
+      return best;
+    } catch (_e) {
+      return '';
+    }
+  }
+
+  function resolveEffectiveCalculatorStatus() {
+    var base = state.calculatorStatus && typeof state.calculatorStatus === 'object' ? state.calculatorStatus : {};
+    if (window.OZON_CALC_DEFAULT_LOGISTICS && typeof window.OZON_CALC_DEFAULT_LOGISTICS.resolveEffectiveSnapshot === 'function') {
+      var resolved = window.OZON_CALC_DEFAULT_LOGISTICS.resolveEffectiveSnapshot({
+        snapshot: base.snapshot || null,
+        logisticsStatus: base.logisticsStatus || null,
+        hotConfig: state.hotConfig || null,
+      });
+      if (resolved && resolved.snapshot) {
+        return Object.assign({}, base, {
+          snapshot: resolved.snapshot,
+          logisticsStatus: resolved.logisticsStatus || base.logisticsStatus || null,
+        });
+      }
+    }
+    return base;
+  }
+
   function runOzonMarketRadar() {
     var panel = document.getElementById(PANEL_ID);
     if (!panel) return;
@@ -79,7 +128,7 @@
     var card = panel.querySelector('[data-role="radar-card"]');
     var img = (state.product && Array.isArray(state.product.images) && state.product.images[0])
       || (state.product && state.product.mainImage)
-      || (document.querySelector('meta[property="og:image"]') && document.querySelector('meta[property="og:image"]').content)
+      || pickFallbackDomMainImage()
       || '';
     if (!img) {
       if (card) { card.hidden = false; card.textContent = '未找到商品主图，请先点右上角刷新采集后再测雷达。'; }
@@ -320,7 +369,7 @@
 
   function setPanelPosition(panel, left, top) {
     var rect = panel.getBoundingClientRect();
-    var width = rect.width || 460;
+    var width = rect.width || 356;
     var height = Math.min(rect.height || 520, window.innerHeight - 24);
     var nextLeft = Math.max(8, Math.min(window.innerWidth - width - 8, left));
     var nextTop = Math.max(8, Math.min(window.innerHeight - height - 8, top));
@@ -458,15 +507,13 @@
           : (platformLabel() + '货源核价 · 未关联 Ozon 商品');
     }
 
-    ozonCard.innerHTML = [
+    ozonCard.innerHTML = ozon ? [
       '<h3>Ozon 商品</h3>',
-      ozon ? [
-        '<div class="ss-erp-source-row"><span>SKU</span><b>' + escapeHtml(ozon.productId || '-') + '</b></div>',
-        '<div class="ss-erp-source-row"><span>Ozon售价</span><b>' + formatOzonPrice(ozon) + '</b></div>',
-        '<div class="ss-erp-source-row"><span>重量</span><b>' + (Number(ozon.weightG) > 0 ? formatMoney(ozon.weightG) + ' g' : '-') + '</b></div>',
-        '<div class="ss-erp-source-muted">' + escapeHtml(ozon.title || ozon.url || '') + '</div>'
-      ].join('') : '<div class="ss-erp-source-muted">先在 Ozon 商品页点击“核价找货源”，这里会显示关联商品。</div>'
-    ].join('');
+      '<div class="ss-erp-source-row"><span>SKU</span><b>' + escapeHtml(ozon.productId || '-') + '</b></div>',
+      '<div class="ss-erp-source-row"><span>Ozon售价</span><b>' + formatOzonPrice(ozon) + '</b></div>',
+      '<div class="ss-erp-source-row"><span>重量</span><b>' + (Number(ozon.weightG) > 0 ? formatMoney(ozon.weightG) + ' g' : '-') + '</b></div>',
+      '<div class="ss-erp-source-muted">' + escapeHtml(ozon.title || ozon.url || '') + '</div>'
+    ].join('') : '<div class="ss-erp-source-muted">未关联 Ozon 商品（可手动填售价/重量试算，或先在 Ozon 页点“核价找货源”）。</div>';
 
     sourceCard.innerHTML = [
       '<h3>当前 ' + escapeHtml(platformLabel()) + ' 货源</h3>',
@@ -479,7 +526,7 @@
     if (inputCard) inputCard.innerHTML = buildInputCardHtml();
     if (resultCard) resultCard.innerHTML = buildResultCardHtml();
     bindInputEvents(inputCard);
-    if (runButton) runButton.disabled = !ozon || state.busy;
+    if (runButton) runButton.disabled = state.busy;
   }
 
   function renderLoadingContent(panel) {
@@ -594,8 +641,11 @@
 
   async function runCosting() {
     if (state.busy) return;
-    if (!state.context || !state.context.ozon) {
-      setStatus('没有最近的 Ozon 关联，请先从 Ozon 商品页点击“核价找货源”。', 'fail');
+    var panel = document.getElementById(PANEL_ID);
+    syncInputsFromDom(panel && panel.querySelector('[data-role="input-card"]'));
+    var hasManualPrice = Number(state.inputs.priceRMB) > 0;
+    if ((!state.context || !state.context.ozon) && !hasManualPrice) {
+      setStatus('请先填写 Ozon 售价，或从 Ozon 商品页点击“核价找货源”。', 'fail');
       return;
     }
     state.busy = true;
@@ -604,12 +654,12 @@
     try {
       await refreshCalculatorStatus();
       await refreshProductOnly({ force: true, skipAuto: true });
-      var panel = document.getElementById(PANEL_ID);
+      panel = document.getElementById(PANEL_ID);
       syncInputsFromDom(panel && panel.querySelector('[data-role="input-card"]'));
       hydrateInputs();
       computeCosting();
       renderContent();
-      setStatus('已按当前 ' + platformLabel() + ' SKU 成本重新计算。', 'ok');
+      setStatus('已按当前 ' + platformLabel() + ' 成本重新计算。', 'ok');
     } catch (error) {
       state.result = null;
       renderContent();
@@ -629,7 +679,8 @@
     state.autoComputing = true;
     try {
       if (!state.calculatorStatus) await refreshCalculatorStatus();
-      var snapshot = state.calculatorStatus && state.calculatorStatus.snapshot || {};
+      var effectiveStatus = resolveEffectiveCalculatorStatus();
+      var snapshot = effectiveStatus.snapshot || {};
       var selectedServiceIds = snapshot.userConfig && Array.isArray(snapshot.userConfig.selectedServiceIds)
         ? snapshot.userConfig.selectedServiceIds
         : [];
@@ -653,7 +704,7 @@
   function computeCosting() {
     try {
       var computed = SourceCosting.computeCosting({
-        status: state.calculatorStatus || {},
+        status: resolveEffectiveCalculatorStatus(),
         inputs: state.inputs,
         ozon: state.context && state.context.ozon || {},
         sourcePlatform: SOURCE_PLATFORM,
