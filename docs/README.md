@@ -3,9 +3,19 @@
 优先阅读：
 
 1. [项目总览](PROJECT-OVERVIEW.md)
-2. [本地开发](local-development.md)
-3. [运维手册](RUNBOOK.md)
-4. [VPS 部署](vps-deployment.md)
+2. [代码模块速查图 (MODULE-MAP)](../dev-docs/MODULE-MAP.md)
+3. [版本变更与回滚记录 (CHANGELOG)](../CHANGELOG.md)
+4. [Git 工作流、Issue 追溯与线上回滚 SOP](git-workflow.md)
+5. [本地开发](local-development.md)
+6. [运维手册 (RUNBOOK)](RUNBOOK.md)
+7. [VPS 双站部署](vps-deployment.md)
+
+常用脚本分类（`scripts/`）：
+
+- **离线验收与包校验**：`jingpu-release-acceptance.mjs`（8 项总门禁）、`verify-extension-package.mjs`、`verify-extension-archive.mjs`
+- **扩展打包与签名**：`build-extension-package.mjs`、`package-extension-package.mjs`、`package-extension-release.mjs`、`sign-extension-release.mjs`、`sign-extension-website-publication.mjs`
+- **部署与双站运维**：`deploy.sh`、`backup-db.sh`、`verify-backup-restore.sh`、`verify-vps-deploy.sh`、`rel04-dark-canary.mjs`、`activate-extension-website-publication.mjs`
+- **精铺通道与功能回归**：`jingpu-lane-boundary.test.mjs`、`jingpu-lane-browser-smoke.mjs`、`m1-*.test.mjs` ～ `m24-*.test.mjs`
 
 专题文档：
 

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 项目文档与运维手册
+    url: https://github.com/Angel-Gril/SS/blob/main/docs/README.md
+    about: 查阅本地开发指南、双站部署文档、常见故障排查与回滚手册
+  - name: 版本变更与回滚记录 (CHANGELOG)
+    url: https://github.com/Angel-Gril/SS/blob/main/CHANGELOG.md
+    about: 查看已发布的线上版本、对应 Git Commit 与里程碑 Tag

@@ -1,0 +1,65 @@
+name: 缺陷报告 / 线上故障 (Bug Report)
+description: 记录线上异常、功能故障或回归缺陷，支持按版本与提交号追溯及回滚修复
+title: "[Bug] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请尽量填写**影响站点**与**线上版本 / Git Commit**（可在 `/ready` 与扩展 Popup 底部查看），以便快速定位并决定是热修还是按 Tag 回滚。
+
+  - type: checkboxes
+    id: env
+    attributes:
+      label: 影响范围
+      options:
+        - label: COM 国际站 (ss-erp.com)
+        - label: CN 国内站 (ss-erp.cn)
+        - label: Chrome 浏览器扩展 (extensions/ss-erp)
+        - label: 本地离线版 (release/local-offline)
+
+  - type: input
+    id: version
+    attributes:
+      label: 发现时的版本号 / Git Commit
+      description: 访问 https://ss-erp.com/ready 或扩展 Popup 查看
+      placeholder: 例如：v1.0.530 / 78c3ad1f
+    validations:
+      required: true
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: 严重级别与回滚判断
+      options:
+        - P0 - 线上阻断 / 502 / 资金或上架错误（建议立即按上一 Tag 回滚）
+        - P1 - 核心功能受损但有临时绕过方案（优先热修）
+        - P2 - 体验瑕疵或界面问题（排入下个版本）
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 现象描述与复现步骤
+      placeholder: |
+        1. 打开页面 / 触发操作：
+        2. 预期行为：
+        3. 实际结果与报错信息（请脱敏，不要粘贴真实 API Key / Cookie / 密码）：
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错截图或脱敏日志（可选）
+      placeholder: 粘贴报错文案、接口状态码或截屏
+
+  - type: textarea
+    id: resolution
+    attributes:
+      label: 根因与修复 / 回滚记录（处理完成后补充）
+      placeholder: |
+        - 根因定位：
+        - 复现测试（RED -> GREEN）：
+        - 修复提交或回滚目标 Tag：`git revert <sha>` / 回退至 `v1.0.xxx`

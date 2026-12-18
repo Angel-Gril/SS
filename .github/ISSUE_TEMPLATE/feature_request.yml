@@ -1,0 +1,36 @@
+name: 需求 / 优化建议 (Feature Request)
+description: 提出新功能、体验优化或架构改进，并与后续 PR / Commit 关联留档
+title: "[Feat] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: 所属模块
+      options:
+        - Web 工作台 (apps/web)
+        - 服务端与定时任务 (apps/server)
+        - Chrome 浏览器扩展 - 精铺通道 (extensions/ss-erp/lanes/jingpu)
+        - Chrome 浏览器扩展 - 核价/采集/同步 (extensions/ss-erp)
+        - 部署、运维与 CI (scripts / .github)
+    validations:
+      required: true
+
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景与痛点
+      placeholder: 描述当前业务场景下遇到的问题，以及希望达成的效果
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      placeholder: |
+        - [ ] 功能行为：
+        - [ ] 自动化测试 / 实景截图验证：
+        - [ ] 是否涉及数据库迁移或双站配置变更：
+    validations:
+      required: true

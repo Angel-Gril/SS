@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, feat/jingpu-lane]
   pull_request:
-    branches: [main]
+    branches: [main, feat/jingpu-lane]
 
 permissions:
   contents: read
@@ -156,6 +156,11 @@ jobs:
 
       - name: Verify CI supply-chain and PostgreSQL gates
         run: node --test scripts/ci-supply-chain-gates.test.mjs
+
+      - name: Verify jingpu lane boundary and extension package integrity
+        run: |
+          node --test scripts/jingpu-lane-boundary.test.mjs scripts/m21-unified-root-and-fluid-auth.test.mjs scripts/m22-extension-icon-and-controls.test.mjs scripts/m23-1688-stack-overflow-and-source-panel.test.mjs scripts/m24-extension-zip-compression.test.mjs
+          node scripts/verify-extension-package.mjs extensions/ss-erp
 
       - name: Test SMS quota Redis state machine
         run: pnpm --filter server test:sms-quota:redis
