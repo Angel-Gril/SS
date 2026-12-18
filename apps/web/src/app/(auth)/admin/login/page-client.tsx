@@ -11,8 +11,7 @@ import { deploymentHosts, resolveCrossDeploymentHref } from '@/lib/deployment-ho
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { BrandMark } from '@/components/brand-logo';
+import { AuthFluidShell } from '@/components/auth/auth-fluid-shell';
 import { toast } from '@/components/ui/use-toast';
 import {
   HumanChallenge,
@@ -101,66 +100,58 @@ export default function AdminLoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-100 via-slate-50 to-blue-50/70 p-4 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
-      <Card className="w-full max-w-md border-slate-200/80 shadow-lg dark:border-slate-800">
-        <CardHeader className="text-center space-y-2">
-          <div className="mx-auto mb-2 flex justify-center">
-            <BrandMark size={48} />
-          </div>
-          <div className="inline-flex items-center justify-center">
-            <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
-              管理员入口
-            </span>
-          </div>
-          <CardTitle className="text-2xl tracking-tight">松鼠跨境 ERP 后台管理</CardTitle>
-          <CardDescription>同域统一鉴权 · 仅限授权管理员访问</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="phone">手机号</Label>
-              <Input
-                id="phone"
-                placeholder="请输入手机号"
-                {...register('phone')}
-                autoComplete="tel"
-              />
-              {errors.phone && (
-                <p className="text-xs text-destructive">{errors.phone.message}</p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">密码</Label>
-              <Input
-                id="password"
-                type="password"
-                placeholder="请输入密码"
-                {...register('password')}
-                autoComplete="current-password"
-              />
-              {errors.password && (
-                <p className="text-xs text-destructive">{errors.password.message}</p>
-              )}
-            </div>
-            <HumanChallenge
-              ref={challengeRef}
-              action="admin_login"
-              provider={challengeProvider}
-              turnstileSiteKey={challengeConfig.turnstileSiteKey}
-              onStatusChange={setChallengeReady}
-            />
-            <Button type="submit" className="w-full" disabled={loading || (challengeProvider !== 'disabled' && !challengeReady)}>
-              {loading ? '登录中...' : '登录'}
-            </Button>
-            <p className="text-center text-xs text-muted-foreground">
-              用户登录请访问{' '}
-              <a href={userLoginHref} className="text-primary hover:underline">
-                普通登录页
-              </a>
-            </p>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+    <AuthFluidShell
+      title="管理后台"
+      subtitle="请使用管理员账号登录"
+      topRight={
+        <a href={userLoginHref} className="text-xs font-semibold text-primary hover:underline">
+          返回登录
+        </a>
+      }
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="phone" className="text-xs font-medium text-slate-600 dark:text-slate-300">手机号</Label>
+          <Input
+            id="phone"
+            placeholder="请输入手机号"
+            className="h-11 rounded-xl border-slate-200/90 bg-white/90 text-sm shadow-2xs"
+            {...register('phone')}
+            autoComplete="tel"
+          />
+          {errors.phone && (
+            <p className="text-xs text-destructive">{errors.phone.message}</p>
+          )}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="password" className="text-xs font-medium text-slate-600 dark:text-slate-300">密码</Label>
+          <Input
+            id="password"
+            type="password"
+            placeholder="请输入密码"
+            className="h-11 rounded-xl border-slate-200/90 bg-white/90 text-sm shadow-2xs"
+            {...register('password')}
+            autoComplete="current-password"
+          />
+          {errors.password && (
+            <p className="text-xs text-destructive">{errors.password.message}</p>
+          )}
+        </div>
+        <HumanChallenge
+          ref={challengeRef}
+          action="admin_login"
+          provider={challengeProvider}
+          turnstileSiteKey={challengeConfig.turnstileSiteKey}
+          onStatusChange={setChallengeReady}
+        />
+        <Button
+          type="submit"
+          className="h-11 w-full rounded-xl bg-gradient-to-r from-[#1d4ed8] to-[#2563eb] text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:opacity-95"
+          disabled={loading || (challengeProvider !== 'disabled' && !challengeReady)}
+        >
+          {loading ? '登录中...' : '登录管理后台'}
+        </Button>
+      </form>
+    </AuthFluidShell>
   );
 }

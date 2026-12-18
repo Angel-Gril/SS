@@ -8,7 +8,7 @@ import { formatAuthNetworkError } from '@/lib/auth-ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AuthFluidShell } from '@/components/auth/auth-fluid-shell';
 import { toast } from '@/components/ui/use-toast';
 import {
   HumanChallenge,
@@ -122,70 +122,64 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-100 via-slate-50 to-blue-50/70 p-4 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
-      <Card className="w-full max-w-md border-slate-200/80 shadow-lg dark:border-slate-800">
-        <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary">
-            <span className="text-2xl font-bold text-primary-foreground">SS</span>
-          </div>
-          <CardTitle className="text-2xl">找回密码</CardTitle>
-          <CardDescription>厦门常青藤上云 · 验证手机号后设置新密码</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={onSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="phone">手机号</Label>
-              <Input id="phone" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" inputMode="tel" placeholder="请输入注册手机号" />
-            </div>
+    <AuthFluidShell
+      title="找回密码"
+      subtitle="验证手机号后重置您的登录密码"
+      topRight={
+        <a href="/login" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+          <ArrowLeft className="h-3.5 w-3.5" />
+          返回登录
+        </a>
+      }
+    >
+      <form onSubmit={onSubmit} className="space-y-3.5">
+        <div className="space-y-1.5">
+          <Label htmlFor="phone" className="text-xs font-medium text-slate-600 dark:text-slate-300">手机号</Label>
+          <Input id="phone" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" inputMode="tel" placeholder="请输入注册手机号" className="h-10 rounded-xl border-slate-200/90 bg-white/90 text-sm shadow-2xs" />
+        </div>
 
-            <HumanChallenge
-              ref={challengeRef}
-              action="password_reset_sms"
-              provider={challengeProvider}
-              turnstileSiteKey={challengeConfig.turnstileSiteKey}
-              onStatusChange={setChallengeReady}
-            />
+        <HumanChallenge
+          ref={challengeRef}
+          action="password_reset_sms"
+          provider={challengeProvider}
+          turnstileSiteKey={challengeConfig.turnstileSiteKey}
+          onStatusChange={setChallengeReady}
+        />
 
-            <div className="space-y-2">
-              <Label htmlFor="smsCode">短信验证码</Label>
-              <div className="flex gap-2">
-                <Input id="smsCode" value={smsCode} onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="6 位验证码" />
-                <Button type="button" variant="outline" className="w-32 shrink-0" onClick={onSendCode} disabled={sending || countdown > 0 || (challengeProvider !== 'disabled' && !challengeReady)}>
-                  {countdown > 0 ? countdown + 's 后重试' : sending ? '发送中...' : '发送验证码'}
-                </Button>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="newPassword">新密码</Label>
-              <div className="relative">
-                <Input id="newPassword" type={showPassword ? 'text' : 'password'} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" placeholder="至少 8 位，包含字母和数字" className="pr-10" />
-                <button type="button" onClick={() => setShowPassword((visible) => !visible)} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label={showPassword ? '隐藏新密码' : '显示新密码'} title={showPassword ? '隐藏新密码' : '显示新密码'}>
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="confirmPassword">确认新密码</Label>
-              <div className="relative">
-                <Input id="confirmPassword" type={showConfirmPassword ? 'text' : 'password'} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" className="pr-10" />
-                <button type="button" onClick={() => setShowConfirmPassword((visible) => !visible)} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label={showConfirmPassword ? '隐藏确认密码' : '显示确认密码'} title={showConfirmPassword ? '隐藏确认密码' : '显示确认密码'}>
-                  {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            <Button type="submit" className="w-full" disabled={submitting}>
-              {submitting ? '重置中...' : '重置密码'}
+        <div className="space-y-1.5">
+          <Label htmlFor="smsCode" className="text-xs font-medium text-slate-600 dark:text-slate-300">短信验证码</Label>
+          <div className="flex gap-2">
+            <Input id="smsCode" value={smsCode} onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="6 位验证码" className="h-10 rounded-xl border-slate-200/90 bg-white/90 text-sm shadow-2xs" />
+            <Button type="button" variant="outline" className="h-10 w-32 shrink-0 rounded-xl" onClick={onSendCode} disabled={sending || countdown > 0 || (challengeProvider !== 'disabled' && !challengeReady)}>
+              {countdown > 0 ? countdown + 's 后重试' : sending ? '发送中...' : '发送验证码'}
             </Button>
-            <a href="/login" className="flex items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-primary">
-              <ArrowLeft className="h-4 w-4" />
-              返回登录
-            </a>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="newPassword" className="text-xs font-medium text-slate-600 dark:text-slate-300">新密码</Label>
+          <div className="relative">
+            <Input id="newPassword" type={showPassword ? 'text' : 'password'} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" placeholder="至少 8 位，包含字母和数字" className="h-10 rounded-xl border-slate-200/90 bg-white/90 pr-10 text-sm shadow-2xs" />
+            <button type="button" onClick={() => setShowPassword((visible) => !visible)} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label={showPassword ? '隐藏新密码' : '显示新密码'} title={showPassword ? '隐藏新密码' : '显示新密码'}>
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="confirmPassword" className="text-xs font-medium text-slate-600 dark:text-slate-300">确认新密码</Label>
+          <div className="relative">
+            <Input id="confirmPassword" type={showConfirmPassword ? 'text' : 'password'} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" placeholder="再次输入新密码" className="h-10 rounded-xl border-slate-200/90 bg-white/90 pr-10 text-sm shadow-2xs" />
+            <button type="button" onClick={() => setShowConfirmPassword((visible) => !visible)} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label={showConfirmPassword ? '隐藏确认密码' : '显示确认密码'} title={showConfirmPassword ? '隐藏确认密码' : '显示确认密码'}>
+              {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+
+        <Button type="submit" className="h-11 w-full rounded-xl bg-gradient-to-r from-[#1d4ed8] to-[#2563eb] text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:opacity-95" disabled={submitting}>
+          {submitting ? '重置中...' : '重置密码'}
+        </Button>
+      </form>
+    </AuthFluidShell>
   );
 }

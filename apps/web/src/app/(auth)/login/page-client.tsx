@@ -4,17 +4,15 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff, KeyRound, MessageSquareText } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, MessageSquareText, Smartphone } from 'lucide-react';
 import { loginSchema, type LoginInput } from 'shared';
 import { api, tokenStore } from '@/lib/api';
 import { formatAuthNetworkError } from '@/lib/auth-ui';
 import { normalizeLoginReturnTo } from '@/lib/auth-return-to';
-import { deploymentHosts, resolveCrossDeploymentHref } from '@/lib/deployment-hosts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { BrandMark } from '@/components/brand-logo';
+import { AuthFluidShell } from '@/components/auth/auth-fluid-shell';
 import { toast } from '@/components/ui/use-toast';
 import {
   HumanChallenge,
@@ -33,15 +31,6 @@ const DEFAULT_CHALLENGE_CONFIG: HumanChallengeConfig = {
   smsRateLimitSeconds: 60,
 };
 
-function resolveAdminLoginHref(hostname: string): string {
-  return resolveCrossDeploymentHref(
-    hostname,
-    deploymentHosts.adminHostname,
-    deploymentHosts.userHostname,
-    '/admin/login',
-  );
-}
-
 export default function LoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -54,7 +43,6 @@ export default function LoginPage() {
   const [smsCountdown, setSmsCountdown] = useState(0);
   const [challengeConfig, setChallengeConfig] = useState<HumanChallengeConfig>(DEFAULT_CHALLENGE_CONFIG);
   const [challengeReady, setChallengeReady] = useState(true);
-  const [adminLoginHref, setAdminLoginHref] = useState('/admin/login');
   const challengeRef = useRef<HumanChallengeHandle | null>(null);
   const smsLoginEnabled = challengeConfig.runtimeMode === 'cloud' && challengeConfig.smsLoginEnabled === true;
   const challengeAction = loginMode === 'sms' ? 'sms_login' : 'login';
@@ -69,10 +57,6 @@ export default function LoginPage() {
   }, [smsCountdown]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setAdminLoginHref(resolveAdminLoginHref(window.location.hostname));
-    }
-
     (async () => {
       try {
         const challengeRes = await api.get<HumanChallengeConfig>('/api/auth/challenge-config');
@@ -108,7 +92,7 @@ export default function LoginPage() {
   function finishLogin(role: string | undefined) {
     tokenStore.clear();
     if (role === 'STAFF') router.push('/warehouse');
-    else router.push(returnTo || '/orders');
+    else router.push(returnTo || '/dashboard');
   }
 
   function resetChallenge() {
@@ -223,155 +207,150 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-100 via-slate-50 to-blue-50/70 p-4 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
-      <Card className="w-full max-w-md border-slate-200/80 shadow-lg dark:border-slate-800">
-        <CardHeader className="text-center space-y-2">
-          <div className="mx-auto mb-2 flex justify-center">
-            <BrandMark size={48} />
-          </div>
-          <CardTitle className="text-2xl tracking-tight">松鼠跨境 ERP</CardTitle>
-          <CardDescription>厦门常青藤上云 · 登录您的账号</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={onFormSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="phone">手机号</Label>
-              <Input
-                id="phone"
-                placeholder="请输入手机号"
-                {...register('phone')}
-                autoComplete="tel"
-              />
-              {errors.phone && (
-                <p className="text-xs text-destructive">{errors.phone.message}</p>
-              )}
-            </div>
-            {smsLoginEnabled && (
-              <div className="grid grid-cols-2 gap-1 rounded-md border bg-muted/30 p-1" role="tablist" aria-label="登录方式">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={loginMode === 'password'}
-                  onClick={() => switchLoginMode('password')}
-                  className={`flex min-h-9 items-center justify-center gap-2 rounded px-3 text-sm transition-colors ${loginMode === 'password' ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                >
-                  <KeyRound className="h-4 w-4" />密码登录
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={loginMode === 'sms'}
-                  onClick={() => switchLoginMode('sms')}
-                  className={`flex min-h-9 items-center justify-center gap-2 rounded px-3 text-sm transition-colors ${loginMode === 'sms' ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                >
-                  <MessageSquareText className="h-4 w-4" />验证码登录
-                </button>
-              </div>
-            )}
-            {loginMode === 'password' ? (
-              <div className="space-y-2">
-                <Label htmlFor="password">密码</Label>
-                <div className="relative">
-                  <Input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    placeholder="请输入密码"
-                    className="pr-10"
-                    {...register('password')}
-                    autoComplete="current-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((visible) => !visible)}
-                    className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                    title={showPassword ? '隐藏密码' : '显示密码'}
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-                {errors.password && (
-                  <p className="text-xs text-destructive">{errors.password.message}</p>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <Label htmlFor="smsCode">短信验证码</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="smsCode"
-                    value={smsCode}
-                    onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="6 位验证码"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={onSendSmsCode}
-                    disabled={
-                      sendingSms
-                      || smsCountdown > 0
-                      || loading
-                      || (challengeProvider !== 'disabled' && !challengeReady)
-                    }
-                    className="w-32 shrink-0"
-                  >
-                    {smsCountdown > 0 ? `${smsCountdown}s 后重试` : sendingSms ? '发送中...' : '发送验证码'}
-                  </Button>
-                </div>
-              </div>
-            )}
-            <div className="flex items-center justify-between gap-4 text-sm">
-              <label htmlFor="rememberMe" className="flex cursor-pointer items-center gap-2 text-muted-foreground">
-                <input
-                  id="rememberMe"
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  {...register('rememberMe')}
-                />
-                <span>保持登录 7 天</span>
-              </label>
-              <a href="/forgot-password" className="font-medium text-primary hover:underline">忘记密码？</a>
-            </div>
-            <p className="-mt-2 text-xs text-muted-foreground">仅延长此设备的登录状态，不保存您的密码。</p>
-            <HumanChallenge
-              ref={challengeRef}
-              action={challengeAction}
-              provider={challengeProvider}
-              turnstileSiteKey={challengeConfig.turnstileSiteKey}
-              onStatusChange={setChallengeReady}
+    <AuthFluidShell
+      title="欢迎登录"
+      subtitle="输入手机号进入松鼠跨境工作台"
+      topRight={
+        <a
+          href="/register"
+          className="text-xs font-semibold text-primary hover:underline"
+        >
+          立即注册
+        </a>
+      }
+      footer={
+        <p className="text-center text-xs text-muted-foreground">
+          登录即同意
+          <a href="/terms" className="mx-1 hover:text-primary hover:underline">《用户协议》</a>
+          与
+          <a href="/privacy" className="ml-1 hover:text-primary hover:underline">《隐私政策》</a>
+        </p>
+      }
+    >
+      <form onSubmit={onFormSubmit} className="space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="phone" className="text-xs font-medium text-slate-600 dark:text-slate-300">手机号</Label>
+          <div className="relative">
+            <Smartphone className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              id="phone"
+              placeholder="请输入手机号"
+              className="h-11 rounded-xl border-slate-200/90 bg-white/90 pl-10 text-sm shadow-2xs transition-colors focus-visible:border-blue-500 focus-visible:ring-blue-500/25 dark:border-slate-700 dark:bg-slate-900/70"
+              {...register('phone')}
+              autoComplete="tel"
             />
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={loading || (challengeProvider !== 'disabled' && !challengeReady)}
+          </div>
+          {errors.phone && (
+            <p className="text-xs text-destructive">{errors.phone.message}</p>
+          )}
+        </div>
+        {smsLoginEnabled && (
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200/80 bg-slate-100/70 p-1 dark:border-slate-800 dark:bg-slate-800/50" role="tablist" aria-label="登录方式">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={loginMode === 'password'}
+              onClick={() => switchLoginMode('password')}
+              className={`flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-xs transition-all ${loginMode === 'password' ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white' : 'text-muted-foreground hover:text-foreground'}`}
             >
-              {loading ? '登录中...' : loginMode === 'sms' ? '验证码登录' : '登录'}
-            </Button>
-            <p className="text-center text-sm text-muted-foreground">
-              还没有账号？{' '}
-              <a href="/register" className="text-primary hover:underline">
-                立即注册
-              </a>
-            </p>
-            <p className="text-center text-xs text-muted-foreground">
-              管理员账号？{' '}
-              <a href={adminLoginHref} className="text-primary hover:underline">
-                切换管理员登录
-              </a>
-            </p>
-            <p className="text-center text-xs text-muted-foreground">
-              登录即代表您遵守
-              <a href="/terms" className="mx-1 hover:text-primary hover:underline">《用户协议》</a>
-              和
-              <a href="/privacy" className="ml-1 hover:text-primary hover:underline">《隐私政策》</a>
-            </p>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+              <KeyRound className="h-3.5 w-3.5" />密码登录
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={loginMode === 'sms'}
+              onClick={() => switchLoginMode('sms')}
+              className={`flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-xs transition-all ${loginMode === 'sms' ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              <MessageSquareText className="h-3.5 w-3.5" />验证码登录
+            </button>
+          </div>
+        )}
+        {loginMode === 'password' ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="password" className="text-xs font-medium text-slate-600 dark:text-slate-300">密码</Label>
+            <div className="relative">
+              <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                placeholder="请输入密码"
+                className="h-11 rounded-xl border-slate-200/90 bg-white/90 pr-10 pl-10 text-sm shadow-2xs transition-colors focus-visible:border-blue-500 focus-visible:ring-blue-500/25 dark:border-slate-700 dark:bg-slate-900/70"
+                {...register('password')}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((visible) => !visible)}
+                className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-xl text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                title={showPassword ? '隐藏密码' : '显示密码'}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            {errors.password && (
+              <p className="text-xs text-destructive">{errors.password.message}</p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <Label htmlFor="smsCode" className="text-xs font-medium text-slate-600 dark:text-slate-300">短信验证码</Label>
+            <div className="flex gap-2">
+              <Input
+                id="smsCode"
+                value={smsCode}
+                onChange={(event) => setSmsCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="6 位验证码"
+                className="h-11 rounded-xl border-slate-200/90 bg-white/90 text-sm shadow-2xs"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onSendSmsCode}
+                disabled={
+                  sendingSms
+                  || smsCountdown > 0
+                  || loading
+                  || (challengeProvider !== 'disabled' && !challengeReady)
+                }
+                className="h-11 w-32 shrink-0 rounded-xl"
+              >
+                {smsCountdown > 0 ? `${smsCountdown}s 后重试` : sendingSms ? '发送中...' : '发送验证码'}
+              </Button>
+            </div>
+          </div>
+        )}
+        <div className="flex items-center justify-between gap-4 pt-0.5 text-xs">
+          <label htmlFor="rememberMe" className="flex cursor-pointer items-center gap-2 text-slate-600 dark:text-slate-300">
+            <input
+              id="rememberMe"
+              type="checkbox"
+              className="h-4 w-4 rounded border-slate-300 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              {...register('rememberMe')}
+            />
+            <span>保持登录 7 天</span>
+          </label>
+          <a href="/forgot-password" className="font-medium text-primary hover:underline">忘记密码？</a>
+        </div>
+        <HumanChallenge
+          ref={challengeRef}
+          action={challengeAction}
+          provider={challengeProvider}
+          turnstileSiteKey={challengeConfig.turnstileSiteKey}
+          onStatusChange={setChallengeReady}
+        />
+        <Button
+          type="submit"
+          className="h-11 w-full rounded-xl bg-gradient-to-r from-[#1d4ed8] to-[#2563eb] text-sm font-semibold text-white shadow-md shadow-blue-600/20 transition-all hover:opacity-95 disabled:opacity-60"
+          disabled={loading || (challengeProvider !== 'disabled' && !challengeReady)}
+        >
+          {loading ? '登录中...' : loginMode === 'sms' ? '验证码登录' : '立即登录'}
+        </Button>
+      </form>
+    </AuthFluidShell>
   );
 }

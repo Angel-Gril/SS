@@ -28,7 +28,7 @@ test('E1: readErpConnectionState inspects paired/revoked/unpaired state without 
     'ss-erp:extension-device-authority:v1': { state: 'paired', updatedAt: '2026-12-07T00:00:00.000Z' },
   }));
   assert.equal(paired.status, 'paired');
-  assert.equal(paired.connectUrl, 'https://app.ss-erp.com/?extensionAuth=connect');
+  assert.equal(paired.connectUrl, 'https://app.ss-erp.com/dashboard?extensionAuth=connect');
   assert.equal(JSON.stringify(paired).includes('SUPER-SECRET'), false, '绝不能把 refreshToken 暴露给 UI');
 
   const revoked = await readErpConnectionState(await seededStorage({
@@ -36,11 +36,11 @@ test('E1: readErpConnectionState inspects paired/revoked/unpaired state without 
     'ozon-calc:erp-endpoint': 'https://app.ss-erp.cn/api/collect',
   }));
   assert.equal(revoked.status, 'revoked');
-  assert.equal(revoked.connectUrl, 'https://app.ss-erp.cn/?extensionAuth=connect');
+  assert.equal(revoked.connectUrl, 'https://app.ss-erp.cn/dashboard?extensionAuth=connect');
 
   const unpaired = await readErpConnectionState(memoryStorage());
   assert.equal(unpaired.status, 'unpaired');
-  assert.equal(unpaired.connectUrl, 'https://app.ss-erp.com/?extensionAuth=connect');
+  assert.equal(unpaired.connectUrl, 'https://ss-erp.com/dashboard?extensionAuth=connect');
 
   const html = fs.readFileSync('extensions/ss-erp/lanes/jingpu/workbench.html', 'utf8');
   assert.match(html, /id="jingpu-settings-erp"/, '设置弹窗包含 ERP 连接状态区块');

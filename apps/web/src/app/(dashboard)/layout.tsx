@@ -21,7 +21,7 @@ function getEffectiveRole(user: AuthUser): 'ADMIN' | 'USER' | 'STAFF' {
 /** 根据角色返回默认首页 */
 function getDefaultPath(role: string): string {
   if (role === 'STAFF') return '/warehouse';
-  return '/';
+  return '/dashboard';
 }
 
 /** 检查当前路径是否对该角色禁止访问 */

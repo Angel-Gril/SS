@@ -82,6 +82,7 @@ export const HumanChallenge = forwardRef<HumanChallengeHandle, HumanChallengePro
     const turnstileRef = useRef<TurnstileInstance | null>(null);
     const generationRef = useRef(0);
     const [turnstileRenderKey, setTurnstileRenderKey] = useState(0);
+    const [turnstileLoaded, setTurnstileLoaded] = useState(false);
     const [state, setState] = useState<ChallengeState>('idle');
     const [token, setToken] = useState('');
     const [error, setError] = useState('');
@@ -95,6 +96,7 @@ export const HumanChallenge = forwardRef<HumanChallengeHandle, HumanChallengePro
             : kind === 'unsupported'
               ? `当前浏览器不支持人机验证${code}，请使用最新版 Chrome 或 Edge`
               : `人机验证加载失败${code}，请关闭脚本拦截器或切换网络后重试`;
+        setTurnstileLoaded(true);
         setToken('');
         setState('error');
         setError(message);
@@ -105,6 +107,7 @@ export const HumanChallenge = forwardRef<HumanChallengeHandle, HumanChallengePro
 
     const setReadyToken = useCallback(
       (nextToken: string) => {
+        setTurnstileLoaded(true);
         setToken(nextToken);
         setError('');
         setState('ready');
@@ -149,6 +152,7 @@ export const HumanChallenge = forwardRef<HumanChallengeHandle, HumanChallengePro
       onStatusChange?.(provider === 'disabled');
       if (provider === 'cloudflare-turnstile') {
         turnstileRef.current?.reset();
+        setTurnstileLoaded(false);
         setTurnstileRenderKey((value) => value + 1);
         setState('idle');
       } else if (provider === 'builtin-pow') {
@@ -162,6 +166,7 @@ export const HumanChallenge = forwardRef<HumanChallengeHandle, HumanChallengePro
       if (provider === 'builtin-pow') void startPow();
       else {
         generationRef.current += 1;
+        setTurnstileLoaded(false);
         setToken('');
         setError('');
         setState(provider === 'disabled' ? 'ready' : 'idle');
@@ -208,11 +213,18 @@ export const HumanChallenge = forwardRef<HumanChallengeHandle, HumanChallengePro
         );
       return (
         <div className="space-y-2">
-          <div className="flex justify-center">
+          <div className="relative flex min-h-[65px] items-center justify-center rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900/50">
+            {!turnstileLoaded && !error && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                <span>正在加载安全验证…</span>
+              </div>
+            )}
             <Turnstile
               key={turnstileRenderKey}
               ref={turnstileRef}
               siteKey={turnstileSiteKey}
+              onWidgetLoad={() => setTurnstileLoaded(true)}
               onSuccess={setReadyToken}
               onError={(errorCode) => handleTurnstileFailure('error', errorCode)}
               onTimeout={() => handleTurnstileFailure('timeout')}

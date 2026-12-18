@@ -2155,7 +2155,7 @@
       chrome.storage.local.get(['ss-erp:extension-device:credential:v1', 'ss_erp_connection', 'ozon-calc:erp-endpoint'], function (rows) {
         var origin = resolveErpConnectOrigin(rows || {});
         if (!origin) return;
-        var url = origin + '/?extensionAuth=connect';
+        var url = origin + '/dashboard?extensionAuth=connect';
         if (chrome.tabs && typeof chrome.tabs.create === 'function') {
           chrome.tabs.create({ url: url });
         } else {

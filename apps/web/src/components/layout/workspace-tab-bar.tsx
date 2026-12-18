@@ -12,9 +12,10 @@ interface WorkspaceTab {
 }
 
 const STORAGE_KEY = 'ss-erp:workspace-tabs:v1';
-const HOME_TAB: WorkspaceTab = { path: '/', label: '工作台' };
+const HOME_TAB: WorkspaceTab = { path: '/dashboard', label: '工作台' };
 
 const ROUTE_LABELS: Record<string, string> = {
+  '/dashboard': '工作台',
   '/': '工作台',
   '/collect': 'Ozon 采集上架',
   '/collect/batch': 'SKU 批量采集',
@@ -99,7 +100,7 @@ function labelForPath(pathname: string): string {
 }
 
 function pinHomeFirst(list: WorkspaceTab[]): WorkspaceTab[] {
-  const seen = new Set<string>(['/']);
+  const seen = new Set<string>(['/', '/dashboard']);
   const rest: WorkspaceTab[] = [];
   for (const item of list) {
     if (!item?.path || seen.has(item.path)) continue;
@@ -142,7 +143,7 @@ export function WorkspaceTabBar({ pathname }: { pathname: string }) {
   }, [pathname]);
 
   function closeTab(targetPath: string) {
-    if (targetPath === '/') return;
+    if (targetPath === '/' || targetPath === '/dashboard') return;
     setTabs((prev) => {
       const next = pinHomeFirst(prev.filter((t) => t.path !== targetPath));
       try {
@@ -151,7 +152,7 @@ export function WorkspaceTabBar({ pathname }: { pathname: string }) {
         /* ignore */
       }
       if (pathname === targetPath) {
-        const fallback = next[next.length - 1]?.path || '/';
+        const fallback = next[next.length - 1]?.path || '/dashboard';
         router.push(fallback);
       }
       return next;
@@ -160,7 +161,7 @@ export function WorkspaceTabBar({ pathname }: { pathname: string }) {
 
   function closeOtherTabs() {
     setTabs((prev) => {
-      const next = pinHomeFirst(prev.filter((t) => t.path === '/' || t.path === pathname));
+      const next = pinHomeFirst(prev.filter((t) => t.path === '/' || t.path === '/dashboard' || t.path === pathname));
       try {
         window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {

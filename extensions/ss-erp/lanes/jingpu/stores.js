@@ -159,7 +159,7 @@ export async function activeErpShopId(storage) {
   return activeStoreOf(await readStoreState(storage))?.erpShopId || '';
 }
 
-const DEFAULT_ERP_ORIGIN = 'https://app.ss-erp.com';
+const DEFAULT_ERP_ORIGIN = 'https://ss-erp.com';
 
 function originOfUrl(raw) {
   const value = text(raw);
@@ -181,7 +181,7 @@ export async function readErpConnectionState(storage) {
   const fallback = {
     status: 'unpaired',
     erpOrigin: DEFAULT_ERP_ORIGIN,
-    connectUrl: `${DEFAULT_ERP_ORIGIN}/?extensionAuth=connect`,
+    connectUrl: `${DEFAULT_ERP_ORIGIN}/dashboard?extensionAuth=connect`,
     expiresAt: '',
   };
   if (!storage || typeof storage.get !== 'function') return fallback;
@@ -201,7 +201,7 @@ export async function readErpConnectionState(storage) {
     return {
       status,
       erpOrigin,
-      connectUrl: `${erpOrigin}/?extensionAuth=connect`,
+      connectUrl: `${erpOrigin}/dashboard?extensionAuth=connect`,
       expiresAt: hasSession ? text(cred?.expiresAt) : '',
     };
   } catch {

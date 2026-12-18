@@ -69,8 +69,8 @@ test('Web deployment hosts are environment-driven with international fallbacks',
     assert.match(dockerfile, new RegExp(`ARG ${key}`));
     assert.match(productionCompose, new RegExp(key));
   }
-  assert.match(deploymentHosts, /app\.ss-erp\.com/);
-  assert.match(deploymentHosts, /admin\.ss-erp\.com/);
+  assert.match(deploymentHosts, /userHostname: 'ss-erp\.com'/);
+  assert.match(deploymentHosts, /adminHostname: 'admin\.ss-erp\.com'/);
   assert.match(deploymentHosts, /marketingHostname: 'ss-erp\.com'/);
 });
 
@@ -78,7 +78,6 @@ test('login, download and settings surfaces do not embed an international deploy
   for (const source of [userLogin, adminLogin, downloadPage, integrationsPage, settingsPage, middleware]) {
     assert.doesNotMatch(source, /(?:app|admin)?\.?ss-erp\.com/);
   }
-  assert.match(userLogin, /resolveCrossDeploymentHref/);
   assert.match(adminLogin, /resolveCrossDeploymentHref/);
   assert.match(downloadPage, /appHostname \|\| '当前 ERP'/);
   assert.match(downloadPage, /resolvePublicApiOrigin/);
@@ -86,30 +85,41 @@ test('login, download and settings surfaces do not embed an international deploy
   assert.doesNotMatch(downloadPage, /Chrome Web Store|商店安装/u);
 });
 
-test('middleware preserves admin paths on app host and consolidates legacy admin host', () => {
+test('middleware preserves admin paths, consolidates legacy app/admin hosts, and keeps / as landing', () => {
   assert.match(deploymentHosts, /splitAdmin:[\s\S]*adminHostname !== deploymentHosts\.userHostname/);
   assert.match(deploymentHosts, /splitMarketing:[\s\S]*marketingHostname !== deploymentHosts\.userHostname/);
+  assert.match(deploymentHosts, /legacyAppRedirect:/);
   assert.match(middleware, /deploymentHostMode\.splitAdmin && hostMatches\(host, ADMIN_HOSTNAME\)/);
-  assert.match(middleware, /deploymentHostMode\.splitMarketing && MARKETING_HOSTNAMES\.includes/);
+  assert.match(middleware, /deploymentHostMode\.legacyAppRedirect && hostMatches\(host, LEGACY_APP_HOSTNAME\)/);
 });
 
-test('middleware keeps the ERP homepage and canonical login hosts separated', () => {
-  const result = spawnSync(process.execPath, [
-    'apps/server/node_modules/tsx/dist/cli.mjs',
-    'apps/web/scripts/middleware-routing-contract.ts',
-  ], {
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      TSX_TSCONFIG_PATH: 'apps/web/tsconfig.json',
+test('middleware keeps unified root landing + /dashboard and split-domain fallback contracts passing', () => {
+  for (const envPair of [
+    {
+      NEXT_PUBLIC_USER_HOSTNAME: 'ss-erp.cn',
+      NEXT_PUBLIC_ADMIN_HOSTNAME: 'admin.ss-erp.cn',
+      NEXT_PUBLIC_MARKETING_HOSTNAME: 'ss-erp.cn',
+    },
+    {
       NEXT_PUBLIC_USER_HOSTNAME: 'app.ss-erp.cn',
       NEXT_PUBLIC_ADMIN_HOSTNAME: 'admin.ss-erp.cn',
       NEXT_PUBLIC_MARKETING_HOSTNAME: 'ss-erp.cn',
     },
-  });
-
-  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  assert.match(result.stdout, /PASS Web middleware routing contract/);
+  ]) {
+    const result = spawnSync(process.execPath, [
+      'apps/server/node_modules/tsx/dist/cli.mjs',
+      'apps/web/scripts/middleware-routing-contract.ts',
+    ], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        TSX_TSCONFIG_PATH: 'apps/web/tsconfig.json',
+        ...envPair,
+      },
+    });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.match(result.stdout, /PASS Web middleware routing contract/);
+  }
   assert.match(
     api,
     /function redirectToLoginForCurrentPath[\s\S]*path\.startsWith\('\/admin'\)[\s\S]*\? '\/admin\/login'[\s\S]*: '\/login';/,
@@ -125,7 +135,7 @@ test('extension settings default is generated from the deployment environment', 
   assert.match(extensionBuild, /process\.env\.NEXT_PUBLIC_USER_HOSTNAME/);
   assert.match(extensionBuild, /process\.env\.NEXT_PUBLIC_ADMIN_HOSTNAME/);
   assert.match(extensionBuild, /process\.env\.NEXT_PUBLIC_API_BASE_URL/);
-  assert.match(extensionBuild, /https:\/\/app\.ss-erp\.com/);
+  assert.match(extensionBuild, /https:\/\/ss-erp\.com/);
 });
 
 test('cloud extension packages keep Web navigation and API claim origins separate', () => {

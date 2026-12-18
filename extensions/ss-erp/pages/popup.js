@@ -824,8 +824,8 @@
 
   function openPopupErpConnect() {
     var defaults = globalThis.SS_ERP_DEPLOYMENT_DEFAULTS || {};
-    var origin = normalizeErpBaseUrl(defaults.erpBaseUrl || '') || 'https://app.ss-erp.com';
-    var url = origin + '/?extensionAuth=connect';
+    var origin = normalizeErpBaseUrl(defaults.erpBaseUrl || '') || 'https://ss-erp.com';
+    var url = origin + '/dashboard?extensionAuth=connect';
     if (chrome.tabs && typeof chrome.tabs.create === 'function') {
       chrome.tabs.create({ url: url });
     } else {

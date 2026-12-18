@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BrandMark } from '@/components/brand-logo';
-import { tokenStore } from '@/lib/api';
+import { api, tokenStore } from '@/lib/api';
 import {
   ArrowRight,
   BarChart3,
@@ -18,13 +18,14 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { deploymentOrigin, resolvePublicAppHostname } from '@/lib/deployment-hosts';
+import { deploymentHostMode, deploymentOrigin, resolvePublicAppHostname } from '@/lib/deployment-hosts';
 
 const appHostname = resolvePublicAppHostname(process.env.NEXT_PUBLIC_RUNTIME_MODE);
-const appOrigin = deploymentOrigin(appHostname);
+const appOrigin = deploymentHostMode.splitMarketing ? deploymentOrigin(appHostname) : '';
+const dashboardHref = `${appOrigin}/dashboard`;
 const loginHref = `${appOrigin}/login`;
 const registerHref = `${appOrigin}/register`;
-const downloadHref = appOrigin ? `${appOrigin}/download` : '/download';
+const downloadHref = `${appOrigin}/download`;
 const termsHref = `${appOrigin}/terms`;
 const privacyHref = `${appOrigin}/privacy`;
 
@@ -130,11 +131,25 @@ export default function LandingPage() {
   const [hasSession, setHasSession] = useState(false);
 
   useEffect(() => {
+    let active = true;
     try {
-      setHasSession(Boolean(tokenStore.get()));
+      if (tokenStore.get()) {
+        setHasSession(true);
+        return undefined;
+      }
     } catch {
-      setHasSession(false);
+      // ignore
     }
+    api.get<{ id?: string }>('/api/auth/me')
+      .then((res) => {
+        if (active && res.code === 1 && res.data?.id) {
+          setHasSession(true);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (
@@ -166,7 +181,7 @@ export default function LandingPage() {
           <div className="flex items-center gap-2.5">
             {hasSession ? (
               <a
-                href={appOrigin || '/'}
+                href={dashboardHref}
                 className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#1e40af] to-[#2563EB] px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 hover:opacity-95 transition-opacity"
               >
                 <span className="h-2 w-2 rounded-full bg-emerald-300" aria-hidden />

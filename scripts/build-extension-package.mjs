@@ -55,7 +55,7 @@ function resolveDefaultErpBaseUrl() {
   return normalizeErpBaseUrl(process.env.EXTENSION_CLOUD_BASE_URL)
     || normalizeErpBaseUrl(userHostname ? `https://${userHostname}` : '')
     || normalizeErpBaseUrl(process.env.NEXT_PUBLIC_API_BASE_URL)
-    || 'https://app.ss-erp.com';
+    || 'https://ss-erp.com';
 }
 
 function resolveDefaultErpApiBaseUrl(erpBaseUrl) {

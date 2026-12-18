@@ -48,10 +48,19 @@ test('forgot-password flow uses SMS, the shared human challenge and purpose-spec
 });
 
 test('authentication pages use the short operator brand and unified slate-blue product surface', () => {
-  for (const page of [login, register, setup, forgotPassword]) {
-    assert.match(page, /厦门常青藤上云/);
-    assert.match(page, /from-slate-100/);
+  const shell = read('apps/web/src/components/auth/auth-fluid-shell.tsx');
+  assert.match(shell, /厦门常青藤上云/);
+  assert.match(shell, /from-slate-100/);
+  assert.doesNotMatch(shell, /bg-\[#fff7f0\]/);
+  assert.doesNotMatch(shell, /常青藤上云（厦门）网络科技有限公司/);
+
+  for (const page of [login, register, forgotPassword]) {
+    assert.match(page, /AuthFluidShell/);
     assert.doesNotMatch(page, /bg-\[#fff7f0\]/);
     assert.doesNotMatch(page, /常青藤上云（厦门）网络科技有限公司/);
   }
+  assert.match(setup, /厦门常青藤上云/);
+  assert.match(setup, /from-slate-100/);
+  assert.doesNotMatch(setup, /bg-\[#fff7f0\]/);
+  assert.doesNotMatch(setup, /常青藤上云（厦门）网络科技有限公司/);
 });

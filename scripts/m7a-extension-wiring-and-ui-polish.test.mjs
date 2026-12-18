@@ -102,7 +102,7 @@ test('M7a-2: Web fluid layout, non-wrapping badges, standard decimal formatting,
   const chart = read('apps/web/src/components/dashboard/order-chart.tsx');
   assert.match(chart, /近 \$\{days\} 天销售额/u);
 
-  const home = read('apps/web/src/app/(dashboard)/page.tsx');
+  const home = read('apps/web/src/app/(dashboard)/dashboard/page.tsx');
   assert.match(home, /待补录采购成本/u);
 
   const sidebar = read('apps/web/src/components/layout/sidebar.tsx');

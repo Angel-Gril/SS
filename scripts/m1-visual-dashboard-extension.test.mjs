@@ -27,7 +27,7 @@ test('M1-b: extension dialog removes retired BYOK scope, syncs topbar live statu
 
 test('M1-c: dashboard exposes MoM KPIs, profit-ranking endpoint, dual-axis trend, todo center, and 5x2 Ozon ecosystem grid', () => {
   const route = read('apps/server/src/routes/dashboard.ts');
-  const home = read('apps/web/src/app/(dashboard)/page.tsx');
+  const home = read('apps/web/src/app/(dashboard)/dashboard/page.tsx');
   const chart = read('apps/web/src/components/dashboard/order-chart.tsx');
   assert.match(route, /\/profit-ranking/u);
   assert.match(route, /monthRevenueCny/u);

@@ -1,5 +1,5 @@
 const INTERNATIONAL_DEFAULTS = {
-  userHostname: 'app.ss-erp.com',
+  userHostname: 'ss-erp.com',
   adminHostname: 'admin.ss-erp.com',
   marketingHostname: 'ss-erp.com',
 } as const;
@@ -14,18 +14,37 @@ function normalizeHostname(value: string | undefined): string {
   }
 }
 
+function deriveLegacyAppHostname(userHostname: string): string {
+  if (!userHostname || userHostname === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(userHostname)) {
+    return '';
+  }
+  if (userHostname.startsWith('app.') || userHostname.startsWith('admin.') || userHostname.startsWith('www.')) {
+    return '';
+  }
+  return `app.${userHostname}`;
+}
+
 const configuredUserHostname = normalizeHostname(process.env.NEXT_PUBLIC_USER_HOSTNAME);
+const resolvedUserHostname = configuredUserHostname || INTERNATIONAL_DEFAULTS.userHostname;
+const resolvedAdminHostname = normalizeHostname(process.env.NEXT_PUBLIC_ADMIN_HOSTNAME) || INTERNATIONAL_DEFAULTS.adminHostname;
+const resolvedMarketingHostname = normalizeHostname(process.env.NEXT_PUBLIC_MARKETING_HOSTNAME) || INTERNATIONAL_DEFAULTS.marketingHostname;
+const resolvedLegacyAppHostname = deriveLegacyAppHostname(resolvedUserHostname);
 
 export const deploymentHosts = Object.freeze({
-  userHostname: configuredUserHostname || INTERNATIONAL_DEFAULTS.userHostname,
-  adminHostname: normalizeHostname(process.env.NEXT_PUBLIC_ADMIN_HOSTNAME) || INTERNATIONAL_DEFAULTS.adminHostname,
-  marketingHostname: normalizeHostname(process.env.NEXT_PUBLIC_MARKETING_HOSTNAME) || INTERNATIONAL_DEFAULTS.marketingHostname,
+  userHostname: resolvedUserHostname,
+  adminHostname: resolvedAdminHostname,
+  marketingHostname: resolvedMarketingHostname,
+  legacyAppHostname: resolvedLegacyAppHostname,
 });
 
 export const deploymentHostMode = Object.freeze({
   splitAdmin: deploymentHosts.adminHostname !== deploymentHosts.userHostname,
   splitMarketing: deploymentHosts.marketingHostname !== deploymentHosts.userHostname
     && deploymentHosts.marketingHostname !== deploymentHosts.adminHostname,
+  legacyAppRedirect: Boolean(
+    deploymentHosts.legacyAppHostname
+    && deploymentHosts.legacyAppHostname !== deploymentHosts.userHostname,
+  ),
 });
 
 export function resolvePublicAppHostname(runtimeMode: string | undefined): string {

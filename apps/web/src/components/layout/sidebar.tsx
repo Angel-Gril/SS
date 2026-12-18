@@ -66,7 +66,7 @@ const logisticsDistributionEnabled =
   process.env.NEXT_PUBLIC_LOGISTICS_DISTRIBUTION_ENABLED === 'true';
 
 const navigation: NavItem[] = [
-  { label: '工作台', icon: LayoutDashboard, href: '/', roles: ['ADMIN', 'USER'] },
+  { label: '工作台', icon: LayoutDashboard, href: '/dashboard', roles: ['ADMIN', 'USER'] },
   {
     label: '采集与上架',
     section: '商品与刊登',
@@ -319,11 +319,11 @@ export function Sidebar({
     >
       <div className="h-16 flex items-center justify-center border-b border-border/80 shrink-0 px-3">
         {renderCollapsed ? (
-          <Link href="/" onClick={onMobileClose} title="松鼠跨境 ERP · 工作台" className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+          <Link href="/dashboard" onClick={onMobileClose} title="松鼠跨境 ERP · 工作台" className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
             <BrandMark size={36} />
           </Link>
         ) : (
-          <Link href="/" onClick={onMobileClose} className="group flex items-center gap-2.5 w-full px-1 py-1 rounded-xl hover:bg-muted/40 transition-colors">
+          <Link href="/dashboard" onClick={onMobileClose} className="group flex items-center gap-2.5 w-full px-1 py-1 rounded-xl hover:bg-muted/40 transition-colors">
             <BrandMark size={34} className="transition-transform duration-200 group-hover:scale-[1.03]" />
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5">

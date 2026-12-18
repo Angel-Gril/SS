@@ -11,8 +11,7 @@ import { formatAuthNetworkError } from '@/lib/auth-ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { BrandMark } from '@/components/brand-logo';
+import { AuthFluidShell } from '@/components/auth/auth-fluid-shell';
 import { toast } from '@/components/ui/use-toast';
 import {
   HumanChallenge,
@@ -121,7 +120,7 @@ export default function RegisterPage() {
       if (res.code === 1) {
         tokenStore.clear();
         toast({ title: '注册成功，欢迎使用松鼠跨境 ERP' });
-        router.push('/');
+        router.push('/dashboard');
       } else {
         toast({ title: res.msg || '注册失败', variant: 'destructive' });
         challengeRef.current?.reset();
@@ -135,117 +134,124 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-100 via-slate-50 to-blue-50/70 p-4 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
-      <Card className="w-full max-w-md border-slate-200/80 shadow-lg dark:border-slate-800">
-        <CardHeader className="text-center space-y-2">
-          <div className="mx-auto mb-2 flex justify-center">
-            <BrandMark size={48} />
+    <AuthFluidShell
+      title="创建账号"
+      subtitle="免费开通松鼠跨境工作台"
+      topRight={
+        <a href="/login" className="text-xs font-semibold text-primary hover:underline">
+          已有账号？登录
+        </a>
+      }
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-3.5">
+        <div className="space-y-1.5">
+          <Label htmlFor="phone" className="text-xs font-medium text-slate-600 dark:text-slate-300">手机号</Label>
+          <Input
+            id="phone"
+            placeholder="11 位手机号"
+            className="h-10 rounded-xl border-slate-200/90 bg-white/90 text-sm shadow-2xs"
+            {...register('phone')}
+            autoComplete="tel"
+          />
+          {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
+        </div>
+        {needsSms && (
+          <div className="space-y-1.5">
+            <Label htmlFor="smsCode" className="text-xs font-medium text-slate-600 dark:text-slate-300">短信验证码</Label>
+            <div className="flex gap-2">
+              <Input
+                id="smsCode"
+                placeholder="6 位验证码"
+                className="h-10 rounded-xl border-slate-200/90 bg-white/90 text-sm shadow-2xs"
+                inputMode="numeric"
+                maxLength={6}
+                {...register('smsCode')}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onSendCode}
+                disabled={
+                  sending
+                  || countdown > 0
+                  || (challengeProvider !== 'disabled' && !challengeReady)
+                }
+                className="h-10 w-32 shrink-0 rounded-xl"
+              >
+                {countdown > 0 ? `${countdown}s 后重试` : sending ? '发送中...' : '发送验证码'}
+              </Button>
+            </div>
+            {errors.smsCode && <p className="text-xs text-destructive">{errors.smsCode.message}</p>}
           </div>
-          <CardTitle className="text-2xl">注册账号</CardTitle>
-          <CardDescription>松鼠跨境 ERP · 厦门常青藤上云</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="phone">手机号</Label>
-              <Input id="phone" placeholder="11 位手机号" {...register('phone')} autoComplete="tel" />
-              {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
-            </div>
-            {needsSms && (
-              <div className="space-y-2">
-                <Label htmlFor="smsCode">短信验证码</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="smsCode"
-                    placeholder="6 位验证码"
-                    inputMode="numeric"
-                    maxLength={6}
-                    {...register('smsCode')}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={onSendCode}
-                    disabled={
-                      sending
-                      || countdown > 0
-                      || (challengeProvider !== 'disabled' && !challengeReady)
-                    }
-                    className="shrink-0 w-32"
-                  >
-                    {countdown > 0 ? `${countdown}s 后重试` : sending ? '发送中...' : '发送验证码'}
-                  </Button>
-                </div>
-                {errors.smsCode && <p className="text-xs text-destructive">{errors.smsCode.message}</p>}
-              </div>
-            )}
-            <div className="space-y-2">
-              <Label htmlFor="nickname">昵称（可选）</Label>
-              <Input id="nickname" placeholder="您的昵称" {...register('nickname')} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">密码</Label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="至少 8 位，包含字母和数字"
-                  className="pr-10"
-                  {...register('password')}
-                  autoComplete="new-password"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((visible) => !visible)}
-                  className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                  title={showPassword ? '隐藏密码' : '显示密码'}
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-              {errors.password && (
-                <p className="text-xs text-destructive">{errors.password.message}</p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="legalAccepted" className="flex cursor-pointer items-start gap-2.5 text-sm leading-5 text-muted-foreground">
-                <input
-                  id="legalAccepted"
-                  type="checkbox"
-                  className="mt-1 h-4 w-4 rounded border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  {...register('legalAccepted')}
-                />
-                <span>
-                  我已阅读并同意
-                  <a href="/terms" target="_blank" rel="noreferrer" className="mx-1 whitespace-nowrap font-medium text-primary hover:underline">《用户协议》</a>
-                  <span className="whitespace-nowrap">
-                    和
-                    <a href="/privacy" target="_blank" rel="noreferrer" className="ml-1 font-medium text-primary hover:underline">《隐私政策》</a>
-                  </span>
-                </span>
-              </label>
-              {errors.legalAccepted && <p className="text-xs text-destructive">{errors.legalAccepted.message}</p>}
-            </div>
-            <HumanChallenge
-              ref={challengeRef}
-              action="register_sms"
-              provider={challengeProvider}
-              turnstileSiteKey={challengeConfig.turnstileSiteKey}
-              onStatusChange={setChallengeReady}
+        )}
+        <div className="space-y-1.5">
+          <Label htmlFor="nickname" className="text-xs font-medium text-slate-600 dark:text-slate-300">昵称（可选）</Label>
+          <Input
+            id="nickname"
+            placeholder="您的昵称"
+            className="h-10 rounded-xl border-slate-200/90 bg-white/90 text-sm shadow-2xs"
+            {...register('nickname')}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="password" className="text-xs font-medium text-slate-600 dark:text-slate-300">密码</Label>
+          <div className="relative">
+            <Input
+              id="password"
+              type={showPassword ? 'text' : 'password'}
+              placeholder="至少 8 位，包含字母和数字"
+              className="h-10 rounded-xl border-slate-200/90 bg-white/90 pr-10 text-sm shadow-2xs"
+              {...register('password')}
+              autoComplete="new-password"
             />
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? '注册中...' : '注册'}
-            </Button>
-            <p className="text-center text-sm text-muted-foreground">
-              已有账号？{' '}
-              <a href="/login" className="text-primary hover:underline">
-                立即登录
-              </a>
-            </p>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+            <button
+              type="button"
+              onClick={() => setShowPassword((visible) => !visible)}
+              className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              aria-label={showPassword ? '隐藏密码' : '显示密码'}
+              title={showPassword ? '隐藏密码' : '显示密码'}
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+          {errors.password && (
+            <p className="text-xs text-destructive">{errors.password.message}</p>
+          )}
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="legalAccepted" className="flex cursor-pointer items-start gap-2.5 text-xs leading-5 text-muted-foreground">
+            <input
+              id="legalAccepted"
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              {...register('legalAccepted')}
+            />
+            <span>
+              我已阅读并同意
+              <a href="/terms" target="_blank" rel="noreferrer" className="mx-1 whitespace-nowrap font-medium text-primary hover:underline">《用户协议》</a>
+              <span className="whitespace-nowrap">
+                和
+                <a href="/privacy" target="_blank" rel="noreferrer" className="ml-1 font-medium text-primary hover:underline">《隐私政策》</a>
+              </span>
+            </span>
+          </label>
+          {errors.legalAccepted && <p className="text-xs text-destructive">{errors.legalAccepted.message}</p>}
+        </div>
+        <HumanChallenge
+          ref={challengeRef}
+          action="register_sms"
+          provider={challengeProvider}
+          turnstileSiteKey={challengeConfig.turnstileSiteKey}
+          onStatusChange={setChallengeReady}
+        />
+        <Button
+          type="submit"
+          className="h-11 w-full rounded-xl bg-gradient-to-r from-[#1d4ed8] to-[#2563eb] text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:opacity-95"
+          disabled={loading}
+        >
+          {loading ? '注册中...' : '立即注册'}
+        </Button>
+      </form>
+    </AuthFluidShell>
   );
 }
