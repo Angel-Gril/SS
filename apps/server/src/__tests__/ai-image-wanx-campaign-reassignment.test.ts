@@ -75,7 +75,8 @@ describe('one unused FULL_EDIT quarter reassigned to one exact INPAINT', () => {
       `from '${pathToFileURL(resolve(repositoryRoot, 'apps/server/src/services', `${specifier}.ts`)).href}'`);
     const readerRoot = await mkdtemp(join(tmpdir(), 'wanx-reassignment-reader-'));
     roots.push(readerRoot);
-    const entry = join(readerRoot, 'frozen-campaign-reader.ts');
+    const entry = join(readerRoot, 'frozen-campaign-reader.mts');
+    await writeFile(join(readerRoot, 'package.json'), '{"type":"module"}\n', { mode: 0o600 });
     await writeFile(entry, linked, { mode: 0o600 });
     await mkdir(join(readerRoot, 'node_modules'), { mode: 0o700 });
     await symlink(
