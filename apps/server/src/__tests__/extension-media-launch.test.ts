@@ -452,7 +452,7 @@ describe('extension media launch route', () => {
   });
 
   it('loads one request-level config and storage snapshot for the v2 capability matrix', () => {
-    const source = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../index.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     const registrationStart = source.indexOf('await app.register(extensionMediaLaunchRoutes');
     const capabilitiesStart = source.indexOf(
       'getCapabilities: async ({ workflowDecision }) => {',

@@ -190,7 +190,7 @@ async function buildApp(input: {
 
 describe('source capture owner view', () => {
   it('registers the owner view under the production Web API', () => {
-    const index = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
+    const index = readFileSync(new URL('../index.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     expect(index).toContain("import { sourceCaptureViewRoutes } from './routes/source-capture-views.js';");
     expect(index).toContain("await app.register(sourceCaptureViewRoutes, {\n  prefix: '/api/source-capture-views',");
   });

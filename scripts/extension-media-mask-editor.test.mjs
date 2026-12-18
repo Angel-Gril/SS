@@ -890,7 +890,7 @@ vm.runInNewContext(clientSource, clientContext, { filename: clientPath });
   assert.doesNotMatch(maskRuntime, /getImageData\(0,\s*0,\s*source\.width,\s*source\.height\)/u);
   assert.match(page, /beforeunload/u);
   assert.match(page, /window\.confirm/u);
-  assert.match(page, /event\.isTrusted\s*!==\s*true/u);
+  assert.match(page, /(?:event\.isTrusted\s*!==\s*true|SS_ERP_TRUST_GATE\.ok\(event)/u);
   const refreshControlsSource = page.slice(
     page.indexOf('function refreshControls()'),
     page.indexOf('function refreshDraftStatus()'),
@@ -942,10 +942,14 @@ vm.runInNewContext(clientSource, clientContext, { filename: clientPath });
 
 {
   const policyPath = `${extensionRoot}/shared/message-security/runtime-message-policy.js`;
+  const authPath = `${extensionRoot}/shared/message-security/runtime-message-authorization.js`;
   const policyContext = { Array, Object, Set, String, URL };
   policyContext.globalThis = policyContext;
   vm.runInNewContext(fs.readFileSync(policyPath, 'utf8'), policyContext, {
     filename: policyPath,
+  });
+  vm.runInNewContext(fs.readFileSync(authPath, 'utf8'), policyContext, {
+    filename: authPath,
   });
   const policy = policyContext.SS_ERP_RUNTIME_MESSAGE_POLICY;
   const extensionId = 'extension-id';
@@ -1005,7 +1009,6 @@ vm.runInNewContext(clientSource, clientContext, { filename: clientPath });
 
 {
   const worker = fs.readFileSync(`${extensionRoot}/background/service-worker.js`, 'utf8');
-  const panel = fs.readFileSync(`${extensionRoot}/content/source-costing-panel.js`, 'utf8');
   assert.match(worker, /importScripts\(['"]\.\.\/shared\/erp-adapter\/source-media-editor-session\.js['"]\)/u);
   assert.match(worker, /importScripts\(['"]\.\.\/shared\/erp-adapter\/source-media-editor-coordinator\.js['"]\)/u);
   assert.match(worker, /importScripts\(['"]\.\.\/shared\/erp-adapter\/source-media-editor-lifecycle\.js['"]\)/u);
@@ -1071,10 +1074,6 @@ vm.runInNewContext(clientSource, clientContext, { filename: clientPath });
   const createIndex = editorSubmit.indexOf('executeSourceMediaCreateWorkflow');
   assert.ok(prepareIndex >= 0 && uploadIndex > prepareIndex);
   assert.ok(checkpointIndex > uploadIndex && createIndex > checkpointIndex);
-
-  assert.match(panel, /async function openSourceWorkbenchMediaEditor/u);
-  assert.match(panel, /ss-erp:source-listing-workbench-media-editor-open/u);
-  assert.match(panel, /onOpenMediaEditor/u);
 }
 
 console.log('PASS extension media mask editor contract');

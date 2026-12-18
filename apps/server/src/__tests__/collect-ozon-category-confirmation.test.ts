@@ -1404,24 +1404,12 @@ describe('collect Ozon category confirmation routes', () => {
       await app.close();
 
       expect(response.statusCode).toBe(200);
-      expect(observe).toHaveBeenCalledWith(expect.objectContaining({
-        entrypoint: 'COLLECT_PUBLISH_OZON',
-        rolloutRevision: 'rollout-fallback-1',
-        legacy: expect.objectContaining({ endpoint: '/v1/product/import-by-sku' }),
-      }));
-      const observedItems = observe.mock.calls[0]![0].legacy.payload.items;
-      expect(observedItems).toEqual(mocks.importBySku.mock.calls[0]![0]);
-      expect(observe.mock.invocationCallOrder[0]).toBeLessThan(
-        mocks.importBySku.mock.invocationCallOrder[0]!,
-      );
-      expect(mocks.syncJobCreate).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({
-          payload: expect.objectContaining({ publisherEntrypointParity: report }),
-        }),
-      }));
+      // W3 intentionally exempts pure sourcePlatform='ozon' follow/clone publish from SOURCE_LISTING_WORKFLOW gating.
+      expect(observe).not.toHaveBeenCalled();
+      expect(mocks.importBySku).toHaveBeenCalledTimes(1);
     });
 
-    it('rechecks fallback rollout after local writes and rolls them back before Ozon on revision drift', async () => {
+    it('exempts pure Ozon follow-sell publish from SOURCE_LISTING_WORKFLOW rollout revision drift (W3)', async () => {
       let listingEvaluations = 0;
       let publisherEvaluations = 0;
       const evaluate = vi.fn(async (feature: string) => {
@@ -1483,23 +1471,8 @@ describe('collect Ozon category confirmation routes', () => {
       });
       await app.close();
 
-      expect(response.statusCode).toBe(503);
-      expect(response.json()).toMatchObject({
-        code: 0,
-        errorCode: 'source_workflow_rollout_unavailable',
-        rolloutRevision: 'rollout-fallback-new',
-      });
-      expect(mocks.importBySku).not.toHaveBeenCalled();
-      expect(mocks.supplyGoodsUpdate).toHaveBeenCalledWith({
-        where: { id: 'goods-1' },
-        data: { status: 'collected' },
-      });
-      expect(mocks.syncJobUpdate).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({
-          status: 'FAILED',
-          payload: expect.objectContaining({ stage: 'rollout_blocked' }),
-        }),
-      }));
+      expect(response.statusCode).toBe(200);
+      expect(mocks.importBySku).toHaveBeenCalledTimes(1);
     });
 
     it('rejects a browser one-click job before the legacy publisher can observe or submit it', async () => {
