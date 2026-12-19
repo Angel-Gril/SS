@@ -7,14 +7,26 @@
 
 ## [Unreleased]
 
+- （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
+
+## [1.0.531] - 2026-12-19
+
+### Fixed
+
+- **修复云端扩展阿里云套餐域名与自定义生图接口 `Failed to fetch`**：将 `https://*.qianwenaiapi.com/*` 加入云端默认白名单（零弹窗直通）；在 `settings-view.js` 恢复对第三方自定义 AI/生图域名在点击手势内的精确单域名按需授权；`ss-erp:direct-ai-models` 缺权限时给出可读中文引导。
+- **Ozon 类目树断网自动降级内置 7,341 条官方类目快照**：当本地 7 天类目缓存为空且直连 `api-seller.ozon.ru` 遭遇网络断连或超时，自动降级使用内置官方类目快照（搜「内衣」等照常秒出并提示检查代理转发），同时保留 `429`/`502`/无凭据/空树严格报错。
+
+### Added
+
+- **直连密钥本地 JSON 一键导出与恢复**：在「设置 → 直连密钥」顶部新增「导出配置 / 导入恢复」（纯本地文件、绝不含 ERP 设备令牌、绝不上传服务端），重装扩展或换机 1 秒还原全部 Ozon 多店铺、水印、阿里云、生图多配置档与定价倍率。
+
 ### Security
 
 - 升级生产依赖修复高危安全通告：`next` 至 `^15.5.31`、`@sentry/nextjs` 与 `@sentry/node` 至 `^10.78.2`、`ws` 至 `8.23.4`、`@prisma/config>effect` 至 `3.22.6`（`pnpm audit --audit-level=high --prod` 零高危通过）。
 
 ### Changed
 
-- 完善 GitHub 仓库正规化治理：新增 Issue/PR 审核与回滚模板、`CONTRIBUTING.md`、`SECURITY.md`、`.github/release.yml` 及 4 场景线上回滚 SOP（`docs/git-workflow.md`）。
-- 升级 GitHub Actions 全量 6 项 CI（`typecheck`、`test`、`postgres-integration`、`build`、`security`、`docker` 封存源码归档双镜像构建），对齐 `main` 与全部发布分支并完成全绿验证。
+- 完成 GitHub 仓库正规化治理：新增 Issue/PR 审核与回滚模板、`CONTRIBUTING.md`、`SECURITY.md`、`.github/release.yml` 及 4 场景线上回滚 SOP（`docs/git-workflow.md`），升级 `README.md` 实景画廊与 Mermaid 架构图，全量 6 项 CI（含 `docker` 封存双镜像构建）在 `main` 全绿通过。
 
 ## [1.0.530] - 2026-12-19 (`78c3ad1f`)
 
