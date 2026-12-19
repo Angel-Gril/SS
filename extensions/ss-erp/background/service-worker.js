@@ -6887,10 +6887,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const base = String(payload && payload.baseUrl || 'https://dashscope.aliyuncs.com/compatible-mode/v1').trim().replace(/\/+$/, '');
           const apiKey = String(payload && payload.apiKey || '').trim();
           if (!/^https:\/\//i.test(base) || !apiKey) throw new Error('请先填写阿里云 API Key 与 https 地址');
-          const r = await fetch(`${base}/models`, {
-            headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
-            signal: AbortSignal.timeout(20000),
-          });
+          let r;
+          try {
+            r = await fetch(`${base}/models`, {
+              headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+              signal: AbortSignal.timeout(20000),
+            });
+          } catch (err) {
+            let host = base;
+            let originPattern = '';
+            try {
+              const u = new URL(base);
+              host = u.host;
+              originPattern = `${u.origin}/*`;
+            } catch { /* ignore */ }
+            if (originPattern && chrome.permissions && typeof chrome.permissions.contains === 'function') {
+              const hasPerm = await chrome.permissions.contains({ origins: [originPattern] }).catch(() => true);
+              if (!hasPerm) {
+                throw new Error(`尚未授予 ${host} 的站点访问权限，请再点一次「拉取可用模型」或「保存」并在浏览器弹窗中点允许`);
+              }
+            }
+            throw new Error(`连接 ${host} 失败（${String(err && err.message || err)}），请检查地址或网络代理`);
+          }
           if (!r.ok) throw new Error(`拉取模型列表失败 HTTP ${r.status}`);
           const j = await r.json().catch(() => ({}));
           const models = (Array.isArray(j?.data) ? j.data : []).map((m) => String(m?.id || '').trim()).filter(Boolean).slice(0, 30);

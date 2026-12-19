@@ -5,6 +5,9 @@
 //   - 生图服务：地址、Key、模型（留空用 models.js 的默认值），经后台读写；
 //   - 云端构建包把 https://*/* 放进 optional_host_permissions，保存阿里云和生图服务时在提交事件首个 await 前同步申请权限。
 import {
+  exportDirectConfigBackup, importDirectConfigBackup, triggerJsonDownload,
+} from '../../shared/ozon/config-backup.js';
+import {
   renderAliyunSettings, renderErpSettings, renderImageSettings,
   renderOzonSettings, renderPricingSettings, setFormStatus,
 } from '../../shared/ozon/settings-render.js';
@@ -18,13 +21,23 @@ import {
 const errorText = (error) => String(error?.message || error || '未知错误').slice(0, 200);
 const valueOf = (form, name) => String(form.elements[name]?.value ?? '').trim();
 const checkedOf = (form, name) => Boolean(form.elements[name]?.checked);
+const BUILTIN_HOST_RE = /(?:^|\.)(?:aliyuncs\.com|qianwenaiapi\.com|api-seller\.ozon\.ru|ss-erp\.com|ss-erp\.cn)$/iu;
+const customOriginPattern = (url) => {
+  try {
+    const parsed = new URL(String(url || '').trim());
+    if (parsed.protocol !== 'https:' || BUILTIN_HOST_RE.test(parsed.hostname)) return '';
+    return `${parsed.origin}/*`;
+  } catch {
+    return '';
+  }
+};
 
 /**
  * ui = { section, ozon, aliyun, image, badge?, storeSelect?, storeList? }。
  * send 见 messages.js，storage 见 run-store.js。
  */
 export function createSettingsView({
-  ui, send, storage, onStoreChange = null, onOpenSettings = null,
+  ui, send, storage, permissions = globalThis.chrome?.permissions, onStoreChange = null, onOpenSettings = null,
 }) {
   const filled = { ozon: false, aliyun: false, image: false };
   const NAMES = Object.freeze({ ozon: 'Ozon 店铺', aliyun: '阿里云 API Key', image: '生图服务' });
@@ -88,14 +101,29 @@ export function createSettingsView({
     if (typeof onStoreChange === 'function') onStoreChange(active);
   }
 
-  function onSave(form, save) {
+  function requestCustomOrigin(url) {
+    const pattern = customOriginPattern(url);
+    if (!pattern || typeof permissions?.request !== 'function') return Promise.resolve(true);
+    try {
+      return Promise.resolve(permissions.request({ origins: [pattern] })).then((granted) => Boolean(granted)).catch(() => false);
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+
+  function onSave(form, save, urlOf = null) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      const permissionTask = urlOf ? requestCustomOrigin(urlOf()) : Promise.resolve(true);
       const button = form.querySelector('button[type="submit"]');
       button.disabled = true;
       setFormStatus(form, '保存中…');
       try {
         await save();
+        const granted = await permissionTask;
+        if (!granted) {
+          setFormStatus(form, '已保存，但未授予该自定义域名访问权限，请求时会被浏览器拦截；请再点一次「保存」并在弹框点「允许」', true);
+        }
         form.elements.apiKey.value = '';
         showMissing();
       } catch (error) {
@@ -165,12 +193,16 @@ export function createSettingsView({
   const aliyunModelsBtn = ui.aliyun?.querySelector?.('#jingpu-aliyun-models-btn');
   if (typeof aliyunModelsBtn?.addEventListener === 'function') {
     aliyunModelsBtn.addEventListener('click', async () => {
+      const typedBaseUrl = valueOf(ui.aliyun, 'baseUrl');
+      const permissionTask = requestCustomOrigin(typedBaseUrl || MODEL_DEFAULTS.aliyunBaseUrl);
       aliyunModelsBtn.disabled = true;
       setFormStatus(ui.aliyun, '正在拉取阿里云可用模型…');
       try {
+        const granted = await permissionTask;
+        if (!granted) throw new Error('未授予自定义接口域名访问权限，请在浏览器弹窗中点允许');
         const stored = await storage.get(ALIYUN_KEY);
         const apiKey = valueOf(ui.aliyun, 'apiKey') || String(stored?.apiKey || '');
-        const baseUrl = valueOf(ui.aliyun, 'baseUrl') || String(stored?.baseUrl || MODEL_DEFAULTS.aliyunBaseUrl);
+        const baseUrl = typedBaseUrl || String(stored?.baseUrl || MODEL_DEFAULTS.aliyunBaseUrl);
         const res = await send('ss-erp:direct-ai-models', { apiKey, baseUrl });
         const list = Array.isArray(res?.models) ? res.models.slice(0, 18) : [];
         const box = ui.aliyun?.querySelector?.('#jingpu-aliyun-models-list');
@@ -199,10 +231,13 @@ export function createSettingsView({
   const imageTestBtn = ui.image?.querySelector?.('#jingpu-image-test');
   if (typeof imageTestBtn?.addEventListener === 'function') {
     imageTestBtn.addEventListener('click', async () => {
+      const baseUrl = valueOf(ui.image, 'baseUrl');
+      const permissionTask = requestCustomOrigin(baseUrl);
       imageTestBtn.disabled = true;
       setFormStatus(ui.image, '正在检测生图服务连通性…');
       try {
-        const baseUrl = valueOf(ui.image, 'baseUrl');
+        const granted = await permissionTask;
+        if (!granted) throw new Error('未授予该生图域名访问权限，请在浏览器弹窗中点允许');
         const apiKey = valueOf(ui.image, 'apiKey');
         const model = valueOf(ui.image, 'model') || MODEL_DEFAULTS.image;
         const provider = (baseUrl && apiKey) ? { baseUrl, apiKey, model } : undefined;
@@ -254,13 +289,13 @@ export function createSettingsView({
     await storage.set(ALIYUN_KEY, { ...next, savedAt: Date.now() });
     if (ui.aliyun.elements.translateApiKey) ui.aliyun.elements.translateApiKey.value = '';
     showAliyun(next);
-  });
+  }, () => valueOf(ui.aliyun, 'baseUrl') || MODEL_DEFAULTS.aliyunBaseUrl);
 
   onSave(ui.image, async () => {
     showImageWithProfiles(await send('ss-erp:direct-image-provider-write', {
       baseUrl: valueOf(ui.image, 'baseUrl'), apiKey: valueOf(ui.image, 'apiKey'), model: valueOf(ui.image, 'model') || MODEL_DEFAULTS.image,
     }));
-  });
+  }, () => valueOf(ui.image, 'baseUrl'));
 
   if (ui.pricing) {
     ui.pricing.addEventListener('submit', async (event) => {
@@ -321,20 +356,47 @@ export function createSettingsView({
     }
   }
 
+  async function loadAll() {
+    storeState = await readStoreState(storage);
+    await Promise.all([
+      loadOne(ui.ozon, () => send('ss-erp:direct-ozon-credentials-read'), showOzon),
+      loadOne(ui.aliyun, () => storage.get(ALIYUN_KEY), showAliyun),
+      loadOne(ui.image, () => send('ss-erp:direct-image-provider-read'), showImageWithProfiles),
+      ...(ui.pricing ? [loadOne(ui.pricing, () => readPricing(storage), showPricing)] : []),
+      ...(ui.erp ? [loadOne(ui.erp, () => readErpConnectionState(storage), showErp)] : []),
+    ]);
+    showMissing();
+  }
+
+  ui.configExport?.addEventListener('click', async () => {
+    try {
+      const backup = await exportDirectConfigBackup(storage);
+      const stamp = new Date().toISOString().slice(0, 10);
+      triggerJsonDownload(`${JSON.stringify(backup, null, 2)}\n`, `ss-erp-direct-config-${stamp}.json`);
+      if (missingHint) missingHint.textContent = '已导出直连配置备份到本地 JSON（请妥善保存在本机，勿上传或分享）。';
+    } catch (error) {
+      if (missingHint) missingHint.textContent = `导出失败：${errorText(error)}`;
+    }
+  });
+
+  ui.configRestore?.addEventListener('change', async () => {
+    const file = ui.configRestore.files?.[0];
+    ui.configRestore.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const result = await importDirectConfigBackup(storage, send, text);
+      await loadAll();
+      if (missingHint) missingHint.textContent = result.message;
+    } catch (error) {
+      if (missingHint) missingHint.textContent = `导入失败：${errorText(error)}`;
+    }
+  });
+
   return Object.freeze({
     async refreshErp() {
       if (ui.erp) await loadOne(ui.erp, () => readErpConnectionState(storage), showErp);
     },
-    async load() {
-      storeState = await readStoreState(storage);
-      await Promise.all([
-        loadOne(ui.ozon, () => send('ss-erp:direct-ozon-credentials-read'), showOzon),
-        loadOne(ui.aliyun, () => storage.get(ALIYUN_KEY), showAliyun),
-        loadOne(ui.image, () => send('ss-erp:direct-image-provider-read'), showImageWithProfiles),
-        ...(ui.pricing ? [loadOne(ui.pricing, () => readPricing(storage), showPricing)] : []),
-        ...(ui.erp ? [loadOne(ui.erp, () => readErpConnectionState(storage), showErp)] : []),
-      ]);
-      showMissing();
-    },
+    load: loadAll,
   });
 }

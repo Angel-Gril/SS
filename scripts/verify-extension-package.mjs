@@ -925,6 +925,7 @@ if (expectedReleaseOrigins && packageTarget === 'cloud') {
     'https://goofish.com/*',
     'https://2.taobao.com/*',
     'https://*.aliyuncs.com/*',
+    'https://*.qianwenaiapi.com/*',
     'https://api-seller.ozon.ru/*',
     'https://*.alicdn.com/*',
     'https://*.pddpic.com/*',

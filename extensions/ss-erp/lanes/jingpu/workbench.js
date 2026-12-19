@@ -66,6 +66,7 @@ const ui = {
     erpRefresh: $('jingpu-erp-refresh'), ozon: $('jingpu-settings-ozon'), aliyun: $('jingpu-settings-aliyun'),
     image: $('jingpu-settings-image'), pricing: $('jingpu-settings-pricing'), badge: $('jingpu-settings-badge'),
     storePicker: $('jingpu-store-picker'), storeList: $('jingpu-store-list'),
+    configExport: $('jingpu-config-export'), configRestore: $('jingpu-config-restore'),
   },
 };
 
