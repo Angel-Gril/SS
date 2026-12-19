@@ -148,7 +148,8 @@ export interface ExtensionDeviceRoutesOptions {
    */
   storeImage?: (input: {
     ownerUserId: string;
-    dataUrl: string;
+    dataUrl?: string;
+    sourceUrl?: string;
     filename?: string;
     shopId?: string;
   }) => Promise<
@@ -223,10 +224,14 @@ const SHOP_ANALYTICS_BODY_LIMIT = 2 * 1024 * 1024;
 const DEVICE_IMAGE_BODY_LIMIT = 30 * 1024 * 1024;
 const DIRECT_LISTING_BODY_LIMIT = 512 * 1024;
 const deviceImageSchema = z.object({
-  dataUrl: z.string().min(1),
+  dataUrl: z.string().min(1).optional(),
+  sourceUrl: z.string().trim().url().max(4096).refine((value) => value.startsWith('https://')).optional(),
   filename: z.string().trim().min(1).max(200).regex(/^[A-Za-z0-9._-]+$/u).optional(),
   shopId: z.string().trim().min(1).max(200).optional(),
-}).strict();
+}).strict()
+  .refine((value) => Boolean(value.dataUrl) !== Boolean(value.sourceUrl), {
+    message: 'Exactly one of dataUrl or sourceUrl must be provided',
+  });
 
 const claimRateLimitConfig = {
   rateLimit: {

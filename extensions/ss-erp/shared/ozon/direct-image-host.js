@@ -69,20 +69,47 @@
         if (!sourceUrl && !b64) return { url: '', hosted: false, reason: '没有可转存的图片（要 https 链接或 base64）' };
         var reason = '';
         var sourceStatus = 0;
+        var safeJob = String(input && input.jobId || 'image').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 80) || 'image';
+        var shopPart = input && input.shopId ? { shopId: String(input.shopId) } : {};
+        var browserDownloadFailed = false;
+        var sourceHost = '';
+        if (sourceUrl) {
+          try { sourceHost = new URL(sourceUrl).host; } catch (_e) { sourceHost = ''; }
+        }
         try {
-          var data = await toDataUrl({ url: sourceUrl, b64: b64 });
+          var data;
+          try {
+            data = await toDataUrl({ url: sourceUrl, b64: b64 });
+          } catch (downloadErr) {
+            // 仅当浏览器 SW 拉取第三方生图 CDN 被 CORS/未授权限拦截（非 HTTP 4xx/5xx 过期）时，改走 ERP 服务端 SSRF 安全代拉。
+            if (!b64 && sourceUrl && !Number(downloadErr && downloadErr.sourceStatus) && /fetch|network|cors|abort/i.test(String(downloadErr && downloadErr.message || downloadErr))) {
+              browserDownloadFailed = true;
+              var remoteRes = await postDevice(IMAGE_PATH, Object.assign({
+                sourceUrl: sourceUrl,
+                filename: 'direct-' + safeJob + '-' + Date.now() + '.png',
+              }, shopPart));
+              var remoteHostedUrl = remoteRes && remoteRes.ok && remoteRes.data && String(remoteRes.data.url || '');
+              if (remoteHostedUrl && /^https:\/\//.test(remoteHostedUrl)) return { url: remoteHostedUrl, hosted: true };
+              var remoteErr = remoteRes && remoteRes.ok
+                ? 'ERP 返回的图片链接不是 https，无法用于上架'
+                : String(remoteRes && remoteRes.error || 'ERP 服务端代拉转存失败');
+              throw new Error(sourceHost ? ('浏览器与服务端均无法拉取 ' + sourceHost + '：' + remoteErr) : remoteErr);
+            }
+            throw downloadErr;
+          }
           var ext = data.mime === 'image/jpeg' ? 'jpg' : data.mime.split('/')[1];
-          var safeJob = String(input && input.jobId || 'image').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 80) || 'image';
-          var result = await postDevice(IMAGE_PATH, {
+          var result = await postDevice(IMAGE_PATH, Object.assign({
             dataUrl: data.dataUrl,
             filename: 'direct-' + safeJob + '-' + Date.now() + '.' + ext,
-            ...(input && input.shopId ? { shopId: String(input.shopId) } : {}),
-          });
+          }, shopPart));
           var hostedUrl = result && result.ok && result.data && String(result.data.url || '');
           if (hostedUrl && /^https:\/\//.test(hostedUrl)) return { url: hostedUrl, hosted: true };
           reason = result && result.ok ? 'ERP 返回的图片链接不是 https，无法用于上架' : String(result && result.error || 'ERP 图片托管失败');
         } catch (error) {
           reason = String(error && error.message || error);
+          if (!browserDownloadFailed && sourceHost && /^Failed to fetch$/i.test(reason)) {
+            reason = '下载生成图失败（' + sourceHost + '）';
+          }
           sourceStatus = Number(error && error.sourceStatus) || 0;
         }
         return { url: '', hosted: false, reason: reason.slice(0, 200), ...(sourceStatus ? { sourceStatus: sourceStatus } : {}) };

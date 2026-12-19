@@ -272,6 +272,7 @@ const CLOUD_HOST_PERMISSIONS = unique([
   'https://ozon.kz/*',
   'https://ozon.by/*',
   'https://*.ozon.ru/*',
+  'https://*.ozone.ru/*',
   'https://*.ozon.kz/*',
   'https://*.ozon.by/*',
   'https://s.1688.com/*',
