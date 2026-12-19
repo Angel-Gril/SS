@@ -659,7 +659,9 @@ describe('Wanx campaign authorization across immutable rounds', () => {
   it('allows only a budget-sized winner when two actual Node processes compete for the final quarter', async () => {
     const root = await fixture();
     await threeLegacy(root);
-    const contenders = await Promise.all([round(root, 'process-a'), round(root, 'process-b')]);
+    // Prepare the two rounds sequentially so they do not race writing the shared inputs/source.png fixture;
+    // actual process-level concurrency is exercised immediately below behind the barrier gate.
+    const contenders = [await round(root, 'process-a'), await round(root, 'process-b')];
     const gate = join(root, 'start-processes');
     const worker = join(root, 'campaign-worker.mjs');
     const executionUrl = pathToFileURL(join(repositoryRoot, 'apps/server/src/services/ai-image-wanx-trial-execution.ts')).href;

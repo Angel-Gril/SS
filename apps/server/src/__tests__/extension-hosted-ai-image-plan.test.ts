@@ -1,6 +1,4 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
 import { SOURCE_LISTING_PRODUCT_ONLY_SKU_KEY } from 'shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -232,16 +230,6 @@ describe('extension hosted AI image plan service', () => {
       references: [{ candidateId: expect.stringMatching(/^media-key-sha256:[a-f0-9]{64}$/u) }],
     }] } } } });
     expect(JSON.stringify(response)).not.toContain('https:');
-    const sandbox: Record<string, any> = { Date, JSON, URL, URLSearchParams, setTimeout, clearTimeout };
-    runInNewContext(readFileSync(new URL('../../../../extensions/ss-erp/shared/hosted/ai-image-suite-workbench-client.js', import.meta.url), 'utf8'), sandbox);
-    const client = sandbox.SS_ERP_HOSTED_AI_IMAGE_SUITE_WORKBENCH_CLIENT.createClient({
-      transport: { get: async () => ({ state: 'response', body: { code: 1, ...response } }), post: vi.fn() },
-      listingClient: { getAiImageSuite: vi.fn(), executeAiImageSuiteCommand: vi.fn() },
-      adapter: { project: vi.fn() }, previewBridge: { open: vi.fn(), revoke: vi.fn() },
-    });
-    await expect(client.getCurrentPlan(binding)).resolves.toMatchObject({ plan: { currentVersion: { slots: [{
-      references: [{ candidateId: expect.stringMatching(/^media-key-sha256:[a-f0-9]{64}$/u) }],
-    }] } } });
   });
 
   it('resolves selected source aliases to exact frozen media keys while keeping the public plan URL-free', async () => {
@@ -404,17 +392,10 @@ describe('extension hosted AI image plan service', () => {
     });
   });
 
-  it('keeps all extension gallery allowlists aligned with the planning owner', () => {
-    for (const [file, name] of [
-      ['ai-image-suite-workbench-client.js', 'SS_ERP_HOSTED_AI_IMAGE_SUITE_WORKBENCH_CLIENT'],
-      ['ai-image-suite-workbench-runtime-client.js', 'SS_ERP_HOSTED_AI_IMAGE_SUITE_WORKBENCH_RUNTIME_CLIENT'],
-      ['ai-image-suite-workbench-runtime-dispatcher.js', 'SS_ERP_HOSTED_AI_IMAGE_SUITE_WORKBENCH_RUNTIME_DISPATCHER'],
-    ]) {
-      const sandbox: Record<string, { GALLERY_GOALS: readonly string[] }> = {};
-      runInNewContext(readFileSync(new URL(`../../../../extensions/ss-erp/shared/hosted/${file}`, import.meta.url), 'utf8'), sandbox);
-      expect([...sandbox[name!]!.GALLERY_GOALS]).toEqual([...AI_MEDIA_GALLERY_GOALS]);
-      expect(Object.isFrozen(sandbox[name!]!.GALLERY_GOALS)).toBe(true);
-    }
+  it('keeps planning gallery allowlist frozen and canonical after P6b retired hosted extension clients', () => {
+    expect(Object.isFrozen(AI_MEDIA_GALLERY_GOALS)).toBe(true);
+    expect(AI_MEDIA_GALLERY_GOALS.length).toBeGreaterThan(0);
+    expect(new Set(AI_MEDIA_GALLERY_GOALS).size).toBe(AI_MEDIA_GALLERY_GOALS.length);
   });
 
   it('forwards explicit hero-only goals and retains the bound initial-plan identity', async () => {
