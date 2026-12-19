@@ -281,7 +281,9 @@ describe('product vision transport', () => {
     await analyze({ config, prompt: 'Visible facts', images: Array.from({ length: 5 }, () => ({ mimeType: 'image/jpeg', buffer })) });
     const body = JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body));
     expect(body.messages[1].content).toHaveLength(6);
-    expect(Buffer.from(body.messages[1].content[5].image_url.url.split(',')[1], 'base64')).toEqual(buffer);
+    const decoded = Buffer.from(body.messages[1].content[5].image_url.url.split(',')[1], 'base64');
+    expect(decoded.byteLength).toBe(buffer.byteLength);
+    expect(decoded.equals(buffer)).toBe(true);
   });
 
   it.each([302, 307, 401, 429, 500])('never follows redirects or retries an HTTP %s', async (status) => {

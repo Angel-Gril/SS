@@ -240,26 +240,49 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Prepare sealed source archive
+        id: source-archive
+        run: |
+          set -euo pipefail
+          STAGE_DIR="$(realpath "$(mktemp -d)")"
+          CONTEXT_DIR="$STAGE_DIR/source"
+          mkdir -m 0700 "$CONTEXT_DIR"
+          node scripts/git-commit-tree.mjs materialize "${GITHUB_SHA}" "$CONTEXT_DIR"
+          tar -cf "$STAGE_DIR/source.tar" -C "$CONTEXT_DIR" .
+          SHA256="$(sha256sum "$STAGE_DIR/source.tar" | awk '{print $1}')"
+          mv "$STAGE_DIR/source.tar" "$CONTEXT_DIR/.ss-erp-source.tar"
+          printf 'context=%s\n' "$CONTEXT_DIR" >> "$GITHUB_OUTPUT"
+          printf 'sha256=%s\n' "$SHA256" >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Build server image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
-          context: .
-          file: docker/server.Dockerfile
+          context: ${{ steps.source-archive.outputs.context }}
+          file: ${{ steps.source-archive.outputs.context }}/docker/server.Dockerfile
           push: false
           tags: ss-erp/server:${{ github.sha }}
+          build-args: |
+            DEPLOY_TARGET_GIT_COMMIT=${{ github.sha }}
+            DEPLOY_SOURCE_ARCHIVE_SHA256=${{ steps.source-archive.outputs.sha256 }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Build web image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
-          context: .
-          file: docker/web.Dockerfile
+          context: ${{ steps.source-archive.outputs.context }}
+          file: ${{ steps.source-archive.outputs.context }}/docker/web.Dockerfile
           push: false
           tags: ss-erp/web:${{ github.sha }}
           build-args: |
+            DEPLOY_TARGET_GIT_COMMIT=${{ github.sha }}
+            DEPLOY_SOURCE_ARCHIVE_SHA256=${{ steps.source-archive.outputs.sha256 }}
             NEXT_PUBLIC_API_BASE_URL=https://api.example.com
           cache-from: type=gha
           cache-to: type=gha,mode=max
