@@ -11,9 +11,11 @@
 // 生图接口是同步的，没有可以查询的任务：check 不查外部，沿用已存的结果。结果不确定的那一张下次会重新生成，
 // 服务那边如果其实已经出了图，这一张会多扣一次费。
 // 进度是 { results: { 图: 生图服务给的地址 }, hosted: { 图: 转存后的地址 } }；产出的 slots[].url 是转存后的地址。
+import { planInfographicScripts } from '../../shared/ozon/infographic-templates.js';
 import { hostImage } from './image-host.js';
-import { IMAGE_MODES, readImagePreferences } from './image-mode.js';
+import { IMAGE_MODES, filterCandidateImages, readImagePreferences } from './image-mode.js';
 import { UNKNOWN_OUTCOME } from './messages.js';
+import { readAliyunConfig } from './models.js';
 import { activeErpShopId } from './stores.js';
 import { heroGroups, imageSlots } from './variant-images.js';
 import { isRunLost } from './workflow.js';
@@ -29,7 +31,7 @@ const text = (value) => String(value ?? '').trim();
 const errorText = (error) => String(error?.message || error).slice(0, 160);
 
 /** 第 1、2、3、5 阶段的产出 → 这次要生成的组和图（不发请求）。 */
-export function planImages(outputs, { sharedCount, customPrompt = '' } = {}) {
+export function planImages(outputs, { sharedCount, customPrompt = '', imageTemplate = 'auto', infographicScripts = null } = {}) {
   const copy = outputs.copy;
   if (!copy?.skuKeys?.length) throw new Error('还没有文案和属性');
   const kept = new Set(copy.skuKeys);
@@ -37,16 +39,23 @@ export function planImages(outputs, { sharedCount, customPrompt = '' } = {}) {
   const split = Boolean(copy.split?.enabled);
   const groups = heroGroups({ skus, rows: copy.rows, split });
   const nameOf = new Map((copy.fields || []).map((field) => [Number(field.attributeId), text(field.name)]));
+  const gallery = outputs.collect?.product?.global_data?.media_gallery || {};
   const product = {
     title: text(outputs.collect?.product?.global_data?.product_name) || copy.title,
     typeName: text(outputs.category?.ruName) || text(outputs.category?.zhName),
     attributes: copy.rows.filter((row) => row.skuKey === null || row.skuKey === copy.skuKeys[0])
       .map((row) => ({ name: nameOf.get(row.attributeId) || '', value: text(row.value) }))
       .filter((one) => one.name && one.value),
-    mainImages: outputs.collect?.product?.global_data?.media_gallery?.main_images || [],
+    mainImages: gallery.main_images || [],
+    detailImages: filterCandidateImages(gallery.detail_images || [], { limit: 6 }),
   };
   const vision = outputs.vision?.report || null;
-  return { groups, slots: imageSlots({ product, groups, split, sharedCount, vision, customPrompt }) };
+  return {
+    groups,
+    slots: imageSlots({
+      product, groups, split, sharedCount, vision, customPrompt, imageTemplate, infographicScripts,
+    }),
+  };
 }
 
 // 转存失败时停下的说明：原来的地址还在就下次补转存，存不下来或过期了就下次重新生成
@@ -67,7 +76,12 @@ export function createImagesStage({ send, storage = null, concurrency = 1 }) {
   const limit = Math.max(1, Math.min(4, Math.floor(Number(concurrency) || 1)));
 
   async function generate(slot, results, save) {
-    const result = await send('ss-erp:direct-image-generate', { prompt: slot.prompt, inputImageUrls: slot.references, timeoutMs: TIMEOUT_MS });
+    const result = await send('ss-erp:direct-image-generate', {
+      prompt: slot.prompt,
+      inputImageUrls: slot.references,
+      allowRussianInfographic: Boolean(slot.allowRussianInfographic),
+      timeoutMs: TIMEOUT_MS,
+    });
     const url = text(result?.url);
     if (/^https:\/\//u.test(url)) {
       results[slot.id] = url;
@@ -85,9 +99,44 @@ export function createImagesStage({ send, storage = null, concurrency = 1 }) {
         const catName = text(ctx.outputs?.category?.zhName) || text(ctx.outputs?.category?.ruName) || text(ctx.outputs?.category?.typeId) || '当前类目';
         throw new Error(`类目「${catName}」缺必填属性：${missingRequired.join('、')}（已提前拦截，未调用生图服务；请换更匹配的类目或开启视觉分析后重试）`);
       }
-      const { mode, sharedCount, customPrompt } = await readImagePreferences(storage);
+      const { mode, sharedCount, customPrompt, imageTemplate } = await readImagePreferences(storage);
       if (mode === IMAGE_MODES.TRANSLATE_ONLY) return { groups: [], slots: [], mode };
-      const planned = planImages(ctx.outputs, { sharedCount, customPrompt });
+      // 若已配置阿里云且未选 pure_studio，生图前先做 1 次轻量俄文信息图脚本策划（~1.5s，失败自动降级不影响出图）
+      let infographicScripts = null;
+      if (mode === IMAGE_MODES.AI_SUITE && imageTemplate !== 'pure_studio' && storage) {
+        const aliyun = await readAliyunConfig(storage).catch(() => null);
+        if (aliyun?.apiKey) {
+          const copy = ctx.outputs?.copy;
+          const nameOf = new Map((copy?.fields || []).map((f) => [Number(f.attributeId), text(f.name)]));
+          const attrs = (copy?.rows || []).filter((r) => r.skuKey === null || r.skuKey === copy?.skuKeys?.[0])
+            .map((r) => ({ name: nameOf.get(r.attributeId) || '', value: text(r.value) }))
+            .filter((x) => x.name && x.value);
+          const sizes = [...new Set((ctx.outputs?.sku?.skus || []).map((s) => text(s?.size)).filter(Boolean))];
+          const scriptRes = await planInfographicScripts({
+            templateId: imageTemplate,
+            categoryName: text(ctx.outputs?.category?.ruName) || text(ctx.outputs?.category?.zhName),
+            title: text(ctx.outputs?.collect?.product?.global_data?.product_name) || copy?.title,
+            attributes: attrs,
+            vision: ctx.outputs?.vision?.report || null,
+            sizes,
+            sendText: async (promptText) => {
+              const reply = await send('ss-erp:direct-ai-text', {
+                baseUrl: aliyun.baseUrl,
+                apiKey: aliyun.apiKey,
+                model: aliyun.textModel,
+                messages: [{ role: 'user', content: promptText }],
+                temperature: 0.25,
+                maxTokens: 900,
+                timeoutMs: 25000,
+                enableThinking: false,
+              });
+              return String(reply?.text || reply?.content || '');
+            },
+          });
+          infographicScripts = scriptRes.bySlot;
+        }
+      }
+      const planned = planImages(ctx.outputs, { sharedCount, customPrompt, imageTemplate, infographicScripts });
       const { groups } = planned;
       const slots = mode === IMAGE_MODES.AI_MAIN_TRANSLATE
         ? planned.slots.filter((slot) => slot.kind !== 'gallery')

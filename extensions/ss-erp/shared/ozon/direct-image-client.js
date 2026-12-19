@@ -240,12 +240,25 @@ async function generateImage(input, options = {}) {
     "Absolutely no Chinese, Japanese, or Korean characters anywhere in the image.",
     "Keep translated Russian text, numbers, dimensions, and units crisp and legible.",
   ].join(" ");
+  // M29：Ozon 2026 详情俄文信息图专属规则（仅用于第 2~8 张详情展示图，首图仍严格走 TEXT_FREE_RULE）：
+  // 严禁任何中日韩字符与 Ozon 违禁促销/外链/价格/物流文案，明确放行清晰现代俄文西里尔信息图排版、图标与局部放大标注。
+  const RUSSIAN_INFOGRAPHIC_RULE = [
+    "Ozon marketplace Russian e-commerce infographic (Инфографика, 3:4 vertical layout).",
+    "Absolutely NO Chinese, Japanese, or Korean characters anywhere in the image.",
+    "Strictly NO prices, discounts, percentages, URLs, phone numbers, contacts, shipping/return promises, call-to-action buttons, watermarks, or Chestny Znak badges.",
+    "Render ALL specified Russian Cyrillic headlines, short benefit callouts, minimalist flat icons, zoom-in detail circles, and thin pointer arrows cleanly with crisp spelling and high contrast.",
+    "Keep the exact reference product unmistakable, uncropped, and visually dominant.",
+  ].join(" ");
   const preserveText = Boolean(input && input.preserveText);
-  const prompt = [String((input && input.prompt) || "").trim(), preserveText ? PRESERVE_RU_RULE : TEXT_FREE_RULE]
+  const allowRussianInfographic = Boolean(input && input.allowRussianInfographic);
+  const textRule = preserveText
+    ? PRESERVE_RU_RULE
+    : (allowRussianInfographic ? RUSSIAN_INFOGRAPHIC_RULE : TEXT_FREE_RULE);
+  const prompt = [String((input && input.prompt) || "").trim(), textRule]
     .filter(Boolean).join("\n\n");
   const negativePrompt = String((input && input.negativePrompt) || "").trim()
-    || (preserveText
-      ? "chinese characters, japanese characters, korean characters, garbled text"
+    || ((preserveText || allowRussianInfographic)
+      ? "chinese characters, japanese characters, korean characters, garbled text, misspelled text, price tag, discount badge, url, phone number, watermark, logo, chestny znak"
       : "text, letters, chinese characters, watermark, logo, label, caption, numbers");
   if (!prompt) throw new Error('提示词为空');
   const body = {};

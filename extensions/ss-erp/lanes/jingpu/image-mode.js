@@ -5,6 +5,8 @@
 //       3) translate-only：不调生图服务，直接对预过滤后的 1688 主图与详情图做俄文翻译；
 //   - 候选图预过滤（不依赖视觉大模型）：先按 URL 排除 svg/gif/小图标，有宽高信息时排除低于 Ozon 200×200 下限、
 //     超出 7680×4320 上限、以及极端横条/长条图（宽/高 < 0.35 或 > 2.8），并优先排接近 3:4 竖版的图。
+import { DEFAULT_IMAGE_TEMPLATE, normalizeImageTemplate } from '../../shared/ozon/infographic-templates.js';
+
 export const IMAGE_MODE_KEY = 'ss-erp:jingpu:image-mode:v1';
 
 export const IMAGE_MODES = Object.freeze({
@@ -47,14 +49,20 @@ export function normalizeImageMode(value) {
 }
 
 export async function readImagePreferences(storage) {
-  if (!storage || typeof storage.get !== 'function') return { mode: IMAGE_MODES.AI_SUITE, sharedCount: DEFAULT_SHARED_COUNT };
+  if (!storage || typeof storage.get !== 'function') {
+    return { mode: IMAGE_MODES.AI_SUITE, sharedCount: DEFAULT_SHARED_COUNT };
+  }
   try {
     const stored = await storage.get(IMAGE_MODE_KEY);
-    if (typeof stored === 'string') return { mode: normalizeImageMode(stored), sharedCount: DEFAULT_SHARED_COUNT };
+    if (typeof stored === 'string') {
+      return { mode: normalizeImageMode(stored), sharedCount: DEFAULT_SHARED_COUNT };
+    }
     const customPrompt = text(stored?.customPrompt).slice(0, 260);
+    const imageTemplate = normalizeImageTemplate(stored?.imageTemplate);
     return {
       mode: normalizeImageMode(stored?.mode),
       sharedCount: normalizeSharedCount(stored?.sharedCount),
+      ...(imageTemplate !== DEFAULT_IMAGE_TEMPLATE ? { imageTemplate } : {}),
       ...(customPrompt ? { customPrompt } : {}),
     };
   } catch {
@@ -71,9 +79,13 @@ export async function writeImagePreferences(storage, patch) {
   const customPrompt = patch?.customPrompt !== undefined
     ? text(patch.customPrompt).slice(0, 260)
     : text(current.customPrompt).slice(0, 260);
+  const imageTemplate = patch?.imageTemplate !== undefined
+    ? normalizeImageTemplate(patch.imageTemplate)
+    : normalizeImageTemplate(current.imageTemplate);
   const next = {
     mode: patch?.mode !== undefined ? normalizeImageMode(patch.mode) : current.mode,
     sharedCount: patch?.sharedCount !== undefined ? normalizeSharedCount(patch.sharedCount) : current.sharedCount,
+    ...(imageTemplate !== DEFAULT_IMAGE_TEMPLATE ? { imageTemplate } : {}),
     ...(customPrompt ? { customPrompt } : {}),
   };
   await storage.set(IMAGE_MODE_KEY, { ...next, savedAt: Date.now() });
