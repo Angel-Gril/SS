@@ -899,6 +899,7 @@ if (expectedReleaseOrigins && packageTarget === 'cloud') {
     'https://ozon.kz/*',
     'https://ozon.by/*',
     'https://*.ozon.ru/*',
+    'https://*.ozone.ru/*',
     'https://*.ozon.kz/*',
     'https://*.ozon.by/*',
     'https://s.1688.com/*',

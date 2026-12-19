@@ -2,6 +2,7 @@ import { getConfig } from '../config/system-config-schema.js';
 import { UploadLimiterUnavailableError, uploadLimiter } from '../lib/upload-limiter.js';
 import { getStorageBackend, type ImageUploadResult } from './image-storage.js';
 import { IMAGE_PROCESSING_MAX_BYTES, inspectBoundedImageBuffer } from './image-source-loader.js';
+import { downloadPublicImage, type DownloadPublicImageOptions, type DownloadedPublicImage } from './source-public-image-download.js';
 
 // 图片上传的唯一 owner：类型白名单、大小上限、内容校验、限流/配额与落盘。
 // 账号路由（routes/image-upload.ts）和设备路由（routes/extension-device.ts）共用，
@@ -104,4 +105,88 @@ export async function storeDataUrlImage(input: {
     const statusCode = (error as { statusCode?: unknown } | null)?.statusCode === 404 ? 404 : 500;
     return { ok: false, statusCode, msg: `上传失败: ${error instanceof Error ? error.message : String(error)}` };
   }
+}
+
+export async function storeRemoteUrlImage(
+  input: {
+    ownerUserId: string;
+    sourceUrl: unknown;
+    filename?: string;
+    shopId?: string;
+  },
+  deps: {
+    download?: (rawUrl: string, options?: DownloadPublicImageOptions) => Promise<DownloadedPublicImage>;
+  } = {},
+): Promise<StoreImageResult> {
+  if (typeof input.sourceUrl !== 'string' || !/^https:\/\/\S{1,4088}$/iu.test(input.sourceUrl.trim())) {
+    return { ok: false, statusCode: 400, msg: 'sourceUrl 必须为有效的公网 https 图片链接' };
+  }
+  const sourceUrl = input.sourceUrl.trim();
+  const download = deps.download ?? downloadPublicImage;
+  let downloaded: DownloadedPublicImage;
+  try {
+    downloaded = await download(sourceUrl, {
+      maxBytes: IMAGE_PROCESSING_MAX_BYTES,
+      maxRedirects: 5,
+      timeoutMs: 25_000,
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    const statusMatch = msg.match(/HTTP\s+(\d{3})/i);
+    const upstream = statusMatch ? Number(statusMatch[1]) : 0;
+    const statusCode = /private|loopback|reserved|protocol|hostname|invalid|unsupported/i.test(msg)
+      ? 400
+      : (upstream >= 400 && upstream < 500 ? 422 : 502);
+    return { ok: false, statusCode, msg: `服务端代拉生成图失败: ${msg.slice(0, 180)}` };
+  }
+
+  let mime: string;
+  try {
+    const metadata = await inspectBoundedImageBuffer(downloaded.buffer);
+    mime = `image/${metadata.format}`;
+    if (!ALLOWED_IMAGE_MIME.has(mime)) {
+      return { ok: false, statusCode: 400, msg: `不支持的图片类型: ${mime}` };
+    }
+  } catch {
+    return { ok: false, statusCode: 400, msg: '远端图片内容无效、格式不受支持或尺寸超出限制' };
+  }
+
+  const limitCheck = await checkUploadLimits(input.ownerUserId, downloaded.buffer.length);
+  if (!limitCheck.allowed) {
+    return { ok: false, statusCode: limitCheck.statusCode, msg: limitCheck.reason };
+  }
+
+  const ext = mime.split('/')[1]!.replace('jpeg', 'jpg');
+  const filename = input.filename || `remote_${Date.now()}.${ext}`;
+  try {
+    const backend = await getStorageBackend(input.shopId, input.ownerUserId);
+    const data = await backend.uploadBuffer(downloaded.buffer, filename, mime, { category: 'raw', ownerId: input.ownerUserId });
+    return { ok: true, data };
+  } catch (error) {
+    const statusCode = (error as { statusCode?: unknown } | null)?.statusCode === 404 ? 404 : 500;
+    return { ok: false, statusCode, msg: `上传失败: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+export async function storeExtensionDeviceImage(input: {
+  ownerUserId: string;
+  dataUrl?: string;
+  sourceUrl?: string;
+  filename?: string;
+  shopId?: string;
+}): Promise<StoreImageResult> {
+  if (input.sourceUrl) {
+    return storeRemoteUrlImage({
+      ownerUserId: input.ownerUserId,
+      sourceUrl: input.sourceUrl,
+      filename: input.filename,
+      shopId: input.shopId,
+    });
+  }
+  return storeDataUrlImage({
+    ownerUserId: input.ownerUserId,
+    dataUrl: input.dataUrl,
+    filename: input.filename,
+    shopId: input.shopId,
+  });
 }

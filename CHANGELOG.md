@@ -9,6 +9,13 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.532] - 2026-12-19
+
+### Fixed
+
+- **彻底根治第三方生图 CDN 转存 `Failed to fetch`（`gpt-image-2.6-cdn` 等任意中转域名全通）**：服务端 `POST /api/extension-device/images` 新增 SSRF 防护的 `sourceUrl` 公网图片代拉转存（复用 `downloadPublicImage` + `inspectBoundedImageBuffer` + 同款限流与每日配额）；扩展 `shared/ozon/direct-image-host.js` 在浏览器拉取第三方生图 CDN 遇 CORS/权限拦截时自动改走服务端代拉写入 R2/OSS，零全局权限弹窗且省去本机二次上传耗时。
+- **全量扩展权限盲区一次扫清**：云端白名单补齐 Ozon 商品图 CDN `https://*.ozone.ru/*`（修通站内以图搜同款与参考图抓取）；完整设置页 `pages/settings.js` 补齐保存自定义 AI/生图域名时的精确单域名按需授权；`direct-image-client.js` 允许公开无鉴权参考图跟随 CDN 重定向（保持所有带鉴权 API 严格 `redirect: 'error'`）。
+
 ## [1.0.531] - 2026-12-19
 
 ### Fixed
