@@ -76,6 +76,11 @@ test('M30-1: recommendCategories eliminates 1-char suffix pollution, scene-modif
       title: '加厚防滑瑜伽垫健身垫初学者女运动垫子',
       expectTop: '17028709/95918', // 瑜伽、健身垫
     },
+    {
+      name: '316不锈钢保温杯应推「热水瓶 / Термос」而非马克杯 Кружка',
+      title: '保温杯316男士户外运动杯子学生不锈钢杯双饮吸管水杯批发定制',
+      expectTop: '17027928/92576', // 热水瓶 / Термос
+    },
   ];
 
   for (const c of cases) {
@@ -226,4 +231,61 @@ test('M30-5: translate-only warns when falling back to wan2.7-image* model for R
   assert.equal(out.images.length, 1);
   assert.ok(out.notes.some((n) => /wan2\.7|俄文拼写|纯棚拍|qwen-mt-image/u.test(n)),
     `应提示 wan2.7 模型俄文文字拼写局限性，实际 notes=${JSON.stringify(out.notes)}`);
+});
+
+test('M30-6: publish-steps surfaces fatal all-image rejection warnings (images=0 + warning_all_image_failed / hieroglyphs) to prevent infinite PRODUCT_HAS_NOT_BEEN_TAGGED_YET loops', async () => {
+  const fs = await import('node:fs');
+  const vm = await import('node:vm');
+  const code = fs.readFileSync('extensions/ss-erp/shared/ozon/publish-steps.js', 'utf8');
+  const ctx = {
+    globalThis: {},
+    console,
+  };
+  ctx.globalThis = ctx;
+  ctx.SSERP_DIRECT_OZON = {
+    ozonPost: async () => ({
+      items: [
+        {
+          offer_id: '964201182771-USB-',
+          id: 7426260076,
+          sku: 0,
+          statuses: { status_name: 'Не продаётся' },
+          images: [],
+          errors: [
+            {
+              code: 'DESCRIPTION_DECLINE',
+              field: 'description',
+              attribute_id: 4194,
+              level: 'ERROR_LEVEL_WARNING',
+              texts: { message: 'На изображении товара используются иероглифы или фарси' },
+            },
+            {
+              code: 'warning_all_image_failed',
+              field: 'pictures',
+              attribute_id: 4194,
+              level: 'ERROR_LEVEL_WARNING',
+              texts: { message: 'Не удалось загрузить фото в карточку' },
+            },
+          ],
+        },
+        {
+          offer_id: 'benign-warning-ok',
+          id: 7426260077,
+          sku: 123456,
+          statuses: { status_name: 'Продаётся' },
+          images: ['https://cdn.ozon.ru/ok.jpg'],
+          errors: [
+            { code: 'warning_video_recommended', level: 'ERROR_LEVEL_WARNING', texts: { message: 'Добавьте видео' } },
+          ],
+        },
+      ],
+    }),
+  };
+  vm.runInNewContext(code, ctx);
+  const res = await ctx.SSERP_DIRECT_PUBLISH_STEPS.run({ action: 'products', offers: ['964201182771-USB-', 'benign-warning-ok'] });
+  const rejected = res.rows.find((r) => r.offerId === '964201182771-USB-');
+  const benign = res.rows.find((r) => r.offerId === 'benign-warning-ok');
+  assert.ok(rejected.errors.length >= 1, '全部图片被 Ozon 拒审且 images=0 时必须暴露致命图片拒审原因，避免后台队列无限轮询 90 次');
+  assert.ok(rejected.errors.some((e) => /иероглиф|warning_all_image_failed/iu.test(e)));
+  assert.deepEqual(benign.errors, [], '有图且仅普通提示性 warning 时仍应忽略');
 });

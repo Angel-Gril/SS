@@ -75,7 +75,7 @@ const SYNONYM_GROUPS = [
   ['玩具', 'toy', 'игрушка'],
   ['置物架', '收纳架', '调料架', 'kitchen rack', 'органайзер'],
   ['收纳盒', '收纳箱', '储物盒', 'storage box', 'контейнер'],
-  ['水杯', '保温杯', 'термос'],
+  ['保温杯', '保温壶', '保温瓶', '热水瓶', 'термос'],
   ['手表', '表带', 'strap', 'часы'],
   ['眼镜', '太阳镜', 'sunglasses', 'очки'],
   ['发夹', '发饰', '头绳', 'hair clip'],
@@ -372,7 +372,9 @@ export function recommendCategories(product, limit = 5) {
   const titleTokens = expandSynonyms(extractTokens(stripNoise(title)));
   const isToyTitle = /(玩具|模型玩具|积木|手办)/u.test(title) && !/(配件|备件|电池|充电器)/u.test(title);
   if (isToyTitle && /遥控/u.test(title)) titleTokens.add('遥控玩具');
-  const isPortableBottle = /(运动水壶|运动水杯|吸管杯|水杯|塑料杯|健身.*水壶|tritan|便携.*水杯|车载水杯)/iu.test(title)
+  const isThermosTitle = /(保温杯|保温壶|保温瓶|焖烧杯)/u.test(title) && !/(配件|盖|杯套|刷)/u.test(title);
+  const isPortableBottle = !isThermosTitle
+    && /(运动水壶|运动水杯|吸管杯|水杯|塑料杯|健身.*水壶|tritan|便携.*水杯|车载水杯)/iu.test(title)
     && !/(烧水|电热|电水壶|茶壶|鸣音|煮水)/u.test(title);
   const isCarryBag = /(单肩包|斜挎包|手提包|托特包|饺子包|腋下包|邮差包|帆布包|背包|双肩包|胸包|腰包)/u.test(title)
     && !/(茶|面包|点心|食品|零食)/u.test(title);
@@ -455,7 +457,10 @@ export function recommendCategories(product, limit = 5) {
         score -= 50;
       }
     }
-    // 2. 便携/运动水杯水壶不撞炊具烧水壶（Чайник）和卫浴虹吸管
+    // 2. 保温杯优先「热水瓶 / Термос」，避免撞成普通马克杯 Кружка；便携/运动水杯水壶不撞炊具烧水壶（Чайник）和卫浴虹吸管
+    if (isThermosTitle && score > 0 && item.row[0] === 17027928 && item.row[1] === 92576) {
+      score += 24;
+    }
     if (isPortableBottle && score > 0) {
       if ((item.row[0] === 17028732 && item.row[1] === 92474) || item.typeName === '虹吸管') {
         score -= 55;

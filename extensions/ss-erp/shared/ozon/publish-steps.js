@@ -108,7 +108,19 @@
             modelCount: Number((row.model_info && row.model_info.count) || 0),
             images: asArray(row.images).length,
             errors: asArray(row && row.errors)
-              .filter((e) => e && (!e.level || e.level === 'ERROR_LEVEL_ERROR'))
+              .filter((e) => {
+                if (!e) return false;
+                if (!e.level || e.level === 'ERROR_LEVEL_ERROR') return true;
+                // 全部图片被 Ozon 拒审（images=0 + warning_all_image_failed / 图含汉字 DESCRIPTION_DECLINE）时，
+                // Ozon 仅标成 WARNING 但永久卡死 PRODUCT_HAS_NOT_BEEN_TAGGED_YET；必须视为致命错误立刻止损。
+                if (asArray(row.images).length === 0) {
+                  const code = String(e.code || '').trim();
+                  const msg = String((e.texts && (e.texts.message || e.texts.description)) || '');
+                  if (code === 'warning_all_image_failed') return true;
+                  if (code === 'DESCRIPTION_DECLINE' && (e.field === 'pictures' || Number(e.attribute_id) === 4194 || /иероглиф/iu.test(msg))) return true;
+                }
+                return false;
+              })
               .map((e) => {
                 const code = String(e.code || '').trim();
                 const msg = String((e.texts && (e.texts.message || e.texts.description)) || '').trim();
