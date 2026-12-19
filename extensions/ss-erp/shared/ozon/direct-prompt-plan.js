@@ -17,6 +17,7 @@ import {
   selectReferences,
   evenSample,
 } from './reference-selector.js';
+import { resolveInfographicTemplate } from './infographic-templates.js';
 
 export const DIRECT_PROMPT_VERSION = 'direct-prompt-v1';
 
@@ -132,7 +133,17 @@ export function buildNegativePrompt() {
  *   refs     selectReferences() 的结果
  *   variant  { label?, facts? }  SKU 变体
  */
-export function buildSlotPrompt({ product, slot, refs, variant, vision = null, customPrompt = '' }) {
+export function buildSlotPrompt({
+  product,
+  slot,
+  refs,
+  variant,
+  vision = null,
+  customPrompt = '',
+  template = null,
+  script = null,
+  allowRussianInfographic = false,
+}) {
   const facts = variant && variant.facts ? variant.facts : extractFacts(product && product.attributes);
   const title = clean(product && product.title, 180);
   const category = clean(product && product.categoryName, 80);
@@ -145,24 +156,42 @@ export function buildSlotPrompt({ product, slot, refs, variant, vision = null, c
     .join('; ');
 
   const refLines = (refs || []).map((r) => `- ${r.visualRole}: ${r.reason}`).join('\n');
+  const headline = allowRussianInfographic
+    ? clean(script?.headline || slot.defaultHeadline || slot.sellingPoint, 48)
+    : '';
+  const callouts = allowRussianInfographic
+    ? (Array.isArray(script?.callouts) && script.callouts.length ? script.callouts : (slot.defaultCallouts || []))
+      .map((c) => clean(c, 40)).filter(Boolean).slice(0, 4)
+    : [];
+  const visualFocus = allowRussianInfographic ? clean(script?.visualFocus, 180) : '';
 
   const parts = [
     // 审核实测：生成图若不能一眼看出商品类型，Ozon 回 DESCRIPTION_DECLINE
     // 「Фото товара не соответствует его типу」。主图必须完整、正面、类型可辨。
-    category ? `The product type must be unmistakable (${category}): full view of the actual reference product; preserve its visible shape, material, colour, structure and proportions; product occupies 70-80% of the frame; choose a setting suitable for this product; keep the entire product visible.` : '',
-    `Task: create one Ozon marketplace product image, aspect ratio 3:4.`,
+    category ? `The product type must be unmistakable (${category}): full view of the actual reference product; preserve its visible shape, material, colour, structure and proportions; product occupies ${allowRussianInfographic ? '55-70%' : '70-80%'} of the frame; choose a setting suitable for this product; keep the entire product visible.` : '',
+    allowRussianInfographic
+      ? `Task: create one high-converting Ozon marketplace Russian e-commerce infographic slide (Инфографика), aspect ratio 3:4.`
+      : `Task: create one Ozon marketplace product image, aspect ratio 3:4.`,
+    template?.artStyle && allowRussianInfographic ? `Visual template style: ${template.artStyle}.` : '',
     `Goal type: ${slot.goalType}. ${slot.brief}`,
+    visualFocus ? `Composition & angle direction: ${visualFocus}.` : '',
     category ? `Ozon category: ${category}.` : '',
     variant && variant.label ? `SKU variant: ${clean(variant.label, 120)}.` : '',
     title
       // 源标题只作为隐藏身份元数据，不允许被渲染成可见文字
-      ? `Hidden product identity (do not render, transliterate or copy these words): ${title}.`
+      ? `Hidden product identity (do not render Chinese characters or copy this raw title): ${title}.`
       : '',
-    factLine ? `Grounded product facts (use as visual truth, never as invented numbers): ${factLine}.` : '',
+    factLine ? `Grounded product facts (use ONLY these verified facts, never invent unverified numbers): ${factLine}.` : '',
     visionLine ? `Verified visual inspection report (follow these exact observed materials and details): ${visionLine}.` : '',
-    userCustom ? `Additional visual art direction (no text/watermarks): ${userCustom}.` : '',
+    userCustom ? `Additional visual art direction: ${userCustom}.` : '',
     refLines ? `Reference images and their roles:\n${refLines}` : '',
-    `No added text, captions, lettering or badges. Convey the selling point through the product and composition.`,
+    allowRussianInfographic
+      ? [
+        headline ? `Render crisp Russian Cyrillic headline at top: "${headline}".` : '',
+        callouts.length ? `Render ONLY these verified short Russian callout badges with clean minimalist icons/arrows: ${callouts.map((c) => `"${c}"`).join(' | ')}.` : '',
+        'Use modern Ozon/Wildberries infographic hierarchy (clean typography, ample breathing room, zero Chinese/English text, zero prices/discounts/URLs/contacts/Chestny Znak).',
+      ].filter(Boolean).join(' ')
+      : `No added text, captions, lettering or badges. Convey the selling point through the product and composition.`,
     `Negative: ${buildNegativePrompt()}.`,
   ];
 
@@ -170,26 +199,56 @@ export function buildSlotPrompt({ product, slot, refs, variant, vision = null, c
 }
 
 /**
- * 生成整个计划：7 个共享槽位（服饰/百货自动分流，含三视图与细节特写）+ 每个 SKU 一张英雄图。
+ * 生成整个计划：7 个共享槽位（按 8 套行业模板自动/手动分流，支持俄文信息图与三视图）+ 每个 SKU 一张干净无字英雄图（选项 1）。
  */
-export function buildDirectPromptPlan({ product, media, skus, perSkuCount = 8, vision = null, customPrompt = '' } = {}) {
+export function buildDirectPromptPlan({
+  product,
+  media,
+  skus,
+  perSkuCount = 8,
+  vision = null,
+  customPrompt = '',
+  imageTemplate = 'auto',
+  infographicScripts = null,
+} = {}) {
   const refs = selectReferences(media, SELECTED_REFERENCE_LIMIT);
   const variants = normalizeSkus(skus, product);
-  const blueprints = slotBlueprintsFor(product && product.categoryName);
+  const template = resolveInfographicTemplate({
+    requested: imageTemplate,
+    categoryName: product && product.categoryName,
+    title: product && product.title,
+    vision,
+  });
+  const blueprints = template.slots;
+  const scriptBySlot = infographicScripts && typeof infographicScripts === 'object' ? infographicScripts : {};
 
-  const sharedSlots = blueprints.slice(0, 7).map((slot) => ({
-    ...slot,
-    scope: 'shared',
-    inputImageUrls: refs.map((r) => r.url).slice(0, SELECTED_REFERENCE_LIMIT),
-    prompt: buildSlotPrompt({ product, slot, refs, vision, customPrompt }),
-  }));
+  const sharedSlots = blueprints.slice(0, 7).map((slot) => {
+    const allowRussianInfographic = Boolean(template.infographic);
+    return {
+      ...slot,
+      scope: 'shared',
+      templateId: template.id,
+      allowRussianInfographic,
+      inputImageUrls: refs.map((r) => r.url).slice(0, SELECTED_REFERENCE_LIMIT),
+      prompt: buildSlotPrompt({
+        product,
+        slot,
+        refs,
+        vision,
+        customPrompt,
+        template,
+        script: scriptBySlot[slot.slotId] || null,
+        allowRussianInfographic,
+      }),
+    };
+  });
 
   const perSku = variants.map((variant) => {
     const hero = {
       slotId: `sku_hero_${variant.key}`,
       sortOrder: 0,
       goalType: 'hero_image',
-      brief: '主图：完整正面商品占画面 68%~78%，干净商业布景，严格保留参考图的颜色、形状与规格细节',
+      brief: '主图：完整正面商品占画面 68%~78%，干净商业布景，严格保留参考图的颜色、形状与规格细节，绝对无任何文字或角标',
       sellingPoint: 'Главное изображение товара',
     };
     const urls = uniqueUrls([
@@ -203,8 +262,17 @@ export function buildDirectPromptPlan({ product, media, skus, perSkuCount = 8, v
       slots: [{
         ...hero,
         scope: 'sku',
+        allowRussianInfographic: false,
         inputImageUrls: urls,
-        prompt: buildSlotPrompt({ product, slot: hero, refs, variant, vision, customPrompt }),
+        prompt: buildSlotPrompt({
+          product,
+          slot: hero,
+          refs,
+          variant,
+          vision,
+          customPrompt,
+          allowRussianInfographic: false,
+        }),
       }],
     };
   });
@@ -212,6 +280,7 @@ export function buildDirectPromptPlan({ product, media, skus, perSkuCount = 8, v
   const hasVision = Boolean(summarizeVisionFacts(vision));
   return {
     version: DIRECT_PROMPT_VERSION,
+    templateId: template.id,
     aspectRatio: '3:4',
     referenceIds: refs.map((r) => r.refId),
     sharedGallery: sharedSlots,

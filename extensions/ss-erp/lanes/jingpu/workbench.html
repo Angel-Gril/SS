@@ -51,9 +51,22 @@
         </div>
         <div id="jingpu-image-mode" class="jingpu-mode-group" role="radiogroup" aria-label="图片处理模式"></div>
         <div id="jingpu-shared-count-wrap" class="jingpu-shared-row">
-          <span class="jingpu-hint">AI 套图共享详情图张数（含三视图/特写/场景，选 7 张可凑满 8+ 图高分）：</span>
+          <span class="jingpu-hint">AI 套图共享详情图张数（首图干净无字，后 7 张带俄文信息图/三视图/参数板）：</span>
           <div id="jingpu-shared-count" class="jingpu-pill-group" role="radiogroup" aria-label="共享详情图张数"></div>
         </div>
+        <label id="jingpu-template-wrap" class="jingpu-intro-opt" style="gap:8px;align-items:center;">
+          <span>详情图模板：</span>
+          <select id="jingpu-image-template" style="flex:1;min-width:240px;">
+            <option value="auto">智能匹配（推荐 · 按类目与视觉自动选俄文信息图）</option>
+            <option value="apparel">服饰 / 内衣 / 鞋包 · 俄文信息图 + 尺码面料拆解</option>
+            <option value="home_kitchen">家居 / 厨具 / 收纳 · 三视图 + 尺寸材质参数板</option>
+            <option value="electronics">3C 数码 / 小家电 / 汽配 · 三视图 + 接口参数拆解</option>
+            <option value="beauty_care">美妆 / 个护 / 洗护 · 成分质地 + 步骤功效信息图</option>
+            <option value="kids_toys">母婴 / 儿童玩具 / 模型 · 安全材质 + 玩法礼盒展示</option>
+            <option value="sports_pets">运动户外 / 宠物 / 工具 · 耐磨结构 + 场景参数图</option>
+            <option value="pure_studio">纯净无字棚拍（0 文字极简商业图）</option>
+          </select>
+        </label>
         <label class="jingpu-intro-opt" style="gap:8px;align-items:center;">
           <span>主图精修提示词（选填）：</span>
           <input id="jingpu-custom-prompt" type="text" maxlength="260" placeholder="例如：柔光高级棚拍质感 / 浅米色实木桌面场景（不填按类目自动出三视图与细节图）" style="flex:1;min-width:220px;">

@@ -90,19 +90,43 @@ export function heroGroups({ skus, rows, split }) {
  * 每张是 { id, kind, group, prompt, references }，kind 是 hero、main、gallery。
  * product = { title, typeName, attributes: [{ name, value }], mainImages }。
  */
-export function imageSlots({ product, groups, split, sharedCount = SHARED_GALLERY, vision = null, customPrompt = '' }) {
+export function imageSlots({
+  product,
+  groups,
+  split,
+  sharedCount = SHARED_GALLERY,
+  vision = null,
+  customPrompt = '',
+  imageTemplate = 'auto',
+  infographicScripts = null,
+}) {
   const mainImages = (product.mainImages || []).map(httpsUrl).filter(Boolean);
-  const media = mainImages.map((url, index) => ({
-    refId: `img${index + 1}`, url, sourceType: index === 0 ? 'main' : 'detail', visualRole: index === 0 ? 'front' : '',
-  }));
+  const detailImages = (product.detailImages || []).map(httpsUrl).filter((u) => u && !mainImages.includes(u));
+  const media = [
+    ...mainImages.map((url, index) => ({
+      refId: `img${index + 1}`, url, sourceType: index === 0 ? 'main' : 'detail', visualRole: index === 0 ? 'front' : '',
+    })),
+    ...detailImages.slice(0, 6).map((url, index) => ({
+      refId: `det${index + 1}`, url, sourceType: 'detail', visualRole: 'detail',
+    })),
+  ];
   const cleanCustom = text(customPrompt).slice(0, 260);
   const plan = buildDirectPromptPlan({
     product: { title: product.title, categoryName: product.typeName, attributes: product.attributes || [] },
-    media, skus: [], vision, customPrompt: cleanCustom,
+    media,
+    skus: [],
+    vision,
+    customPrompt: cleanCustom,
+    imageTemplate,
+    infographicScripts,
   });
-  const shared = mainImages.slice(0, MAX_REFERENCES);
+  const sharedMain = mainImages.slice(0, MAX_REFERENCES);
+  // 详情展示槽位同时吸纳 1688 主图与多角度详情图（严格保持 <= MAX_REFERENCES=3 张参考图预算）
+  const sharedGalleryRefs = [...mainImages.slice(0, 2), ...detailImages.slice(0, 1), ...mainImages.slice(2)]
+    .filter((u, i, arr) => arr.indexOf(u) === i)
+    .slice(0, MAX_REFERENCES);
   const heroes = groups.map((group) => ({
-    id: group.key, kind: 'hero', group: group.key,
+    id: group.key, kind: 'hero', group: group.key, allowRussianInfographic: false,
     prompt: group.mode === 'style'
       ? (cleanCustom ? `${STYLE_HERO_PROMPT} Additional visual art direction: ${cleanCustom}.` : STYLE_HERO_PROMPT)
       : group.mode === 'spec'
@@ -111,12 +135,22 @@ export function imageSlots({ product, groups, split, sharedCount = SHARED_GALLER
     // 款式/规格封面只用这个款式自己的图（没有时不带参考图）；颜色封面没有自己的图时用商品主图
     references: group.reference ? [group.reference] : (group.mode === 'colour' ? mainImages.slice(0, 2) : []),
   }));
-  const main = { id: 'main', kind: 'main', group: null, prompt: plan.perSku[0].slots[0].prompt, references: shared };
+  const main = {
+    id: 'main', kind: 'main', group: null, allowRussianInfographic: false,
+    prompt: plan.perSku[0].slots[0].prompt, references: sharedMain,
+  };
   const galleryLimit = Number.isSafeInteger(Number(sharedCount)) && Number(sharedCount) >= 1
     ? Math.min(Number(sharedCount), SHARED_GALLERY)
     : SHARED_GALLERY;
   const gallery = plan.sharedGallery.slice(0, split ? SPLIT_GALLERY : galleryLimit)
-    .map((slot) => ({ id: slot.slotId, kind: 'gallery', group: null, prompt: slot.prompt, references: shared }));
+    .map((slot) => ({
+      id: slot.slotId,
+      kind: 'gallery',
+      group: null,
+      allowRussianInfographic: Boolean(slot.allowRussianInfographic),
+      prompt: slot.prompt,
+      references: sharedGalleryRefs.length ? sharedGalleryRefs : sharedMain,
+    }));
   return [...heroes, main, ...gallery];
 }
 
