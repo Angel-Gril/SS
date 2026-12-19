@@ -285,7 +285,8 @@ test('the rule title is used when the AI title has no category noun, has Chinese
     assert.match(lane.textNotes[0], note, label);
     assert.deepEqual([lane.description, lane.descriptionSource], [`${ruleTitle}. Юбка`, 'rule'], label);
     assert.match(lane.textNotes[1], /^描述用规则生成：AI 没写成（AI 请求超时/u, label);
-    assert.ok(userText(calls[1]).includes(`Название для Ozon: ${ruleTitle}`), `${label}：描述按规则标题写`);
+    const descCall = calls.find((c) => c.kind === 'description');
+    assert.ok(descCall && userText(descCall).includes(`Название для Ozon: ${ruleTitle}`), `${label}：描述按规则标题写`);
   }
   assert.deepEqual(['Юбка', 'Брюки спортивные', 'Ёлка', '半身裙', ''].map(categoryNoun), ['юбка', 'брюки', 'елка', '', '']);
   assert.equal(titleProblem('Мини-юбка женская', 'Юбка'), '');

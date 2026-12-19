@@ -38,13 +38,26 @@ export function categoryNoun(typeName) {
   return CYRILLIC_WORD.test(noun) ? noun : '';
 }
 
+function matchesCategoryNoun(foldedTitle, noun) {
+  if (foldedTitle.includes(noun)) return true;
+  if (noun.length < 5) return false;
+  // 容忍俄语常见阴/中性复数与变格尾音变化（如 Сумка→сумки/сумок、Бутылка→бутылки/бутылок、Юбка→юбки/юбок）
+  const stems = [];
+  if (/[аяоеьйыи]$/u.test(noun)) stems.push(noun.slice(0, -1));
+  if (/ка$/u.test(noun) && noun.length >= 5) {
+    const base = noun.slice(0, -2);
+    stems.push(`${base}ок`, `${base}ек`);
+  }
+  return stems.some((stem) => stem.length >= 4 && new RegExp(`(^|[^а-яa-z0-9-])${stem}[а-я]*`, 'u').test(foldedTitle));
+}
+
 /** AI 标题不能用的原因，能用时返回空串。 */
 export function titleProblem(title, typeName) {
   if (!text(title)) return 'AI 没有写出标题';
   if (HAN.test(title)) return 'AI 标题里有中文';
   const noun = categoryNoun(typeName);
   if (!noun) return '类目没有俄文名，查不了 AI 标题里有没有类目名词';
-  if (!fold(title).includes(noun)) return `AI 标题里没有类目名词「${noun}」`;
+  if (!matchesCategoryNoun(fold(title), noun)) return `AI 标题里没有类目名词「${noun}」`;
   return '';
 }
 
@@ -114,15 +127,33 @@ export function createCopyWriter({ send, config, vision }) {
     } else {
       try {
         const multiColor = distinctColoursOf(rows).size > 1;
-        const written = await generateTitleWithAi({
+        const baseInput = {
           ...ai, sourceTitle, typeName, multiColor, realKeywords, attributes: titlePairs({ fields, rows, report }),
-        }, send);
-        const candidateTitle = multiColor ? stripSingleColorWordsRu(written.title) : text(written.title);
-        const problem = titleProblem(candidateTitle, typeName);
+        };
+        const written = await generateTitleWithAi(baseInput, send);
+        let candidateTitle = multiColor ? stripSingleColorWordsRu(written.title) : text(written.title);
+        let problem = titleProblem(candidateTitle, typeName);
+        let repaired = false;
+        // 首次出现偶发中文混入或缺类目名词时，带具体错误原因自动纠错重试 1 次（不轻易作废整条高质量 AI 俄文标题）
+        if (problem && /有中文|没有类目名词/u.test(problem)) {
+          try {
+            const retried = await generateTitleWithAi({
+              ...baseInput,
+              repairFeedback: { previousTitle: candidateTitle, problem },
+            }, send);
+            const retryCandidate = multiColor ? stripSingleColorWordsRu(retried.title) : text(retried.title);
+            const retryProblem = titleProblem(retryCandidate, typeName);
+            if (!retryProblem) {
+              candidateTitle = retryCandidate;
+              problem = '';
+              repaired = true;
+            }
+          } catch { /* 纠错重试异常时静默保留首次校验结论并回退规则标题 */ }
+        }
         if (problem) notes.push(`标题用规则生成：${problem}（AI 写的是「${text(written.title).slice(0, 80)}」）`);
         else {
           title = candidateTitle;
-          notes.push(`标题是 AI（${config.textModel}）写的，请核对它和属性有没有矛盾`);
+          notes.push(`标题是 AI（${config.textModel}）写的${repaired ? '（自动纠错后通过质检）' : ''}，请核对它和属性有没有矛盾`);
         }
       } catch (error) {
         notes.push(`标题用规则生成：AI 没写成（${errorText(error)}）`);
