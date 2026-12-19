@@ -5,6 +5,9 @@
 //   - 生图服务：地址、Key、模型（留空用 models.js 的默认值），经后台读写；
 //   - 云端构建包把 https://*/* 放进 optional_host_permissions，保存阿里云和生图服务时在提交事件首个 await 前同步申请权限。
 import {
+  classifyAliyunModelRole, pickBestAliyunModels,
+} from '../../shared/ozon/aliyun-model-picker.js';
+import {
   exportDirectConfigBackup, importDirectConfigBackup, triggerJsonDownload,
 } from '../../shared/ozon/config-backup.js';
 import {
@@ -196,7 +199,7 @@ export function createSettingsView({
       const typedBaseUrl = valueOf(ui.aliyun, 'baseUrl');
       const permissionTask = requestCustomOrigin(typedBaseUrl || MODEL_DEFAULTS.aliyunBaseUrl);
       aliyunModelsBtn.disabled = true;
-      setFormStatus(ui.aliyun, '正在拉取阿里云可用模型…');
+      setFormStatus(ui.aliyun, '正在拉取并自动匹配阿里云最佳视觉与文案模型…');
       try {
         const granted = await permissionTask;
         if (!granted) throw new Error('未授予自定义接口域名访问权限，请在浏览器弹窗中点允许');
@@ -204,23 +207,43 @@ export function createSettingsView({
         const apiKey = valueOf(ui.aliyun, 'apiKey') || String(stored?.apiKey || '');
         const baseUrl = typedBaseUrl || String(stored?.baseUrl || MODEL_DEFAULTS.aliyunBaseUrl);
         const res = await send('ss-erp:direct-ai-models', { apiKey, baseUrl });
-        const list = Array.isArray(res?.models) ? res.models.slice(0, 18) : [];
+        const rawList = Array.isArray(res?.models) ? res.models : [];
+        const picked = pickBestAliyunModels(rawList);
+        const list = picked.usableModels.slice(0, 18);
+        if (picked.visionModel && ui.aliyun.elements.visionModel) ui.aliyun.elements.visionModel.value = picked.visionModel;
+        if (picked.textModel && ui.aliyun.elements.textModel) ui.aliyun.elements.textModel.value = picked.textModel;
         const box = ui.aliyun?.querySelector?.('#jingpu-aliyun-models-list');
         if (box && typeof box.replaceChildren === 'function') {
           const doc = box.ownerDocument;
           box.replaceChildren(...(doc ? list.map((m) => {
+            const role = classifyAliyunModelRole(m);
             const btn = doc.createElement('button');
             btn.type = 'button';
-            btn.className = 'jingpu-store-chip';
-            btn.textContent = String(m);
+            btn.className = `jingpu-store-chip${(m === picked.visionModel || m === picked.textModel) ? ' is-active' : ''}`;
+            btn.textContent = `${m} (${role === 'vision' ? '视觉' : '文案'})`;
             btn.addEventListener('click', () => {
-              const target = /vl|flash/i.test(m) ? ui.aliyun.elements.visionModel : ui.aliyun.elements.textModel;
+              const target = role === 'vision' ? ui.aliyun.elements.visionModel : ui.aliyun.elements.textModel;
               if (target) target.value = String(m);
             });
             return btn;
           }) : []));
         }
-        setFormStatus(ui.aliyun, list.length ? `已拉取 ${list.length} 个模型，点击即可回填` : '接口可达但未返回模型列表');
+        if (apiKey && (picked.visionModel || picked.textModel)) {
+          const next = aliyunSettings({
+            apiKey,
+            baseUrl: typedBaseUrl || String(stored?.baseUrl || ''),
+            visionModel: picked.visionModel || valueOf(ui.aliyun, 'visionModel'),
+            textModel: picked.textModel || valueOf(ui.aliyun, 'textModel'),
+            translateApiKey: valueOf(ui.aliyun, 'translateApiKey'),
+            visionEnabled: ui.aliyun.elements.visionEnabled ? checkedOf(ui.aliyun, 'visionEnabled') : undefined,
+          }, stored);
+          await storage.set(ALIYUN_KEY, { ...next, savedAt: Date.now() });
+          showAliyun(next);
+          showMissing();
+          setFormStatus(ui.aliyun, `已自动识别并启用最佳模型：视觉 ${picked.visionModel} · 文案 ${picked.textModel}（共 ${list.length} 个可用，点下方胶囊可微调）`);
+        } else {
+          setFormStatus(ui.aliyun, list.length ? `已拉取 ${list.length} 个可用模型` : '接口可达但未返回可用对话模型');
+        }
       } catch (error) {
         setFormStatus(ui.aliyun, `拉取失败：${errorText(error)}`, true);
       } finally {
@@ -280,15 +303,37 @@ export function createSettingsView({
   });
 
   onSave(ui.aliyun, async () => {
+    const prev = await storage.get(ALIYUN_KEY);
+    let visionModel = valueOf(ui.aliyun, 'visionModel');
+    let textModel = valueOf(ui.aliyun, 'textModel');
+    const typedBaseUrl = valueOf(ui.aliyun, 'baseUrl');
+    const resolvedKey = valueOf(ui.aliyun, 'apiKey') || String(prev?.apiKey || '');
+    const resolvedBase = typedBaseUrl || String(prev?.baseUrl || MODEL_DEFAULTS.aliyunBaseUrl);
+    let autoPicked = false;
+    // 若用户未手动填写模型名，保存时顺手探测 /models 自动匹配可用模型（防止套餐网关无 qwen3-max 导致 404）
+    if (resolvedKey && (!visionModel || !textModel)) {
+      try {
+        const probe = await send('ss-erp:direct-ai-models', { apiKey: resolvedKey, baseUrl: resolvedBase });
+        const rawList = Array.isArray(probe?.models) ? probe.models : [];
+        if (rawList.length) {
+          const picked = pickBestAliyunModels(rawList);
+          if (!visionModel && picked.visionModel) { visionModel = picked.visionModel; autoPicked = true; }
+          if (!textModel && picked.textModel) { textModel = picked.textModel; autoPicked = true; }
+        }
+      } catch { /* 探测失败时静默沿用默认模型，绝不阻断保存 */ }
+    }
     const next = aliyunSettings({
-      apiKey: valueOf(ui.aliyun, 'apiKey'), baseUrl: valueOf(ui.aliyun, 'baseUrl'),
-      visionModel: valueOf(ui.aliyun, 'visionModel'), textModel: valueOf(ui.aliyun, 'textModel'),
+      apiKey: valueOf(ui.aliyun, 'apiKey'), baseUrl: typedBaseUrl,
+      visionModel, textModel,
       translateApiKey: valueOf(ui.aliyun, 'translateApiKey'),
       visionEnabled: ui.aliyun.elements.visionEnabled ? checkedOf(ui.aliyun, 'visionEnabled') : undefined,
-    }, await storage.get(ALIYUN_KEY));
+    }, prev);
     await storage.set(ALIYUN_KEY, { ...next, savedAt: Date.now() });
     if (ui.aliyun.elements.translateApiKey) ui.aliyun.elements.translateApiKey.value = '';
     showAliyun(next);
+    if (autoPicked) {
+      setFormStatus(ui.aliyun, `已保存并自动匹配可用模型：视觉 ${next.visionModel} · 文案 ${next.textModel}`);
+    }
   }, () => valueOf(ui.aliyun, 'baseUrl') || MODEL_DEFAULTS.aliyunBaseUrl);
 
   onSave(ui.image, async () => {
