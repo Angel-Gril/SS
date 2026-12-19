@@ -7,7 +7,14 @@
 
 ## [Unreleased]
 
-- （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
+### Security
+
+- 升级生产依赖修复高危安全通告：`next` 至 `^15.5.31`、`@sentry/nextjs` 与 `@sentry/node` 至 `^10.78.2`、`ws` 至 `8.23.4`、`@prisma/config>effect` 至 `3.22.6`（`pnpm audit --audit-level=high --prod` 零高危通过）。
+
+### Changed
+
+- 完善 GitHub 仓库正规化治理：新增 Issue/PR 审核与回滚模板、`CONTRIBUTING.md`、`SECURITY.md`、`.github/release.yml` 及 4 场景线上回滚 SOP（`docs/git-workflow.md`）。
+- 升级 GitHub Actions 全量 6 项 CI（`typecheck`、`test`、`postgres-integration`、`build`、`security`、`docker` 封存源码归档双镜像构建），对齐 `main` 与全部发布分支并完成全绿验证。
 
 ## [1.0.530] - 2026-12-19 (`78c3ad1f`)
 
