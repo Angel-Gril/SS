@@ -202,7 +202,8 @@ async function fetchWithTimeout(url, init, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { ...init, redirect: 'error', credentials: 'omit', signal: controller.signal });
+    const redirect = init && init.redirect ? init.redirect : 'error';
+    const response = await fetch(url, { ...init, redirect, credentials: 'omit', signal: controller.signal });
     return response;
   } finally {
     clearTimeout(timer);
@@ -285,7 +286,7 @@ async function generateImage(input, options = {}) {
       let appended = 0;
       for (let i = 0; i < refs.length; i++) {
         try {
-          const imgRes = await fetchWithTimeout(refs[i], {}, 30000);
+          const imgRes = await fetchWithTimeout(refs[i], { redirect: 'follow' }, 30000);
           if (!imgRes.ok) continue;
           const blob = await imgRes.blob();
           const ext = (blob.type || 'image/png').includes('jpeg') ? 'jpg' : 'png';

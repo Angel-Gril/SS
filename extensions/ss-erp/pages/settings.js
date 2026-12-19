@@ -2418,6 +2418,7 @@
       }
       var next = { apiKey: apiKey, baseUrl: baseUrl, visionModel: visionModel, textModel: textModel, visionEnabled: visionEnabled };
       if (translateApiKey) next.translateApiKey = translateApiKey;
+      requestCustomOrigin(baseUrl);
       chrome.storage.local.set({ [JINGPU_ALIYUN_KEY]: next }, function () {
         aliyunStored = next;
         aliyunForm.elements.apiKey.value = '';
@@ -2426,11 +2427,23 @@
       });
     });
 
+    function requestCustomOrigin(rawUrl) {
+      try {
+        var parsed = new URL(String(rawUrl || '').trim());
+        if (parsed.protocol !== 'https:') return;
+        if (/(?:^|\.)(?:aliyuncs\.com|qianwenaiapi\.com|api-seller\.ozon\.ru|ss-erp\.com|ss-erp\.cn)$/i.test(parsed.hostname)) return;
+        if (chrome.permissions && typeof chrome.permissions.request === 'function') {
+          chrome.permissions.request({ origins: [parsed.origin + '/*'] }).catch(function () {});
+        }
+      } catch (_e) { /* ignore invalid url */ }
+    }
+
     imageForm.addEventListener('submit', function (event) {
       event.preventDefault();
       var baseUrl = trimVal(imageForm, 'baseUrl');
       var apiKey = trimVal(imageForm, 'apiKey');
       var model = trimVal(imageForm, 'model') || JINGPU_DEFAULTS.image;
+      requestCustomOrigin(baseUrl);
       setStatus(imageStatus, '保存中...', 'warn');
       sendMessage({
         type: 'ss-erp:direct-image-provider-write',

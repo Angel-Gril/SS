@@ -122,7 +122,7 @@ import { createPrismaOzonPublisherRolloutReadinessRepository } from './services/
 import { createOzonPublisherRolloutReadinessService } from './services/ozon-publisher-rollout-readiness-service.js';
 import { createOzonPublisherEntrypointRolloutService } from './services/ozon-publisher-entrypoint-rollout.js';
 import { extensionDeviceRoutes } from './routes/extension-device.js';
-import { storeDataUrlImage } from './services/image-upload-ingest.js';
+import { storeExtensionDeviceImage } from './services/image-upload-ingest.js';
 import { createExtensionImageHostQuotaGuard } from './services/extension-image-host-quota.js';
 import { createDirectListingSync, createPrismaDirectListingRepository } from './services/direct-listing-sync.js';
 import { extensionErpSourceLaunchRoutes } from './routes/extension-erp-source-launch.js';
@@ -2110,7 +2110,7 @@ if (isExtensionDeviceAuthEnabled()) {
       repository: extensionDeviceRepository, authConfig: extensionDeviceAuthConfig,
     }),
     managementRepository: extensionDeviceRepository,
-    storeImage: storeDataUrlImage,
+    storeImage: storeExtensionDeviceImage,
     checkImageHostQuota: (ownerUserId) => extensionImageHostQuotaGuard.check(ownerUserId),
     syncDirectListing: createDirectListingSync({ repository: createPrismaDirectListingRepository(prisma) }),
     collectBatch: async (input) => collectBatchForOwner({
