@@ -33,7 +33,7 @@ export function createCategoryView({ ui, search, refresh = null, confirm, report
       await refresh();
       report('已刷新 Ozon 类目树并写入本地 7 天缓存。');
     } catch (error) {
-      report(`刷新类目失败：${String(error?.message || error).slice(0, 200)}`);
+      report(`刷新类目失败：${String(error?.message || error).slice(0, 180)}（仍可在下方搜索框使用内置 7,341 条官方类目）`);
     } finally {
       ui.refresh.disabled = false;
     }
@@ -75,6 +75,9 @@ export function createCategoryView({ ui, search, refresh = null, confirm, report
       ui.candidates.replaceChildren(...candidates.map((candidate, index) => optionOf(candidate, index === 0)));
       ui.found.replaceChildren();
       ui.empty.hidden = !waiting || candidates.length > 0;
+      if (waiting && entry.prepared?.snapshotFallback) {
+        report('本机网络暂无法直连 api-seller.ozon.ru，已自动降级使用内置 7,341 条官方类目快照（后续拉属性/上架请检查代理对 *.ozon.ru 的转发）。');
+      }
     },
   });
 }

@@ -1,4 +1,5 @@
 // Ozon 类目树解析、7 天本地压缩缓存、同义词打分推荐与关键词搜索（由精铺通道与扩展公共层共享）。
+import { OZON_CATEGORIES } from '../../pages/donor/ozon-categories-data.js';
 import { recommendCategories as scoreCategories } from '../../pages/donor/ozon-category-search.js';
 
 export const LEGACY_CATEGORY_KEY_PREFIX = 'ss-erp:direct-lane:category:';
@@ -9,6 +10,29 @@ const SEARCH_LIMIT = 10;
 const SCORED_LIMIT = 20;
 const TREE_PATH = '/v1/description-category/tree';
 const MODIFIER = /蝴蝶|蕾丝|花边|绣花/u;
+const NETWORK_FALLBACK_RE = /Ozon 连接失败|Ozon 请求超时|Failed to fetch|ECONNRESET|ETIMEDOUT|NetworkError/iu;
+
+let cachedSnapshotTypes = null;
+function snapshotFallbackTypes() {
+  if (cachedSnapshotTypes) return cachedSnapshotTypes;
+  const zh = [];
+  for (const row of Array.isArray(OZON_CATEGORIES) ? OZON_CATEGORIES : []) {
+    const categoryId = positiveId(row?.[0]);
+    const typeId = positiveId(row?.[1]);
+    const name = text(row?.[2]);
+    if (!categoryId || !typeId || !name) continue;
+    const path = [text(row?.[3]), text(row?.[4])].filter(Boolean);
+    zh.push({ categoryId, typeId, name, path });
+  }
+  cachedSnapshotTypes = { ru: [], zh, snapshotFallback: true };
+  return cachedSnapshotTypes;
+}
+
+function isCategoryNetworkError(error) {
+  const msg = String(error?.message || error || '');
+  if (/429|502|401|403|尚未配置|类目树是空的/u.test(msg)) return false;
+  return NETWORK_FALLBACK_RE.test(msg);
+}
 
 const text = (value) => String(value ?? '').trim();
 const positiveId = (value) => (Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : 0);
@@ -166,15 +190,23 @@ export function createCategoryStage({ send, storage, now = () => Date.now() }) {
         return await fetchAndSave();
       } catch (error) {
         if (cached) return { ru: cached.ru, zh: cached.zh };
+        if (!forceRefresh && isCategoryNetworkError(error)) {
+          loading = null;
+          return snapshotFallbackTypes();
+        }
         throw error;
       }
     })().catch((error) => { loading = null; throw error; });
     return loading;
   };
   return Object.freeze({
-    run: async (ctx) => recommendCategories({
-      collected: ctx.outputs.collect, types: await types(), storage, productId: ctx.productId,
-    }),
+    run: async (ctx) => {
+      const loaded = await types();
+      const rec = await recommendCategories({
+        collected: ctx.outputs.collect, types: loaded, storage, productId: ctx.productId,
+      });
+      return loaded?.snapshotFallback ? { ...rec, snapshotFallback: true } : rec;
+    },
     accept: async (value, ctx) => {
       const pick = { categoryId: positiveId(value?.categoryId), typeId: positiveId(value?.typeId) };
       if (!pick.categoryId || !pick.typeId) throw new Error('请选一个类目');
