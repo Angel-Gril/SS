@@ -205,7 +205,7 @@ test('settings-view requests optional host permissions synchronously in submit f
   ui.image.elements.baseUrl.value = 'https://shinyapi.com/v1';
   ui.image.elements.apiKey.value = KEY;
   await ui.image.submit();
-  assert.equal(events.some((e) => e.startsWith('perm:')), false,
-    '保存生图服务密钥不应弹出强制浏览器权限框');
-  assert.equal(ui.image.status.warned, false);
+  assert.equal(events.includes('perm:https://shinyapi.com/*'), true,
+    '非内置自定义生图域名保存时应按需申请精确单域名权限，防止云端包 fetch 被 CORS 拦截');
+  assert.equal(ui.image.status.warned, true);
 });
