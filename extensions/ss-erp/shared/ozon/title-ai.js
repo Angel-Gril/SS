@@ -71,6 +71,11 @@ async function callDirectAiText(payload, send) {
 export async function generateSeoTagsAndOptionalAttrsWithAi(input, send) {
   const baseUrl = String(input.baseUrl || '').replace(/\/+$/, '');
   if (!/^https:\/\//.test(baseUrl)) throw new Error('AI baseUrl 必须是 https 地址');
+  const requiredSchema = (Array.isArray(input.requiredFields) ? input.requiredFields : []).slice(0, 8).map((f) => ({
+    id: Number(f.attributeId || f.id),
+    name: String(f.name || ''),
+    options: Array.isArray(f.sampleOptions) ? f.sampleOptions.slice(0, 40) : [],
+  }));
   const optionalSchema = (Array.isArray(input.optionalFields) ? input.optionalFields : []).slice(0, 10).map((f) => ({
     id: Number(f.attributeId || f.id),
     name: String(f.name || ''),
@@ -85,35 +90,38 @@ export async function generateSeoTagsAndOptionalAttrsWithAi(input, send) {
     `Исходное название (ZH): ${String(input.sourceTitle || '').slice(0, 240)}`,
     `Визуальное описание / особенности: ${String(input.summary || '').slice(0, 600)}`,
     realKwLine,
+    requiredSchema.length ? `ОБЯЗАТЕЛЬНЫЕ атрибуты Ozon (приоритетно заполни; если options не пуст — выбирай ТОЧНО из options, без китайских иероглифов; не выдумывай сертификаты/штрихкоды):\n${JSON.stringify(requiredSchema)}` : '',
     optionalSchema.length ? `Опциональные атрибуты (выбирай значение ТОЧНО из options, если options не пуст; не уверен — пропусти):\n${JSON.stringify(optionalSchema)}` : '',
     '',
     'Верни СТРОГО один JSON-объект без Markdown и комментариев:',
-    '{"searchTags":["до 20 русских поисковых тегов для Ozon, каждый 2-28 символов, без #, без слов распродажа/скидка/хит/оптом"],"optionalAttributes":[{"id":123,"value":"точное значение"}]}',
+    '{"searchTags":["до 20 русских поисковых тегов для Ozon, каждый 2-28 символов, без #, без слов распродажа/скидка/хит/оптом"],"requiredAttributes":[{"id":123,"value":"точное значение"}],"optionalAttributes":[{"id":456,"value":"точное значение"}]}',
   ].filter(Boolean).join('\n');
   const reply = await callDirectAiText({
     baseUrl,
     apiKey: input.apiKey,
     model: input.model,
     temperature: 0.2,
-    maxTokens: 900,
+    maxTokens: 1000,
     timeoutMs: 120000,
     enableThinking: false,
     messages: [{ role: 'user', content: user }],
   }, send);
   const raw = String((reply && (reply.content || reply.text)) || '').trim();
   const match = raw.match(/\{[\s\S]*\}/);
-  if (!match) return { searchTags: [], optionalAttributes: [] };
+  if (!match) return { searchTags: [], requiredAttributes: [], optionalAttributes: [] };
   try {
     const parsed = JSON.parse(match[0]);
-    const searchTags = Array.isArray(parsed.searchTags) ? parsed.searchTags.map((t) => String(t || '').trim()).filter(Boolean) : [];
-    const optionalAttributes = Array.isArray(parsed.optionalAttributes)
-      ? parsed.optionalAttributes
+    const parseAttrs = (arr) => (Array.isArray(arr)
+      ? arr
         .map((a) => ({ id: Number(a && a.id), value: String((a && a.value) || '').trim() }))
         .filter((a) => Number.isSafeInteger(a.id) && a.id > 0 && a.value)
-      : [];
-    return { searchTags, optionalAttributes };
+      : []);
+    const searchTags = Array.isArray(parsed.searchTags) ? parsed.searchTags.map((t) => String(t || '').trim()).filter(Boolean) : [];
+    const requiredAttributes = parseAttrs(parsed.requiredAttributes);
+    const optionalAttributes = parseAttrs(parsed.optionalAttributes);
+    return { searchTags, requiredAttributes, optionalAttributes };
   } catch {
-    return { searchTags: [], optionalAttributes: [] };
+    return { searchTags: [], requiredAttributes: [], optionalAttributes: [] };
   }
 }
 
