@@ -69,7 +69,21 @@ export function normalizeOzonSearchTags(rawTags, maxCount = 20) {
 export function formatOzonHashtagValue(tags) {
   const clean = normalizeOzonSearchTags(tags);
   if (!clean.length) return '';
-  return clean.map((tag) => '#' + tag.replace(/\s+/gu, '_')).join(' ').slice(0, 900);
+  // Ozon BR_hashtags_symbols_validation 严禁连字符（如 мэри-джейн / серо-голубой）或任何非字母数字下划线符号
+  const formatted = [];
+  let totalLen = 0;
+  for (const tag of clean) {
+    const token = tag
+      .replace(/[^\p{L}\p{N}_]+/gu, '_')
+      .replace(/_+/gu, '_')
+      .replace(/^_+|_+$/gu, '');
+    if (token.length < 2) continue;
+    const item = `#${token}`;
+    if (totalLen + (formatted.length ? 1 : 0) + item.length > 900) break;
+    formatted.push(item);
+    totalLen += (formatted.length > 1 ? 1 : 0) + item.length;
+  }
+  return formatted.join(' ');
 }
 
 export function buildOzonRichContentV03({ description = '', images = [], videoUrl = '' } = {}) {
