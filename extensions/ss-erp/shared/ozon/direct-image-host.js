@@ -13,7 +13,7 @@
 
   var IMAGE_PATH = '/api/extension-device/images';
   var MAX_BYTES = 20 * 1024 * 1024;
-  var DOWNLOAD_TIMEOUT_MS = 60000;
+  var DOWNLOAD_TIMEOUT_MS = 20000;
   var ALLOWED = ['image/png', 'image/jpeg', 'image/webp'];
 
   function bytesToBase64(bytes) {
@@ -81,8 +81,8 @@
           try {
             data = await toDataUrl({ url: sourceUrl, b64: b64 });
           } catch (downloadErr) {
-            // 仅当浏览器 SW 拉取第三方生图 CDN 被 CORS/未授权限拦截（非 HTTP 4xx/5xx 过期）时，改走 ERP 服务端 SSRF 安全代拉。
-            if (!b64 && sourceUrl && !Number(downloadErr && downloadErr.sourceStatus) && /fetch|network|cors|abort/i.test(String(downloadErr && downloadErr.message || downloadErr))) {
+            // 浏览器 SW 拉取第三方生图 CDN 被 CORS/超时/网络拦截（非 HTTP 4xx/5xx 过期）时，改走 ERP 服务端 SSRF 安全代拉。
+            if (!b64 && sourceUrl && !Number(downloadErr && downloadErr.sourceStatus) && /fetch|network|cors|abort|timed?\s*out|timeout/i.test(String(downloadErr && downloadErr.message || downloadErr))) {
               browserDownloadFailed = true;
               var remoteRes = await postDevice(IMAGE_PATH, Object.assign({
                 sourceUrl: sourceUrl,
@@ -93,7 +93,10 @@
               var remoteErr = remoteRes && remoteRes.ok
                 ? 'ERP 返回的图片链接不是 https，无法用于上架'
                 : String(remoteRes && remoteRes.error || 'ERP 服务端代拉转存失败');
-              throw new Error(sourceHost ? ('浏览器与服务端均无法拉取 ' + sourceHost + '：' + remoteErr) : remoteErr);
+              throw Object.assign(
+                new Error(sourceHost ? ('浏览器与服务端均无法拉取 ' + sourceHost + '：' + remoteErr) : remoteErr),
+                { sourceStatus: 410 },
+              );
             }
             throw downloadErr;
           }

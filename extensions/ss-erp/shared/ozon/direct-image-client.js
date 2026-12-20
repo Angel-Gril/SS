@@ -280,53 +280,104 @@ async function generateImage(input, options = {}) {
   if (provider.quality) body.quality = provider.quality;
   if (provider.aspectRatio) body.aspect_ratio = provider.aspectRatio;
 
+  const STOCHASTIC_MISSING_IMAGE_RE = /请上传|参考图|загрузите[\s*«"']*(?:фото|изображ|референс)|upload[\s*«"']*(?:the\s*)?(?:reference|product|original)?[\s*]*(?:photo|image)/iu;
+
+  async function normalizeReferenceBlobForEdit(blob) {
+    if (!blob) return null;
+    const rawType = String(blob.type || '').toLowerCase();
+    const isStandardType = rawType === 'image/jpeg' || rawType === 'image/jpg' || rawType === 'image/png';
+    // 淘宝/天猫 img.alicdn.com 常返回 image/webp（即使 URL 是 .jpg）或 4000x4000 超大图；
+    // 非 JPEG/PNG 或体积超 1.5MB 时，在 SW 中经 createImageBitmap + OffscreenCanvas 缩至最长边 1024px 的真实 JPEG，避免 /images/edits 拒识 WebP 或超限丢图。
+    if (isStandardType && Number(blob.size || 0) <= 400 * 1024) {
+      return { blob, ext: rawType === 'image/png' ? 'png' : 'jpg' };
+    }
+    if (typeof createImageBitmap === 'function' && typeof OffscreenCanvas === 'function') {
+      try {
+        const bmp = await createImageBitmap(blob);
+        try {
+          const maxSide = 1024;
+          const scale = Math.min(1, maxSide / Math.max(bmp.width || 1, bmp.height || 1));
+          const w = Math.max(1, Math.round((bmp.width || maxSide) * scale));
+          const h = Math.max(1, Math.round((bmp.height || maxSide) * scale));
+          const canvas = new OffscreenCanvas(w, h);
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(bmp, 0, 0, w, h);
+            const jpegBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+            if (jpegBlob && jpegBlob.size > 0) return { blob: jpegBlob, ext: 'jpg' };
+          }
+        } finally {
+          if (typeof bmp.close === 'function') bmp.close();
+        }
+      } catch (_e) { /* 转码失败回退原图后缀 */ }
+    }
+    return { blob, ext: rawType.includes('webp') ? 'webp' : (rawType === 'image/png' ? 'png' : 'jpg') };
+  }
+
   let response;
   let dispatched = false;
-  try {
-    // 2026-11 实测：gpt-image-2 的 /images/generations 明确拒绝 image 字段
-    //   {"error":{"message":"当前生图模式不接受参考图或蒙版，请使用图片编辑接口"}}
-    // 所以有参考图时必须走 /images/edits（multipart/form-data），
-    // 无参考图才走 /images/generations（JSON）。
+  let preloadedRefs = null;
+  async function sendOnce(singleRefFallback = false) {
     if (refs.length) {
+      if (!preloadedRefs) {
+        preloadedRefs = [];
+        for (let i = 0; i < refs.length; i++) {
+          try {
+            const imgRes = await fetchWithTimeout(refs[i], { redirect: 'follow' }, 30000);
+            if (!imgRes.ok) continue;
+            const rawBlob = await imgRes.blob();
+            const normalized = await normalizeReferenceBlobForEdit(rawBlob);
+            if (normalized && normalized.blob) preloadedRefs.push(normalized);
+          } catch (_e) { /* 单张失败不影响其它参考图 */ }
+        }
+        if (!preloadedRefs.length) throw new Error('参考图全部下载失败，无法走图片编辑接口');
+      }
+      const chosenRefs = singleRefFallback ? preloadedRefs.slice(0, 1) : preloadedRefs;
+      const effectivePrompt = singleRefFallback
+        ? `Using the attached reference product photo directly, render the requested e-commerce product image now without asking for uploads. ${prompt}`
+        : prompt;
       const form = new FormData();
       form.append('model', provider.model);
-      form.append('prompt', prompt);
+      form.append('prompt', effectivePrompt);
       form.append('n', '1');
       // 渠道默认返回 base64，而 Ozon 只认公网 URL；显式要 url（实测 200 + img.tuba.ink 链接）。
       form.append('response_format', 'url');
       form.append('negative_prompt', negativePrompt);
       if (provider.size) form.append('size', provider.size);
-      let appended = 0;
-      for (let i = 0; i < refs.length; i++) {
-        try {
-          const imgRes = await fetchWithTimeout(refs[i], { redirect: 'follow' }, 30000);
-          if (!imgRes.ok) continue;
-          const blob = await imgRes.blob();
-          const ext = (blob.type || 'image/png').includes('jpeg') ? 'jpg' : 'png';
-          form.append('image', blob, 'ref_' + (i + 1) + '.' + ext);
-          appended++;
-        } catch (_e) { /* 单张失败不影响其它参考图 */ }
+      for (let i = 0; i < chosenRefs.length; i++) {
+        form.append('image', chosenRefs[i].blob, 'ref_' + (i + 1) + '.' + chosenRefs[i].ext);
       }
-      if (!appended) throw new Error('参考图全部下载失败，无法走图片编辑接口');
       dispatched = true;
-      response = await fetchWithTimeout(provider.baseUrl + '/images/edits', {
+      return await fetchWithTimeout(provider.baseUrl + '/images/edits', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + provider.apiKey },  // 让浏览器自己带 boundary
         body: form,
       }, timeoutMs);
-    } else {
-      const bodyJson = { model: provider.model, prompt, negative_prompt: negativePrompt, n: 1, response_format: 'url', size: provider.size };
-      if (provider.quality) bodyJson.quality = provider.quality;
-      if (provider.aspectRatio) bodyJson.aspect_ratio = provider.aspectRatio;
-      dispatched = true;
-      response = await fetchWithTimeout(provider.baseUrl + '/images/generations', {
-        method: 'POST',
-        headers: {
-          Authorization: 'Bearer ' + provider.apiKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(bodyJson),
-      }, timeoutMs);
+    }
+    const bodyJson = { model: provider.model, prompt, negative_prompt: negativePrompt, n: 1, response_format: 'url', size: provider.size };
+    if (provider.quality) bodyJson.quality = provider.quality;
+    if (provider.aspectRatio) bodyJson.aspect_ratio = provider.aspectRatio;
+    dispatched = true;
+    return await fetchWithTimeout(provider.baseUrl + '/images/generations', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + provider.apiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(bodyJson),
+    }, timeoutMs);
+  }
+
+  let text = '';
+  try {
+    response = await sendOnce(false);
+    for (let retry = 0; retry < 2 && !response.ok && response.status === 400 && refs.length; retry += 1) {
+      text = await response.text().catch(() => '');
+      if (!STOCHASTIC_MISSING_IMAGE_RE.test(text)) break;
+      text = '';
+      response = await sendOnce(true);
     }
   } catch (error) {
     const aborted = /abort/i.test(String(error && error.name));
@@ -346,7 +397,7 @@ async function generateImage(input, options = {}) {
     return { url: '', b64: btoa(bin), model: provider.model, elapsedMs: Date.now() - startedAt };
   }
 
-  const text = await response.text().catch(() => '');
+  if (!text) text = await response.text().catch(() => '');
   const safeSnippet = (raw) => String(raw || '').replace(/\s+/g, ' ').slice(0, 140).split(provider.apiKey).join('[redacted]');
   if (!response.ok) {
     const snippet = text.replace(/\s+/g, ' ').slice(0, 240);
