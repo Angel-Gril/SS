@@ -266,6 +266,12 @@ export function acceptReview(value, prepared, allowedImages) {
   if (unknown.length) throw new Error(`确认的货号对不上草稿：${text(unknown[0]).slice(0, 80)}`);
   const problems = [];
   const chosen = [];
+  const rawSuffix = text(value?.offerSuffix);
+  if (rawSuffix && !/^[A-Za-z0-9]{1,12}$/u.test(rawSuffix)) {
+    throw new Error('货号后缀格式不对：仅支持 1～12 位英文字母或数字（例如 v2）');
+  }
+  const effectiveOfferBase = rawSuffix ? `${prepared.offerBase}-${rawSuffix}`.slice(0, 80) : prepared.offerBase;
+  const rewriteOfferId = (offerId) => (rawSuffix ? `${String(offerId || '').slice(0, 99 - rawSuffix.length)}-${rawSuffix}` : offerId);
   const mergeMode = ['merge', 'split'].includes(text(value?.mergeMode)) ? text(value.mergeMode) : 'auto';
   const mergeModelName = text(value?.mergeModelName).slice(0, 80);
   const schemaMergeId = MERGE_ATTR_IDS.find((id) => (prepared.fields || []).some((f) => Number(f?.attributeId ?? f?.id) === id)) || 8292;
@@ -274,9 +280,10 @@ export function acceptReview(value, prepared, allowedImages) {
     if (mergeMode === 'split') {
       return { ...uploadItem, attributes: attrs.filter((a) => !MERGE_ATTR_IDS.includes(Number(a.id))) };
     }
-    if (mergeModelName) {
+    const desiredModel = mergeModelName || (rawSuffix ? effectiveOfferBase : '');
+    if (desiredModel) {
       const rest = attrs.filter((a) => Number(a.id) !== schemaMergeId);
-      rest.push({ id: schemaMergeId, values: [{ value: mergeModelName }] });
+      rest.push({ id: schemaMergeId, values: [{ value: desiredModel }] });
       return { ...uploadItem, attributes: rest };
     }
     return { ...uploadItem, attributes: attrs };
@@ -286,25 +293,26 @@ export function acceptReview(value, prepared, allowedImages) {
     for (const item of card.items) {
       const edit = edits.get(item.offerId);
       if (edit?.upload !== true) continue;
-      if (item.state !== 'new') {
+      if (item.state !== 'new' && !rawSuffix) {
         problems.push(`${item.offerId}：${item.state === 'done' ? '已经上架过' : '已经在 Ozon 上'}，通道不更新已有商品`);
         continue;
       }
       const checked = checkedItem(item, edit);
       problems.push(...checked.problems);
-      const finalUpload = applyMergeOverride(checked.upload);
+      const renamed = rawSuffix ? { ...checked.upload, offerId: rewriteOfferId(checked.upload.offerId) } : checked.upload;
+      const finalUpload = applyMergeOverride(renamed);
       items.push(finalUpload);
       chosen.push({ ...finalUpload, colour: item.colour });
     }
-    return { cardBase: card.cardBase, segment: card.segment, items };
+    return { cardBase: rawSuffix ? rewriteOfferId(card.cardBase) : card.cardBase, segment: card.segment, items };
   }).filter((card) => card.items.length);
   if (mergeMode === 'split') {
     cards = cards.flatMap((card) => card.items.map((item) => ({ cardBase: item.offerId, segment: card.segment, items: [item] })));
   } else if (mergeMode === 'merge' && cards.length > 1) {
     const allItems = cards.flatMap((card) => card.items);
-    const sharedModel = mergeModelName || prepared.offerBase;
+    const sharedModel = mergeModelName || effectiveOfferBase;
     cards = [{
-      cardBase: prepared.offerBase,
+      cardBase: effectiveOfferBase,
       segment: '',
       items: allItems.map((item) => {
         const rest = (item.attributes || []).filter((a) => Number(a.id) !== schemaMergeId);
@@ -321,7 +329,7 @@ export function acceptReview(value, prepared, allowedImages) {
   const warehouseId = Number(value.warehouseId) || null;
   if (count > 0 && !prepared.warehouses.some((one) => one.id === warehouseId)) problems.push('要设库存就得选一个仓库');
   if (problems.length) throw new Error(`还不能上传：${listOf(problems)}`);
-  return { offerBase: prepared.offerBase, cards, stock: { count, warehouseId: count > 0 ? warehouseId : null } };
+  return { offerBase: effectiveOfferBase, cards, stock: { count, warehouseId: count > 0 ? warehouseId : null } };
 }
 
 /** 第 6a、6b 阶段的产出里能上传的图：生成图和翻译图（都是转存到 ERP 图床后的地址）。 */

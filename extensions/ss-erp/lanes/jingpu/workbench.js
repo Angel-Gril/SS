@@ -60,7 +60,7 @@ const ui = {
     stock: $('jingpu-review-stock'), warehouse: $('jingpu-review-warehouse'),
     mergeMode: $('jingpu-review-merge-mode'), mergeName: $('jingpu-review-merge-name'), dialog: $('jingpu-review-text'),
     dialogTitle: $('jingpu-review-text-title'), dialogValue: $('jingpu-review-text-value'), dialogSave: $('jingpu-review-text-save'),
-    confirm: $('jingpu-review-confirm'), exportBtn: $('jingpu-review-export'),
+    confirm: $('jingpu-review-confirm'), exportBtn: $('jingpu-review-export'), reprefixBtn: $('jingpu-review-reprefix'),
   },
   settings: {
     section: $('jingpu-settings'), erp: $('jingpu-settings-erp'), erpLink: $('jingpu-erp-connect-link'),

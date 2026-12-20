@@ -349,6 +349,7 @@
     'ss-erp:direct-image-host',
     'ss-erp:direct-erp-sync',
     'ss-erp:direct-category-keywords',
+    'ss-erp:direct-category-mapping',
     'ss-erp:direct-competitor-pain-points',
     'ss-erp:direct-publish-seller-tab-fallback',
     'ss-erp:direct-ai-models',

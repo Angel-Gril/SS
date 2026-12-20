@@ -3,7 +3,13 @@
 import { element } from './dom.js';
 import { STAGE_STATUS } from './stages.js';
 
-const FROM_TEXT = Object.freeze({ legacy: '旧工作台选过', recommend: '按标题和 1688 类目推荐', search: '搜索结果' });
+const FROM_TEXT = Object.freeze({
+  legacy: '旧工作台选过',
+  mapping: '历史已确认映射',
+  ai: 'AI 语义匹配官方类目树',
+  recommend: '按标题和 1688 类目推荐',
+  search: '搜索结果',
+});
 const RADIO_NAME = 'jingpu-category';
 
 // 推荐的第一个默认选中，仍要人点「确认类目」；搜索结果不默认选中

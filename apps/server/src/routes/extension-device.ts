@@ -3,6 +3,10 @@ import {
   readCachedCategoryKeywords,
   upsertCachedCategoryKeywords,
 } from '../services/ozon-category-keywords.js';
+import {
+  readCrowdsourcedCategoryMapping,
+  recordCrowdsourcedCategoryMapping,
+} from '../services/ozon-category-mapping.js';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
@@ -635,6 +639,48 @@ export async function extensionDeviceRoutes(
         source: parsed.data.source,
       });
       return reply.send({ code: 1, data: result });
+    });
+
+    app.get('/category-mapping', {
+      preHandler: [options.authenticateCollectDevice],
+    }, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const device = deviceScopeContext(request, reply, 'capture:write');
+      if (!device) return reply;
+      const q = request.query as { platform?: string; sourceCategory?: string };
+      const platform = String(q.platform || '1688').trim().toLowerCase().slice(0, 24);
+      const sourceCategory = String(q.sourceCategory || '').trim().slice(0, 160);
+      if (sourceCategory.length < 2) return reply.send({ code: 1, data: { matches: [], hit: false } });
+      const data = await readCrowdsourcedCategoryMapping(platform, sourceCategory);
+      return reply.send({ code: 1, data });
+    });
+
+    app.post('/category-mapping', {
+      preHandler: [options.authenticateCollectDevice],
+    }, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const device = deviceScopeContext(request, reply, 'capture:write');
+      if (!device) return reply;
+      const schema = z.object({
+        platform: z.string().min(1).max(24).default('1688'),
+        sourceCategory: z.string().min(2).max(160),
+        categoryId: z.coerce.number().int().positive(),
+        typeId: z.coerce.number().int().positive(),
+        zhName: z.string().max(120).optional(),
+        ruName: z.string().max(120).optional(),
+      });
+      const parsed = schema.safeParse(request.body);
+      if (!parsed.success) return invalidInput(reply);
+      const data = await recordCrowdsourcedCategoryMapping({
+        userId: device.ownerUserId,
+        platform: parsed.data.platform,
+        sourceCategory: parsed.data.sourceCategory,
+        categoryId: parsed.data.categoryId,
+        typeId: parsed.data.typeId,
+        zhName: parsed.data.zhName,
+        ruName: parsed.data.ruName,
+      });
+      return reply.send({ code: 1, data });
     });
   }
 

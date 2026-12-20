@@ -7,7 +7,12 @@
 
 ## [Unreleased]
 
-- （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
+### Added
+
+- **终局 3 层 AI 语义类目匹配引擎（M31，告别无限手工枚举）**：
+  - **Layer 1 众包历史映射缓存**：新增服务端零迁移服务 `apps/server/src/services/ozon-category-mapping.ts`（复用 `OzonAnalyticsCache`，90 天 TTL）与 `GET/POST /api/extension-device/category-mapping`，并接入精铺专属消息 `ss-erp:direct-category-mapping`；卖家每次确认类目自动沉淀 `1688 来源类目 → Ozon (categoryId, typeId)`，同源品类后续直接秒中。
+  - **Layer 2 + 3 轻量 AI 语义提炼与 Ozon 7,341 官方树双语精排**：新增 `extensions/ss-erp/shared/ozon/category-ai-ranker.js`，调用快速模型（如 `qwen3.8-flash`，关闭思考约 1～2 秒）从杂乱 1688 标题里提炼核心中俄标准品类名，在 Ozon 实时 7,341 条官方中俄双语叶子树里宽召回 Top-30 真实官方叶子后再精排 Top-3（严禁造假 ID；未配 Key 或超时无损降级回本地打分）。
+- **审核页「换新货号重传（+v2）」安全出口（M31）**：`lanes/jingpu/review.js` 与 `review-view.js` 保留默认防覆盖已有/归档 Ozon 商品的安全锁；当审核页检测到已上架或已归档重名货号时，显式展示「换新货号重传（+v2）」按钮，点击后自动重签 `offerBase`、逐项 `offerId` 与 `8292` 合并型号名并作为新卡片安全上传。
 
 ## [1.0.535] - 2026-12-20
 

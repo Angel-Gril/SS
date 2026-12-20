@@ -1,9 +1,12 @@
-// Ozon 类目树解析、7 天本地压缩缓存、同义词打分推荐与关键词搜索（由精铺通道与扩展公共层共享）。
+// Ozon 类目树解析、7 天本地压缩缓存、3 层语义类目推荐（ERP 众包映射 → AI 官方树精排 → 本地打分兜底）与关键词搜索。
 import { OZON_CATEGORIES, normalizeQuery } from '../../pages/donor/ozon-categories-data.js';
 import { expandCategorySearchTerms, recommendCategories as scoreCategories } from '../../pages/donor/ozon-category-search.js';
+import { rerankCategoriesWithAi } from './category-ai-ranker.js';
 
 export const LEGACY_CATEGORY_KEY_PREFIX = 'ss-erp:direct-lane:category:';
 export const CATEGORY_TREE_CACHE_KEY = 'ss-erp:jingpu:ozon-tree:v1';
+const ALIYUN_STORAGE_KEY = 'ss-erp:jingpu:aliyun:v1';
+const LOCAL_MAPPING_KEY_PREFIX = 'ss-erp:jingpu:catmap:v1:';
 export const CATEGORY_TREE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const CANDIDATE_LIMIT = 3;
 const SEARCH_LIMIT = 10;
@@ -130,13 +133,105 @@ export async function readCachedCategory(storage, productId) {
   return categoryId && typeId ? { categoryId, typeId } : null;
 }
 
-export async function recommendCategories({ collected, types, storage, productId }) {
+function localMappingKey(platform, sourceCategory) {
+  const cat = text(sourceCategory).toLowerCase().replace(/\s+/gu, ' ').slice(0, 120);
+  if (cat.length < 2) return '';
+  const plat = text(platform || '1688').toLowerCase().slice(0, 20) || '1688';
+  return `${LOCAL_MAPPING_KEY_PREFIX}${plat}:${cat}`;
+}
+
+async function readStoredAliyun(storage) {
+  if (!storage || typeof storage.get !== 'function') return null;
+  try {
+    const raw = await storage.get(ALIYUN_STORAGE_KEY);
+    const apiKey = text(raw?.apiKey);
+    if (!apiKey) return null;
+    return {
+      apiKey,
+      baseUrl: text(raw?.baseUrl) || 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      visionModel: text(raw?.visionModel) || 'qwen3.6-flash',
+      textModel: text(raw?.textModel) || 'qwen3-max',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function lookupCategoryMapping({ send, storage, platform, sourceCategory }) {
+  const key = localMappingKey(platform, sourceCategory);
+  if (!key) return [];
+  const out = [];
+  try {
+    const local = await storage.get(key);
+    const cid = positiveId(local?.categoryId);
+    const tid = positiveId(local?.typeId);
+    if (cid && tid) out.push({ categoryId: cid, typeId: tid, from: 'mapping' });
+  } catch { /* ignore */ }
+  if (typeof send === 'function') {
+    try {
+      const remote = await send('ss-erp:direct-category-mapping', {
+        action: 'get',
+        platform: text(platform || '1688'),
+        sourceCategory: text(sourceCategory),
+      });
+      const matches = Array.isArray(remote?.matches) ? remote.matches : [];
+      for (const m of matches) {
+        const cid = positiveId(m?.categoryId);
+        const tid = positiveId(m?.typeId);
+        if (cid && tid && !out.some((seen) => sameType(seen, { categoryId: cid, typeId: tid }))) {
+          out.push({ categoryId: cid, typeId: tid, from: 'mapping' });
+        }
+      }
+    } catch { /* 非阻断：未登录或离线时静默忽略 */ }
+  }
+  return out;
+}
+
+async function saveCategoryMapping({ send, storage, platform, sourceCategory, picked }) {
+  const key = localMappingKey(platform, sourceCategory);
+  if (!key || !picked?.categoryId || !picked?.typeId) return;
+  try {
+    await storage.set(key, {
+      categoryId: picked.categoryId,
+      typeId: picked.typeId,
+      zhName: text(picked.zhName),
+      ruName: text(picked.ruName),
+      savedAt: Date.now(),
+    });
+  } catch { /* ignore */ }
+  if (typeof send === 'function') {
+    try {
+      await send('ss-erp:direct-category-mapping', {
+        action: 'record',
+        platform: text(platform || '1688'),
+        sourceCategory: text(sourceCategory),
+        categoryId: picked.categoryId,
+        typeId: picked.typeId,
+        zhName: text(picked.zhName),
+        ruName: text(picked.ruName),
+      });
+    } catch { /* 非阻断 */ }
+  }
+}
+
+export async function recommendCategories({ collected, types, storage, productId, platform = '1688', send = null }) {
   const title = text(collected?.product?.global_data?.product_name);
   const sourceCategory = text(collected?.product?.meta_info?.source_category);
   const cached = await readCachedCategory(storage, productId);
+  const heuristic = rankCategories({ title, sourceCategory }, types);
+  // Layer 1（ERP/本地众包历史映射）与 Layer 3（1~2 秒 AI 语义官方树精排）并行执行，均非阻断、失败无损降级
+  const aliyunConfig = send ? await readStoredAliyun(storage) : null;
+  const [mappedPicks, aiPicks] = await Promise.all([
+    send || sourceCategory ? lookupCategoryMapping({ send, storage, platform, sourceCategory }) : Promise.resolve([]),
+    aliyunConfig
+      ? rerankCategoriesWithAi({ title, sourceCategory, types, heuristicCandidates: heuristic, aliyunConfig, send })
+      : Promise.resolve([]),
+  ]);
   const picks = [
     ...(cached && exists(types, cached) ? [{ ...cached, from: 'legacy' }] : []),
-    ...rankCategories({ title, sourceCategory }, types).map((pick) => ({ ...pick, from: 'recommend' })),
+    ...mappedPicks.filter((pick) => exists(types, pick)),
+    ...aiPicks.filter((pick) => exists(types, pick)),
+    ...heuristic.map((pick) => ({ ...pick, from: 'recommend' })),
   ];
   const candidates = [];
   for (const pick of picks) {
@@ -224,7 +319,7 @@ export function createCategoryStage({ send, storage, now = () => Date.now() }) {
     run: async (ctx) => {
       const loaded = await types();
       const rec = await recommendCategories({
-        collected: ctx.outputs.collect, types: loaded, storage, productId: ctx.productId,
+        collected: ctx.outputs.collect, types: loaded, storage, productId: ctx.productId, platform: ctx.platform, send,
       });
       return loaded?.snapshotFallback ? { ...rec, snapshotFallback: true } : rec;
     },
@@ -232,10 +327,16 @@ export function createCategoryStage({ send, storage, now = () => Date.now() }) {
       const pick = { categoryId: positiveId(value?.categoryId), typeId: positiveId(value?.typeId) };
       if (!pick.categoryId || !pick.typeId) throw new Error('请选一个类目');
       const offered = (ctx.prepared?.candidates || []).find((one) => sameType(one, pick));
-      if (offered) return offered;
-      const loaded = await types();
-      if (!exists(loaded, pick)) throw new Error(`类目 ${pick.categoryId}/${pick.typeId} 不在 Ozon 类目树里`);
-      return candidateOf(loaded, pick, 'search');
+      const confirmed = offered || await (async () => {
+        const loaded = await types();
+        if (!exists(loaded, pick)) throw new Error(`类目 ${pick.categoryId}/${pick.typeId} 不在 Ozon 类目树里`);
+        return candidateOf(loaded, pick, 'search');
+      })();
+      const sourceCategory = text(ctx.prepared?.sourceCategory) || text(ctx.outputs?.collect?.product?.meta_info?.source_category);
+      if (sourceCategory) {
+        await saveCategoryMapping({ send, storage, platform: ctx.platform, sourceCategory, picked: confirmed });
+      }
+      return confirmed;
     },
     search: async (query) => searchCategories(query, await types()),
     refresh: async () => types(true),
