@@ -9,6 +9,14 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.540] - 2026-12-21
+
+### Fixed
+
+- **修复 Ozon `#Хештеги` 含连字符触发 `BR_hashtags_symbols_validation` 拒审（M37）**：`extensions/ss-erp/shared/ozon/content-rating.js` 的 `formatOzonHashtagValue` 现严格把任何非 `[\p{L}\p{N}_]` 字符（如俄文复合词连字符 `#мэри-джейн`、`#серо-голубые`）规范替换为 `_` 并按 900 字符边界整词截断，彻底消除标签符号拒审。
+- **修复淘宝/天猫 WebP 及 4000×4000 超大参考图触发 GPT 生图 400「请上传参考图」（M37）**：`extensions/ss-erp/shared/ozon/direct-image-client.js` 新增 `normalizeReferenceBlobForEdit`，将 `img.alicdn.com` 返回的 `image/webp` 或超 400KB 大图在 Service Worker 内经 `createImageBitmap + OffscreenCanvas` 统一转为最长边 `1024px` 的标准 JPEG，并对上游偶发「请上传参考图 / Пожалуйста, загрузите фотографию」HTTP 400 自动切单参考图补试最多 2 次（401/403/429 绝不重试）。
+- **修复生图临时图床国内超时跳过 ERP 服务端代拉且陷入死循环（M37）**：`extensions/ss-erp/shared/ozon/direct-image-host.js` 将浏览器侧单图下载超时由 60s 优化为 20s，并将 `signal timed out` / `timeout` 纳入 ERP 服务端代拉降级触发条件（可无损救回 `results-v3.shyfai.cn` 等本机超时图床，零重复扣费），双端均不可达时标 `sourceStatus: 410` 防止死循环。
+
 ## [1.0.539] - 2026-12-20
 
 ### Added & Fixed
