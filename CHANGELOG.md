@@ -9,6 +9,15 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.539] - 2026-12-20
+
+### Added & Fixed
+
+- **修复云端配对扩展 Ozon 共享销量缓存静默失效真 BUG + 可插拔外部商业 Ozon 销量数据源中台（M36）**：
+  - 根因修复：`extensions/ss-erp/background/collect-background.js` 此前用旧式用户 JWT（`getStoredErpConnection()`）请求 `/api/ozon-analytics/cache/*`，导致云端配对设备扩展的 24h 销量缓存读写一直静默失效；现新增 `resolveErpSalesInsightConnection()` 优先走云端配对设备会话调用 `/api/extension-device/ozon-sales-insights/batch-get` 与 `batch-cache`（保留旧 JWT 兜底），彻底恢复全团队 24h 共享月销量/GMV/转化/佣金缓存；
+  - 服务端新增零迁移聚合服务 `apps/server/src/services/ozon-external-sales.ts` 与设备级端点 `POST /api/extension-device/ozon-sales-insights/{batch-get,batch-cache}`（并同步升级 `/api/ozon-analytics/cache/batch-get`）：按 **Ozon 官方 Seller Premium（本地优先）→ L1 ERP 24h 团队共享缓存 → L2 可插拔外部授权商业数据源（环境变量 `OZON_EXTERNAL_SALES_API_URL` / `OZON_EXTERNAL_SALES_API_TOKEN` / `OZON_EXTERNAL_SALES_API_MODE=auto|generic|shopbang-compat`，自动清洗并回写 L1 共享缓存）** 优雅降级；
+  - `extensions/ss-erp/content/ozon-list-overlay.js` 区分展示 `Premium`、`外部数仓`（`external-sales`）与 `ERP 共享`（`erp-cache`）来源徽章。
+
 ## [1.0.538] - 2026-12-20
 
 ### Added & Fixed
