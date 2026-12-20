@@ -197,6 +197,25 @@ function splitColorAndSize(variant, index) {
   return { color_name_cn: colour || `款式 ${index + 1}`, size_name_cn: size };
 }
 
+function collectCleanMp4Urls(candidates) {
+  const seen = new Set();
+  const out = [];
+  for (const item of Array.isArray(candidates) ? candidates : []) {
+    let raw = typeof item === 'string' ? text(item) : text(item?.url || item?.videoUrl || item?.video_url || item?.src || item?.playUrl);
+    if (!raw) continue;
+    if (raw.startsWith('//')) raw = `https:${raw}`;
+    raw = raw.replace(/^http:\/\//iu, 'https://');
+    try {
+      const u = new URL(raw);
+      if (u.protocol === 'https:' && /\.mp4(?:$|[?#])/iu.test(u.pathname + u.search) && !seen.has(u.href)) {
+        seen.add(u.href);
+        out.push(u.href);
+      }
+    } catch { /* ignore */ }
+  }
+  return out;
+}
+
 /**
  * 解析淘宝 / 天猫新版详情页 window.__ICE_APP_CONTEXT__.loaderData.home.data.res（或 __taobaoIceDetail 切片）
  * 为统一 rawMarketplace 结构（含完整 skuBase / skuCore.subPrice / SKU 图 / industryParamVO 参数）。
@@ -265,10 +284,18 @@ export function extractTaobaoIceMarketplace(iceDetail) {
     }
   }
 
+  const headVideos = res.componentsVO?.headImageVO?.videos;
+  const itemVideos = item.videos;
+  const videos = collectCleanMp4Urls([
+    ...(Array.isArray(headVideos) ? headVideos : []),
+    ...(Array.isArray(itemVideos) ? itemVideos : []),
+  ]);
+
   return {
     title: text(item.title || res.componentsVO?.titleVO?.title?.title),
     shopName: text(res.seller?.shopName || res.componentsVO?.storeCardVO?.shopName),
     images: Array.isArray(item.images) ? item.images : [],
+    videos,
     price: fallbackPrice,
     attributes,
     variants,
@@ -291,6 +318,7 @@ export function normalizeMarketplaceCapture(raw, { platform, productId, pageUrl 
         title: fromIce.title || raw.title,
         shopName: fromIce.shopName || raw.shopName,
         images: fromIce.images.length ? fromIce.images : raw.images,
+        videos: Array.isArray(fromIce.videos) && fromIce.videos.length ? fromIce.videos : raw.videos,
         price: fromIce.price ?? raw.price,
         attributes: fromIce.attributes.length ? fromIce.attributes : raw.attributes,
         variants: fromIce.variants.length ? fromIce.variants : raw.variants,
@@ -302,6 +330,12 @@ export function normalizeMarketplaceCapture(raw, { platform, productId, pageUrl 
   if (!title) throw new Error('未能从商品页读取商品标题');
   const images = uniqueUrls(raw.images || raw.gallery || raw.mainImages);
   const detailImages = uniqueUrls(raw.detailImages || raw.detail_images);
+  const videoUrls = collectCleanMp4Urls([
+    ...(Array.isArray(raw.videos) ? raw.videos : []),
+    ...(Array.isArray(raw.videoUrls) ? raw.videoUrls : []),
+    ...(Array.isArray(raw.video_urls) ? raw.video_urls : []),
+    ...(Array.isArray(raw.sourceVideos) ? raw.sourceVideos : []),
+  ]);
   const fallbackPrice = resolveSourcePrice(raw, platform);
 
   const attrPkg = extractPackagingFromAttributes(raw);
@@ -355,6 +389,7 @@ export function normalizeMarketplaceCapture(raw, { platform, productId, pageUrl 
       product_name: title,
       category_name: text(raw.sourceCategory || raw.categoryName),
       images,
+      ...(videoUrls.length ? { video_urls: videoUrls } : {}),
       price_range: fallbackPrice ? String(fallbackPrice) : '',
       ...(hasPkg ? {
         packaging: {

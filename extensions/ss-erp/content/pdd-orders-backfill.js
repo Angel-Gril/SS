@@ -213,6 +213,14 @@
     var rawSkus = toPlainArray(goods.skus);
     var minGroupYuan = parsePddPriceToYuan(goods.minGroupPrice, false)
       || parsePddPriceToYuan(goods.minOnSaleGroupPrice, true);
+    var rawVideos = toPlainArray(goods.videoGallery).concat(goods.video ? [goods.video] : []);
+    var videos = [];
+    for (var vi = 0; vi < rawVideos.length; vi += 1) {
+      var vEntry = rawVideos[vi];
+      var vUrl = typeof vEntry === 'string' ? vEntry : String((vEntry && (vEntry.url || vEntry.videoUrl || vEntry.video_url || vEntry.src)) || '');
+      vUrl = vUrl.trim().replace(/^\/\//, 'https://').replace(/^http:\/\//i, 'https://');
+      if (/^https:\/\/[^\s]+\.mp4(?:$|[?#])/i.test(vUrl) && videos.indexOf(vUrl) < 0) videos.push(vUrl);
+    }
     return {
       goodsId: String(goods.goodsID || goods.goodsId || goods.goods_id || ''),
       title: String(goods.goodsName || goods.goods_name || ''),
@@ -220,6 +228,7 @@
       description: String(goods.goodsDesc || goods.shareDesc || ''),
       minGroupPrice: minGroupYuan,
       images: extractPddGalleryUrls(goods),
+      videos: videos,
       attributes: props,
       skus: rawSkus.map(function (s) {
         var specsArr = toPlainArray(s && s.specs);

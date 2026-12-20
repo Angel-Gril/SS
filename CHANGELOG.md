@@ -9,6 +9,15 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.541] - 2026-12-21
+
+### Added
+
+- **精铺通道货源主视频自动采集、直传 Ozon 官方媒体中心与双注入上架（M38）**：
+  - 多平台 `.mp4` 主视频采集：`extensions/ss-erp/shared/ozon/source-adapters.js` 新增统一清洗 `collectCleanMp4Urls`，自动提取淘宝/天猫 `__ICE_APP_CONTEXT__`（`componentsVO.headImageVO.videos` / `item.videos`）、1688 及拼多多（`content/pdd-orders-backfill.js`、`lanes/jingpu/entry.js` 提取 `videoGallery` / `video`）中的合法 HTTPS `.mp4` 视频链接至 `global_data.video_urls`，过滤 `.m3u8` 与非法源链接；
+  - Ozon 官方媒体中心直传：新增 `extensions/ss-erp/shared/ozon/direct-video-upload.js` 并接入 `service-worker.js`（`ss-erp:direct-video-upload`），由扩展后台拉取 `<= 50MB` MP4 并校验 `ftyp` 魔数，复用本机已登录 Ozon 卖家后台标签页（`seller.lotmi.cn` / `seller.ozon.ru` 等）POST `/api/media-storage/upload-file` 获取官方临时视频地址（自动依次回退 `payload.companyId` → `ozonClient.readCredentials().clientId` → 卖家后台 `sc_company_id` cookie）；未开卖家后台或转存失败时优雅降级，绝不阻断商品图片上架；
+  - 审核阶段自动双注入：`extensions/ss-erp/shared/ozon/content-rating.js` 与 `lanes/jingpu/review.js` 校验官方临时视频链接白名单后，同时写入 Ozon 复杂视频属性 `21841` / `21837`（`complex_id: 100001`）与 Rich Content `raVideo` 播放器模块，并在真实 Ozon 店铺完成端到端上架验证。
+
 ## [1.0.540] - 2026-12-21
 
 ### Fixed
