@@ -6,6 +6,7 @@ import {
   readCachedCategoryKeywords,
   upsertCachedCategoryKeywords,
 } from '../services/ozon-category-keywords.js';
+import { resolveOzonSalesInsightsBatch } from '../services/ozon-external-sales.js';
 
 export const ANALYTICS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -41,14 +42,14 @@ export function sanitizeSharedOzonMetrics(metrics: unknown): Record<string, unkn
 const cacheSchema = z.object({
   sku: z.string().trim().min(1),
   metrics: z.record(z.any()),
-  source: z.enum(['seller-analytics', 'seller-search', 'public-api']),
+  source: z.enum(['seller-analytics', 'seller-search', 'public-api', 'external-sales']),
 });
 
 const batchCacheSchema = z.object({
   items: z.array(z.object({
     sku: z.string().trim().min(1),
     metrics: z.record(z.any()),
-    source: z.enum(['seller-analytics', 'seller-search', 'public-api']),
+    source: z.enum(['seller-analytics', 'seller-search', 'public-api', 'external-sales']),
   })),
 });
 
@@ -183,29 +184,13 @@ export async function ozonAnalyticsRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 0, msg: '缺少 skus 参数' });
     }
 
-    const caches = await prisma.ozonAnalyticsCache.findMany({
-      where: {
-        sku: { in: skus },
-        expiresAt: { gt: new Date() },
-      },
-      orderBy: { capturedAt: 'desc' },
+    const resolved = await resolveOzonSalesInsightsBatch({
+      userId,
+      skus,
+      allowExternal: true,
     });
 
-    // 每个 SKU 只返回最新的一条脱敏指标
-    const result: Record<string, any> = {};
-    for (const cache of caches) {
-      if (!result[cache.sku]) {
-        result[cache.sku] = {
-          sku: cache.sku,
-          metrics: sanitizeSharedOzonMetrics(cache.metrics),
-          source: cache.source,
-          shared: cache.userId !== userId,
-          capturedAt: cache.capturedAt.toISOString(),
-        };
-      }
-    }
-
-    return reply.send({ code: 1, data: result });
+    return reply.send({ code: 1, data: resolved.items });
   });
 
   // 清理当前用户的过期缓存。全局清理应放到 worker/admin ops，避免普通用户影响其他账号数据。

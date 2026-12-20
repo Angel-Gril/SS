@@ -12,6 +12,10 @@ import {
   readCachedSourceImageSearch,
   writeCachedSourceImageSearch,
 } from '../services/source-image-search.js';
+import {
+  resolveOzonSalesInsightsBatch,
+  writeBatchOzonSalesCache,
+} from '../services/ozon-external-sales.js';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
@@ -759,6 +763,49 @@ export async function extensionDeviceRoutes(
         items: parsed.data.items,
       });
       return reply.send({ code: 1, data });
+    });
+
+    // M36：云端配对扩展设备级 Ozon 销量洞察聚合（L1 24h 团队共享缓存 + L2 可插拔外部商业销量数据源 + 自动回写 L1）
+    app.post('/ozon-sales-insights/batch-get', {
+      preHandler: [options.authenticateCollectDevice],
+    }, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const device = deviceScopeContext(request, reply, 'capture:write');
+      if (!device) return reply;
+      const schema = z.object({
+        skus: z.array(z.string().trim().min(1).max(64)).min(1).max(100),
+        allowExternal: z.boolean().optional(),
+      });
+      const parsed = schema.safeParse(request.body);
+      if (!parsed.success) return invalidInput(reply);
+      const result = await resolveOzonSalesInsightsBatch({
+        userId: device.ownerUserId,
+        skus: parsed.data.skus,
+        allowExternal: parsed.data.allowExternal !== false,
+      });
+      return reply.send({ code: 1, data: result.items, meta: { hits: result.hits, externalConfigured: result.externalConfigured } });
+    });
+
+    app.post('/ozon-sales-insights/batch-cache', {
+      preHandler: [options.authenticateCollectDevice],
+    }, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const device = deviceScopeContext(request, reply, 'capture:write');
+      if (!device) return reply;
+      const schema = z.object({
+        items: z.array(z.object({
+          sku: z.string().trim().min(1).max(64),
+          metrics: z.record(z.any()),
+          source: z.enum(['seller-analytics', 'seller-search', 'public-api', 'external-sales']).default('seller-analytics'),
+        })).min(1).max(100),
+      });
+      const parsed = schema.safeParse(request.body);
+      if (!parsed.success) return invalidInput(reply);
+      const result = await writeBatchOzonSalesCache({
+        userId: device.ownerUserId,
+        items: parsed.data.items,
+      });
+      return reply.send({ code: 1, data: result });
     });
   }
 

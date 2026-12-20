@@ -2112,8 +2112,13 @@
       pill.style.background = '#fef3c7';
       pill.style.color = '#92400e';
       pill.style.borderColor = '#fcd34d';
+    } else if (pill && sources.includes('external-sales')) {
+      pill.textContent = '外部数仓';
+      pill.style.background = '#eff6ff';
+      pill.style.color = '#1d4ed8';
+      pill.style.borderColor = '#bfdbfe';
     } else if (pill && sources.includes('erp-cache')) {
-      pill.textContent = 'ERP 缓存';
+      pill.textContent = 'ERP 共享';
       pill.style.background = '#f5f5f4';
       pill.style.color = '#57534e';
       pill.style.borderColor = '#d6d3d1';
