@@ -3729,6 +3729,26 @@ const ERP_ANALYTICS_BATCH_WRITE_WINDOW_MS = 1200;
 const erpAnalyticsReadQueue = { entries: [], timer: null };
 const erpAnalyticsWriteQueue = { items: new Map(), timer: null };
 
+async function resolveErpSalesInsightConnection() {
+  try {
+    if (typeof readExtensionDeviceCollectOperation === "function") {
+      const op = await readExtensionDeviceCollectOperation();
+      if (op && op.ok && op.operation && op.operation.baseUrl && op.operation.accessToken) {
+        return {
+          mode: "device",
+          baseUrl: String(op.operation.baseUrl).replace(/\/+$/, ""),
+          token: String(op.operation.accessToken).trim(),
+        };
+      }
+    }
+  } catch {}
+  const legacy = await getStoredErpConnection();
+  if (legacy && legacy.baseUrl && legacy.token) {
+    return { mode: "legacy", baseUrl: legacy.baseUrl, token: legacy.token };
+  }
+  return null;
+}
+
 function enqueueBatchedErpAnalyticsCacheRead(sku) {
   const cleanSku = String(sku || "").trim();
   if (!cleanSku) return Promise.resolve(null);
@@ -3742,16 +3762,20 @@ function enqueueBatchedErpAnalyticsCacheRead(sku) {
       const batch = erpAnalyticsReadQueue.entries.splice(0, ERP_ANALYTICS_BATCH_READ_MAX);
       if (!batch.length) return;
       try {
-        const { baseUrl, token } = await getStoredErpConnection();
-        if (!baseUrl || !token) {
+        const conn = await resolveErpSalesInsightConnection();
+        if (!conn || !conn.baseUrl || !conn.token) {
           for (const entry of batch) entry.resolve(null);
           return;
         }
         const skus = Array.from(new Set(batch.map((entry) => entry.sku)));
-        const r = await fetch(baseUrl + "/api/ozon-analytics/cache/batch-get", {
+        const readPath = conn.mode === "device"
+          ? "/api/extension-device/ozon-sales-insights/batch-get"
+          : "/api/ozon-analytics/cache/batch-get";
+        const r = await fetch(conn.baseUrl + readPath, {
           method: "POST",
-          headers: { "content-type": "application/json", Authorization: "Bearer " + token },
+          headers: { "content-type": "application/json", Authorization: "Bearer " + conn.token },
           body: JSON.stringify({ skus }),
+          credentials: "omit",
         });
         if (!r.ok) {
           for (const entry of batch) entry.resolve(null);
@@ -3785,12 +3809,16 @@ function enqueueBatchedErpAnalyticsCacheWrite(sku, metrics, source) {
     for (const item of items) erpAnalyticsWriteQueue.items.delete(item.sku);
     if (!items.length) return;
     try {
-      const { baseUrl, token } = await getStoredErpConnection();
-      if (!baseUrl || !token) return;
-      await fetch(baseUrl + "/api/ozon-analytics/cache/batch", {
+      const conn = await resolveErpSalesInsightConnection();
+      if (!conn || !conn.baseUrl || !conn.token) return;
+      const writePath = conn.mode === "device"
+        ? "/api/extension-device/ozon-sales-insights/batch-cache"
+        : "/api/ozon-analytics/cache/batch";
+      await fetch(conn.baseUrl + writePath, {
         method: "POST",
-        headers: { "content-type": "application/json", Authorization: "Bearer " + token },
+        headers: { "content-type": "application/json", Authorization: "Bearer " + conn.token },
         body: JSON.stringify({ items }),
+        credentials: "omit",
       }).catch(() => {});
     } catch {}
     if (erpAnalyticsWriteQueue.items.size > 0 && !erpAnalyticsWriteQueue.timer) {
@@ -3823,12 +3851,12 @@ async function aggregateOzonProductInsights(productId, options = {}) {
   const sourceErrors = [];
   let item = {};
 
-  // 来源 0（快速通道）：批量读取 24h ERP 脱敏共享市场指标缓存，命中且字段完整直接 0 请求 Ozon 秒返
+  // 来源 0（快速通道）：批量读取 ERP 24h 团队共享缓存 + 可插拔外部商业销量中台（M36），命中且字段完整直接 0 请求 Ozon 秒返
   try {
     const cached = await enqueueBatchedErpAnalyticsCacheRead(sku);
     if (cached && cached.metrics && typeof cached.metrics === "object") {
       Object.assign(item, cached.metrics, { sku });
-      sources.push("erp-cache");
+      sources.push(cached.source === "external-sales" ? "external-sales" : "erp-cache");
       if (profile === "list-card" && !includeOffers && hasSufficientSharedInsightCache(item, includeDetail)) {
         await applyOzonCommissionToAggregatedItem(item, sku);
         return { ok: true, item, sources, sourceErrors };
