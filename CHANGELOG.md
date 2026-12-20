@@ -9,6 +9,18 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.538] - 2026-12-20
+
+### Added & Fixed
+
+- **Ozon 列表/店铺页右侧筛选与整店批量抽屉 + Excel 导出（M33）**：新增 `extensions/ss-erp/shared/ozon/list-filter-and-export.js` 与 `shared/ozon/patrol-and-competitor.js` 的 `crawlOzonShopCatalog` 分页全量采集能力（支持 `nextPage` 游标遍历、跨页 SKU 去重与 12 小时风控熔断断点保留）；在 `content/ozon-list-overlay.js` 中将筛选与批量能力融入现有统一悬浮胶囊 `SS_ERP_DOCK`（常态 0 遮挡，点「筛选 / 批量」右侧滑出 360px 抽屉，内置 5 枚一键快捷筛选标签、价格/评分/评论/月销/跟卖/关键词筛选、7 维排序预览表、卡片勾选、一键导出 UTF-8 BOM 防公式注入 Excel CSV 与分批 10 条/次采入 ERP，收起抽屉时仅在有筛选或勾选时显示极简底角状态胶囊）。
+- **淘宝 / 天猫 / 拼多多多平台精铺采集与上架全链路修复（M34）**：
+  - 修复 `content/pdd-orders-backfill.js`、`lanes/jingpu/entry.js`、`shared/collectors/donor-marketplace-normalizer.js` 与 `content/source-network-page-hook.js`：放行 `mobile.pinduoduo.com/goods.html` 域名、跳过空壳 `window.__PDDPreRender` 并从 React Fiber (`#main.__reactContainer$...`) 展开 MobX ObservableArray 恢复完整 SKU/主图/属性（同步兼容 `skuPayload.sku` 兜底），修复字符串元价被误除以 100 的定价 Bug；
+  - 修复 `content/page-bridge.js` 与 `shared/ozon/source-adapters.js`：从新版淘宝/天猫 `window.__ICE_APP_CONTEXT__.loaderData.home.data.res` 精简切片提取 `__taobaoIceDetail`（避免超 500KB 截断），精准解析全量多规格 SKU、平台到手价 `subPrice`、SKU 图与 `industryParamVO` 属性，并剥离 `.jpg_760x760q30.jpg_.webp` / `_q50.jpg_.webp` 还原高清原图。
+- **方案 C 混合架构 Ozon 一键以图搜 1688 同款核价（M35）**：
+  - 服务端新增零迁移服务 `apps/server/src/services/source-image-search.ts` 与 `GET/POST /api/extension-device/source-image-search`（L1 复用 `OzonAnalyticsCache` 24h 团队共享缓存 + L2 预留可插拔商用图搜 API 环境变量槽位 `SOURCE_IMAGE_SEARCH_API_URL` / `SOURCE_IMAGE_SEARCH_API_TOKEN`）；
+  - 扩展端新增 `extensions/ss-erp/shared/source-search/mtop-image-search.js`（纯 JS MD5 + MTOP 签名 + MV3 `declarativeNetRequest` 动态改头 + 1 次轻量 `_m_h5_tk` 自动签发，遇滑块/未登录/429 立即停下不自动重试），并在 Ozon 列表卡片新增「搜1688」按钮，页内直接弹出同款进价与预估净毛利浮窗。
+
 ## [1.0.537] - 2026-12-20
 
 ### Added & Fixed
