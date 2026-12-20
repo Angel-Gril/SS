@@ -404,6 +404,7 @@ export function appendCollectedOzonVideoMediaAttributes<T extends { id: number; 
 }
 
 const CLONED_OZON_UNSAFE_VIDEO_URL_RE = /(?:(?:v-\d+|cdnvideo\.v)\.ozone\.ru\/vod\/|ir\.ozone\.ru\/s3\/video-)/i;
+const OZON_TEMP_VIDEO_URL_RE = /https:\/\/(?:cdn\d*\.ozone\.ru|ir(?:-\d+)?\.ozone\.ru|ir(?:-\d+)?\.ozonstatic\.cn)\/s3\/sc-temporary\/[^\s"']+\.mp4/i;
 const OZON_VIDEO_COVER_ATTR_IDS = new Set([21845, 21846]);
 
 export function stripUnsupportedClonedOzonVideoAttrs<T extends { id?: unknown; attribute_id?: unknown; complex_id?: unknown; values?: any[] }>(
@@ -415,36 +416,44 @@ export function stripUnsupportedClonedOzonVideoAttrs<T extends { id?: unknown; a
   const followBrand = options?.followBrand === true;
 
   // For cloned Ozon products (non-domestic), strip competitor Ozon VOD / video-cover media attrs
-  // (Ozon Seller API rejects cross-seller ozone.ru/vod video-cover links with "视频封面链接无效"
-  // and competitor videos leak competitor branding on white-label cards).
+  // (Ozon Seller API rejects cross-seller ozone.ru/vod video-cover links with "视频封面链接无效"),
+  // while preserving freshly re-uploaded seller-owned temporary MP4 videos (sc-temporary/*.mp4) on 21841/21837.
   const taintedComplexIds = new Set<number>();
+  const safeTempComplexIds = new Set<number>();
   for (const attr of attributes) {
     const id = Number(attr?.id ?? attr?.attribute_id);
     if (!isOzonVideoMediaAttributeId(id)) continue;
     const rawValues = JSON.stringify(attr?.values || '');
+    const cid = Number(attr?.complex_id || 0);
+    if (id === 21841 && OZON_TEMP_VIDEO_URL_RE.test(rawValues) && !CLONED_OZON_UNSAFE_VIDEO_URL_RE.test(rawValues)) {
+      if (cid > 0) safeTempComplexIds.add(cid);
+    }
     const isCoverAttr = OZON_VIDEO_COVER_ATTR_IDS.has(id);
     const hasClonedOzonVod = CLONED_OZON_UNSAFE_VIDEO_URL_RE.test(rawValues);
-    if (!isDomesticSource && (isCoverAttr || hasClonedOzonVod || !followBrand)) {
-      const cid = Number(attr?.complex_id || 0);
+    if (!isDomesticSource && (isCoverAttr || hasClonedOzonVod)) {
       if (cid > 0) taintedComplexIds.add(cid);
     }
   }
+  for (const cid of taintedComplexIds) safeTempComplexIds.delete(cid);
 
   return attributes.filter((attr) => {
     const id = Number(attr?.id ?? attr?.attribute_id);
     if (!isOzonVideoMediaAttributeId(id)) return true;
+    const rawValues = JSON.stringify(attr?.values || '');
+    const cid = Number(attr?.complex_id || 0);
     if (isDomesticSource) {
       // On domestic source items, still drop invalid competitor Ozon VOD video-cover URLs if any slipped in
-      const rawValues = JSON.stringify(attr?.values || '');
       if (OZON_VIDEO_COVER_ATTR_IDS.has(id) && CLONED_OZON_UNSAFE_VIDEO_URL_RE.test(rawValues)) return false;
       return true;
     }
-    const cid = Number(attr?.complex_id || 0);
     if (cid > 0 && taintedComplexIds.has(cid)) return false;
-    const rawValues = JSON.stringify(attr?.values || '');
-    if (OZON_VIDEO_COVER_ATTR_IDS.has(id) || CLONED_OZON_UNSAFE_VIDEO_URL_RE.test(rawValues) || !followBrand) {
+    if (OZON_VIDEO_COVER_ATTR_IDS.has(id) || CLONED_OZON_UNSAFE_VIDEO_URL_RE.test(rawValues)) {
       return false;
     }
+    // Keep freshly re-uploaded seller-owned temporary MP4 (21841) and its companion title (21837) even when followBrand=false
+    if (id === 21841 && OZON_TEMP_VIDEO_URL_RE.test(rawValues)) return true;
+    if (id === 21837 && cid > 0 && safeTempComplexIds.has(cid)) return true;
+    if (!followBrand) return false;
     return true;
   });
 }

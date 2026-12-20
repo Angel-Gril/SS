@@ -185,11 +185,90 @@
     }
   }
 
+  function pickPrimaryOzonCompetitorVideoUrl(productData) {
+    if (!productData || typeof productData !== 'object') return '';
+    var list = Array.isArray(productData.sourceVideos) ? productData.sourceVideos : [];
+    var candidates = [];
+    for (var i = 0; i < list.length; i += 1) {
+      var entry = list[i];
+      var raw = typeof entry === 'string' ? entry : (entry && (entry.url || entry.videoUrl || entry.src || entry.link));
+      if (isOfficialOzonTempVideoUrl(raw)) return '';
+      var clean = normalizeSourceMp4Url(raw);
+      if (clean) candidates.push(clean);
+    }
+    var ozonAttrs = Array.isArray(productData.ozonAttributes) ? productData.ozonAttributes : [];
+    for (var j = 0; j < ozonAttrs.length; j += 1) {
+      var attr = ozonAttrs[j];
+      if (!attr || Number(attr.id || attr.attribute_id) !== 21841) continue;
+      var vals = Array.isArray(attr.values) ? attr.values : [];
+      for (var k = 0; k < vals.length; k += 1) {
+        var vRaw = vals[k] && vals[k].value;
+        if (isOfficialOzonTempVideoUrl(vRaw)) return '';
+        var vClean = normalizeSourceMp4Url(vRaw);
+        if (vClean) candidates.push(vClean);
+      }
+    }
+    return candidates[0] || '';
+  }
+
+  async function resolveBestSellerTabId(explicitTabId) {
+    if (explicitTabId !== undefined) return explicitTabId;
+    if (typeof chrome === 'undefined' || !chrome.tabs || typeof chrome.tabs.query !== 'function') return null;
+    var tabs = await chrome.tabs.query({
+      url: [
+        'https://seller.lotmi.cn/*',
+        'https://seller.ozon.ru/*',
+        'https://seller.ozonru.cn/*',
+        'https://seller.lotmi-market.com/*',
+      ],
+    }).catch(function () { return []; });
+    var best = tabs.find(function (t) { return t && t.id && String(t.url || '').indexOf('/app/') >= 0; }) || tabs[0] || null;
+    return best ? best.id : null;
+  }
+
+  async function reuploadOzonCompetitorVideo(productData, options) {
+    var opts = options || {};
+    var competitorUrl = pickPrimaryOzonCompetitorVideoUrl(productData);
+    if (!competitorUrl) return { ok: false, skipped: true, reason: '无需转存竞品视频' };
+    var tabId = await resolveBestSellerTabId(opts.sellerTabId);
+    if (!tabId) {
+      return { ok: false, reason: '未检测到已登录的 Ozon 卖家后台标签页，已留给 ERP 服务端兜底转存' };
+    }
+    var pid = String((productData && (productData.productId || productData.sku)) || 'video').replace(/[^A-Za-z0-9_-]+/g, '');
+    var res = await uploadVideoToOzonMediaStorage({
+      videoUrl: competitorUrl,
+      filename: 'ozon-' + (pid || 'video') + '.mp4',
+      companyId: String(opts.companyId || '').trim(),
+      sellerTabId: tabId,
+      fetcher: opts.fetcher,
+      executeInTab: opts.executeInTab,
+    });
+    if (res && res.ok && isOfficialOzonTempVideoUrl(res.url)) {
+      var existing = Array.isArray(productData.sourceVideos) ? productData.sourceVideos.slice() : [];
+      var existingCover = '';
+      for (var i = 0; i < existing.length; i += 1) {
+        if (existing[i] && existing[i].coverUrl) { existingCover = String(existing[i].coverUrl); break; }
+      }
+      var uploadedEntry = {
+        url: res.url,
+        originalUrl: competitorUrl,
+        title: res.filename || ('ozon-' + (pid || 'video') + '.mp4'),
+        transferStatus: 'uploaded',
+        transferReason: 'browser_seller_tab_reupload',
+      };
+      if (existingCover) uploadedEntry.coverUrl = existingCover;
+      productData.sourceVideos = [uploadedEntry].concat(existing);
+    }
+    return res;
+  }
+
   var exported = {
     isOfficialOzonTempVideoUrl: isOfficialOzonTempVideoUrl,
     normalizeSourceMp4Url: normalizeSourceMp4Url,
     pickPrimarySourceVideoUrl: pickPrimarySourceVideoUrl,
+    pickPrimaryOzonCompetitorVideoUrl: pickPrimaryOzonCompetitorVideoUrl,
     uploadVideoToOzonMediaStorage: uploadVideoToOzonMediaStorage,
+    reuploadOzonCompetitorVideo: reuploadOzonCompetitorVideo,
   };
 
   if (root) root.SS_ERP_DIRECT_VIDEO_UPLOAD = exported;

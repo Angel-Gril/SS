@@ -99,6 +99,7 @@ export type TransferSourceProductVideosInput = {
   userId: string;
   shopId?: string;
   preferOzonCdn?: boolean;
+  retransferCompetitorVod?: boolean;
   storageBackend?: ImageStorageBackend;
   fetchImpl?: VideoFetch;
   lookup?: SourceAddressResolver;
@@ -106,7 +107,7 @@ export type TransferSourceProductVideosInput = {
 
 export async function diagnoseSourceVideoUrl(
   rawUrl: unknown,
-  options: { fetchImpl?: VideoFetch; lookup?: SourceAddressResolver } = {},
+  options: { fetchImpl?: VideoFetch; lookup?: SourceAddressResolver; retransferCompetitorVod?: boolean } = {},
 ): Promise<SourceVideoUrlDiagnostic> {
   const url = normalizeVideoUrl(rawUrl);
   if (!url) {
@@ -119,7 +120,17 @@ export async function diagnoseSourceVideoUrl(
     };
   }
 
-  if (isOzonCdnVideoUrl(url)) {
+  if (isOzonTemporaryVideoUrl(url)) {
+    return {
+      url,
+      status: 'ozon_cdn_ready',
+      canTransfer: false,
+      ozonAutoPublish: true,
+      message: '已是本店铺 Ozon 官方临时视频链接，可直接写入视频属性 21841',
+    };
+  }
+
+  if (isOzonCdnVideoUrl(url) && !options.retransferCompetitorVod) {
     return {
       url,
       status: 'ozon_cdn_ready',
@@ -196,7 +207,9 @@ export async function transferSourceProductVideos(
   input: TransferSourceProductVideosInput,
 ): Promise<{ videos: SourceVideo[]; diagnostic: SourceVideoTransferDiagnostic | null }> {
   const originalVideos = normalizeSourceVideoList(input.sourceVideos).slice(0, MAX_TRANSFER_VIDEOS);
-  if (!originalVideos.length || !isDomesticSourcePlatform(input.sourcePlatform)) {
+  const isOzonCompetitorRetransfer = input.retransferCompetitorVod === true
+    && String(input.sourcePlatform || '').trim().toLowerCase() === 'ozon';
+  if (!originalVideos.length || (!isDomesticSourcePlatform(input.sourcePlatform) && !isOzonCompetitorRetransfer)) {
     return { videos: originalVideos, diagnostic: null };
   }
 
@@ -217,6 +230,7 @@ export async function transferSourceProductVideos(
       const diag = await diagnoseSourceVideoUrl(video.url, {
         fetchImpl: input.fetchImpl,
         lookup: input.lookup,
+        retransferCompetitorVod: isOzonCompetitorRetransfer,
       });
       if (diag.status === 'ozon_cdn_ready') {
         return { index, video: { ...video, transferStatus: 'ozon_cdn_ready' as const, transferReason: diag.status }, diag, skipped: true as const };
@@ -228,7 +242,7 @@ export async function transferSourceProductVideos(
       diagnostic.attempted += 1;
       try {
         if (!backend) {
-          backend = input.preferOzonCdn
+          backend = (input.preferOzonCdn || isOzonCompetitorRetransfer)
             ? await getOzonCdnStorageBackend(String(input.shopId || ''))
             : await getStorageBackend(input.shopId);
         }
@@ -567,6 +581,17 @@ function normalizeVideoUrl(value: unknown): string {
     return url.href;
   } catch {
     return '';
+  }
+}
+
+export function isOzonTemporaryVideoUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:'
+      && /^(?:cdn\d*\.ozone\.ru|ir(?:-\d+)?\.ozone\.ru|ir(?:-\d+)?\.ozonstatic\.cn)$/i.test(url.hostname)
+      && /^\/s3\/sc-temporary\/.+\.mp4$/i.test(url.pathname);
+  } catch {
+    return false;
   }
 }
 

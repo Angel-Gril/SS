@@ -733,8 +733,9 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
     }
     const meta = metadataRecord(item.metadata);
     const sourcePlatform = item.sourcePlatform || meta.sourcePlatform;
-    if (!isDomesticCollectedSource(sourcePlatform)) {
-      return reply.status(400).send({ code: 0, msg: '只有 1688/PDD/淘宝/闲鱼货源商品支持视频重新转存' });
+    const isOzonClone = String(sourcePlatform || '').trim().toLowerCase() === 'ozon';
+    if (!isDomesticCollectedSource(sourcePlatform) && !isOzonClone) {
+      return reply.status(400).send({ code: 0, msg: '只有 1688/PDD/淘宝/闲鱼货源或 Ozon 跟卖商品支持视频重新转存' });
     }
     const sourceVideos = getCollectedSourceVideos(item);
     const retryVideos = sourceVideosNeedingRetransfer(sourceVideos);
@@ -751,6 +752,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       sourcePlatform,
       userId,
       ...(shopId ? { shopId } : {}),
+      ...(isOzonClone ? { retransferCompetitorVod: true } : {}),
     });
     meta.sourceVideos = mergeRetransferredSourceVideos(sourceVideos, retryVideos, videoTransfer.videos);
     if (videoTransfer.diagnostic) {
@@ -2129,10 +2131,26 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       const sourceRichDescriptionJson = rawSourceRichDescriptionJson && !followBrand && sourceBrands.length
         ? stripSourceBrandFromRichContentJson(rawSourceRichDescriptionJson, sourceBrands)
         : rawSourceRichDescriptionJson;
-      const copySourceVideos = isDomesticCollectedSource(sourcePlatform) || body.copySourceRichMedia === true;
+      const isDomesticSource = isDomesticCollectedSource(sourcePlatform);
+      const isOzonCloneSource = !isDomesticSource && String(sourcePlatform || 'ozon').trim().toLowerCase() === 'ozon';
+      const copySourceVideos = isDomesticSource || isOzonCloneSource || body.copySourceRichMedia === true;
       let sourceVideos = copySourceVideos ? getCollectedSourceVideos(item) : [];
+      if (isOzonCloneSource && Array.isArray(cloned?.attributes)) {
+        const seenUrls = new Set(sourceVideos.map((v: any) => String(v?.url || v?.videoUrl || '').trim()).filter(Boolean));
+        for (const attr of cloned.attributes) {
+          if (Number((attr as any)?.id ?? (attr as any)?.attribute_id) !== 21841) continue;
+          const vals = Array.isArray((attr as any)?.values) ? (attr as any).values : [];
+          for (const val of vals) {
+            const rawUrl = String((val as any)?.value || '').trim();
+            if (/^https:\/\/[^\s]+\.mp4(?:$|[?#])/i.test(rawUrl) && !seenUrls.has(rawUrl)) {
+              seenUrls.add(rawUrl);
+              sourceVideos = [...sourceVideos, { url: rawUrl }];
+            }
+          }
+        }
+      }
       let sourceVideoTransferDiagnostic: any = null;
-      if (sourceVideos.length && isDomesticCollectedSource(sourcePlatform)) {
+      if (sourceVideos.length && isDomesticSource) {
         const videoTransfer = await transferSourceProductVideos({
           sourceVideos,
           sourcePlatform,
@@ -2141,6 +2159,20 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
         });
         sourceVideos = videoTransfer.videos;
         sourceVideoTransferDiagnostic = videoTransfer.diagnostic;
+      } else if (sourceVideos.length && isOzonCloneSource) {
+        try {
+          const videoTransfer = await transferSourceProductVideos({
+            sourceVideos,
+            sourcePlatform: 'ozon',
+            retransferCompetitorVod: true,
+            userId,
+            shopId: body.shopId,
+          });
+          sourceVideos = videoTransfer.videos;
+          sourceVideoTransferDiagnostic = videoTransfer.diagnostic;
+        } catch (err: any) {
+          console.warn(`[publish-ozon] Ozon clone video re-transfer skipped (non-blocking): ${err?.message || err}`);
+        }
       }
       const sourceStandardAttributes = getCollectedSourceStandardAttributes(item);
       const sourceSearchTagsRu = Array.isArray(metadataRecord(item.metadata).sourceSearchTagsRu)
@@ -2543,6 +2575,12 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
             }
           }
 
+          // Strip cloned Ozon competitor VOD video / video-cover attributes (21837~21846) BEFORE appending freshly re-transferred seller videos
+          importItem.attributes = stripUnsupportedClonedOzonVideoAttrs(importItem.attributes, {
+            isDomesticSource: Boolean(importItem._isDomesticSource),
+            followBrand,
+          });
+
           const videoTransferDiagnostic = metadataRecord(importItem._sourceVideoTransferDiagnostic);
           const videoTransferErrors = Array.isArray(videoTransferDiagnostic.errors) ? videoTransferDiagnostic.errors : [];
           const videoTransferAttempted = Number(videoTransferDiagnostic.attempted || 0);
@@ -2583,7 +2621,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
             }
           }
 
-          // Strip cloned Ozon competitor VOD video / video-cover attributes (21837~21846) that Ozon rejects cross-seller
+          // Final safety pass: ensure no competitor VOD / video-cover attrs leak while keeping freshly re-uploaded sc-temporary MP4
           importItem.attributes = stripUnsupportedClonedOzonVideoAttrs(importItem.attributes, {
             isDomesticSource: Boolean(importItem._isDomesticSource),
             followBrand,
