@@ -794,7 +794,7 @@ function normalizeOzonTemporaryVideoUrl(rawUrl: unknown): string | null {
   if (!url) return null;
   try {
     const parsed = new URL(url);
-    if (!/^cdn\d*\.ozone\.ru$/i.test(parsed.hostname)) return null;
+    if (!/^(?:cdn\d*\.ozone\.ru|ir(?:-\d+)?\.ozone\.ru|ir(?:-\d+)?\.ozonstatic\.cn)$/i.test(parsed.hostname)) return null;
     if (!/^\/s3\/sc-temporary\/.+\.mp4$/i.test(parsed.pathname)) return null;
     parsed.search = '';
     parsed.hash = '';
@@ -826,7 +826,7 @@ function videoAttr(id: number, complexId: number, value: string): OzonVideoMedia
 export function buildOzonVideoMediaAttributesFromSourceVideos(input: unknown): OzonVideoMediaAttribute[] {
   if (!Array.isArray(input) || !input.length) return [];
   const parsedVideos: Array<{ video: ParsedOzonVideoUrl; coverUrl: string }> = [];
-  const temporaryVideoUrls: string[] = [];
+  const temporaryVideos: Array<{ url: string; title: string }> = [];
   const seen = new Set<string>();
   for (const item of input) {
     if (!item || typeof item !== 'object') continue;
@@ -834,8 +834,9 @@ export function buildOzonVideoMediaAttributesFromSourceVideos(input: unknown): O
     const temporaryVideoUrl = normalizeOzonTemporaryVideoUrl(row.url || row.videoUrl || row.src || row.link);
     if (temporaryVideoUrl && !seen.has(temporaryVideoUrl)) {
       seen.add(temporaryVideoUrl);
-      temporaryVideoUrls.push(temporaryVideoUrl);
-      if (temporaryVideoUrls.length >= 1) break;
+      const rawTitle = String(row.title || row.name || row.filename || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      temporaryVideos.push({ url: temporaryVideoUrl, title: rawTitle });
+      if (temporaryVideos.length >= 1) break;
       continue;
     }
     const video = parseOzonVideoUrl(row.url || row.videoUrl || row.src || row.link);
@@ -849,9 +850,12 @@ export function buildOzonVideoMediaAttributesFromSourceVideos(input: unknown): O
   }
 
   const attrs: OzonVideoMediaAttribute[] = [];
-  const temporaryVideoUrl = temporaryVideoUrls[0];
-  if (temporaryVideoUrl) {
-    attrs.push(videoAttr(21841, 100001, temporaryVideoUrl));
+  const primaryTemporary = temporaryVideos[0];
+  if (primaryTemporary) {
+    attrs.push(videoAttr(21841, 100001, primaryTemporary.url));
+    if (primaryTemporary.title) {
+      attrs.push(videoAttr(21837, 100001, primaryTemporary.title));
+    }
     return attrs;
   }
   const primary = parsedVideos[0];

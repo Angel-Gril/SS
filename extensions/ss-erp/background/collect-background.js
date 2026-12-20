@@ -4535,6 +4535,13 @@ async function enrichOzonWorkbenchPublishProductData(productData, productId, sel
   } catch (e) {
     productData._attrWarning = normalizeErrorMessage(e).slice(0, 200);
   }
+  // M39：Ozon 复制跟卖自动把竞品主视频经本机已登录卖家后台转存为本店铺官方临时 MP4，失败则保留原链接交给 ERP 服务端兜底
+  try {
+    const dvu = globalThis.SS_ERP_DIRECT_VIDEO_UPLOAD;
+    if (dvu && typeof dvu.reuploadOzonCompetitorVideo === "function") {
+      await dvu.reuploadOzonCompetitorVideo(productData, { companyId: sellerCompanyId || "" });
+    }
+  } catch (e) {}
   return productData;
 }
 

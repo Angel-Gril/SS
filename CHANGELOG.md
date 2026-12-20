@@ -9,6 +9,15 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.543] - 2026-12-21
+
+### Added & Fixed
+
+- **Ozon 复制跟卖自动转存竞品视频——浏览器端与服务端双层转存闭环（M39）**：
+  - 服务端转存与保留：`apps/server/src/services/ozon-rich-content.ts` 放行中国卖家后台 `ir-*.ozonstatic.cn` / `ir-*.ozone.ru` 临时视频链接并补齐标题属性 `21837`；`apps/server/src/services/source-video-transfer.ts` 新增 `isOzonTemporaryVideoUrl` 与 `retransferCompetitorVod` 模式，自动将竞品 VOD（`v-*.ozone.ru/vod/*.mp4` / `cdnvideo.v.ozone.ru/vod/*.mp4`）下载并经 `getOzonCdnStorageBackend(shopId)` 重传至目标店铺官方媒体中心；
+  - `apps/server/src/routes/collect/publish-media-helpers.ts` 与 `apps/server/src/routes/collect.ts`：修复 `stripUnsupportedClonedOzonVideoAttrs` 在白牌跟卖（`followBrand: false`）下误删本店铺已转存 `sc-temporary/*.mp4` 的问题，并在 `/publish-ozon` 中调整为先剔除竞品旧视频属性、再注入本店铺新转存视频（同时放行 `POST /api/collect/:id/videos/retransfer` 支持 `ozon` 商品手动重传）；
+  - 扩展端直传优先层：`extensions/ss-erp/shared/ozon/direct-video-upload.js` 新增 `pickPrimaryOzonCompetitorVideoUrl` 与 `reuploadOzonCompetitorVideo`，在 `background/collect-background.js`（`enrichOzonWorkbenchPublishProductData`）中优先尝试经已登录 Ozon 卖家后台转存竞品视频，失败或本机直连受限时无感交由 ERP 服务端兜底转存。
+
 ## [1.0.542] - 2026-12-21
 
 ### Added
