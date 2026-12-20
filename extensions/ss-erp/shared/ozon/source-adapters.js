@@ -15,9 +15,11 @@ function upgradeMarketplaceImageUrl(value) {
   let raw = text(value).replace(/^http:\/\//iu, 'https://');
   if (raw.startsWith('//')) raw = `https:${raw}`;
   if (!/^https:\/\/\S+$/u.test(raw)) return '';
-  // 去掉淘宝 / 天猫 / 1688 低清缩略图尾缀（如 .jpg_60x60q90.jpg、_50x50.jpg、_100x100.jpg、_sum.jpg）拿高清原图
+  // 去掉淘宝 / 天猫 / 1688 低清缩略图尾缀（如 .jpg_60x60q90.jpg、_760x760q30.jpg_.webp、_q50.jpg_.webp、_.webp、_sum.jpg）拿高清原图
   raw = raw
-    .replace(/(\.(?:jpe?g|png|webp))_\d{2,4}x\d{2,4}[^/?#]*\.(?:jpe?g|png|webp)(?=$|[?#])/iu, '$1')
+    .replace(/(\.(?:jpe?g|png|webp))_\d{2,4}x\d{2,4}[^/?#]*\.(?:jpe?g|png|webp)(?:_\.webp)?(?=$|[?#])/iu, '$1')
+    .replace(/(\.(?:jpe?g|png|webp))_q\d{1,3}\.(?:jpe?g|png|webp)(?:_\.webp)?(?=$|[?#])/iu, '$1')
+    .replace(/(\.(?:jpe?g|png))_\.webp(?=$|[?#])/iu, '$1')
     .replace(/_\d{2,4}x\d{2,4}(?:q\d+)?(?=\.(?:jpe?g|png|webp)(?:$|[?#]))/iu, '')
     .replace(/_sum(?=\.(?:jpe?g|png|webp)(?:$|[?#]))/iu, '');
   return raw;
@@ -196,12 +198,105 @@ function splitColorAndSize(variant, index) {
 }
 
 /**
+ * 解析淘宝 / 天猫新版详情页 window.__ICE_APP_CONTEXT__.loaderData.home.data.res（或 __taobaoIceDetail 切片）
+ * 为统一 rawMarketplace 结构（含完整 skuBase / skuCore.subPrice / SKU 图 / industryParamVO 参数）。
+ */
+export function extractTaobaoIceMarketplace(iceDetail) {
+  const res = iceDetail && typeof iceDetail === 'object' ? iceDetail : null;
+  if (!res || (!res.item && !res.skuBase)) return null;
+  const item = res.item || {};
+  const skuBase = res.skuBase || {};
+  const sku2info = (res.skuCore && res.skuCore.sku2info) || {};
+  const props = Array.isArray(skuBase.props) ? skuBase.props : [];
+  const pvMap = new Map();
+  for (const prop of props) {
+    const pid = text(prop?.pid);
+    const propName = text(prop?.name || prop?.propName);
+    for (const val of Array.isArray(prop?.values) ? prop.values : []) {
+      const vid = text(val?.vid);
+      if (pid && vid) {
+        pvMap.set(`${pid}:${vid}`, {
+          propName: propName || pid,
+          valName: text(val?.name),
+          image: text(val?.image),
+        });
+      }
+    }
+  }
+  const readSkuPrice = (info) => {
+    if (!info || typeof info !== 'object') return null;
+    return parseMarketplacePrice(info?.subPrice?.priceText)
+      ?? parseMarketplacePrice(info?.subPrice?.priceMoney, { inCents: true })
+      ?? parseMarketplacePrice(info?.price?.priceText)
+      ?? parseMarketplacePrice(info?.price?.priceMoney, { inCents: true });
+  };
+  const fallbackPrice = readSkuPrice(sku2info['0']);
+  const variants = (Array.isArray(skuBase.skus) ? skuBase.skus : []).map((row, idx) => {
+    const skuId = text(row?.skuId || `tb-${idx + 1}`);
+    const attrs = {};
+    let skuImg = '';
+    const parts = text(row?.propPath).split(';').filter(Boolean);
+    for (const pair of parts) {
+      const hit = pvMap.get(pair);
+      if (!hit) continue;
+      if (hit.valName) attrs[hit.propName] = hit.valName;
+      if (!skuImg && hit.image) skuImg = hit.image;
+    }
+    const info = sku2info[skuId] || sku2info['0'] || {};
+    const qtyRaw = Number(info?.quantity);
+    return {
+      skuId,
+      attrs,
+      name: Object.values(attrs).join(' / ') || `款式 ${idx + 1}`,
+      price: readSkuPrice(info) ?? fallbackPrice,
+      stock: Number.isSafeInteger(qtyRaw) && qtyRaw >= 0 ? qtyRaw : 99,
+      image: skuImg,
+    };
+  });
+
+  const attributes = [];
+  const ip = res.plusViewVO && res.plusViewVO.industryParamVO;
+  for (const list of [ip?.enhanceParamList, ip?.basicParamList]) {
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) {
+      const name = text(entry?.propertyName || entry?.name);
+      const value = text(entry?.valueName || entry?.value);
+      if (name && value) attributes.push({ name, value });
+    }
+  }
+
+  return {
+    title: text(item.title || res.componentsVO?.titleVO?.title?.title),
+    shopName: text(res.seller?.shopName || res.componentsVO?.storeCardVO?.shopName),
+    images: Array.isArray(item.images) ? item.images : [],
+    price: fallbackPrice,
+    attributes,
+    variants,
+  };
+}
+
+/**
  * 将淘宝 / 天猫 / 拼多多采集结果归一化为精铺通道标准 product 形状。
  * 若 raw 已经是 1688 adapter1688 的标准形状（含 sku_matrix），原样返回。
  */
 export function normalizeMarketplaceCapture(raw, { platform, productId, pageUrl }) {
   if (!raw || typeof raw !== 'object') throw new Error('商品页采集数据为空');
   if (Array.isArray(raw.sku_matrix) && raw.sku_matrix.length && raw.global_data) return raw;
+  if (raw.taobaoIceDetail) {
+    const fromIce = extractTaobaoIceMarketplace(raw.taobaoIceDetail);
+    const existingLen = Array.isArray(raw.variants) ? raw.variants.length : 0;
+    if (fromIce && fromIce.title && (fromIce.variants.length >= existingLen || existingLen === 0)) {
+      raw = {
+        ...raw,
+        title: fromIce.title || raw.title,
+        shopName: fromIce.shopName || raw.shopName,
+        images: fromIce.images.length ? fromIce.images : raw.images,
+        price: fromIce.price ?? raw.price,
+        attributes: fromIce.attributes.length ? fromIce.attributes : raw.attributes,
+        variants: fromIce.variants.length ? fromIce.variants : raw.variants,
+      };
+    }
+  }
 
   const title = text(raw.title || raw.goodsName || raw.productName);
   if (!title) throw new Error('未能从商品页读取商品标题');

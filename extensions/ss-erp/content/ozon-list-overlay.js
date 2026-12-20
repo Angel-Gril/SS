@@ -53,7 +53,32 @@
   const LIST_SELECTION_RULES_MODAL_ID = 'ss-erp-list-selection-rules-modal';
   const LIST_RULE_FILTER_MODAL_ID = 'ss-erp-list-rule-filter-modal';
   const LIST_QUICK_ACTIONS_ID = 'ss-erp-list-quick-actions';
+  const LIST_TOOLBAR_ID = 'ss-erp-ozon-list-toolbar';
+  const LIST_PREVIEW_MODAL_ID = 'ss-erp-list-preview-modal';
   const selectionRuleFilterState = { mode: 'all', ruleIds: new Set() };
+  const selectedSkuSet = new Set();
+  const listTools = () => globalThis.SS_ERP_OZON_LIST_TOOLS || null;
+  const quickFilterState = (listTools() && typeof listTools().createDefaultFilterState === 'function')
+    ? listTools().createDefaultFilterState()
+    : {
+        minPriceRub: null,
+        maxPriceRub: null,
+        minRating: null,
+        minReviews: null,
+        minSoldCount: null,
+        maxSellerCount: null,
+        includeKeyword: '',
+        excludeKeyword: '',
+        onlyMatchedRules: false,
+        hideCollected: false,
+        ruleMode: 'all',
+        ruleIds: new Set(),
+        sortBy: 'default',
+      };
+  let listToolbarCollapsed = false;
+  let listToolbarPosition = 'bottom'; // 默认停靠底部，不遮挡 Ozon 顶部搜索栏，可一键切换置顶/置底
+  let batchCollectRunning = false;
+  let shopCrawlRunning = false;
   const collectionStates = new Map();
   const DEFAULT_DISPLAY_FIELD_IDS = [
     'sku',
@@ -1316,8 +1341,59 @@
     applySelectionRuleFilterToCard(wrap);
   }
 
-  // T8：按已配置选品规则过滤列表卡片（纯视图态，不改数据、不触发重复采集）。
+  function buildNormalizedCardItem(wrap) {
+    const sku = String((wrap && wrap.getAttribute('data-ss-erp-sku')) || '').trim();
+    const dom = (wrap && wrap.__ssErpDom) || {};
+    const premium = (wrap && wrap.__ssErpPremium) || getBestCachedPremium(sku) || {};
+    const rawIds = String((wrap && wrap.getAttribute('data-ss-erp-matched-rule-ids')) || '');
+    const matchedRuleIds = rawIds ? rawIds.split(',').filter(Boolean) : [];
+    const matchedRuleTags = Array.from((wrap && wrap.querySelectorAll('.ss-erp-selection-tags > span')) || [])
+      .map((el) => String(el.textContent || '').trim())
+      .filter(Boolean);
+    const poolStatus = getProductSelectionPoolStatus(sku);
+    const colState = collectionStates.get(sku);
+    const collected = Boolean(colState && colState.locked && /已采集/u.test(String(colState.label || '')));
+    const tools = listTools();
+    if (tools && typeof tools.normalizeListItem === 'function') {
+      return tools.normalizeListItem(sku, dom, premium, {
+        matchedRuleIds,
+        matchedRuleTags,
+        inPool: Boolean(poolStatus && poolStatus.inPool),
+        collected,
+      });
+    }
+    return {
+      sku,
+      title: dom.title || premium.title || '',
+      url: dom.url || (sku ? `https://www.ozon.ru/product/${sku}/` : ''),
+      image: dom.image || premium.image || '',
+      priceRub: dom.price != null ? dom.price : null,
+      rating: dom.rating != null ? dom.rating : null,
+      reviews: dom.reviews != null ? dom.reviews : null,
+      soldCount: premium.soldCount != null ? premium.soldCount : null,
+      soldSum: premium.soldSum != null ? premium.soldSum : null,
+      sellerCount: premium.sellerCount != null ? premium.sellerCount : null,
+      matchedRuleIds,
+      matchedRuleTags,
+      inPool: Boolean(poolStatus && poolStatus.inPool),
+      collected,
+    };
+  }
+
+  function getMergedFilterState() {
+    return Object.assign({}, quickFilterState, {
+      ruleMode: selectionRuleFilterState.mode,
+      ruleIds: selectionRuleFilterState.ruleIds,
+    });
+  }
+
+  // T8 + M33：按已配置选品规则 + 顶栏即时条件过滤列表卡片（纯视图态，不改数据、不触发重复采集）。
   function matchesActiveSelectionRuleFilter(wrap) {
+    const tools = listTools();
+    const merged = getMergedFilterState();
+    if (tools && typeof tools.matchesQuickFilter === 'function') {
+      return tools.matchesQuickFilter(buildNormalizedCardItem(wrap), merged);
+    }
     const mode = selectionRuleFilterState.mode;
     if (mode === 'all') return true;
     const rawIds = String((wrap && wrap.getAttribute('data-ss-erp-matched-rule-ids')) || '');
@@ -1357,14 +1433,18 @@
       if (applySelectionRuleFilterToCard(wrap)) visibleCount += 1;
     }
     updateRuleFilterButton(visibleCount, wraps.length);
+    updateListToolbarSummary(visibleCount, wraps.length);
     return { visibleCount, totalCount: wraps.length };
   }
 
   function updateRuleFilterButton(visibleCount, totalCount) {
     const btn = document.querySelector(`#${LIST_QUICK_ACTIONS_ID} [data-role="quick-rule-filter"]`);
     if (!btn) return;
-    const active = selectionRuleFilterState.mode === 'unmatched'
-      || (selectionRuleFilterState.mode === 'rules' && selectionRuleFilterState.ruleIds.size > 0);
+    const tools = listTools();
+    const active = (tools && typeof tools.hasActiveQuickFilter === 'function')
+      ? tools.hasActiveQuickFilter(getMergedFilterState())
+      : (selectionRuleFilterState.mode === 'unmatched'
+        || (selectionRuleFilterState.mode === 'rules' && selectionRuleFilterState.ruleIds.size > 0));
     btn.textContent = active
       ? (visibleCount != null && totalCount != null ? `筛选 ${visibleCount}/${totalCount}` : '规则筛选·开')
       : '规则筛选';
@@ -1806,7 +1886,10 @@
     const approxCny = domPriceRub && domPriceRub > 0 ? `≈¥${(domPriceRub * 0.08).toFixed(1)}` : '';
     wrap.innerHTML = [
       '<div class="ss-erp-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;padding-bottom:4px;border-bottom:1px solid #f1f5f9;gap:4px">',
-      `  <span class="ss-erp-card-quick-sku" data-role="copy-sku" data-sku="${escapeHtml(sku)}" title="点击复制 SKU ${escapeHtml(sku)}" style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:#1e293b;font-size:10.5px;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${SS_ERP_LIST_THEME.primary};flex-shrink:0"></span><span style="font-family:monospace">${escapeHtml(sku)}</span>${approxCny ? `<span style="color:${SS_ERP_LIST_THEME.primary};font-weight:700;margin-left:2px">${approxCny}</span>` : ''}</span>`,
+      `  <span style="display:inline-flex;align-items:center;gap:4px;min-width:0;overflow:hidden">`,
+      `    <input type="checkbox" data-role="card-select-checkbox" data-sku="${escapeHtml(sku)}" ${selectedSkuSet.has(sku) ? 'checked' : ''} title="勾选此商品用于批量导出或批量采入 ERP" style="width:13px;height:13px;margin:0;cursor:pointer;accent-color:${SS_ERP_LIST_THEME.primary};flex-shrink:0" />`,
+      `    <span class="ss-erp-card-quick-sku" data-role="copy-sku" data-sku="${escapeHtml(sku)}" title="点击复制 SKU ${escapeHtml(sku)}" style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:#1e293b;font-size:10.5px;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${SS_ERP_LIST_THEME.primary};flex-shrink:0"></span><span style="font-family:monospace">${escapeHtml(sku)}</span>${approxCny ? `<span style="color:${SS_ERP_LIST_THEME.primary};font-weight:700;margin-left:2px">${approxCny}</span>` : ''}</span>`,
+      '  </span>',
       '  <span style="display:flex;align-items:center;gap:4px;min-width:0;flex-shrink:0">',
       `    <span data-role="selection-pool-status" data-ss-erp-pool-sku="${escapeHtml(sku)}" style="display:none;align-items:center;border:1px solid #bbf7d0;background:#f0fdf4;color:#15803d;border-radius:999px;padding:1px 6px;font-size:10px;font-weight:700;line-height:1.4;white-space:nowrap;">已入池</span>`,
       '    <span class="ss-erp-status-pill" style="display:none">加载中…</span>',
@@ -1816,9 +1899,29 @@
       '<div class="ss-erp-metrics" style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px"></div>',
       '<div class="ss-erp-actions" style="display:flex;gap:5px;align-items:center">',
       `  <button type="button" data-role="collect-follow" title="采集到 ERP，后续编辑与跟卖准备不自动发布" style="flex:1;height:26px;padding:0 8px;border:0;border-radius:7px;background:${SS_ERP_LIST_THEME.primary};color:#ffffff;cursor:pointer;font-size:11px;font-weight:600">采集/跟卖</button>`,
+      `  <button type="button" data-role="source-image-search" title="不新开标签页：用当前商品主图直接搜 1688 同款并算毛利" style="height:26px;padding:0 7px;border:1px solid #fdba74;border-radius:7px;background:#fff7ed;color:#c2410c;cursor:pointer;font-size:10.5px;font-weight:700;flex-shrink:0">搜1688</button>`,
       `  <button class="ss-erp-expand-btn" type="button" style="height:26px;padding:0 10px;border:1px solid ${SS_ERP_LIST_THEME.borderStrong};border-radius:7px;background:#ffffff;color:#374151;cursor:pointer;font-size:11px;font-weight:600;flex-shrink:0">展开</button>`,
       '</div>',
     ].join('');
+
+    const selectBox = wrap.querySelector('[data-role="card-select-checkbox"]');
+    if (selectBox) {
+      selectBox.addEventListener('click', (event) => event.stopPropagation());
+      selectBox.addEventListener('change', (event) => {
+        event.stopPropagation();
+        if (selectBox.checked) selectedSkuSet.add(sku);
+        else selectedSkuSet.delete(sku);
+        updateListToolbarSummary();
+      });
+    }
+    const imgSearchBtn = wrap.querySelector('[data-role="source-image-search"]');
+    if (imgSearchBtn) {
+      imgSearchBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        showSourceImageSearchPopover(sku, wrap.__ssErpDom || dom, wrap.__ssErpPremium || null);
+      });
+    }
 
     const quickSkuEl = wrap.querySelector('[data-role="copy-sku"]');
     if (quickSkuEl) {
@@ -2376,8 +2479,681 @@
     else startAutoScroll();
   }
 
+  function getVisibleNormalizedItems() {
+    const wraps = Array.from(document.querySelectorAll(`.${CARD_CLASS}`));
+    const items = [];
+    for (const wrap of wraps) {
+      const hostCard = wrap.closest(`[${PROCESSED_ATTR}="1"]`) || wrap.parentElement;
+      if (hostCard && hostCard.getAttribute('data-ss-erp-rule-filtered') === 'hidden') continue;
+      items.push(buildNormalizedCardItem(wrap));
+    }
+    const tools = listTools();
+    return (tools && typeof tools.sortListItems === 'function')
+      ? tools.sortListItems(items, quickFilterState.sortBy)
+      : items;
+  }
+
+  function getSelectedOrVisibleItems(overrideItems) {
+    if (Array.isArray(overrideItems) && overrideItems.length) return overrideItems;
+    const allWraps = Array.from(document.querySelectorAll(`.${CARD_CLASS}`));
+    if (selectedSkuSet.size > 0) {
+      const chosen = [];
+      const seen = new Set();
+      for (const wrap of allWraps) {
+        const sku = String(wrap.getAttribute('data-ss-erp-sku') || '').trim();
+        if (!sku || !selectedSkuSet.has(sku) || seen.has(sku)) continue;
+        seen.add(sku);
+        chosen.push(buildNormalizedCardItem(wrap));
+      }
+      const tools = listTools();
+      return (tools && typeof tools.sortListItems === 'function')
+        ? tools.sortListItems(chosen, quickFilterState.sortBy)
+        : chosen;
+    }
+    return getVisibleNormalizedItems();
+  }
+
+  function syncCardCheckboxesFromState() {
+    document.querySelectorAll('[data-role="card-select-checkbox"]').forEach((box) => {
+      const sku = String(box.getAttribute('data-sku') || '').trim();
+      box.checked = Boolean(sku && selectedSkuSet.has(sku));
+    });
+  }
+
+  function downloadOzonItemsExcel(items, prefixLabel) {
+    const tools = listTools();
+    if (!tools || typeof tools.buildOzonListCsv !== 'function') return false;
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return false;
+    const csv = tools.buildOzonListCsv(list, { sourcePage: location.href });
+    const slug = (typeof tools.extractShopSlug === 'function' && tools.extractShopSlug(location.href)) || 'ozon-list';
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const filename = `${prefixLabel || slug}-${list.length}sku-${stamp}.csv`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    link.remove();
+    URL.revokeObjectURL(url);
+    return true;
+  }
+
+  function setToolbarStatus(message, isError) {
+    const bar = document.getElementById(LIST_TOOLBAR_ID);
+    const el = bar && bar.querySelector('[data-role="toolbar-status"]');
+    if (!el) return;
+    el.textContent = String(message || '');
+    el.style.color = isError ? SS_ERP_LIST_THEME.danger : '#475569';
+  }
+
+  function updateListToolbarSummary(visibleCount, totalCount) {
+    const bar = document.getElementById(LIST_TOOLBAR_ID);
+    if (!bar) return;
+    const wraps = Array.from(document.querySelectorAll(`.${CARD_CLASS}`));
+    const total = totalCount != null ? totalCount : wraps.length;
+    const visible = visibleCount != null
+      ? visibleCount
+      : wraps.filter((w) => {
+          const host = w.closest(`[${PROCESSED_ATTR}="1"]`) || w.parentElement;
+          return !host || host.getAttribute('data-ss-erp-rule-filtered') !== 'hidden';
+        }).length;
+    const summaryEl = bar.querySelector('[data-role="toolbar-summary"]');
+    if (summaryEl) {
+      summaryEl.textContent = `显示 ${visible} / ${total} SKU · 已勾选 ${selectedSkuSet.size}`;
+    }
+    const batchBtn = bar.querySelector('[data-role="batch-collect-erp"]');
+    if (batchBtn && !batchCollectRunning) {
+      const targetCount = selectedSkuSet.size > 0 ? selectedSkuSet.size : visible;
+      batchBtn.textContent = selectedSkuSet.size > 0
+        ? `批量采入 ERP (${selectedSkuSet.size})`
+        : `采当前筛选 (${targetCount})`;
+    }
+    // 同步一键快捷筛选胶囊高亮态
+    const presetActiveMap = {
+      high_rating: quickFilterState.minRating === 4.5,
+      hot_sales: quickFilterState.minSoldCount === 50,
+      blue_ocean: quickFilterState.maxSellerCount === 3,
+      rule_hit: Boolean(quickFilterState.onlyMatchedRules),
+      hide_done: Boolean(quickFilterState.hideCollected),
+    };
+    bar.querySelectorAll('[data-preset]').forEach((btn) => {
+      const active = Boolean(presetActiveMap[btn.getAttribute('data-preset')]);
+      btn.style.background = active ? '#eff6ff' : '#f8fafc';
+      btn.style.borderColor = active ? '#2563eb' : '#cbd5e1';
+      btn.style.color = active ? '#1d4ed8' : '#334155';
+    });
+    // 常态 0 遮挡：仅在抽屉关闭且存在有效筛选或勾选时，显示极简底角状态胶囊
+    const pill = document.getElementById(LIST_FILTER_PILL_ID);
+    if (pill) {
+      const tools = listTools();
+      const filterActive = Boolean(tools && typeof tools.hasActiveQuickFilter === 'function' && tools.hasActiveQuickFilter(getMergedFilterState()));
+      const shouldShowPill = !listDrawerOpen && (filterActive || selectedSkuSet.size > 0);
+      pill.style.display = shouldShowPill ? 'inline-flex' : 'none';
+      const pillText = pill.querySelector('[data-role="pill-text"]');
+      if (pillText) pillText.textContent = `筛选 ${visible}/${total} · 选 ${selectedSkuSet.size}`;
+    }
+  }
+
+  async function runBatchCollectToErp(items, onProgress) {
+    if (batchCollectRunning) return { ok: false, error: '批量采集进行中，请稍候' };
+    const list = (Array.isArray(items) ? items : []).filter((it) => it && it.sku);
+    if (!list.length) {
+      setToolbarStatus('当前没有可采集的商品', true);
+      return { ok: false, error: '无商品' };
+    }
+    batchCollectRunning = true;
+    const CHUNK_SIZE = 10;
+    let savedTotal = 0;
+    let failedTotal = 0;
+    let stoppedReason = '';
+    try {
+      for (let offset = 0; offset < list.length; offset += CHUNK_SIZE) {
+        const chunk = list.slice(offset, offset + CHUNK_SIZE);
+        const progressMsg = `批量采入 ERP 中：${offset}/${list.length}（已入库 ${savedTotal}，失败 ${failedTotal}）`;
+        setToolbarStatus(progressMsg, false);
+        if (typeof onProgress === 'function') onProgress(progressMsg);
+        const response = await send({
+          type: 'spb-self-hosted:fetch-ozon-product-to-erp',
+          productIds: chunk.map((it) => it.sku),
+          productUrls: chunk.map((it) => it.url || `https://www.ozon.ru/product/${it.sku}/`),
+          collectMode: 'complete',
+        }, 120000);
+        const pushed = response && response.data && response.data.pushed;
+        const saved = pushed && pushed.data && Number.isInteger(pushed.data.saved) ? pushed.data.saved : 0;
+        if (response && response.ok && pushed && pushed.code === 1 && saved > 0) {
+          savedTotal += saved;
+          failedTotal += Math.max(0, chunk.length - saved);
+          for (const it of chunk) {
+            collectionStates.set(it.sku, { label: '✓ 已采集', note: '已批量采入 ERP 待上架，未自动发布 Ozon', locked: true });
+          }
+        } else {
+          failedTotal += chunk.length;
+          stoppedReason = (response && (response.error || response.msg)) || '批量采集遇到限流或网络异常，已停止剩余批次';
+          break;
+        }
+      }
+      const doneMsg = stoppedReason
+        ? `已暂停：成功入库 ${savedTotal} / ${list.length}（${stoppedReason}）`
+        : `批量采入 ERP 完成：共 ${savedTotal} 个 SKU（已进 ERP 采集箱，未自动发布 Ozon）`;
+      setToolbarStatus(doneMsg, Boolean(stoppedReason));
+      if (typeof onProgress === 'function') onProgress(doneMsg);
+      applySelectionRuleFilterToCards();
+      return { ok: !stoppedReason, savedTotal, failedTotal, stoppedReason };
+    } catch (err) {
+      const msg = `批量采入异常：${String((err && err.message) || err).slice(0, 120)}`;
+      setToolbarStatus(msg, true);
+      if (typeof onProgress === 'function') onProgress(msg);
+      return { ok: false, savedTotal, failedTotal, error: msg };
+    } finally {
+      batchCollectRunning = false;
+      updateListToolbarSummary();
+    }
+  }
+
+  function showListPreviewModal(items, titleText, subtitleText) {
+    const old = document.getElementById(LIST_PREVIEW_MODAL_ID);
+    if (old) old.remove();
+    const tools = listTools();
+    let currentItems = Array.isArray(items) ? items.slice() : getVisibleNormalizedItems();
+    const modalSelected = new Set(currentItems.map((it) => it.sku));
+
+    const modal = document.createElement('div');
+    modal.id = LIST_PREVIEW_MODAL_ID;
+    modal.style.cssText = [
+      'position:fixed', 'inset:0', 'z-index:2147483647', 'background:rgba(15,23,42,0.42)',
+      'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', 'color:#111827',
+    ].join(';');
+
+    modal.innerHTML = [
+      '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(1040px,calc(100vw - 32px));max-height:min(82vh,760px);background:#fff;border:1px solid #e4e4e7;border-radius:14px;box-shadow:0 24px 60px rgba(15,23,42,0.28);display:flex;flex-direction:column;overflow:hidden;">',
+      '  <div style="padding:12px 16px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f8fafc;">',
+      `    <div><div style="font-size:15px;font-weight:800;color:#111827;">${escapeHtml(titleText || '商品筛选与整店批量操作台')}</div><div data-role="modal-subtitle" style="font-size:11px;color:#64748b;margin-top:2px;">${escapeHtml(subtitleText || `共 ${currentItems.length} 个商品，支持排序、导出 Excel 与批量采入 ERP`)}</div></div>`,
+      '    <button type="button" data-role="close-preview" style="width:28px;height:28px;border:1px solid #d4d4d8;background:#fff;color:#475569;border-radius:999px;cursor:pointer;font-size:16px;">×</button>',
+      '  </div>',
+      '  <div style="padding:8px 16px;border-bottom:1px solid #e5e7eb;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff;">',
+      '    <input type="text" data-role="modal-search" placeholder="表内搜标题/SKU/品牌" style="height:28px;width:180px;border:1px solid #cbd5e1;border-radius:6px;padding:0 8px;font-size:12px;" />',
+      '    <select data-role="modal-sort" style="height:28px;border:1px solid #cbd5e1;border-radius:6px;padding:0 6px;font-size:12px;background:#fff;">',
+      '      <option value="default">排序：默认</option>',
+      '      <option value="price_asc">价格：低 → 高</option>',
+      '      <option value="price_desc">价格：高 → 低</option>',
+      '      <option value="sold_desc">月销量：高 → 低</option>',
+      '      <option value="gmv_desc">月销售额：高 → 低</option>',
+      '      <option value="reviews_desc">评论数：高 → 低</option>',
+      '      <option value="rating_desc">评分：高 → 低</option>',
+      '      <option value="seller_asc">跟卖数：少 → 多</option>',
+      '    </select>',
+      '    <button type="button" data-role="modal-select-all" style="height:28px;padding:0 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1f2937;font-size:12px;font-weight:600;cursor:pointer;">全选当前</button>',
+      '    <button type="button" data-role="modal-clear-all" style="height:28px;padding:0 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1f2937;font-size:12px;font-weight:600;cursor:pointer;">清空</button>',
+      '    <span style="flex:1;"></span>',
+      `    <button type="button" data-role="modal-export-excel" style="height:28px;padding:0 12px;border:1px solid #16a34a;border-radius:6px;background:#f0fdf4;color:#15803d;font-size:12px;font-weight:700;cursor:pointer;">导出 Excel</button>`,
+      `    <button type="button" data-role="modal-batch-collect" style="height:28px;padding:0 12px;border:0;border-radius:6px;background:${SS_ERP_LIST_THEME.primary};color:#fff;font-size:12px;font-weight:700;cursor:pointer;">批量采入 ERP（待上架）</button>`,
+      '  </div>',
+      '  <div data-role="modal-progress" style="display:none;padding:6px 16px;background:#eff6ff;border-bottom:1px solid #bfdbfe;font-size:12px;color:#1d4ed8;font-weight:600;"></div>',
+      '  <div style="flex:1;overflow:auto;">',
+      '    <table style="width:100%;border-collapse:collapse;font-size:12px;">',
+      '      <thead style="position:sticky;top:0;background:#f8fafc;z-index:1;">',
+      '        <tr style="border-bottom:1px solid #e2e8f0;color:#475569;text-align:left;">',
+      '          <th style="padding:8px 10px;width:32px;">选</th>',
+      '          <th style="padding:8px 10px;width:110px;">SKU</th>',
+      '          <th style="padding:8px 10px;">商品标题</th>',
+      '          <th style="padding:8px 10px;width:90px;text-align:right;">价格(₽)</th>',
+      '          <th style="padding:8px 10px;width:72px;text-align:right;">评分</th>',
+      '          <th style="padding:8px 10px;width:76px;text-align:right;">评论</th>',
+      '          <th style="padding:8px 10px;width:80px;text-align:right;">月销</th>',
+      '          <th style="padding:8px 10px;width:72px;text-align:right;">跟卖</th>',
+      '        </tr>',
+      '      </thead>',
+      '      <tbody data-role="modal-tbody"></tbody>',
+      '    </table>',
+      '  </div>',
+      '</div>',
+    ].join('');
+
+    const tbody = modal.querySelector('[data-role="modal-tbody"]');
+    const searchInput = modal.querySelector('[data-role="modal-search"]');
+    const sortSelect = modal.querySelector('[data-role="modal-sort"]');
+    const progressEl = modal.querySelector('[data-role="modal-progress"]');
+    sortSelect.value = quickFilterState.sortBy || 'default';
+
+    function getFilteredModalList() {
+      const kw = String(searchInput.value || '').trim().toLowerCase();
+      let rows = kw
+        ? currentItems.filter((it) => `${it.sku} ${it.title} ${it.brand || ''}`.toLowerCase().includes(kw))
+        : currentItems.slice();
+      if (tools && typeof tools.sortListItems === 'function') {
+        rows = tools.sortListItems(rows, sortSelect.value);
+      }
+      return rows;
+    }
+
+    function renderRows() {
+      const rows = getFilteredModalList();
+      tbody.innerHTML = rows.map((it) => {
+        const checked = modalSelected.has(it.sku) ? 'checked' : '';
+        return [
+          '<tr style="border-bottom:1px solid #f1f5f9;">',
+          `  <td style="padding:7px 10px;"><input type="checkbox" data-role="modal-row-check" data-sku="${escapeHtml(it.sku)}" ${checked} /></td>`,
+          `  <td style="padding:7px 10px;font-family:monospace;color:#334155;">${escapeHtml(it.sku)}</td>`,
+          `  <td style="padding:7px 10px;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${it.image ? `<img src="${escapeHtml(it.image)}" alt="" style="width:24px;height:24px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:6px;border:1px solid #e2e8f0;" />` : ''}<a href="${escapeHtml(it.url)}" target="_blank" rel="noopener noreferrer" style="color:#111827;text-decoration:none;font-weight:600;">${escapeHtml(it.title || it.sku)}</a></td>`,
+          `  <td style="padding:7px 10px;text-align:right;font-weight:700;color:#1d4ed8;">${it.priceRub != null ? formatNum(it.priceRub) : '--'}</td>`,
+          `  <td style="padding:7px 10px;text-align:right;">${it.rating != null ? escapeHtml(String(it.rating)) : '--'}</td>`,
+          `  <td style="padding:7px 10px;text-align:right;">${it.reviews != null ? formatNum(it.reviews) : '--'}</td>`,
+          `  <td style="padding:7px 10px;text-align:right;">${it.soldCount != null ? formatNum(it.soldCount) : '--'}</td>`,
+          `  <td style="padding:7px 10px;text-align:right;">${it.sellerCount != null ? formatNum(it.sellerCount) : '--'}</td>`,
+          '</tr>',
+        ].join('');
+      }).join('');
+      tbody.querySelectorAll('[data-role="modal-row-check"]').forEach((box) => {
+        box.addEventListener('change', () => {
+          const sku = box.getAttribute('data-sku');
+          if (box.checked) modalSelected.add(sku);
+          else modalSelected.delete(sku);
+        });
+      });
+    }
+
+    renderRows();
+    searchInput.addEventListener('input', renderRows);
+    sortSelect.addEventListener('change', renderRows);
+    modal.querySelector('[data-role="close-preview"]').addEventListener('click', () => modal.remove());
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+    modal.querySelector('[data-role="modal-select-all"]').addEventListener('click', () => {
+      getFilteredModalList().forEach((it) => modalSelected.add(it.sku));
+      renderRows();
+    });
+    modal.querySelector('[data-role="modal-clear-all"]').addEventListener('click', () => {
+      modalSelected.clear();
+      renderRows();
+    });
+    modal.querySelector('[data-role="modal-export-excel"]').addEventListener('click', () => {
+      const visible = getFilteredModalList();
+      const target = visible.filter((it) => modalSelected.has(it.sku));
+      const list = target.length ? target : visible;
+      if (downloadOzonItemsExcel(list, 'ozon-shop-export')) {
+        progressEl.style.display = 'block';
+        progressEl.textContent = `已导出 ${list.length} 个商品到 Excel CSV（UTF-8 BOM）`;
+      }
+    });
+    modal.querySelector('[data-role="modal-batch-collect"]').addEventListener('click', async () => {
+      const visible = getFilteredModalList();
+      const target = visible.filter((it) => modalSelected.has(it.sku));
+      const list = target.length ? target : visible;
+      progressEl.style.display = 'block';
+      await runBatchCollectToErp(list, (msg) => {
+        progressEl.textContent = msg;
+      });
+    });
+    document.body.appendChild(modal);
+  }
+
+  async function runCrawlShopCatalog() {
+    if (shopCrawlRunning) return;
+    shopCrawlRunning = true;
+    const bar = document.getElementById(LIST_TOOLBAR_ID);
+    const btn = bar && bar.querySelector('[data-role="crawl-shop-catalog"]');
+    const prevText = btn ? btn.textContent : '整店全量采集';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '分页抓取中…';
+    }
+    setToolbarStatus('正在安全分页抓取店铺商品（遇限流将自动暂停并保留已抓数据）…', false);
+    try {
+      const resp = await send({
+        type: 'ss-erp:crawl-ozon-shop-catalog',
+        shopUrl: location.href,
+        maxPages: 15,
+        maxItems: 500,
+      }, 180000);
+      if (!resp || !resp.ok || !Array.isArray(resp.items) || !resp.items.length) {
+        const fallbackItems = getVisibleNormalizedItems();
+        if (fallbackItems.length) {
+          setToolbarStatus(`分页接口受限（${(resp && resp.error) || '已降级'}），已改为展示当前页 ${fallbackItems.length} 个商品`, true);
+          showListPreviewModal(fallbackItems, '当前页商品批量操作台（接口降级）', `已加载 ${fallbackItems.length} 个商品；可配合右侧「自动滚动」抓全后导出 Excel 或批量采入 ERP`);
+        } else {
+          setToolbarStatus(`整店采集失败：${(resp && resp.error) || '未获取到商品'}`, true);
+        }
+        return;
+      }
+      const note = resp.partial
+        ? `已抓 ${resp.pagesCrawled} 页 · 共 ${resp.items.length} 个 SKU（遇限流已安全暂停：${resp.stoppedReason || ''}）`
+        : `已抓 ${resp.pagesCrawled} 页 · 共 ${resp.items.length} / ${resp.totalFound || resp.items.length} 个 SKU`;
+      setToolbarStatus(note, Boolean(resp.partial));
+      showListPreviewModal(resp.items, 'Ozon 整店全量采集结果', note);
+    } catch (err) {
+      setToolbarStatus(`整店采集异常：${String((err && err.message) || err).slice(0, 120)}`, true);
+    } finally {
+      shopCrawlRunning = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = prevText;
+      }
+    }
+  }
+
+  const LIST_FILTER_PILL_ID = 'ss-erp-ozon-filter-pill';
+  const LIST_IMAGE_SEARCH_MODAL_ID = 'ss-erp-ozon-image-search-popover';
+  let listDrawerOpen = false;
+
+  function estimateQuickNetMargin(ozonPriceRub, costCny) {
+    const rub = Number(ozonPriceRub);
+    const cost = Number(costCny);
+    if (!(rub > 0) || !(cost > 0)) return null;
+    const revenueCny = rub / 12.5; // 参考汇率 1 CNY ≈ 12.5 RUB，佣金 22% + 跨境头尾程约 ¥18
+    const profitCny = Math.round((revenueCny * 0.78 - cost - 18) * 10) / 10;
+    const marginPct = Math.round((profitCny / revenueCny) * 1000) / 10;
+    return { revenueCny: Math.round(revenueCny * 10) / 10, profitCny, marginPct };
+  }
+
+  async function showSourceImageSearchPopover(sku, dom, premium) {
+    const old = document.getElementById(LIST_IMAGE_SEARCH_MODAL_ID);
+    if (old) old.remove();
+    const imageUrl = String((dom && dom.image) || (premium && premium.image) || '').trim();
+    const ozonPriceRub = parsePrice((dom && (dom.priceRub || dom.price)) || (premium && (premium.priceRub || premium.pagePrice)));
+
+    const panel = document.createElement('aside');
+    panel.id = LIST_IMAGE_SEARCH_MODAL_ID;
+    panel.style.cssText = [
+      'position:fixed', 'top:16px', 'right:16px', 'bottom:16px', 'width:min(420px,calc(100vw - 32px))',
+      'z-index:2147483647', 'background:#fff', 'border:1px solid #cbd5e1', 'border-radius:14px',
+      'box-shadow:0 24px 60px rgba(15,23,42,0.26)', 'display:flex', 'flex-direction:column', 'overflow:hidden',
+      'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', 'color:#111827',
+    ].join(';');
+    panel.innerHTML = [
+      '<div style="padding:12px 14px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:space-between;background:#fff7ed;">',
+      `  <div style="min-width:0;"><div style="font-size:14px;font-weight:800;color:#9a3412;">1688 同款核价 · SKU ${escapeHtml(sku)}</div><div style="font-size:11px;color:#c2410c;margin-top:2px;">Ozon 售价 ${ozonPriceRub ? `₽${formatNum(ozonPriceRub)} (≈¥${(ozonPriceRub / 12.5).toFixed(1)})` : '--'} · 估算按佣金22%+运费¥18</div></div>`,
+      '  <button type="button" data-role="close-img-search" style="width:28px;height:28px;border:1px solid #fed7aa;background:#fff;color:#9a3412;border-radius:999px;cursor:pointer;font-size:16px;">×</button>',
+      '</div>',
+      '<div data-role="img-search-body" style="flex:1;overflow:auto;padding:12px 14px;font-size:12px;color:#475569;">正在检索 1688 同款货源（优先命中团队缓存，未命中则本地 MTOP 直连）…</div>',
+    ].join('');
+    panel.querySelector('[data-role="close-img-search"]').addEventListener('click', () => panel.remove());
+    document.body.appendChild(panel);
+
+    const body = panel.querySelector('[data-role="img-search-body"]');
+    if (!imageUrl) {
+      body.innerHTML = '<div style="padding:16px;color:#dc2626;">未识别到当前卡片的商品主图，无法发起以图搜图。</div>';
+      return;
+    }
+
+    try {
+      const resp = await send({ type: 'ss-erp:ozon-source-image-search', platform: '1688', imageUrl }, 45000);
+      if (!resp || !resp.ok || !Array.isArray(resp.items) || !resp.items.length) {
+        const errText = (resp && resp.error) || '未匹配到 1688 同款商品';
+        const actionUrl = (resp && (resp.actionUrl || resp.fallbackPageUrl)) || 'https://s.1688.com/';
+        body.innerHTML = [
+          `<div style="padding:12px;border:1px solid #fecaca;background:#fef2f2;border-radius:8px;color:#b91c1c;margin-bottom:10px;">${escapeHtml(errText)}</div>`,
+          `<a href="${escapeHtml(actionUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:7px 14px;border-radius:8px;background:#ea580c;color:#fff;font-weight:700;text-decoration:none;">打开 1688 登录 / 过验证 / 微调搜图</a>`,
+        ].join('');
+        return;
+      }
+      const badgeMap = { cache: '团队24h缓存·0风控', cloud_api: '云端商用接口·0风控', local_mtop: '本地MTOP直连·零成本' };
+      const providerLabel = badgeMap[resp.provider] || resp.provider || '1688';
+      body.innerHTML = [
+        `<div style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;"><span style="padding:2px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:700;">来源：${escapeHtml(providerLabel)}</span><span style="font-size:11px;color:#64748b;">共找到 ${resp.items.length} 个同款</span></div>`,
+        ...resp.items.map((it) => {
+          const m = estimateQuickNetMargin(ozonPriceRub, it.priceCny);
+          const marginBadge = m
+            ? `<span style="padding:1px 6px;border-radius:4px;background:${m.profitCny > 0 ? '#dcfce7' : '#fee2e2'};color:${m.profitCny > 0 ? '#15803d' : '#b91c1c'};font-weight:700;">预估净利 ¥${m.profitCny} (${m.marginPct}%)</span>`
+            : '';
+          return [
+            '<div style="display:flex;gap:10px;padding:9px;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:8px;background:#fff;">',
+            it.imageUrl ? `  <img src="${escapeHtml(it.imageUrl)}" alt="" style="width:62px;height:62px;object-fit:cover;border-radius:8px;border:1px solid #e2e8f0;flex-shrink:0;" />` : '',
+            '  <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;">',
+            `    <a href="${escapeHtml(it.detailUrl)}" target="_blank" rel="noopener noreferrer" style="color:#111827;font-weight:700;text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escapeHtml(it.title)}</a>`,
+            `    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;"><span style="color:#ea580c;font-weight:800;font-size:13px;">${it.priceCny != null ? `¥${it.priceCny}` : '价格待看'}</span>${it.minOrderQty ? `<span style="color:#64748b;">${it.minOrderQty}件起批</span>` : ''}${marginBadge}</div>`,
+            `    <div style="display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:#64748b;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(it.shopName || '')}</span><a href="${escapeHtml(it.detailUrl)}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;font-weight:700;text-decoration:none;flex-shrink:0;">打开去精铺 →</a></div>`,
+            '  </div>',
+            '</div>',
+          ].join('');
+        }),
+      ].join('');
+    } catch (err) {
+      body.innerHTML = `<div style="padding:12px;color:#dc2626;">搜同款异常：${escapeHtml(String((err && err.message) || err))}</div>`;
+    }
+  }
+
+  function toggleListFilterDrawer(forceOpen) {
+    ensureListFilterToolbar();
+    const drawer = document.getElementById(LIST_TOOLBAR_ID);
+    if (!drawer) return;
+    listDrawerOpen = typeof forceOpen === 'boolean' ? forceOpen : !listDrawerOpen;
+    drawer.style.display = listDrawerOpen ? 'flex' : 'none';
+    updateListToolbarSummary();
+  }
+
+  function ensureActiveFilterMiniPill() {
+    let pill = document.getElementById(LIST_FILTER_PILL_ID);
+    if (!pill) {
+      pill = document.createElement('div');
+      pill.id = LIST_FILTER_PILL_ID;
+      pill.style.cssText = [
+        'display:none', 'position:fixed', 'right:16px', 'bottom:16px', 'z-index:2147483645',
+        'background:rgba(15,23,42,0.92)', 'color:#fff', 'border-radius:999px', 'padding:6px 10px 6px 14px',
+        'box-shadow:0 10px 28px rgba(15,23,42,0.28)', 'align-items:center', 'gap:8px',
+        'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', 'font-size:12px',
+      ].join(';');
+      pill.innerHTML = [
+        '<span data-role="pill-text" style="font-weight:700;white-space:nowrap;">筛选 0/0 · 选 0</span>',
+        '<button type="button" data-role="pill-open" style="height:24px;padding:0 9px;border:0;border-radius:999px;background:#3b82f6;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">调整</button>',
+        '<button type="button" data-role="pill-export" style="height:24px;padding:0 9px;border:0;border-radius:999px;background:#16a34a;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">导出</button>',
+        '<button type="button" data-role="pill-collect" style="height:24px;padding:0 9px;border:0;border-radius:999px;background:#f97316;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">采入</button>',
+      ].join('');
+      pill.querySelector('[data-role="pill-open"]').addEventListener('click', () => toggleListFilterDrawer(true));
+      pill.querySelector('[data-role="pill-export"]').addEventListener('click', () => {
+        const target = getSelectedOrVisibleItems();
+        if (target.length) downloadOzonItemsExcel(target);
+      });
+      pill.querySelector('[data-role="pill-collect"]').addEventListener('click', () => {
+        runBatchCollectToErp(getSelectedOrVisibleItems());
+      });
+      document.body.appendChild(pill);
+    }
+    return pill;
+  }
+
+  function ensureListFilterToolbar() {
+    if (!isProductPage()) return;
+    ensureActiveFilterMiniPill();
+    let bar = document.getElementById(LIST_TOOLBAR_ID);
+    const tools = listTools();
+    const isShopPage = Boolean(tools && typeof tools.isOzonSellerShopUrl === 'function' && tools.isOzonSellerShopUrl(location.href));
+    if (!bar) {
+      bar = document.createElement('aside');
+      bar.id = LIST_TOOLBAR_ID;
+      // 默认收起不占屏，点击统一悬浮胶囊「筛选 / 批量」右侧滑出 360px 抽屉，完全不挡 Ozon 搜索栏和商品网格！
+      bar.style.cssText = [
+        'display:none',
+        'position:fixed',
+        'top:12px',
+        'right:12px',
+        'bottom:12px',
+        'z-index:2147483646',
+        'width:min(368px,calc(100vw - 24px))',
+        'background:#ffffff',
+        'border:1px solid #cbd5e1',
+        'border-radius:14px',
+        'box-shadow:0 20px 50px rgba(15,23,42,0.24)',
+        'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif',
+        'color:#111827',
+        'flex-direction:column',
+        'overflow:hidden',
+        'font-size:12px',
+      ].join(';');
+
+      const inputStyle = 'width:100%;height:30px;border:1px solid #cbd5e1;border-radius:7px;padding:0 8px;font-size:12px;background:#fff;color:#111827;box-sizing:border-box;';
+      const btnGhostStyle = 'height:30px;padding:0 10px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#1f2937;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;';
+      const chipStyle = 'height:26px;padding:0 9px;border:1px solid #cbd5e1;border-radius:999px;background:#f8fafc;color:#334155;font-size:11px;font-weight:600;cursor:pointer;';
+      bar.innerHTML = [
+        '<div style="padding:12px 14px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;background:#f8fafc;">',
+        '  <div>',
+        `    <div style="display:flex;align-items:center;gap:6px;"><span style="font-size:14px;font-weight:800;color:#111827;">筛选与批量操作台</span><span data-role="toolbar-mode-badge" style="padding:2px 6px;border-radius:4px;background:${isShopPage ? '#dbeafe' : '#f1f5f9'};color:${isShopPage ? '#1d4ed8' : '#475569'};font-size:10.5px;font-weight:700;">${isShopPage ? '店铺全量模式' : '列表选品模式'}</span></div>`,
+        '    <div data-role="toolbar-summary" style="font-size:11.5px;font-weight:700;color:#475569;margin-top:3px;">显示 0 / 0 SKU · 已勾选 0</div>',
+        '  </div>',
+        '  <button type="button" data-role="close-drawer" style="width:28px;height:28px;border:1px solid #d4d4d8;background:#fff;color:#475569;border-radius:999px;cursor:pointer;font-size:16px;">×</button>',
+        '</div>',
+        '<div data-role="toolbar-body" style="flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:12px;">',
+        '  <div>',
+        '    <div style="font-size:11px;font-weight:800;color:#64748b;margin-bottom:6px;">一键快捷筛选</div>',
+        '    <div style="display:flex;flex-wrap:wrap;gap:6px;">',
+        `      <button type="button" data-preset="high_rating" style="${chipStyle}">评分 ≥ 4.5</button>`,
+        `      <button type="button" data-preset="hot_sales" style="${chipStyle}">月销 ≥ 50</button>`,
+        `      <button type="button" data-preset="blue_ocean" style="${chipStyle}">蓝海(跟卖≤3)</button>`,
+        `      <button type="button" data-preset="rule_hit" style="${chipStyle}">仅规则命中</button>`,
+        `      <button type="button" data-preset="hide_done" style="${chipStyle}">隐藏已采</button>`,
+        '    </div>',
+        '  </div>',
+        '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">',
+        `    <label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:#475569;font-weight:700;">售价最低 (₽)</span><input type="number" data-filter="minPriceRub" placeholder="如 300" style="${inputStyle}" /></label>`,
+        `    <label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:#475569;font-weight:700;">售价最高 (₽)</span><input type="number" data-filter="maxPriceRub" placeholder="如 3000" style="${inputStyle}" /></label>`,
+        `    <label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:#475569;font-weight:700;">评分 ≥</span><input type="number" step="0.1" data-filter="minRating" placeholder="如 4.5" style="${inputStyle}" /></label>`,
+        `    <label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:#475569;font-weight:700;">评论数 ≥</span><input type="number" data-filter="minReviews" placeholder="如 20" style="${inputStyle}" /></label>`,
+        `    <label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:#475569;font-weight:700;">月销量 ≥</span><input type="number" data-filter="minSoldCount" placeholder="如 50" style="${inputStyle}" /></label>`,
+        `    <label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:#475569;font-weight:700;">跟卖卖家 ≤</span><input type="number" data-filter="maxSellerCount" placeholder="如 3" style="${inputStyle}" /></label>`,
+        '  </div>',
+        '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">',
+        `    <label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:#475569;font-weight:700;">标题包含词</span><input type="text" data-filter="includeKeyword" placeholder="空格分隔多词" style="${inputStyle}" /></label>`,
+        `    <label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:#475569;font-weight:700;">排除关键词</span><input type="text" data-filter="excludeKeyword" placeholder="剔除词" style="${inputStyle}" /></label>`,
+        '  </div>',
+        '  <label style="display:flex;flex-direction:column;gap:3px;">',
+        '    <span style="font-size:11px;color:#475569;font-weight:700;">排序方式（用于预览表与导出）</span>',
+        `    <select data-filter="sortBy" style="${inputStyle}">`,
+        '      <option value="default">默认顺序</option>',
+        '      <option value="price_asc">价格：低 → 高</option>',
+        '      <option value="price_desc">价格：高 → 低</option>',
+        '      <option value="sold_desc">月销量：高 → 低</option>',
+        '      <option value="gmv_desc">月销售额(GMV)：高 → 低</option>',
+        '      <option value="reviews_desc">评论数：高 → 低</option>',
+        '      <option value="rating_desc">评分：高 → 低</option>',
+        '      <option value="seller_asc">跟卖卖家：少 → 多（找蓝海）</option>',
+        '    </select>',
+        '  </label>',
+        '  <div style="display:flex;gap:14px;align-items:center;">',
+        '    <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#334155;cursor:pointer;"><input type="checkbox" data-filter="onlyMatchedRules" style="margin:0;" />仅规则命中</label>',
+        '    <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#334155;cursor:pointer;"><input type="checkbox" data-filter="hideCollected" style="margin:0;" />隐藏已采</label>',
+        '  </div>',
+        '  <div data-role="toolbar-status" style="font-size:11.5px;color:#475569;min-height:16px;"></div>',
+        '</div>',
+        '<div style="padding:10px 14px;border-top:1px solid #e2e8f0;background:#f8fafc;display:flex;flex-direction:column;gap:7px;">',
+        '  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">',
+        `    <button type="button" data-role="select-visible-all" style="${btnGhostStyle}">全选筛选</button>`,
+        `    <button type="button" data-role="clear-selected" style="${btnGhostStyle}">清空勾选</button>`,
+        `    <button type="button" data-role="reset-quick-filter" style="${btnGhostStyle}">重置条件</button>`,
+        '  </div>',
+        '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">',
+        `    <button type="button" data-role="open-preview-table" style="${btnGhostStyle}">排序预览表</button>`,
+        `    <button type="button" data-role="crawl-shop-catalog" title="自动分页抓取当前 Ozon 店铺/列表商品，可筛选后导出 Excel 或批量采入 ERP" style="height:30px;padding:0 10px;border:1px solid #2563eb;border-radius:7px;background:${isShopPage ? '#eff6ff' : '#fff'};color:#1d4ed8;font-size:12px;font-weight:700;cursor:pointer;">${isShopPage ? '整店全量采集' : '分页全量抓本页'}</button>`,
+        '  </div>',
+        '  <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:6px;">',
+        '    <button type="button" data-role="export-list-excel" style="height:32px;padding:0 10px;border:1px solid #16a34a;border-radius:7px;background:#f0fdf4;color:#15803d;font-size:12px;font-weight:700;cursor:pointer;">导出 Excel</button>',
+        `    <button type="button" data-role="batch-collect-erp" title="批量采集到 ERP 采集箱（待编辑/精铺上架），绝不自动发布 Ozon" style="height:32px;padding:0 10px;border:0;border-radius:7px;background:${SS_ERP_LIST_THEME.primary};color:#fff;font-size:12px;font-weight:700;cursor:pointer;">批量采入 ERP</button>`,
+        '  </div>',
+        '</div>',
+      ].join('');
+      document.body.appendChild(bar);
+
+      const parseNum = (v) => {
+        const s = String(v == null ? '' : v).trim();
+        if (!s) return null;
+        const n = Number(s);
+        return Number.isFinite(n) ? n : null;
+      };
+      const readFilterInputs = () => {
+        quickFilterState.minPriceRub = parseNum(bar.querySelector('[data-filter="minPriceRub"]').value);
+        quickFilterState.maxPriceRub = parseNum(bar.querySelector('[data-filter="maxPriceRub"]').value);
+        quickFilterState.minRating = parseNum(bar.querySelector('[data-filter="minRating"]').value);
+        quickFilterState.minReviews = parseNum(bar.querySelector('[data-filter="minReviews"]').value);
+        quickFilterState.minSoldCount = parseNum(bar.querySelector('[data-filter="minSoldCount"]').value);
+        quickFilterState.maxSellerCount = parseNum(bar.querySelector('[data-filter="maxSellerCount"]').value);
+        quickFilterState.includeKeyword = String(bar.querySelector('[data-filter="includeKeyword"]').value || '').trim();
+        quickFilterState.excludeKeyword = String(bar.querySelector('[data-filter="excludeKeyword"]').value || '').trim();
+        quickFilterState.sortBy = String(bar.querySelector('[data-filter="sortBy"]').value || 'default');
+        quickFilterState.onlyMatchedRules = Boolean(bar.querySelector('[data-filter="onlyMatchedRules"]').checked);
+        quickFilterState.hideCollected = Boolean(bar.querySelector('[data-filter="hideCollected"]').checked);
+        applySelectionRuleFilterToCards();
+      };
+      bar.querySelectorAll('[data-filter]').forEach((el) => {
+        const ev = el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input';
+        el.addEventListener(ev, readFilterInputs);
+      });
+      bar.querySelectorAll('[data-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = btn.getAttribute('data-preset');
+          if (p === 'high_rating') {
+            const inp = bar.querySelector('[data-filter="minRating"]');
+            inp.value = inp.value === '4.5' ? '' : '4.5';
+          } else if (p === 'hot_sales') {
+            const inp = bar.querySelector('[data-filter="minSoldCount"]');
+            inp.value = inp.value === '50' ? '' : '50';
+          } else if (p === 'blue_ocean') {
+            const inp = bar.querySelector('[data-filter="maxSellerCount"]');
+            inp.value = inp.value === '3' ? '' : '3';
+          } else if (p === 'rule_hit') {
+            const chk = bar.querySelector('[data-filter="onlyMatchedRules"]');
+            chk.checked = !chk.checked;
+          } else if (p === 'hide_done') {
+            const chk = bar.querySelector('[data-filter="hideCollected"]');
+            chk.checked = !chk.checked;
+          }
+          readFilterInputs();
+        });
+      });
+      bar.querySelector('[data-role="close-drawer"]').addEventListener('click', () => toggleListFilterDrawer(false));
+      bar.querySelector('[data-role="reset-quick-filter"]').addEventListener('click', () => {
+        bar.querySelectorAll('[data-filter]').forEach((el) => {
+          if (el.type === 'checkbox') el.checked = false;
+          else if (el.tagName === 'SELECT') el.value = 'default';
+          else el.value = '';
+        });
+        selectionRuleFilterState.mode = 'all';
+        selectionRuleFilterState.ruleIds.clear();
+        readFilterInputs();
+        setToolbarStatus('已清空全部筛选条件', false);
+      });
+      bar.querySelector('[data-role="select-visible-all"]').addEventListener('click', () => {
+        getVisibleNormalizedItems().forEach((it) => { if (it.sku) selectedSkuSet.add(it.sku); });
+        syncCardCheckboxesFromState();
+        updateListToolbarSummary();
+      });
+      bar.querySelector('[data-role="clear-selected"]').addEventListener('click', () => {
+        selectedSkuSet.clear();
+        syncCardCheckboxesFromState();
+        updateListToolbarSummary();
+      });
+      bar.querySelector('[data-role="open-preview-table"]').addEventListener('click', () => {
+        const items = getVisibleNormalizedItems();
+        showListPreviewModal(items, '当前页筛选排序预览表', `符合条件 ${items.length} 个商品，支持进一步搜索、导出 Excel 或批量采入 ERP`);
+      });
+      bar.querySelector('[data-role="crawl-shop-catalog"]').addEventListener('click', () => {
+        runCrawlShopCatalog();
+      });
+      bar.querySelector('[data-role="export-list-excel"]').addEventListener('click', () => {
+        const target = getSelectedOrVisibleItems();
+        if (!target.length) {
+          setToolbarStatus('当前没有可导出的商品', true);
+          return;
+        }
+        downloadOzonItemsExcel(target);
+        setToolbarStatus(`已导出 ${target.length} 个 SKU 到 Excel CSV（UTF-8 BOM）`, false);
+      });
+      bar.querySelector('[data-role="batch-collect-erp"]').addEventListener('click', () => {
+        const target = getSelectedOrVisibleItems();
+        runBatchCollectToErp(target);
+      });
+    }
+    const modeBadge = bar.querySelector('[data-role="toolbar-mode-badge"]');
+    if (modeBadge) {
+      modeBadge.textContent = isShopPage ? '店铺全量模式' : '列表选品模式';
+      modeBadge.style.background = isShopPage ? '#dbeafe' : '#f1f5f9';
+      modeBadge.style.color = isShopPage ? '#1d4ed8' : '#475569';
+    }
+    updateListToolbarSummary();
+  }
+
   function ensureListQuickActions() {
     if (!isProductPage()) return;
+    ensureListFilterToolbar();
     let panel = document.getElementById(LIST_QUICK_ACTIONS_ID);
     const count = getCurrentPageSkus().length;
     const matchedCount = document.querySelectorAll(`.${CARD_CLASS}[data-ss-erp-selection-matched="1"]`).length;
@@ -2410,6 +3186,7 @@
         `<button type="button" data-role="quick-profit" title="打开本页 SKU 利润测算" style="${quickActionButtonStyle(SS_ERP_LIST_THEME.primaryDark, '#ffffff')}">利润测算</button>`,
         `<button type="button" data-role="quick-bind-cookie" title="同步当前 Ozon / Seller Cookie 到 ERP 店铺" style="${quickActionButtonStyle('#ffffff', '#1f2937', '#cbd5e1')}">绑定Cookie</button>`,
         `<div data-role="quick-match-summary" style="height:24px;margin:4px 0;border:1px solid ${SS_ERP_LIST_THEME.border};background:${SS_ERP_LIST_THEME.primarySoft};color:${SS_ERP_LIST_THEME.primaryDarker};border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;white-space:nowrap;"></div>`,
+        `<button type="button" data-role="quick-filter-drawer" title="打开右侧筛选、整店全量采集与导出 Excel 抽屉" style="${quickActionButtonStyle('#eff6ff', '#1d4ed8', '#93c5fd')}">筛选 / 批量</button>`,
         `<button type="button" data-role="quick-selection-settings" title="设置选品规则" style="${quickActionButtonStyle('#ffffff', '#1f2937', '#cbd5e1')}">设置选品</button>`,
         `<button type="button" data-role="quick-rule-filter" title="按命中选品规则筛选列表商品（纯前端显隐）" style="${quickActionButtonStyle('#ffffff', '#1f2937', '#cbd5e1')}">规则筛选</button>`,
         `<button type="button" data-role="quick-field-config" title="选择列表卡片展示字段" style="${quickActionButtonStyle('#ffffff', '#1f2937', '#cbd5e1')}">展示字段</button>`,
@@ -2423,6 +3200,9 @@
       });
       panel.querySelector('[data-role="quick-bind-cookie"]').addEventListener('click', async () => {
         await syncOzonCookieFromQuickAction(panel);
+      });
+      panel.querySelector('[data-role="quick-filter-drawer"]').addEventListener('click', () => {
+        toggleListFilterDrawer();
       });
       panel.querySelector('[data-role="quick-selection-settings"]').addEventListener('click', () => {
         showProductSelectionRulesModal();
@@ -2440,6 +3220,11 @@
       });
       if (globalThis.SS_ERP_DOCK && typeof globalThis.SS_ERP_DOCK.addAction === 'function') {
         panel.setAttribute('data-ss-docked', 'true');
+        globalThis.SS_ERP_DOCK.addAction('filter-batch-drawer', {
+          label: '筛选 / 批量',
+          title: '打开右侧即时筛选、整店全量采集、导出 Excel 与批量采入抽屉',
+          run: () => toggleListFilterDrawer(),
+        });
         globalThis.SS_ERP_DOCK.addAction('bind-cookie', {
           label: '绑定 Cookie',
           title: '同步当前 Ozon / Seller Cookie 到 ERP 店铺',

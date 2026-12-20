@@ -6888,5 +6888,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
-// Load follow-patrol & competitor-shop module co-located with getOzonPublicTab
+// Load list tools + follow-patrol & competitor-shop + M35 MTOP image-search modules co-located with getOzonPublicTab
+try { importScripts('../shared/ozon/list-filter-and-export.js'); } catch (e) { console.warn('[SS ERP] list-filter-and-export load error:', e); }
 try { importScripts('../shared/ozon/patrol-and-competitor.js'); } catch (e) { console.warn('[SS ERP] patrol-and-competitor load error:', e); }
+try { importScripts('../shared/source-search/mtop-image-search.js'); } catch (e) { console.warn('[SS ERP] mtop-image-search load error:', e); }

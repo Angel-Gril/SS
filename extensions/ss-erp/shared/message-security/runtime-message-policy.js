@@ -49,6 +49,7 @@
     'spb-self-hosted:fetch-ozon-dropoff-points',
     'ss-erp:batch-follow-patrol',
     'ss-erp:scan-competitor-shop',
+    'ss-erp:crawl-ozon-shop-catalog',
   ]);
 
   var OFFICIAL_PAGE_TYPES = setOf([
@@ -203,6 +204,8 @@
     'ss-erp:ozon-image-search-upload',
     'ss-erp:seller-what-to-sell-v3',
     'ss-erp:ozon-risk-control-event',
+    'ss-erp:crawl-ozon-shop-catalog',
+    'ss-erp:ozon-source-image-search',
     'ozon-calculator:direct-sync-seller-tariffs',
   ]);
 
@@ -298,6 +301,8 @@
     'ss-erp:ozon-image-search-upload',
     'ss-erp:seller-what-to-sell-v3',
     'ss-erp:ozon-risk-control-event',
+    'ss-erp:crawl-ozon-shop-catalog',
+    'ss-erp:ozon-source-image-search',
     'ozon-calculator:direct-sync-seller-tariffs',
   ]);
 

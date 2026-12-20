@@ -269,9 +269,134 @@
     return { ok: true, productCount, avgPriceRub, sampledCount: prices.length };
   }
 
+  function resolveListTools() {
+    if (root && root.SS_ERP_OZON_LIST_TOOLS) return root.SS_ERP_OZON_LIST_TOOLS;
+    if (typeof require === 'function') {
+      try { return require('./list-filter-and-export.js'); } catch { return null; }
+    }
+    return null;
+  }
+
+  // M33：Ozon 店铺/列表分页全量采集（支持 nextPage 游标、SKU 去重、上限保护；遇 429/502/风控熔断立即停下并保留已抓商品）
+  async function crawlOzonShopCatalog(rawShopUrl, options = {}) {
+    const shopUrl = String(rawShopUrl || '').trim();
+    let origin = 'https://www.ozon.ru';
+    let currentPath = '';
+    try {
+      const u = new URL(shopUrl);
+      if (!/ozon\.(ru|kz|by)$/i.test(u.hostname)) throw new Error('仅支持 Ozon 店铺或商品列表链接');
+      origin = u.origin;
+      currentPath = `${u.pathname}${u.search}`;
+    } catch {
+      return { ok: false, error: 'Ozon 链接格式无效', items: [] };
+    }
+
+    const tools = resolveListTools();
+    if (!tools || typeof tools.extractShopTilesFromWidgetStates !== 'function') {
+      return { ok: false, error: '列表解析模块未加载', items: [] };
+    }
+
+    const maxPages = Math.max(1, Math.min(30, Number(options.maxPages) || 15));
+    const maxItems = Math.max(1, Math.min(1000, Number(options.maxItems) || 500));
+    const customFetcher = typeof options.fetcher === 'function' ? options.fetcher : null;
+
+    let ctx = null;
+    let tabId = null;
+    if (!customFetcher) {
+      ctx = await loadRiskContext();
+      if (ctx.guard && typeof ctx.guard.isOzonRiskCircuitOpen === 'function' && ctx.guard.isOzonRiskCircuitOpen(ctx.riskState, Date.now())) {
+        return { ok: false, riskCircuitOpen: true, error: 'Ozon 12 小时内已触发风控熔断，请稍后再试', items: [] };
+      }
+      if (typeof root.getOzonPublicTab === 'function') {
+        const tab = await root.getOzonPublicTab({ autoCreate: true }).catch(() => null);
+        tabId = tab?.id || null;
+      }
+    }
+
+    const items = [];
+    const seenSkus = new Set();
+    const visitedPaths = new Set();
+    let pagesCrawled = 0;
+    let totalFound = 0;
+    let partial = false;
+    let stoppedReason = '';
+
+    while (currentPath && pagesCrawled < maxPages && items.length < maxItems) {
+      if (visitedPaths.has(currentPath)) break;
+      visitedPaths.add(currentPath);
+
+      const apiUrl = `${origin}/api/entrypoint-api.bx/page/json/v2?url=${encodeURIComponent(currentPath)}`;
+      const res = customFetcher
+        ? await customFetcher(apiUrl)
+        : await fetchOzonJsonInTabOrSw(tabId, apiUrl);
+
+      if (ctx) {
+        const riskOutcome = await recordRiskOutcome(ctx, res);
+        if (riskOutcome.circuitOpen) {
+          partial = items.length > 0;
+          stoppedReason = 'Ozon 触发风控熔断，已自动停止并保留已抓取商品';
+          return {
+            ok: items.length > 0,
+            partial,
+            riskCircuitOpen: true,
+            stoppedReason,
+            error: items.length ? '' : stoppedReason,
+            pagesCrawled,
+            totalFound: Math.max(totalFound, items.length),
+            items,
+          };
+        }
+      }
+
+      if (!res || !res.ok) {
+        const errMsg = (res && (res.error || (res.status ? `HTTP ${res.status}` : ''))) || '抓取失败';
+        partial = items.length > 0;
+        stoppedReason = errMsg;
+        return {
+          ok: items.length > 0,
+          partial,
+          stoppedReason,
+          error: items.length ? '' : errMsg,
+          pagesCrawled,
+          totalFound: Math.max(totalFound, items.length),
+          items,
+        };
+      }
+
+      pagesCrawled += 1;
+      const ws = res.json && res.json.widgetStates && typeof res.json.widgetStates === 'object' ? res.json.widgetStates : {};
+      const parsed = tools.extractShopTilesFromWidgetStates(ws);
+      totalFound = Math.max(totalFound, Number(parsed.totalFound) || 0);
+
+      let addedThisPage = 0;
+      for (const item of parsed.items || []) {
+        if (!item || !item.sku || seenSkus.has(item.sku)) continue;
+        seenSkus.add(item.sku);
+        items.push(item);
+        addedThisPage += 1;
+        if (items.length >= maxItems) break;
+      }
+
+      if (!parsed.nextPage || (addedThisPage === 0 && pagesCrawled > 1)) break;
+      currentPath = parsed.nextPage.startsWith('http')
+        ? (() => { try { const nu = new URL(parsed.nextPage); return `${nu.pathname}${nu.search}`; } catch { return ''; } })()
+        : parsed.nextPage;
+    }
+
+    return {
+      ok: true,
+      partial,
+      stoppedReason,
+      pagesCrawled,
+      totalFound: Math.max(totalFound, items.length),
+      items,
+    };
+  }
+
   const exported = {
     scanFollowPatrolBatch,
     scanCompetitorShop,
+    crawlOzonShopCatalog,
     extractOffersFromWidgetStates,
   };
 

@@ -6175,6 +6175,91 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // M33：Ozon 店铺/列表分页全量采集（复用静默标签页上下文 + 风控熔断，遇限流立即停下保留部分结果）
+  if (message.type === 'ss-erp:crawl-ozon-shop-catalog') {
+    (async () => {
+      try {
+        const mod = globalThis.SS_ERP_OZON_PATROL_AND_COMPETITOR;
+        if (!mod || typeof mod.crawlOzonShopCatalog !== 'function') {
+          sendResponse({ ok: false, error: '整店采集模块未加载，请重载扩展后重试', items: [] });
+          return;
+        }
+        sendResponse(await mod.crawlOzonShopCatalog(message.shopUrl, {
+          maxPages: message.maxPages,
+          maxItems: message.maxItems,
+        }));
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err && err.message || err), items: [] });
+      }
+    })();
+    return true;
+  }
+
+  // M35 方案 C：Ozon 以图搜 1688 同款核价（L1 ERP 24h 团队缓存 -> L2 可插拔商用 API -> L3 本地 DNR+MTOP 主通道 -> 回写 L1）
+  if (message.type === 'ss-erp:ozon-source-image-search') {
+    (async () => {
+      try {
+        const platform = String(message.platform || '1688').trim().toLowerCase() || '1688';
+        const imageUrl = String(message.imageUrl || '').trim();
+        if (!/^https?:\/\/\S+$/i.test(imageUrl)) {
+          sendResponse({ ok: false, error: '商品主图链接无效', items: [] });
+          return;
+        }
+        // L1 / L2: 先查 ERP 团队共享缓存与可插拔商用 API 槽位（无配对设备或网络异常时优雅跳过）
+        let deviceOp = null;
+        try {
+          const op = await readExtensionDeviceCollectOperation();
+          if (op && op.ok && op.operation) deviceOp = op.operation;
+        } catch (_e) {}
+
+        if (deviceOp) {
+          try {
+            const qs = `platform=${encodeURIComponent(platform)}&imageUrl=${encodeURIComponent(imageUrl)}`;
+            const erpResp = await fetch(`${deviceOp.baseUrl}/api/extension-device/source-image-search?${qs}`, {
+              headers: { Accept: 'application/json', Authorization: `Bearer ${deviceOp.accessToken}` },
+              credentials: 'omit',
+              cache: 'no-store',
+            });
+            if (erpResp.ok) {
+              const erpJson = await erpResp.json().catch(() => null);
+              const d = erpJson && erpJson.data;
+              if (d && d.hit && Array.isArray(d.items) && d.items.length > 0) {
+                sendResponse({ ok: true, provider: d.provider || 'cache', items: d.items, cachedAt: d.cachedAt });
+                return;
+              }
+            }
+          } catch (_e) {}
+        }
+
+        // L3: 本地零成本 DNR + 1688 H5 MTOP 主通道（单次请求，遇滑块/未登录立即停下不自动重试）
+        const mtopMod = globalThis.SS_ERP_MTOP_IMAGE_SEARCH;
+        if (!mtopMod || typeof mtopMod.search1688ByImageLocal !== 'function') {
+          sendResponse({ ok: false, error: '本地以图搜同款模块未加载，请重载扩展后重试', items: [] });
+          return;
+        }
+        const localRes = await mtopMod.search1688ByImageLocal({ imageUrl });
+        if (localRes && localRes.ok && Array.isArray(localRes.items) && localRes.items.length > 0 && deviceOp) {
+          // 异步回写 L1 24h 团队共享缓存，不阻塞当前响应
+          fetch(`${deviceOp.baseUrl}/api/extension-device/source-image-search`, {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${deviceOp.accessToken}`,
+            },
+            body: JSON.stringify({ platform, imageUrl, provider: 'local_mtop', items: localRes.items }),
+            credentials: 'omit',
+            cache: 'no-store',
+          }).catch(() => {});
+        }
+        sendResponse(localRes);
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err && err.message || err), items: [] });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === 'ss-erp:ozon-risk-control-event') {
     (async () => {
       try {
