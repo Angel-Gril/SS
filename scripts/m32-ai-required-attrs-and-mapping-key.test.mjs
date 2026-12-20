@@ -159,3 +159,33 @@ test('M32-2: category stage uses AI-extracted coreZh as crowdsourced mappingKey 
   const localSaved = await storage.get('ss-erp:jingpu:catmap:v1:1688:宠物自动喂食器');
   assert.equal(localSaved?.typeId, 95186, '本地缓存也应以 coreZh 落盘');
 });
+
+test('M32-3: dom.js element() sets data-* and aria-* via setAttribute so upload-queue remove/pause/resume/unlock buttons work', async () => {
+  const { element } = await import('../extensions/ss-erp/lanes/jingpu/dom.js');
+  const attrs = new Map();
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement: (tag) => ({
+      tagName: tag.toUpperCase(),
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      append: () => {},
+    }),
+  };
+  try {
+    const btn = element('button', {
+      type: 'button',
+      className: 'jingpu-ghost',
+      'data-q-action': 'remove',
+      'data-q-id': '1688:957717761902',
+      'aria-label': '移除任务',
+      textContent: '移除',
+    });
+    assert.equal(btn.getAttribute('data-q-action'), 'remove', 'data-q-action 必须通过 setAttribute 写入，否则 closest("button[data-q-action]") 永远为 null');
+    assert.equal(btn.getAttribute('data-q-id'), '1688:957717761902');
+    assert.equal(btn.getAttribute('aria-label'), '移除任务');
+    assert.equal(btn.textContent, '移除');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
