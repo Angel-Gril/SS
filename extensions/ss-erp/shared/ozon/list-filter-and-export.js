@@ -1,5 +1,5 @@
 // Ozon 列表/商品页即时筛选、排序、店铺分页解析与 Excel (UTF-8 BOM CSV) 导出纯逻辑模块
-// 兼容浏览器 content script (globalThis.SS_ERP_OZON_LIST_TOOLS)、Service Worker importScripts() 与 Node CommonJS 单测。
+// 兼容浏览器 content script (globalThis.SS_ERP_OZON_LIST_TOOLS)、Service Worker 后台加载与 Node CommonJS 单测。
 (function (root) {
   'use strict';
 
