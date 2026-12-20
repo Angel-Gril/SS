@@ -9,6 +9,14 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.537] - 2026-12-20
+
+### Added & Fixed
+
+- **AI 协助补填缺失的 Ozon 必填属性 + 字典 ID 强校验纠偏（M32）**：`lanes/jingpu/copy-ai.js` 与 `shared/ozon/title-ai.js` 在第 5 阶段同一次 SEO 调用内优先纳入缺失的非敏感必填属性（如宠物类目 `专为 / Предназначено для`、美妆 `使用范围` 等，最多传 40 条官方字典候选项；严禁条码/认证/海关编码等敏感字段由 AI 编造）；`lanes/jingpu/copy.js` 为所有 AI 补填的必填/可选字典属性补齐真实 `dictionary(id)` 严格查表写入 `dictionaryValueIds`（未精确命中真实字典项则直接丢弃，零假 ID）。
+- **修复后台上架队列「移除 / 暂停 / 继续 / 解锁重试」按钮点击无效真 BUG（M32）**：`lanes/jingpu/dom.js` 的 `element()` 此前直接 `Object.assign` 赋值 `'data-q-action'` / `'data-q-id'` 导致未写入 HTML 属性、`button[data-q-action]` 选择器永远匹配不到；现对 `data-*`/`aria-*`/`role` 统一改走 `setAttribute`，彻底修复后台队列全部操作按钮（包括移除上架失败/重复上架的历史任务）。
+- **无 1688 面包屑时按 AI 提炼 `coreZh` 兜底沉淀众包类目映射（M32）**：`shared/ozon/category-ai-ranker.js` 与 `category-detect.js` 在 1688 采集不到 `source_category` 时，自动以 AI 提炼出的标准核心品类名 `coreZh` 作为 `mappingKey` 读写本地缓存与 ERP 众包映射库。
+
 ## [1.0.536] - 2026-12-20
 
 ### Added

@@ -168,6 +168,10 @@ export async function rerankCategoriesWithAi({
       }
       if (out.length >= 3) break;
     }
+    const coreZh = text(extracted?.coreZh);
+    const coreRu = text(extracted?.coreRu);
+    if (coreZh) Object.defineProperty(out, 'coreZh', { value: coreZh, enumerable: false });
+    if (coreRu) Object.defineProperty(out, 'coreRu', { value: coreRu, enumerable: false });
     return out;
   } catch {
     return [];

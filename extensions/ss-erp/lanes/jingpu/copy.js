@@ -94,14 +94,35 @@ export async function planCopy({ fields, skus, sourceTitle, offerId, category, d
     planned.push({ attributeId: fieldId(tagsField), skuKey: null, value: hashtagText, dictionaryValueIds: [], unresolved: false });
   }
   const existingAttrIds = new Set(planned.map((row) => Number(row.attributeId)));
-  for (const opt of Array.isArray(written.optionalAttributes) ? written.optionalAttributes : []) {
-    const id = Number(opt?.id);
-    const val = text(opt?.value);
-    if (!id || !val || existingAttrIds.has(id)) continue;
-    const field = fields.find((f) => fieldId(f) === id && !f.required);
-    if (!field) continue;
+  const foldDict = (s) => text(s).toLowerCase().replaceAll('ё', 'е');
+  const pushAiAttr = async (item, wantRequired) => {
+    const id = Number(item?.id);
+    const val = text(item?.value);
+    if (!id || !val || existingAttrIds.has(id)) return;
+    const field = fields.find((f) => fieldId(f) === id && Boolean(f.required) === wantRequired);
+    if (!field) return;
+    let dictionaryValueIds = [];
+    let resolvedValue = val;
+    if (Number(field.dictionaryId) > 0 && typeof dictionary === 'function') {
+      try {
+        const list = await dictionary(id);
+        const wanted = foldDict(val);
+        const hit = (Array.isArray(list) ? list : []).find((o) => foldDict(o?.value) === wanted);
+        if (!hit || !(Number(hit.id) > 0)) return; // 字典属性必须精确命中真实官方字典 ID，绝不发假值
+        dictionaryValueIds = [Number(hit.id)];
+        resolvedValue = text(hit.value) || val;
+      } catch {
+        return;
+      }
+    }
     existingAttrIds.add(id);
-    planned.push({ attributeId: id, skuKey: null, value: val, dictionaryValueIds: [], unresolved: false });
+    planned.push({ attributeId: id, skuKey: null, value: resolvedValue, dictionaryValueIds, unresolved: false });
+  };
+  for (const req of Array.isArray(written.requiredAttributes) ? written.requiredAttributes : []) {
+    await pushAiAttr(req, true);
+  }
+  for (const opt of Array.isArray(written.optionalAttributes) ? written.optionalAttributes : []) {
+    await pushAiAttr(opt, false);
   }
   const rows = await finishAttributes(planned, { fields, dictionary });
   const unresolvedIds = [...new Set(rows.filter((row) => row.unresolved).map((row) => row.attributeId))];
@@ -166,8 +187,8 @@ export async function planCopyWithSplit(input, write) {
     sourceTitle: text(input.sourceTitle), typeName: text(input.category.ruName),
     categoryId: Number(input.category.categoryId || 0), typeId: Number(input.category.typeId || 0),
     dictionary: input.dictionary,
-  }) : { title: '', description: '', searchTags: [], optionalAttributes: [], notes: [] };
-  if (written.title || written.description || written.searchTags?.length || written.optionalAttributes?.length) {
+  }) : { title: '', description: '', searchTags: [], requiredAttributes: [], optionalAttributes: [], notes: [] };
+  if (written.title || written.description || written.searchTags?.length || written.requiredAttributes?.length || written.optionalAttributes?.length) {
     whole = await planCopy(input, written);
   }
   const cards = [];
@@ -177,6 +198,7 @@ export async function planCopyWithSplit(input, write) {
       const planned = await planCopy({ ...input, skus, offerId: card.cardBase }, {
         description: written.description,
         searchTags: written.searchTags,
+        requiredAttributes: written.requiredAttributes,
         optionalAttributes: written.optionalAttributes,
       });
       const { title, description, rows, blockers, unresolved, skuKeys } = planned;

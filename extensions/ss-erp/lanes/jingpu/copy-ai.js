@@ -186,30 +186,40 @@ export function createCopyWriter({ send, config, vision }) {
     }
 
     let searchTags = [];
+    let requiredAttributes = [];
     let optionalAttributes = [];
     const filledIds = new Set((rows || []).filter((r) => !r.unresolved && text(r.value)).map((r) => Number(r.attributeId)));
-    const SKIP_OPTIONAL_IDS = new Set([4191, 85, 31, 8292, 9048, 11254, 22336, 13164, 22232, 23171, 23536, 10096, 4295]);
-    const unfilledOptional = (fields || []).filter((f) => {
+    const SKIP_AI_ATTR_IDS = new Set([4191, 85, 31, 8292, 9048, 11254, 22336, 13164, 22232, 23171, 23536, 10096, 4295]);
+    const SENSITIVE_ATTR_NAME_RE = /штрихкод|barcode|тн\s*вэд|hs编码|сертификат|декларац|маркировк|честный|артикул|条码|认证|许可证|海关/iu;
+    const isAiFillable = (f) => {
       const id = fieldId(f);
-      return id > 0 && !f.required && !filledIds.has(id) && !SKIP_OPTIONAL_IDS.has(id)
+      return id > 0 && !filledIds.has(id) && !SKIP_AI_ATTR_IDS.has(id)
         && String(f.ownership || '').toUpperCase() !== 'SKU'
-        && !['READ_ONLY', 'MEDIA_WORKBENCH'].includes(String(f.editorMode || ''));
-    }).slice(0, 8);
+        && !['READ_ONLY', 'MEDIA_WORKBENCH'].includes(String(f.editorMode || ''))
+        && !SENSITIVE_ATTR_NAME_RE.test(text(f.name));
+    };
+    const unfilledRequired = (fields || []).filter((f) => f.required === true && isAiFillable(f)).slice(0, 8);
+    const unfilledOptional = (fields || []).filter((f) => !f.required && isAiFillable(f)).slice(0, 8);
     const hasTagsField = Boolean(findOzonSearchTagsField(fields));
-    if (hasTagsField || unfilledOptional.length) {
+    if (hasTagsField || unfilledRequired.length || unfilledOptional.length) {
       try {
-        const optionalFields = [];
-        for (const f of unfilledOptional) {
-          const id = fieldId(f);
-          let sampleOptions = [];
-          if (f.dictionaryId && typeof dictionary === 'function') {
-            try {
-              const dict = await dictionary(id);
-              sampleOptions = (Array.isArray(dict) ? dict : []).slice(0, 25).map((o) => text(o?.value)).filter(Boolean);
-            } catch { /* ignore */ }
+        const buildSchemaList = async (list, optionCap) => {
+          const out = [];
+          for (const f of list) {
+            const id = fieldId(f);
+            let sampleOptions = [];
+            if (f.dictionaryId && typeof dictionary === 'function') {
+              try {
+                const dict = await dictionary(id);
+                sampleOptions = (Array.isArray(dict) ? dict : []).slice(0, optionCap).map((o) => text(o?.value)).filter(Boolean);
+              } catch { /* ignore */ }
+            }
+            out.push({ attributeId: id, name: text(f.name), sampleOptions });
           }
-          optionalFields.push({ attributeId: id, name: text(f.name), sampleOptions });
-        }
+          return out;
+        };
+        const requiredFields = await buildSchemaList(unfilledRequired, 40);
+        const optionalFields = await buildSchemaList(unfilledOptional, 25);
         const seo = await generateSeoTagsAndOptionalAttrsWithAi({
           ...ai,
           typeName,
@@ -217,17 +227,33 @@ export function createCopyWriter({ send, config, vision }) {
           sourceTitle,
           realKeywords,
           summary: [text(report?.['视觉总结']), text(vision?.summary), description.slice(0, 320)].filter(Boolean).join(' '),
+          requiredFields,
           optionalFields,
         }, send);
         searchTags = normalizeOzonSearchTags([...(seo.searchTags || []), ...realKeywords], 20);
-        optionalAttributes = Array.isArray(seo.optionalAttributes) ? seo.optionalAttributes : [];
+        const allowedReqIds = new Set(unfilledRequired.map((f) => fieldId(f)));
+        const rawReq = [...(Array.isArray(seo.requiredAttributes) ? seo.requiredAttributes : []), ...(Array.isArray(seo.optionalAttributes) ? seo.optionalAttributes : [])];
+        const seenReq = new Set();
+        for (const item of rawReq) {
+          const id = Number(item?.id);
+          const val = text(item?.value);
+          if (!allowedReqIds.has(id) || seenReq.has(id) || !val || HAN.test(val)) continue;
+          seenReq.add(id);
+          requiredAttributes.push({ id, value: val });
+        }
+        optionalAttributes = (Array.isArray(seo.optionalAttributes) ? seo.optionalAttributes : [])
+          .filter((a) => !allowedReqIds.has(Number(a?.id)) && !HAN.test(text(a?.value)));
         if (realKeywords.length) {
           notes.push(`已采纳 Ozon 真实热搜词（来源：${realKeywordSource || 'cache'}）：${realKeywords.slice(0, 8).join('、')}`);
         }
         if (searchTags.length) notes.push(`已生成 ${searchTags.length} 个俄文 SEO 搜索标签（#Хэштеги）`);
+        if (requiredAttributes.length) {
+          const reqNames = requiredAttributes.map((r) => text(unfilledRequired.find((f) => fieldId(f) === r.id)?.name) || String(r.id)).join('、');
+          notes.push(`AI 协助补齐了 ${requiredAttributes.length} 项必填属性（${reqNames}，按官方字典校验），请审核页核对`);
+        }
         if (optionalAttributes.length) notes.push(`AI 补充了 ${optionalAttributes.length} 项可选类目特征（按字典自动校验）`);
-      } catch (_error) { /* SEO/可选属性增强失败不阻断主流程 */ }
+      } catch (_error) { /* SEO/属性增强失败不阻断主流程 */ }
     }
-    return { title, description, searchTags, optionalAttributes, notes };
+    return { title, description, searchTags, requiredAttributes, optionalAttributes, notes };
   };
 }
