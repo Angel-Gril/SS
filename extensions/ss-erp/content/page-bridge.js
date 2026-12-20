@@ -214,8 +214,42 @@
     return scoped;
   }
 
+  function readTaobaoIceDetailSlice() {
+    try {
+      const ctx = window.__ICE_APP_CONTEXT__;
+      const res = ctx && ctx.loaderData && ctx.loaderData.home && ctx.loaderData.home.data && ctx.loaderData.home.data.res;
+      if (!res || typeof res !== "object") return null;
+      return {
+        item: res.item || null,
+        seller: res.seller ? { shopName: res.seller.shopName, sellerNick: res.seller.sellerNick } : null,
+        skuBase: res.skuBase || null,
+        skuCore: res.skuCore || null,
+        plusViewVO: res.plusViewVO ? { industryParamVO: res.plusViewVO.industryParamVO || null } : null,
+        componentsVO: res.componentsVO ? {
+          titleVO: res.componentsVO.titleVO || null,
+          priceVO: res.componentsVO.priceVO || null,
+          headImageVO: res.componentsVO.headImageVO || null,
+          storeCardVO: res.componentsVO.storeCardVO || null,
+        } : null,
+      };
+    } catch (_error) {
+      return null;
+    }
+  }
+
   function readKnownGlobals(truncations) {
     const result = {};
+    const taobaoIceDetail = readTaobaoIceDetailSlice();
+    if (taobaoIceDetail) {
+      tryRetainKnownGlobal(
+        result,
+        result,
+        "__taobaoIceDetail",
+        taobaoIceDetail,
+        "/pageState/knownGlobals/__taobaoIceDetail",
+        truncations
+      );
+    }
     GLOBAL_NAMES.forEach((name) => {
       if (typeof window[name] !== "undefined") {
         tryRetainKnownGlobal(

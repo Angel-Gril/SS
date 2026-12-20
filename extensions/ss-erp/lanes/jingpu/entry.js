@@ -156,34 +156,72 @@
 
   function buildPddMarketplaceFromRawData(pddResp, fallback) {
     var d = pddResp && pddResp.data;
-    if (!d || (!d.title && !(Array.isArray(d.skus) && d.skus.length))) return null;
-    var variants = (Array.isArray(d.skus) ? d.skus : []).map(function (s, idx) {
-      var label = Array.isArray(s.specs) && s.specs.length ? s.specs.join(' / ') : ('规格' + (idx + 1));
-      return {
-        sku: s.skuId || ('sku-' + (idx + 1)),
-        skuId: s.skuId || ('sku-' + (idx + 1)),
-        name: label,
-        label: label,
-        specs: s.specs || [],
-        attrs: s.specMap || {},
-        price: s.price || d.minGroupPrice || '',
-        groupPrice: s.groupPrice || s.price || d.minGroupPrice || '',
-        stock: Number(s.quantity) > 0 ? Number(s.quantity) : 10,
-        image: s.thumbUrl || '',
-        images: s.thumbUrl ? [s.thumbUrl] : [],
-      };
-    });
-    var imgs = Array.isArray(d.images) && d.images.length ? d.images : (fallback.images || []);
+    var sp = pddResp && pddResp.skuPayload;
+    var spGoods = (sp && sp.goods && typeof sp.goods === 'object') ? sp.goods : null;
+    var spSkus = (sp && Array.isArray(sp.sku) && sp.sku.length) ? sp.sku : [];
+    var hasDataSkus = Boolean(d && Array.isArray(d.skus) && d.skus.length);
+    if (!hasDataSkus && !spSkus.length && (!d || !d.title) && (!spGoods || !spGoods.goods_name)) return null;
+    var variants = hasDataSkus
+      ? d.skus.map(function (s, idx) {
+          var label = Array.isArray(s.specs) && s.specs.length ? s.specs.join(' / ') : ('规格' + (idx + 1));
+          return {
+            sku: s.skuId || ('sku-' + (idx + 1)),
+            skuId: s.skuId || ('sku-' + (idx + 1)),
+            name: label,
+            label: label,
+            specs: s.specs || [],
+            attrs: s.specMap || {},
+            price: s.price || d.minGroupPrice || '',
+            groupPrice: s.groupPrice || s.price || d.minGroupPrice || '',
+            stock: Number(s.quantity) > 0 ? Number(s.quantity) : 10,
+            image: s.thumbUrl || '',
+            images: s.thumbUrl ? [s.thumbUrl] : [],
+          };
+        })
+      : spSkus.map(function (s, idx) {
+          var specList = Array.isArray(s.specs) ? s.specs : [];
+          var specMap = {};
+          var labelParts = [];
+          for (var j = 0; j < specList.length; j += 1) {
+            var sk = String((specList[j] && specList[j].spec_key) || '').trim();
+            var sv = String((specList[j] && specList[j].spec_value) || '').trim();
+            if (sk && sv) { specMap[sk] = sv; labelParts.push(sk + ':' + sv); }
+          }
+          var cents = Number(s.group_price || s.direct_order_price || s.normal_price || s.price || 0);
+          var yuan = cents > 0 ? Math.round(cents) / 100 : '';
+          var thumb = String(s.thumb_url || '').replace(/^http:\/\//i, 'https://');
+          return {
+            sku: String(s.sku_id || ('sku-' + (idx + 1))),
+            skuId: String(s.sku_id || ('sku-' + (idx + 1))),
+            name: labelParts.join(' / ') || ('规格' + (idx + 1)),
+            label: labelParts.join(' / ') || ('规格' + (idx + 1)),
+            specs: specList,
+            attrs: specMap,
+            price: yuan,
+            groupPrice: yuan,
+            stock: Number(s.quantity) > 0 ? Number(s.quantity) : 10,
+            image: thumb,
+            images: thumb ? [thumb] : [],
+          };
+        });
+    var imgs = (d && Array.isArray(d.images) && d.images.length)
+      ? d.images
+      : (spGoods && (spGoods.hd_thumb_url || spGoods.thumb_url)
+          ? [spGoods.hd_thumb_url || spGoods.thumb_url].concat(fallback.images || [])
+          : (fallback.images || []));
+    var minPrice = (d && d.minGroupPrice > 0)
+      ? d.minGroupPrice
+      : (sp && sp.price && Number(sp.price.min_group_price) > 0 ? Math.round(Number(sp.price.min_group_price)) / 100 : null);
     return {
       platform: 'pinduoduo',
       sourcePlatform: 'pinduoduo',
-      title: d.title || fallback.title || '',
-      shopName: d.mallName || '',
-      description: d.description || '',
-      price: d.minGroupPrice > 0 ? String(d.minGroupPrice) : '',
-      groupPrice: d.minGroupPrice > 0 ? d.minGroupPrice : null,
+      title: (d && d.title) || (spGoods && spGoods.goods_name) || fallback.title || '',
+      shopName: (d && d.mallName) || '',
+      description: (d && d.description) || (spGoods && spGoods.share_desc) || '',
+      price: minPrice ? String(minPrice) : '',
+      groupPrice: minPrice,
       images: imgs,
-      attributes: Array.isArray(d.attributes) ? d.attributes : [],
+      attributes: (d && Array.isArray(d.attributes)) ? d.attributes : [],
       variants: variants,
       skuItems: variants,
     };
@@ -257,6 +295,10 @@
       var rawMarketplace = extractedHasSkus
         ? extracted
         : (fromRaw && fromRaw.variants.length ? fromRaw : ((extracted && extracted.title) ? extracted : (fromRaw || fallback)));
+      var iceDetail = pageState && pageState.knownGlobals && pageState.knownGlobals.__taobaoIceDetail;
+      if (iceDetail && (sourcePlatform === 'taobao' || sourcePlatform === 'tmall')) {
+        rawMarketplace = Object.assign({}, rawMarketplace, { taobaoIceDetail: iceDetail });
+      }
       if (sourcePlatform === 'pinduoduo'
         && (!rawMarketplace.variants || !rawMarketplace.variants.length)
         && /请登录|微信登录|手机号登录|安全验证|滑块/u.test(pageText)) {

@@ -96,6 +96,63 @@
     return null;
   }
 
+  function toPlainArray(val) {
+    if (Array.isArray(val)) return val;
+    if (val && typeof val === 'object' && typeof val.length === 'number' && val.length >= 0 && typeof val.slice === 'function') {
+      try { return Array.from(val.slice()); } catch (_e) {}
+    }
+    return [];
+  }
+
+  function parsePddPriceToYuan(val, isCentsField) {
+    if (val === null || val === undefined || val === '') return 0;
+    if (typeof val === 'string') {
+      var trimmed = val.trim();
+      var numStr = Number(trimmed);
+      if (!Number.isFinite(numStr) || numStr <= 0) return 0;
+      // 拼多多 MobX/rawData 里的字符串价格（如 "1.66"、"7.58"、"100"）本身就是元，绝不再除以 100
+      return isCentsField ? Math.round(numStr) / 100 : Math.round(numStr * 100) / 100;
+    }
+    if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+      return isCentsField ? Math.round(val) / 100 : Math.round(val * 100) / 100;
+    }
+    return 0;
+  }
+
+  function findPddStoreFromReactFiber(doc) {
+    if (!doc || typeof doc.querySelector !== 'function') return null;
+    var rootEl = doc.querySelector('#main') || doc.querySelector('#root') || doc.querySelector('#app');
+    if (!rootEl) return null;
+    var reactKey = Object.keys(rootEl).find(function (k) {
+      return k.indexOf('__reactContainer$') === 0 || k.indexOf('__reactFiber$') === 0;
+    });
+    if (!reactKey || !rootEl[reactKey]) return null;
+    var queue = [rootEl[reactKey]];
+    var seen = typeof Set === 'function' ? new Set() : null;
+    var steps = 0;
+    while (queue.length && steps < 4000) {
+      steps += 1;
+      var node = queue.shift();
+      if (!node || typeof node !== 'object') continue;
+      if (seen) {
+        if (seen.has(node)) continue;
+        seen.add(node);
+      }
+      var holders = [node.memoizedProps, node.memoizedState, node.stateNode];
+      for (var i = 0; i < holders.length; i++) {
+        var h = holders[i];
+        if (!h || typeof h !== 'object') continue;
+        var initObj = (h.store && h.store.initDataObj) || h.initDataObj || (h.props && h.props.store && h.props.store.initDataObj);
+        if (initObj && initObj.goods && typeof initObj.goods === 'object' && (initObj.goods.goodsID || initObj.goods.goodsId || initObj.goods.goodsName)) {
+          return { goods: initObj.goods, mall: initObj.mall || {} };
+        }
+      }
+      if (node.child) queue.push(node.child);
+      if (node.sibling) queue.push(node.sibling);
+    }
+    return null;
+  }
+
   function extractPddGalleryUrls(goods) {
     var out = [];
     var seen = {};
@@ -112,8 +169,8 @@
     pushUrl(goods.thumbUrl);
     var lists = [goods.topGallery, goods.gallery, goods.viewImageData, goods.detailGallery, goods.banner];
     for (var i = 0; i < lists.length; i++) {
-      if (!Array.isArray(lists[i])) continue;
-      for (var j = 0; j < lists[i].length; j++) pushUrl(lists[i][j]);
+      var arr = toPlainArray(lists[i]);
+      for (var j = 0; j < arr.length; j++) pushUrl(arr[j]);
     }
     return out.slice(0, 24);
   }
@@ -123,41 +180,60 @@
     var stateKeys = ['rawData', '__PRELOADED_STATE__', '__INITIAL_STATE__', '__NEXT_DATA__', '__PDDPreRender', 'initDataObj', 'goodsData', 'pageData'];
     var goods = null;
     var rawRoot = null;
+    var fiberMall = null;
     for (var k = 0; k < stateKeys.length; k++) {
       var candidate = null;
       try { candidate = w[stateKeys[k]]; } catch (_e) {}
       if (!candidate || typeof candidate !== 'object') continue;
       var found = findPddGoodsObject(candidate);
-      if (found) { goods = found; rawRoot = candidate; break; }
+      // 跳过只有 goodsId、没有标题也没有 SKU 的空壳预渲染对象（如 __PDDPreRender），继续往 React fiber 里找完整商品树
+      if (found && (found.goodsName || found.goods_name || toPlainArray(found.skus).length > 0)) {
+        goods = found;
+        rawRoot = candidate;
+        break;
+      }
+    }
+    if (!goods && w && w.document) {
+      var fromFiber = findPddStoreFromReactFiber(w.document);
+      if (fromFiber && fromFiber.goods) {
+        goods = fromFiber.goods;
+        fiberMall = fromFiber.mall || {};
+      }
     }
     if (!goods) return null;
-    var mall = (rawRoot && rawRoot.store && rawRoot.store.initDataObj && rawRoot.store.initDataObj.mall)
+    var mall = fiberMall
+      || (rawRoot && rawRoot.store && rawRoot.store.initDataObj && rawRoot.store.initDataObj.mall)
       || (rawRoot && rawRoot.initDataObj && rawRoot.initDataObj.mall)
       || goods.mall
       || {};
-    var props = Array.isArray(goods.goodsProperty) ? goods.goodsProperty.map(function (p) {
-      return { name: String(p && (p.key || p.name) || ''), value: Array.isArray(p && p.values) ? p.values.join(' ') : String(p && p.value || '') };
-    }).filter(function (p) { return p.name && p.value; }) : [];
-    var rawSkus = Array.isArray(goods.skus) ? goods.skus : [];
+    var props = toPlainArray(goods.goodsProperty).map(function (p) {
+      var vals = toPlainArray(p && p.values);
+      return { name: String(p && (p.key || p.name) || ''), value: vals.length ? vals.join(' ') : String(p && p.value || '') };
+    }).filter(function (p) { return p.name && p.value; });
+    var rawSkus = toPlainArray(goods.skus);
+    var minGroupYuan = parsePddPriceToYuan(goods.minGroupPrice, false)
+      || parsePddPriceToYuan(goods.minOnSaleGroupPrice, true);
     return {
       goodsId: String(goods.goodsID || goods.goodsId || goods.goods_id || ''),
       title: String(goods.goodsName || goods.goods_name || ''),
-      mallName: String(mall.mallName || goods.mallName || ''),
+      mallName: String(mall.mallName || mall.name || goods.mallName || ''),
       description: String(goods.goodsDesc || goods.shareDesc || ''),
-      minGroupPrice: Number(goods.minGroupPrice || goods.minOnSaleGroupPrice || 0) / 100,
+      minGroupPrice: minGroupYuan,
       images: extractPddGalleryUrls(goods),
       attributes: props,
       skus: rawSkus.map(function (s) {
-        var specsArr = Array.isArray(s.specs) ? s.specs : [];
-        var rawPrice = Number(s.groupPrice || s.normalPrice || s.price || 0);
-        var priceYuan = rawPrice > 0 ? (rawPrice >= 100 && Number.isInteger(rawPrice) ? rawPrice / 100 : rawPrice) : 0;
-        var thumb = String(s.thumbUrl || s.hdThumbUrl || '').trim();
+        var specsArr = toPlainArray(s && s.specs);
+        var priceYuan = parsePddPriceToYuan(s && s.groupPrice, false)
+          || parsePddPriceToYuan(s && s.skuPrice, true)
+          || parsePddPriceToYuan(s && s.normalPrice, false)
+          || parsePddPriceToYuan(s && s.price, true);
+        var thumb = String((s && (s.thumbUrl || s.hdThumbUrl)) || '').trim();
         if (thumb.indexOf('//') === 0) thumb = 'https:' + thumb;
         return {
-          skuId: String(s.skuID || s.skuId || s.sku_id || ''),
+          skuId: String((s && (s.skuID || s.skuId || s.sku_id)) || ''),
           price: priceYuan,
           groupPrice: priceYuan,
-          quantity: Number(s.quantity || 0),
+          quantity: Number((s && s.quantity) || 0),
           thumbUrl: thumb.replace(/^http:\/\//i, 'https://'),
           specs: specsArr.map(function (sp) { return (sp.spec_key || sp.key || '规格') + ':' + (sp.spec_value || sp.value || ''); }),
           specMap: specsArr.reduce(function (acc, sp) {

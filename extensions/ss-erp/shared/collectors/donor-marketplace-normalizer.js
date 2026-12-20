@@ -114,12 +114,17 @@
         : platform === 'tmall'
           ? host === 'detail.tmall.com'
           : host === 'mobile.yangkeduo.com' ||
+            host === 'mobile.pinduoduo.com' ||
             host === 'pifa.pinduoduo.com' ||
+            host === 'www.pinduoduo.com' ||
+            host === 'pinduoduo.com' ||
             host === 'yangkeduo.com';
     var pathValid =
       platform === 'taobao' || platform === 'tmall'
         ? /^\/item\.htm$/u.test(parsed.pathname)
-        : /\/goods(?:\.html)?$/u.test(parsed.pathname) || /\/goods\/detail$/u.test(parsed.pathname);
+        : /\/goods(?:\.html)?$/u.test(parsed.pathname) ||
+          /\/goods\/detail$/u.test(parsed.pathname) ||
+          /\/goods\/\d{6,20}\/?$/u.test(parsed.pathname);
     if (
       parsed.protocol !== 'https:' ||
       !valid ||

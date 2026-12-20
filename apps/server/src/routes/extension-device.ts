@@ -7,6 +7,11 @@ import {
   readCrowdsourcedCategoryMapping,
   recordCrowdsourcedCategoryMapping,
 } from '../services/ozon-category-mapping.js';
+import {
+  queryPluggableCloudImageSearch,
+  readCachedSourceImageSearch,
+  writeCachedSourceImageSearch,
+} from '../services/source-image-search.js';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
@@ -679,6 +684,79 @@ export async function extensionDeviceRoutes(
         typeId: parsed.data.typeId,
         zhName: parsed.data.zhName,
         ruName: parsed.data.ruName,
+      });
+      return reply.send({ code: 1, data });
+    });
+
+    // M35 方案 C：L1 24h 团队共享缓存 + L2 可插拔商用图搜 API 槽位（未配置时返回 cloudConfigured=false 由扩展走 L3 本地直连并回写 L1）
+    app.get('/source-image-search', {
+      preHandler: [options.authenticateCollectDevice],
+    }, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const device = deviceScopeContext(request, reply, 'capture:write');
+      if (!device) return reply;
+      const q = request.query as { platform?: string; imageUrl?: string };
+      const platform = String(q.platform || '1688').trim().toLowerCase().slice(0, 24) || '1688';
+      const imageUrl = String(q.imageUrl || '').trim();
+      if (!/^https?:\/\/\S+$/i.test(imageUrl) || imageUrl.length > 1000) {
+        return invalidInput(reply);
+      }
+      const cached = await readCachedSourceImageSearch(platform, imageUrl);
+      if (cached.hit) {
+        return reply.send({
+          code: 1,
+          data: { hit: true, provider: 'cache', cloudConfigured: Boolean(process.env.SOURCE_IMAGE_SEARCH_API_URL), items: cached.items, cachedAt: cached.cachedAt },
+        });
+      }
+      const cloud = await queryPluggableCloudImageSearch({ platform, imageUrl });
+      if (cloud.ok && cloud.items.length) {
+        await writeCachedSourceImageSearch({
+          userId: device.ownerUserId,
+          platform,
+          imageUrl,
+          provider: 'cloud_api',
+          items: cloud.items,
+        }).catch(() => {});
+        return reply.send({
+          code: 1,
+          data: { hit: true, provider: 'cloud_api', cloudConfigured: true, items: cloud.items },
+        });
+      }
+      return reply.send({
+        code: 1,
+        data: { hit: false, provider: 'none', cloudConfigured: cloud.cloudConfigured, items: [], ...(cloud.error ? { error: cloud.error } : {}) },
+      });
+    });
+
+    app.post('/source-image-search', {
+      preHandler: [options.authenticateCollectDevice],
+    }, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const device = deviceScopeContext(request, reply, 'capture:write');
+      if (!device) return reply;
+      const schema = z.object({
+        platform: z.string().min(1).max(24).default('1688'),
+        imageUrl: z.string().url().max(1000),
+        provider: z.string().max(32).default('local_mtop'),
+        items: z.array(z.object({
+          offerId: z.string().max(64).optional(),
+          title: z.string().max(200).optional(),
+          priceCny: z.coerce.number().positive().nullable().optional(),
+          minOrderQty: z.coerce.number().int().positive().nullable().optional(),
+          shopName: z.string().max(120).optional(),
+          salesText: z.string().max(60).optional(),
+          imageUrl: z.string().max(500).optional(),
+          detailUrl: z.string().max(500).optional(),
+        })).min(1).max(25),
+      });
+      const parsed = schema.safeParse(request.body);
+      if (!parsed.success) return invalidInput(reply);
+      const data = await writeCachedSourceImageSearch({
+        userId: device.ownerUserId,
+        platform: parsed.data.platform,
+        imageUrl: parsed.data.imageUrl,
+        provider: parsed.data.provider,
+        items: parsed.data.items,
       });
       return reply.send({ code: 1, data });
     });
