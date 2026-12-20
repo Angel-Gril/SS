@@ -6676,6 +6676,51 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (!result.ok) throw new Error(result.error || 'ERP 同步失败');
           return result.data;
         }));
+      // M31：众包历史类目映射查询与确认沉淀（非阻断，复用配对设备 capture:write 权限）
+      case 'ss-erp:direct-category-mapping':
+        return reply((async () => {
+          const action = String(payload?.action || 'get').trim();
+          const platform = String(payload?.platform || '1688').trim().toLowerCase().slice(0, 24) || '1688';
+          const sourceCategory = String(payload?.sourceCategory || '').trim().slice(0, 160);
+          if (sourceCategory.length < 2) return { matches: [], hit: false };
+          const op = await readExtensionDeviceCollectOperation();
+          if (!op || !op.ok || !op.operation) return { matches: [], hit: false };
+          if (action === 'record') {
+            const categoryId = Math.trunc(Number(payload?.categoryId || 0));
+            const typeId = Math.trunc(Number(payload?.typeId || 0));
+            if (!(categoryId > 0) || !(typeId > 0)) return { ok: false };
+            const resp = await fetch(`${op.operation.baseUrl}/api/extension-device/category-mapping`, {
+              method: 'POST',
+              headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${op.operation.accessToken}`,
+              },
+              body: JSON.stringify({
+                platform,
+                sourceCategory,
+                categoryId,
+                typeId,
+                zhName: String(payload?.zhName || '').trim().slice(0, 120),
+                ruName: String(payload?.ruName || '').trim().slice(0, 120),
+              }),
+              credentials: 'omit',
+              cache: 'no-store',
+            });
+            const j = resp.ok ? await resp.json().catch(() => null) : null;
+            return { ok: resp.ok, matches: Array.isArray(j?.data?.matches) ? j.data.matches : [] };
+          }
+          const qs = `platform=${encodeURIComponent(platform)}&sourceCategory=${encodeURIComponent(sourceCategory)}`;
+          const resp = await fetch(`${op.operation.baseUrl}/api/extension-device/category-mapping?${qs}`, {
+            headers: { Accept: 'application/json', Authorization: `Bearer ${op.operation.accessToken}` },
+            credentials: 'omit',
+            cache: 'no-store',
+          });
+          if (!resp.ok) return { matches: [], hit: false };
+          const j = await resp.json().catch(() => null);
+          const matches = Array.isArray(j?.data?.matches) ? j.data.matches : [];
+          return { matches, hit: matches.length > 0 };
+        })());
       // M13-2：7 天共享类目真词缓存 + 三级降级拉词（ERP 共享缓存 → 卖家后台 all_queries/v2 → Ozon 搜索联想词与 Top5 爆品标题）
       case 'ss-erp:direct-category-keywords':
         return reply((async () => {

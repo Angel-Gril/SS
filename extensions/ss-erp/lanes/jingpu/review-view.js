@@ -84,8 +84,8 @@ export function applyChange(drafts, change) {
   }
 }
 
-/** 编辑表的行 + 库存和仓库 + 可选图片修改 → 交给 review.js 的 acceptReview 的内容。 */
-export function confirmationOf(drafts, { stock, warehouseId, imagesByOffer = null, mergeMode = 'auto', mergeModelName = '' }) {
+/** 编辑表的行 + 库存和仓库 + 可选图片修改 + 可选换新货号后缀 → 交给 review.js 的 acceptReview 的内容。 */
+export function confirmationOf(drafts, { stock, warehouseId, imagesByOffer = null, mergeMode = 'auto', mergeModelName = '', offerSuffix = '' }) {
   return {
     items: drafts.map((draft) => ({
       offerId: draft.offerId,
@@ -97,6 +97,7 @@ export function confirmationOf(drafts, { stock, warehouseId, imagesByOffer = nul
     warehouseId: Number(warehouseId) || null,
     mergeMode: String(mergeMode || 'auto'),
     mergeModelName: String(mergeModelName || '').trim(),
+    ...(String(offerSuffix || '').trim() ? { offerSuffix: String(offerSuffix).trim() } : {}),
   };
 }
 
@@ -111,6 +112,7 @@ export function createReviewView({ ui, confirm, report, onRegenerateImage = null
   let templateMeta = null;
   let editing = null;
   let imagesByOffer = new Map();
+  let activeOfferSuffix = '';
 
   const draw = () => renderProductEditor({
     container: ui.editor, drafts, templateMeta, onFieldChange, onOpenLongText,
@@ -160,8 +162,22 @@ export function createReviewView({ ui, confirm, report, onRegenerateImage = null
     imagesByOffer,
     mergeMode: ui.mergeMode?.value || 'auto',
     mergeModelName: ui.mergeName?.value || '',
+    offerSuffix: activeOfferSuffix,
   });
   ui.confirm.addEventListener('click', () => { confirm(currentConfirmPayload()); });
+  ui.reprefixBtn?.addEventListener('click', () => {
+    if (!prepared) return;
+    const nextNum = activeOfferSuffix ? (Number(activeOfferSuffix.replace(/^v/i, '')) || 2) + 1 : 2;
+    activeOfferSuffix = `v${nextNum}`;
+    for (const draft of drafts) {
+      draft.skuCode = `${draft.offerId}-${activeOfferSuffix}`;
+      draft.skuPrefix = `${prepared.offerBase}-${activeOfferSuffix}`;
+      setDraftUploadEnabled(draft, true);
+    }
+    ui.reprefixBtn.textContent = `已切新货号（-${activeOfferSuffix}，点此再换 +v${nextNum + 1}）`;
+    draw();
+    report(`已切换为新货号后缀 -${activeOfferSuffix}（不会覆盖 Ozon 已有/归档商品），可点「确认上架到 Ozon」作为新卡片上传。`);
+  });
   ui.exportBtn?.addEventListener('click', () => {
     if (!prepared) return;
     triggerCsvDownload(buildReviewCsv(prepared), `jingpu-${prepared.offerBase || 'review'}.csv`);
@@ -208,6 +224,12 @@ export function createReviewView({ ui, confirm, report, onRegenerateImage = null
         return;
       }
       drafts = draftsOf(prepared);
+      activeOfferSuffix = '';
+      const hasExisting = prepared.cards.some((card) => card.items.some((item) => item.state !== 'new'));
+      if (ui.reprefixBtn) {
+        ui.reprefixBtn.hidden = !hasExisting;
+        ui.reprefixBtn.textContent = '换新货号重传（+v2）';
+      }
       imagesByOffer = new Map(prepared.cards.flatMap((card) => card.items.map((item) => [item.offerId, [...(item.images || [])]])));
       gallery.reset(drafts[0]?.offerId || '');
       templateMeta = templateMetaOf(prepared);
