@@ -59,17 +59,54 @@ const SYNONYM_GROUPS = [
   ['连衣裙', 'dress', 'платье'],
   ['t恤', 't-shirt', 'футболка'],
   ['鞋', 'sneakers', 'shoes', 'обувь'],
-  ['背包', '手提包', '斜挎包', 'backpack', 'сумка'],
+  ['单肩包', '斜挎包', '饺子包', '托特包', '腋下包', '帆布包', '邮差包', '包/袋', 'сумка'],
+  ['背包', '双肩包', 'backpack', 'рюкзак'],
+  ['眼霜', '面霜', '日霜', '晚霜', '乳霜', '护肤霜', 'крем'],
+  ['精华液', '肌底液', '原液', '护肤精华'],
+  ['乳液', '保湿乳', '身体乳', '护肤乳液'],
+  ['爽肤水', '化妆水', '柔肤水', '护肤爽肤水'],
+  ['文胸', '胸罩', 'бюстгальтер'],
+  ['吹风机', '电吹风', '风筒', 'фен'],
+  ['加湿器', '空气加湿器', 'увлажнитель'],
+  ['瑜伽垫', '健身垫', '瑜伽、健身垫'],
+  ['便当盒', '午餐盒', '保温饭盒', '加热午餐盒'],
+  ['运动水杯', '运动水壶', '健身水壶', '健身水杯', '塑料水杯', '便携水杯', '户外水壶', '吸管水杯', '水瓶', 'бутылка'],
   ['宠物用品', 'pet supplies'],
   ['玩具', 'toy', 'игрушка'],
   ['置物架', '收纳架', '调料架', 'kitchen rack', 'органайзер'],
   ['收纳盒', '收纳箱', '储物盒', 'storage box', 'контейнер'],
-  ['水杯', '保温杯', 'термос'],
+  ['保温杯', '保温壶', '保温瓶', '热水瓶', 'термос'],
   ['手表', '表带', 'strap', 'часы'],
   ['眼镜', '太阳镜', 'sunglasses', 'очки'],
   ['发夹', '发饰', '头绳', 'hair clip'],
   ['汽车用品', '车载', 'car accessories', 'авто'],
 ];
+
+// 高专属服饰单字后缀：无 2+ 字词命中时仍允许作温和兜底（兼容「半身裙」→「短裙/衬裙」等）。
+// 其余泛单字（包/袋/杯/管/器/机/盒等）绝不允许凭空从 0 分跨品类加分（根治 眼袋→箭袋、饺子包→茶包/面包）。
+const STANDALONE_SINGLE_SUFFIXES = new Set(['裙', '裤', '袜', '鞋', '帽']);
+
+// 1688 标题里极高频出现的场景/位置/规格修饰词：若恰好与某个无关叶子类目完全同名（如「桌面 / Столешница」），
+// 绝不允许靠精确 2 字命中拿到 60 分满分压过真正的商品品类（如「桌面加湿器」「桌面风扇」）。
+const SCENE_MODIFIER_LEAVES = new Set([
+  '桌面', '台面', '墙面', '地面', '办公', '卧室', '厨房', '浴室', '客厅', '宿舍',
+  '车载', '户外', '旅行', '室内', '家用', '便携', '小型', '迷你', '大号', '小号',
+  '中号', '通用', '新款', '夏季', '冬季', '春季', '秋季', '无线', '有线', '防水',
+  '防滑', '加厚', '薄款', '透明', '大容量',
+]);
+
+/** 供手动类目搜索复用同一套同义词表（如搜「斜挎包」命中「包/袋」、搜「眼霜」命中「护肤霜」）。 */
+export function expandCategorySearchTerms(query) {
+  const norm = normalizeQuery(query);
+  if (!norm) return [];
+  const out = new Set([norm]);
+  for (const group of SYNONYM_GROUPS) {
+    if (group.some((w) => w === norm || (norm.length >= 2 && w.length >= 2 && (w.includes(norm) || norm.includes(w))))) {
+      for (const w of group) out.add(w);
+    }
+  }
+  return [...out];
+}
 
 // 通用类目后缀（越长越具体，匹配时优先）
 const CATEGORY_SUFFIXES = [
@@ -295,7 +332,9 @@ function extractTokens(text) {
   // 这类片段，进而误触英文同义词组（见 expandSynonyms 注释）。
   const segments = norm.match(/[\u4e00-\u9fff]+/g) || [];
   for (const seg of segments) {
-    for (let i = 0; i + 2 <= seg.length; i++) tokens.add(seg.slice(i, i + 2));
+    for (const n of [2, 3, 4]) {
+      for (let i = 0; i + n <= seg.length; i++) tokens.add(seg.slice(i, i + n));
+    }
   }
   // 英文：从**原始文本**取整词，不能用 norm。
   // normalizeQuery 会删掉空格，把 "Bethlehem Star of Faith" 压成
@@ -333,6 +372,15 @@ export function recommendCategories(product, limit = 5) {
   const titleTokens = expandSynonyms(extractTokens(stripNoise(title)));
   const isToyTitle = /(玩具|模型玩具|积木|手办)/u.test(title) && !/(配件|备件|电池|充电器)/u.test(title);
   if (isToyTitle && /遥控/u.test(title)) titleTokens.add('遥控玩具');
+  const isThermosTitle = /(保温杯|保温壶|保温瓶|焖烧杯)/u.test(title) && !/(配件|盖|杯套|刷)/u.test(title);
+  const isPortableBottle = !isThermosTitle
+    && /(运动水壶|运动水杯|吸管杯|水杯|塑料杯|健身.*水壶|tritan|便携.*水杯|车载水杯)/iu.test(title)
+    && !/(烧水|电热|电水壶|茶壶|鸣音|煮水)/u.test(title);
+  const isCarryBag = /(单肩包|斜挎包|手提包|托特包|饺子包|腋下包|邮差包|帆布包|背包|双肩包|胸包|腰包)/u.test(title)
+    && !/(茶|面包|点心|食品|零食)/u.test(title);
+  const isPersonalHairDryer = /(吹风机|电吹风|风筒)/u.test(title)
+    && !/(宠物|狗|猫|建筑|热风枪|工业|美甲|画作)/u.test(title);
+  const isBraWear = /(文胸|胸罩)/u.test(title) && !/(配件|延长扣|肩带|一次性|胸贴)/u.test(title);
   const categoryTokens = expandSynonyms(extractTokens(stripNoise(sourceCategory)));
   const attrTokens = expandSynonyms(extractTokens(stripNoise(attrText)));
   if (!titleTokens.size && !categoryTokens.size && !attrTokens.size) return [];
@@ -346,12 +394,16 @@ export function recommendCategories(product, limit = 5) {
     let best = 0;
     let second = 0;
     let bestWord = '';
+    const isSceneLeaf = SCENE_MODIFIER_LEAVES.has(item.typeNorm);
     for (const t of tokens) {
       if (t.length < 2) continue;
       let w = 0;
-      if (item.typeNorm === t) w = 60;
-      else if (item.typeNorm.includes(t)) w = t.length <= 2 ? 6 : t.length === 3 ? 12 : 18;
-      else continue;
+      if (item.typeNorm === t) {
+        w = isSceneLeaf ? 4 : (t.length >= 4 ? 84 : t.length === 3 ? 72 : 60);
+      } else if (item.typeNorm.includes(t)) {
+        const base = t.length <= 2 ? 6 : t.length === 3 ? 16 : 24;
+        w = (item.typeNorm.endsWith(t) && t.length >= 3) ? base + 10 : base;
+      } else continue;
       if (w > best) { second = best; best = w; bestWord = t; }
       else if (w > second) second = w;
     }
@@ -374,30 +426,58 @@ export function recommendCategories(product, limit = 5) {
     const fromAttr = bestHit(item, attrTokens, 0.3);
     if (fromAttr.score > 0) { score += fromAttr.score; }
 
-    // 类目后缀命中：只在标题里也出现该后缀时才加分
+    // 类目后缀命中：
+    // - 2+ 字具体后缀或高专属服饰单字（裙/裤/袜/鞋/帽）允许在 0 分时兜底加分；
+    // - 其余泛单字（包/袋/杯/管/器/机等）只在已有真实 2+ 字词命中时作细化加分，绝不凭空跨品类乱推。
     for (const suf of CATEGORY_SUFFIXES) {
       if (item.typeNorm.endsWith(suf) && titleTokens.has(suf)) {
-        score += 10;
+        if (suf.length === 1 && score <= 0 && !STANDALONE_SINGLE_SUFFIXES.has(suf)) continue;
+        score += suf.length === 1 && !STANDALONE_SINGLE_SUFFIXES.has(suf) ? 6 : 10;
         reasons.push(`后缀「${suf}」`);
         break;
       }
     }
 
-    // 受众词（标题里出现且类目里也有）
-    for (const a of AUDIENCE_TERMS) {
-      if (title.includes(a) && item.haystack.includes(a)) { score += 6; reasons.push(`受众「${a}」`); }
+    // 受众词（标题里出现且类目里也有，且已有主匹配）
+    if (score > 0) {
+      for (const a of AUDIENCE_TERMS) {
+        if (title.includes(a) && item.haystack.includes(a)) { score += 6; reasons.push(`受众「${a}」`); }
+      }
     }
 
     // 惩罚：类目名过长通常是细分过度，且容易被泛词蹭到
     if (item.typeNorm.length > 12) score -= 4;
 
-    // 标题明确是玩具/模型玩具时，避免「吊车/挖掘机/厨具」等词误撞重工业、建筑装修或大家电类目
+    // 跨行业防撞守卫（举一反三）：
+    // 1. 玩具/模型不撞工业/建筑/大家电
     if (isToyTitle && score > 0) {
       if (item.topName === '儿童用品' || /玩具/.test(item.haystack)) {
         score += 18;
       } else if (/^(建筑和装修|汽车用品|家用电器|工业|农业)/.test(item.topName)) {
         score -= 50;
       }
+    }
+    // 2. 保温杯优先「热水瓶 / Термос」，避免撞成普通马克杯 Кружка；便携/运动水杯水壶不撞炊具烧水壶（Чайник）和卫浴虹吸管
+    if (isThermosTitle && score > 0 && item.row[0] === 17027928 && item.row[1] === 92576) {
+      score += 24;
+    }
+    if (isPortableBottle && score > 0) {
+      if ((item.row[0] === 17028732 && item.row[1] === 92474) || item.typeName === '虹吸管') {
+        score -= 55;
+      }
+    }
+    // 3. 随身箱包不撞食品类（茶包/面包）
+    if (isCarryBag && score > 0 && item.topName === '食品') {
+      score -= 55;
+    }
+    // 4. 家用个人吹风机优先家用电器，不撞宠物/建筑/美甲/画作吹风机
+    if (isPersonalHairDryer && score > 0) {
+      if (item.topName === '家用电器') score += 14;
+      else if (/^(建筑和装修|宠物用品|爱好和创作|美容和卫生)/.test(item.topName)) score -= 30;
+    }
+    // 5. 穿戴文胸/胸罩不优先推配件/一次性耗材
+    if (isBraWear && score > 0 && /(配件|一次性)/.test(item.typeName)) {
+      score -= 30;
     }
 
     if (score > 0) {

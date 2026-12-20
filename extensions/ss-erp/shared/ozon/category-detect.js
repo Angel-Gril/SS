@@ -1,6 +1,6 @@
 // Ozon 类目树解析、7 天本地压缩缓存、同义词打分推荐与关键词搜索（由精铺通道与扩展公共层共享）。
-import { OZON_CATEGORIES } from '../../pages/donor/ozon-categories-data.js';
-import { recommendCategories as scoreCategories } from '../../pages/donor/ozon-category-search.js';
+import { OZON_CATEGORIES, normalizeQuery } from '../../pages/donor/ozon-categories-data.js';
+import { expandCategorySearchTerms, recommendCategories as scoreCategories } from '../../pages/donor/ozon-category-search.js';
 
 export const LEGACY_CATEGORY_KEY_PREFIX = 'ss-erp:direct-lane:category:';
 export const CATEGORY_TREE_CACHE_KEY = 'ss-erp:jingpu:ozon-tree:v1';
@@ -86,12 +86,33 @@ export function rankCategories({ title = '', sourceCategory = '' }, types) {
 export function searchCategories(query, types, limit = SEARCH_LIMIT) {
   const needle = text(query).toLowerCase();
   if (!needle) return [];
-  const hits = [...types.zh, ...types.ru].filter((one) => one.name.toLowerCase().includes(needle))
-    .sort((a, b) => a.name.length - b.name.length);
+  const allLeaves = [...types.zh, ...types.ru];
   const found = [];
-  for (const one of hits) {
-    if (found.length >= limit) break;
-    if (!found.some((seen) => sameType(seen, one))) found.push(candidateOf(types, one, 'search'));
+  const pushHits = (list) => {
+    for (const one of list.sort((a, b) => a.name.length - b.name.length)) {
+      if (found.length >= limit) break;
+      if (!found.some((seen) => sameType(seen, one))) found.push(candidateOf(types, one, 'search'));
+    }
+  };
+  // 1. 精确子串命中（优先，保持与历史搜索完全一致的排序）
+  pushHits(allLeaves.filter((one) => one.name.toLowerCase().includes(needle)));
+  // 2. 多词空格分词命中（如搜 "бутылка воды" 命中 "Бутылка для воды спортивная"）
+  const words = needle.split(/\s+/u).filter((w) => w.length >= 2);
+  if (found.length < limit && words.length > 1) {
+    pushHits(allLeaves.filter((one) => {
+      const low = one.name.toLowerCase();
+      return words.every((w) => low.includes(w));
+    }));
+  }
+  // 3. 1688↔Ozon 同义词扩展回退（如搜「斜挎包」命中「包/袋」、搜「眼霜」命中「护肤霜」、搜「运动水杯」命中「运动水壶」）
+  if (found.length < limit) {
+    const terms = expandCategorySearchTerms(query).filter((t) => t.length >= 2);
+    if (terms.length > 1) {
+      pushHits(allLeaves.filter((one) => {
+        const normName = normalizeQuery(one.name);
+        return terms.some((t) => normName.includes(t));
+      }));
+    }
   }
   return found;
 }

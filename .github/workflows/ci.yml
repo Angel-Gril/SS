@@ -159,7 +159,7 @@ jobs:
 
       - name: Verify jingpu lane boundary and extension package integrity
         run: |
-          node --test scripts/jingpu-lane-boundary.test.mjs scripts/m21-unified-root-and-fluid-auth.test.mjs scripts/m22-extension-icon-and-controls.test.mjs scripts/m23-1688-stack-overflow-and-source-panel.test.mjs scripts/m24-extension-zip-compression.test.mjs scripts/m26-permissions-category-fallback-backup.test.mjs scripts/m27-image-host-fallback-and-audit.test.mjs scripts/m28-color-merge-and-auto-model-picker.test.mjs scripts/m29-infographic-templates-and-planner.test.mjs
+          node --test scripts/jingpu-lane-boundary.test.mjs scripts/m21-unified-root-and-fluid-auth.test.mjs scripts/m22-extension-icon-and-controls.test.mjs scripts/m23-1688-stack-overflow-and-source-panel.test.mjs scripts/m24-extension-zip-compression.test.mjs scripts/m26-permissions-category-fallback-backup.test.mjs scripts/m27-image-host-fallback-and-audit.test.mjs scripts/m28-color-merge-and-auto-model-picker.test.mjs scripts/m29-infographic-templates-and-planner.test.mjs scripts/m30-category-title-polish-and-retry.test.mjs
           node scripts/verify-extension-package.mjs extensions/ss-erp
 
       - name: Test SMS quota Redis state machine

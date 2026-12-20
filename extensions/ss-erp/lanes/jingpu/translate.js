@@ -246,12 +246,16 @@ export function createTranslateStage({ send, storage }) {
     const done = items.filter((item) => item.state === 'done');
     const failed = items.filter((item) => item.state === 'failed');
     const listed = failed.slice(0, LISTED).map((item) => item.error).join('；') + (failed.length > LISTED ? ' 等' : '');
+    const wanModelWarning = done.length && /wan2\.7|wanx|wan-?2/iu.test(model)
+      ? `提示：当前兜底生图模型 ${model} 适合无字纯棚拍，但俄文文字拼写不稳定；如需精准俄文图片翻译，建议在「设置 → 直连密钥 → 图片翻译专用按量 Key」填阿里云按量 Key 走原生 qwen-mt-image（¥0.003/张）或切换 gpt-image-2.6-cdn`
+      : '';
     return {
       model,
       images: done.map(({ source, hosted, taskId }) => ({ source, url: hosted, taskId: taskId || '' })),
       failed: failed.map(({ source, error }) => ({ source, error })),
       notes: [
         done.length ? `翻译图 ${done.length} 张（由 ${model} 原地汉译俄兜底，${reasonNote}；如需 ¥0.003/张 阿里云原生翻译可在设置里填按量计费翻译 Key）` : '',
+        wanModelWarning,
         failed.length ? `没翻译成、不上传的详情图 ${failed.length} 张：${listed}` : '',
       ].filter(Boolean),
     };
