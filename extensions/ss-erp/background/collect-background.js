@@ -6920,3 +6920,4 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 try { importScripts('../shared/ozon/list-filter-and-export.js'); } catch (e) { console.warn('[SS ERP] list-filter-and-export load error:', e); }
 try { importScripts('../shared/ozon/patrol-and-competitor.js'); } catch (e) { console.warn('[SS ERP] patrol-and-competitor load error:', e); }
 try { importScripts('../shared/source-search/mtop-image-search.js'); } catch (e) { console.warn('[SS ERP] mtop-image-search load error:', e); }
+try { importScripts('../shared/ozon/direct-video-upload.js'); } catch (e) { console.warn('[SS ERP] direct-video-upload load error:', e); }

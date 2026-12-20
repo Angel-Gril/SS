@@ -6753,6 +6753,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           jobId: typeof payload.jobId === 'string' ? payload.jobId : '',
           ...(typeof payload.shopId === 'string' && payload.shopId.trim() ? { shopId: payload.shopId.trim() } : {}),
         })));
+      // M38：精铺直连通道货源主视频（.mp4）经已登录 Ozon Seller 后台直传官方媒体中心（/api/media-storage/upload-file）
+      case 'ss-erp:direct-video-upload':
+        return reply((async () => {
+          const mod = globalThis.SS_ERP_DIRECT_VIDEO_UPLOAD;
+          if (!mod || typeof mod.uploadVideoToOzonMediaStorage !== 'function') {
+            return { ok: false, reason: '视频上传模块未加载' };
+          }
+          const sellerTabs = await chrome.tabs.query({
+            url: [
+              'https://seller.lotmi.cn/*',
+              'https://seller.ozon.ru/*',
+              'https://seller.ozonru.cn/*',
+              'https://seller.lotmi-market.com/*',
+            ],
+          }).catch(() => []);
+          const bestTab = sellerTabs.find((t) => t && t.id && String(t.url || '').includes('/app/')) || sellerTabs[0] || null;
+          let resolvedCompanyId = String(payload?.companyId || '').trim();
+          if (!resolvedCompanyId && ozonClient && typeof ozonClient.readCredentials === 'function') {
+            const creds = await ozonClient.readCredentials().catch(() => null);
+            if (creds && creds.clientId) resolvedCompanyId = String(creds.clientId).trim();
+          }
+          return await mod.uploadVideoToOzonMediaStorage({
+            videoUrl: String(payload?.videoUrl || ''),
+            filename: String(payload?.filename || 'product-video.mp4'),
+            companyId: resolvedCompanyId,
+            sellerTabId: bestTab ? bestTab.id : null,
+          });
+        })());
       // 上架做完后的结果同步：只把结果记到 ERP 的货源商品记录，不触发任何 Ozon 写入。
       case 'ss-erp:direct-erp-sync':
         return reply(postDirectDeviceData('/api/extension-device/direct-listings', payload, {

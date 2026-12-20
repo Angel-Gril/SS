@@ -221,6 +221,7 @@
       price: minPrice ? String(minPrice) : '',
       groupPrice: minPrice,
       images: imgs,
+      videos: (d && Array.isArray(d.videos)) ? d.videos : [],
       attributes: (d && Array.isArray(d.attributes)) ? d.attributes : [],
       variants: variants,
       skuItems: variants,

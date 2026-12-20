@@ -16,8 +16,11 @@
 import {
   buildOzonRichContentV03,
   buildOzonSizeChartJson,
+  buildOzonVideoAttributes,
   findOzonRichContentField,
   findOzonSizeChartField,
+  isOfficialOzonTempVideoUrl,
+  pickPrimarySourceVideoUrl,
 } from '../../shared/ozon/content-rating.js';
 import { defaultPackagingFor, resolvePackagingFor } from '../../shared/ozon/packaging-rules.js';
 import { pickUsableWarehouse } from '../../shared/ozon/publish-flow.js';
@@ -122,7 +125,7 @@ function cardsOf(copy) {
  * ledger 是 ledger.js 读出的台账；warehouses 是 Ozon 仓库列表。
  */
 export function prepareReview({
-  outputs, offerBase, existing = new Set(), ledger = { offers: {}, legacy: null }, warehouses = [], pricing = DEFAULT_PRICING, storeDefaults = null,
+  outputs, offerBase, existing = new Set(), ledger = { offers: {}, legacy: null }, warehouses = [], pricing = DEFAULT_PRICING, storeDefaults = null, uploadedVideo = null,
 }) {
   const { copy, category, images, translate } = outputs;
   if (!copy?.skuKeys?.length) throw new Error('还没有文案和属性');
@@ -166,6 +169,10 @@ export function prepareReview({
     const richField = findOzonRichContentField(copy.fields);
     const sizeChartField = findOzonSizeChartField(copy.fields);
     const sizeChartJson = sizeChartField ? buildOzonSizeChartJson({ skus, rows: card.rows }) : '';
+    const officialVideoUrl = uploadedVideo && isOfficialOzonTempVideoUrl(uploadedVideo.url) ? uploadedVideo.url : '';
+    const videoAttrs = officialVideoUrl
+      ? buildOzonVideoAttributes({ fields: copy.fields, videoUrl: officialVideoUrl, videoTitle: uploadedVideo.filename || `${cardBase}.mp4` })
+      : [];
     const items = plan.items.map((item) => {
       const sku = skuByKey.get(String(item.skuKey));
       const state = ledger.offers[item.offerId] ? 'done' : (existing.has(item.offerId) ? 'exists' : 'new');
@@ -173,7 +180,11 @@ export function prepareReview({
       if (richField) {
         const richId = Number(richField.attributeId ?? richField.id);
         if (richId > 0 && !attrs.some((a) => Number(a.id) === richId)) {
-          const richJson = buildOzonRichContentV03({ description: item.description || card.description, images: item.images });
+          const richJson = buildOzonRichContentV03({
+            description: item.description || card.description,
+            images: item.images,
+            videoUrl: officialVideoUrl,
+          });
           if (richJson) attrs.push({ id: richId, values: [{ value: richJson }] });
         }
       }
@@ -182,6 +193,9 @@ export function prepareReview({
         if (scId > 0 && !attrs.some((a) => Number(a.id) === scId)) {
           attrs.push({ id: scId, values: [{ value: sizeChartJson }] });
         }
+      }
+      for (const vAttr of videoAttrs) {
+        if (!attrs.some((a) => Number(a.id) === Number(vAttr.id))) attrs.push(vAttr);
       }
       return {
         offerId: item.offerId, skuKey: String(item.skuKey), label: skuLabelOf(sku), colour: colourOf(sku, card.rows),
@@ -194,6 +208,11 @@ export function prepareReview({
     });
     return { cardBase, segment: card.segment, items };
   });
+  if (uploadedVideo?.ok && isOfficialOzonTempVideoUrl(uploadedVideo.url)) {
+    notes.push('已自动转存货源主视频至 Ozon 官方视频中心（将随商品写入视频属性 21841 与富内容播放器）');
+  } else if (uploadedVideo?.skippedReason) {
+    notes.push(`检测到货源主视频，本次跳过视频上传（${uploadedVideo.skippedReason}），不影响图片与商品正常上架`);
+  }
   if (usedRealPackaging) notes.push('包装毛重/尺寸已优先采用 1688 页面实采数据，提交前可按单件实际包装核对');
   if (usedVisionPackaging) notes.push('包装毛重/尺寸已采用视觉模型估算值，提交前可按单件实际包装微调');
   if (extremeWeightIgnored) notes.push(`1688 页面采集到超重包装 ${extremeWeightIgnored}g（疑似整箱批发重），已自动回退为类目默认单件包装，请核对`);
@@ -353,9 +372,28 @@ export function createReviewStage({ send, storage }) {
       const warehouses = warehouseList(await send('ss-erp:direct-ozon-post', { path: '/v2/warehouse/list', body: {} }));
       const activeStore = activeStoreOf(await readStoreState(storage));
       const storeDefaults = activeStore ? { stock: activeStore.defaultStock, warehouseId: activeStore.defaultWarehouseId } : null;
+      // M38：若货源采到主视频（1688/淘宝/天猫/拼多多 .mp4），尝试经已登录卖家后台直传 Ozon 官方视频中心，失败不阻断上架
+      let uploadedVideo = null;
+      const sourceVideoUrl = pickPrimarySourceVideoUrl(ctx.outputs?.collect?.product);
+      if (sourceVideoUrl) {
+        try {
+          const vRes = await send('ss-erp:direct-video-upload', {
+            videoUrl: sourceVideoUrl,
+            filename: `${ctx.platform || 'source'}-${ctx.productId || 'video'}.mp4`,
+            companyId: String(activeStore?.clientId || '').trim(),
+          });
+          if (vRes && vRes.ok && isOfficialOzonTempVideoUrl(vRes.url)) {
+            uploadedVideo = { ok: true, url: vRes.url, filename: vRes.filename || `${ctx.productId}.mp4` };
+          } else if (vRes && vRes.reason) {
+            uploadedVideo = { ok: false, skippedReason: String(vRes.reason).slice(0, 120) };
+          }
+        } catch (err) {
+          uploadedVideo = { ok: false, skippedReason: String(err?.message || err).slice(0, 120) };
+        }
+      }
       return prepareReview({
         outputs: ctx.outputs, offerBase, existing: new Set(products?.ready || []),
-        ledger: await ledger.read(ctx.platform, ctx.productId), warehouses, pricing, storeDefaults,
+        ledger: await ledger.read(ctx.platform, ctx.productId), warehouses, pricing, storeDefaults, uploadedVideo,
       });
     },
     accept: async (value, ctx) => {

@@ -352,6 +352,7 @@
     // 2026-12：精铺上架通道对 ERP 的两条出口（设备令牌）：生成图、翻译图转存到 ERP 图床，上架结果同步到 ERP。
     // 旧工作台同样发不出：PRIVATE_PREPARATION_TYPES 里没有这两条。
     'ss-erp:direct-image-host',
+    'ss-erp:direct-video-upload',
     'ss-erp:direct-erp-sync',
     'ss-erp:direct-category-keywords',
     'ss-erp:direct-category-mapping',

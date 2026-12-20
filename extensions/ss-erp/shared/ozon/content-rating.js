@@ -7,6 +7,55 @@ export const OZON_RICH_CONTENT_ATTR_IDS = Object.freeze([22336, 11254]);
 export const OZON_SIZE_CHART_ATTR_ID = 13164;
 export const OZON_SEARCH_TAGS_ATTR_ID = 23171;
 export const OZON_RU_SIZE_ATTR_ID = 4295;
+export const OZON_VIDEO_URL_ATTR_ID = 21841;
+export const OZON_VIDEO_NAME_ATTR_ID = 21837;
+
+export function isOfficialOzonTempVideoUrl(rawUrl) {
+  const s = text(rawUrl);
+  if (!s) return false;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'https:' || u.username || u.password || u.port || u.hash || u.search) return false;
+    return /^(?:cdn\d*\.ozone\.ru|ir(?:-\d+)?\.ozone\.ru|ir(?:-\d+)?\.ozonstatic\.cn)$/i.test(u.hostname)
+      && /^\/s3\/sc-temporary\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.mp4$/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function pickPrimarySourceVideoUrl(product) {
+  if (!product || typeof product !== 'object') return '';
+  const list = [];
+  if (Array.isArray(product?.global_data?.video_urls)) list.push(...product.global_data.video_urls);
+  if (Array.isArray(product?.video_urls)) list.push(...product.video_urls);
+  if (Array.isArray(product?.sourceVideos)) {
+    for (const v of product.sourceVideos) list.push(typeof v === 'string' ? v : (v?.url || v?.videoUrl || v?.src));
+  }
+  for (const raw of list) {
+    let s = text(raw);
+    if (!s) continue;
+    if (s.startsWith('//')) s = `https:${s}`;
+    s = s.replace(/^http:\/\//iu, 'https://');
+    try {
+      const u = new URL(s);
+      if (u.protocol === 'https:' && /\.mp4(?:$|[?#])/iu.test(u.pathname + u.search)) return u.href;
+    } catch { /* ignore */ }
+  }
+  return '';
+}
+
+export function buildOzonVideoAttributes({ fields = [], videoUrl = '', videoTitle = 'product-video.mp4' } = {}) {
+  const cleanUrl = text(videoUrl);
+  if (!isOfficialOzonTempVideoUrl(cleanUrl)) return [];
+  const fieldIds = new Set((Array.isArray(fields) ? fields : []).map(fieldIdOf));
+  if (!fieldIds.has(OZON_VIDEO_URL_ATTR_ID)) return [];
+  const out = [{ id: OZON_VIDEO_URL_ATTR_ID, complex_id: 100001, values: [{ value: cleanUrl }] }];
+  if (fieldIds.has(OZON_VIDEO_NAME_ATTR_ID)) {
+    const safeTitle = text(videoTitle).replace(/[^\w.\-\sЀ-ӿ]+/gu, '_').slice(0, 80) || 'product-video.mp4';
+    out.push({ id: OZON_VIDEO_NAME_ATTR_ID, complex_id: 100001, values: [{ value: safeTitle }] });
+  }
+  return out;
+}
 
 const HAN_RE = /[\u3400-\u9fff]/u;
 const CYRILLIC_RE = /[А-Яа-яЁё]/u;
