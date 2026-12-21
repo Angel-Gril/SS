@@ -12,7 +12,9 @@ const COLOUR_ID = 10096;
 const COLOUR_NAME_ID = 10097;
 const SIZE_ID = 4295;
 const PACK_COUNT_ID = 8513;
-const VARIANT_AXES = new Set([COLOUR_ID, COLOUR_NAME_ID, SIZE_ID, PACK_COUNT_ID]);
+const TOTAL_COUNT_ID = 22126;
+const UNIT_COUNT_ID = 11051;
+const VARIANT_AXES = new Set([COLOUR_ID, COLOUR_NAME_ID, SIZE_ID, PACK_COUNT_ID, TOTAL_COUNT_ID, UNIT_COUNT_ID]);
 
 export const styleOf = (sku) => skuLabelOf(sku).split('/')[0].trim();
 

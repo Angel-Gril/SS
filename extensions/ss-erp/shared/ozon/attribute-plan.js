@@ -264,33 +264,65 @@ function stripPromoBrackets(raw) {
   return cleaned || text(raw);
 }
 
+const PAIR_COUNT_RE = /(\d+)\s*(?:对装?|双装?)/u;
+const PIECE_COUNT_RE = /(\d+)\s*(?:个装?|只装?|件装?|支装?|把装?|套装?|盒装?|瓶装?|片装?|根装?|条装?|枚装?|袋装?|组装?|шт|pcs|pack)/iu;
+
+function russianPairUnit(n) {
+  const mod100 = n % 100;
+  const mod10 = n % 10;
+  if (mod100 >= 11 && mod100 <= 14) return 'пар';
+  if (mod10 === 1) return 'пара';
+  if (mod10 >= 2 && mod10 <= 4) return 'пары';
+  return 'пар';
+}
+
+export function extractRussianPackLabel(raw) {
+  const source = text(raw);
+  const pair = source.match(PAIR_COUNT_RE);
+  if (pair && Number(pair[1]) > 0) {
+    const n = Number(pair[1]);
+    return `${n} ${russianPairUnit(n)}`;
+  }
+  const piece = source.match(PIECE_COUNT_RE);
+  if (piece && Number(piece[1]) > 0) {
+    return `${Number(piece[1])} шт.`;
+  }
+  return '';
+}
+
 function buildRussianVariantColorName(sku, fallbackColor) {
   const raw = text(sku?.colour) || skuLabelOf(sku);
   const core = stripPromoBrackets(raw);
   const colours = colorsFromText(core);
-  const countMatch = core.match(/(\d+)\s*(?:个|只|件|支|把|双|套|盒|瓶|片|根|条|枚|袋|组)/u);
+  // 括号里常写【1对】【2个装】【5条装】，先从完整 raw 提取件数/对数，避免剥离括号时丢失数量特征
+  const packLabel = extractRussianPackLabel(raw);
   const asciiTokens = (core.match(/[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+)*/gu) || [])
     .filter((tok) => tok.length >= 2 && tok.length <= 24);
   if (colours.length) {
     let base = colours.join(' + ');
-    if (countMatch) base = `${base}, ${countMatch[1]} шт.`;
+    if (packLabel) base = `${base}, ${packLabel}`;
     return base.slice(0, 60);
   }
   if (asciiTokens.length) {
     const joined = asciiTokens.slice(0, 3).join(' ');
-    const prefix = countMatch ? `${countMatch[1]} шт., ` : '';
+    const prefix = packLabel ? `${packLabel}, ` : '';
     return `${prefix}модель ${joined}`.slice(0, 60);
   }
-  if (countMatch) {
+  if (packLabel) {
     const colorPart = text(fallbackColor) ? `${text(fallbackColor)}, ` : '';
-    return `${colorPart}${countMatch[1]} шт.`.slice(0, 60);
+    return `${colorPart}${packLabel}`.slice(0, 60);
   }
   return text(fallbackColor) || 'вариант';
 }
 
+const PACK_COUNT_ATTR_IDS = new Set([8513, 22126, 11051]);
+const PACK_COUNT_FIELD_RE = /количество в упаковке|общее количество|единиц в одном товаре|包装数量|一个包装中的数量|总数量|总件数|件数|每包数量/iu;
+
 function baseVariantSignature(rows, skuKey) {
   return rows
-    .filter((row) => row.skuKey === skuKey && (row.attributeId === COLOUR_ID || row.attributeId === SIZE_ID) && !row.unresolved)
+    .filter((row) => row.skuKey === skuKey
+      && (row.attributeId === COLOUR_ID || row.attributeId === SIZE_ID || PACK_COUNT_ATTR_IDS.has(row.attributeId))
+      && !row.unresolved)
     .map((row) => `${row.attributeId}=${text(row.dictionaryValueIds[0] || row.value)}`)
     .sort()
     .join('|');
@@ -302,7 +334,7 @@ async function colourNameFromSku(rows, { fields, skus }) {
   if (!field) return rows;
   if (rows.some((row) => row.attributeId === COLOUR_NAME_ID && !row.unresolved && hasValue(row))) return rows;
 
-  // 仅当 (10096 颜色, 4295 尺码) 无法把所有 SKU 两两区分开时，才自动填充 10097（Название цвета）保证同卡合并不碰撞
+  // 仅当 (10096 颜色, 4295 尺码, 件数维度) 无法把所有 SKU 两两区分开时，才自动填充 10097（Название цвета）保证同卡合并不碰撞
   const sigs = new Set();
   let hasCollision = false;
   for (const sku of skus) {
@@ -340,14 +372,10 @@ async function colourNameFromSku(rows, { fields, skus }) {
   return [...rows, ...added];
 }
 
-const PACK_COUNT_ID = 8513;
-const PACK_COUNT_FIELD_RE = /количество в упаковке|包装数量|件数|每包数量/iu;
-const PACK_COUNT_TEXT_RE = /(\d+)\s*(?:个装?|只装?|件装?|支装?|把装?|双装?|套装?|盒装?|瓶装?|片装?|根装?|条装?|枚装?|袋装?|组装?|шт|pcs|pack)/iu;
-
 async function numericAspectFromSku(rows, { fields, skus }) {
   if (!Array.isArray(skus) || skus.length < 2) return rows;
   const packField = fields.find(
-    (one) => (byId(PACK_COUNT_ID)(one) || (Boolean(one?.isAspect) && PACK_COUNT_FIELD_RE.test(String(one?.name || ''))))
+    (one) => (PACK_COUNT_ATTR_IDS.has(fieldId(one)) || (Boolean(one?.isAspect) && PACK_COUNT_FIELD_RE.test(String(one?.name || ''))))
       && !hasDict(one),
   );
   if (!packField) return rows;
@@ -355,8 +383,8 @@ async function numericAspectFromSku(rows, { fields, skus }) {
   if (rows.some((row) => row.attributeId === id && !row.unresolved && hasValue(row))) return rows;
 
   const parsed = skus.map((sku) => {
-    const core = stripPromoBrackets(text(sku?.colour) || skuLabelOf(sku));
-    const m = core.match(PACK_COUNT_TEXT_RE);
+    const raw = text(sku?.colour) || skuLabelOf(sku);
+    const m = raw.match(PIECE_COUNT_RE) || raw.match(PAIR_COUNT_RE);
     return { skuKey: String(sku.key), value: m ? String(Number(m[1])) : '' };
   });
   const validValues = parsed.map((p) => p.value).filter((v) => Number(v) > 0);
