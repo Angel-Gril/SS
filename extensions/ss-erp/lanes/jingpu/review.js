@@ -14,6 +14,7 @@
 // 和旧面板不同：字典里对不上的属性行不发（旧面板会把对不上字典的原文一起发出去），对不上的属性写进 notes 给人看；
 // 货号后缀按规格名取（旧面板查重用的 offerIdFor 规则），因为 planDirectItems 从 SKU 标识取后缀，通道的 SKU 标识是 adapter 的编码串。
 import {
+  assessJingpuRiskNote,
   buildOzonRichContentV03,
   buildOzonSizeChartJson,
   buildOzonVideoAttributes,
@@ -208,6 +209,8 @@ export function prepareReview({
     });
     return { cardBase, segment: card.segment, items };
   });
+  const riskWarning = assessJingpuRiskNote(`${text(outputs.collect?.product?.global_data?.product_name)} ${text(copy.title)}`);
+  if (riskWarning) notes.unshift(riskWarning);
   if (uploadedVideo?.ok && isOfficialOzonTempVideoUrl(uploadedVideo.url)) {
     notes.push('已自动转存货源主视频至 Ozon 官方视频中心（将随商品写入视频属性 21841 与富内容播放器）');
   } else if (uploadedVideo?.skippedReason) {

@@ -61,6 +61,25 @@ export function buildOzonVideoAttributes({ fields = [], videoUrl = '', videoTitl
 const HAN_RE = /[\u3400-\u9fff]/u;
 const CYRILLIC_RE = /[А-Яа-яЁё]/u;
 const BANNED_TAG_RE = /(?:распродаж|скидк|акци|хит|оптом|дешев|бесплатн|1688|taobao|pdd|pinduoduo|ozon|wildberries|wb|новинк\s*202\d)/iu;
+// M42-P0：Ozon FB_hashtag_prohibited 高危禁售标签拦截（儿童安全带改装扣/消音扣、武器弹药、烟酒、违禁药、非法渔具等）
+const PROHIBITED_TAG_RE = /(?:накладк[аи]\s+на\s+ремень\s+детск|адаптер\s+ремня\s+безопасн|заглушк[аи]\s+ремня|удлинител[ья]\s+ремня\s+безопасн|взрывчат|детонатор|фейерверк|электрошокер|арбалет|кастет|газов\w*\s+баллончик|вейп|сигарет|табак|морфин|марихуан|героин|электроудочк|браконьерск\w*\s+сет|рыболовн\w*\s+сет|дрон\s+fpv|нацистск|экстремизм)/iu;
+
+const PROHIBITED_TITLE_BLOCK_RE = /(?:炸药|雷管|烟花|鞭炮|打火机油|汽油|硫酸|盐酸|农药|除草剂|杀虫剂|枪支|手枪|步枪|电击器|指虎|弓弩|催泪瓦斯|管制刀具|电子烟|烟弹|香烟|雪茄|白酒|伏特加|威士忌|吗啡|大麻|处方药|呼吸机|输液泵|手术器械|血糖传感器|活体昆虫|多肉植物|植物种子|儿童安全带固定器|儿童安全带护肩|安全带三角固定器|安全带插扣|安全带消音扣|防勒护肩套|电捕鱼器|накладк[аи]\s+на\s+ремень\s+детск|адаптер\s+ремня\s+безопасн|заглушк[аи]\s+ремня|взрывчат|фейерверк|электрошокер|вейп|сигарет)/iu;
+const PROHIBITED_TITLE_SENSITIVE_RE = /(?:充电宝|移动电源|锂电池|蓄电池|电动平衡车|电动滑板车|香水|指甲油|发胶|摩丝|保健品|膳食补充剂|蛋白粉|GPS追踪器|对讲机|电钻|电锯|角磨机|повербанк|литий-ионн|электросамокат|духи|биодобавк|трекер\s+gps|бензопил)/iu;
+
+export function assessJingpuRiskNote(rawTitle) {
+  const s = text(rawTitle).replace(/ё/giu, 'е');
+  if (!s) return '';
+  const blockHit = s.match(PROHIBITED_TITLE_BLOCK_RE);
+  if (blockHit) {
+    return `风控预警（禁售红线）：标题命中高危词「${blockHit[0]}」，该类商品在 Ozon 极易触发禁售拒审或跨境禁运，建议谨慎上架或核查平台禁售清单`;
+  }
+  const sensHit = s.match(PROHIBITED_TITLE_SENSITIVE_RE);
+  if (sensHit) {
+    return `物流风控提示（敏感货）：标题命中「${sensHit[0]}」，可能涉及带电/液体/保健/电机敏货，请确认所选跨境物流线路支持承运`;
+  }
+  return '';
+}
 const INT_SIZE_RE = /\b(XXS|XS|S|M|L|XL|XXL|2XL|3XL|XXXL|4XL|XXXXL|5XL|6XL)\b/i;
 const WEIGHT_JIN_RE = /(\d{2,3})\s*[-~～至到]\s*(\d{2,3})\s*斤/u;
 const WEIGHT_KG_RE = /(\d{2,3})\s*[-~～至到]\s*(\d{2,3})\s*(?:kg|кг|公斤|千克)/iu;
@@ -107,7 +126,7 @@ export function normalizeOzonSearchTags(rawTags, maxCount = 20) {
       .toLowerCase();
     if (!cleaned || cleaned.length < 2 || cleaned.length > 28) continue;
     if (HAN_RE.test(cleaned) || !CYRILLIC_RE.test(cleaned)) continue;
-    if (BANNED_TAG_RE.test(cleaned)) continue;
+    if (BANNED_TAG_RE.test(cleaned) || PROHIBITED_TAG_RE.test(cleaned.replace(/ё/gu, 'е'))) continue;
     if (seen.has(cleaned)) continue;
     seen.add(cleaned);
     out.push(cleaned);

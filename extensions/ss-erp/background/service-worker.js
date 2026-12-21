@@ -6212,6 +6212,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (op && op.ok && op.operation) deviceOp = op.operation;
         } catch (_e) {}
 
+        const mtopMod = globalThis.SS_ERP_MTOP_IMAGE_SEARCH;
+        const attachVerdict = (payload) => {
+          if (!payload || !payload.ok || !Array.isArray(payload.items) || !payload.items.length) return payload;
+          if (mtopMod && typeof mtopMod.evaluateSourceMatchVerdict === 'function') {
+            return {
+              ...payload,
+              verdict: mtopMod.evaluateSourceMatchVerdict({
+                ozonTitle: String(message.ozonTitle || ''),
+                ozonPriceRub: Number(message.ozonPriceRub) || 0,
+                items: payload.items,
+              }),
+            };
+          }
+          return payload;
+        };
+
         if (deviceOp) {
           try {
             const qs = `platform=${encodeURIComponent(platform)}&imageUrl=${encodeURIComponent(imageUrl)}`;
@@ -6224,7 +6240,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               const erpJson = await erpResp.json().catch(() => null);
               const d = erpJson && erpJson.data;
               if (d && d.hit && Array.isArray(d.items) && d.items.length > 0) {
-                sendResponse({ ok: true, provider: d.provider || 'cache', items: d.items, cachedAt: d.cachedAt });
+                sendResponse(attachVerdict({ ok: true, provider: d.provider || 'cache', items: d.items, cachedAt: d.cachedAt }));
                 return;
               }
             }
@@ -6232,7 +6248,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
 
         // L3: 本地零成本 DNR + 1688 H5 MTOP 主通道（单次请求，遇滑块/未登录立即停下不自动重试）
-        const mtopMod = globalThis.SS_ERP_MTOP_IMAGE_SEARCH;
         if (!mtopMod || typeof mtopMod.search1688ByImageLocal !== 'function') {
           sendResponse({ ok: false, error: '本地以图搜同款模块未加载，请重载扩展后重试', items: [] });
           return;
@@ -6252,7 +6267,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             cache: 'no-store',
           }).catch(() => {});
         }
-        sendResponse(localRes);
+        sendResponse(attachVerdict(localRes));
       } catch (err) {
         sendResponse({ ok: false, error: String(err && err.message || err), items: [] });
       }

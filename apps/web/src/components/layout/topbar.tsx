@@ -101,10 +101,16 @@ export function Topbar({ user, onToggle }: TopbarProps) {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') refreshBadges();
     };
+    const onNotificationsUpdated = () => { void loadUnreadCount(); };
+    const onAnnouncementsUpdated = () => { void loadAnnouncementUnread(); };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('ss-erp:notifications-updated', onNotificationsUpdated);
+    window.addEventListener('ss-erp:announcements-updated', onAnnouncementsUpdated);
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('ss-erp:notifications-updated', onNotificationsUpdated);
+      window.removeEventListener('ss-erp:announcements-updated', onAnnouncementsUpdated);
     };
   }, []);
 

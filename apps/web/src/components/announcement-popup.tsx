@@ -51,6 +51,9 @@ export function AnnouncementPopup() {
     setMarking(true);
     try {
       await api.post(`/api/announcements/${current.id}/read`);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('ss-erp:announcements-updated'));
+      }
       const rest = queue.slice(1);
       setQueue(rest);
       setCurrent(rest[0] || null);
