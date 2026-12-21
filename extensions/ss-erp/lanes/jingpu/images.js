@@ -39,15 +39,23 @@ export function planImages(outputs, { sharedCount, customPrompt = '', imageTempl
   const split = Boolean(copy.split?.enabled);
   const groups = heroGroups({ skus, rows: copy.rows, split });
   const nameOf = new Map((copy.fields || []).map((field) => [Number(field.attributeId), text(field.name)]));
-  const gallery = outputs.collect?.product?.global_data?.media_gallery || {};
+  const gd = outputs.collect?.product?.global_data || {};
+  const gallery = gd.media_gallery || {};
+  const fallbackSkuImages = skus.map((sku) => text(sku?.image)).filter((u) => /^https:\/\//u.test(u));
+  const rawMainImages = Array.isArray(gallery.main_images) && gallery.main_images.length
+    ? gallery.main_images
+    : (Array.isArray(gd.images) && gd.images.length ? gd.images : fallbackSkuImages);
+  const rawDetailImages = Array.isArray(gallery.detail_images) && gallery.detail_images.length
+    ? gallery.detail_images
+    : (Array.isArray(outputs.collect?.product?.detail_images) ? outputs.collect.product.detail_images : []);
   const product = {
-    title: text(outputs.collect?.product?.global_data?.product_name) || copy.title,
+    title: text(gd.product_name) || copy.title,
     typeName: text(outputs.category?.ruName) || text(outputs.category?.zhName),
     attributes: copy.rows.filter((row) => row.skuKey === null || row.skuKey === copy.skuKeys[0])
       .map((row) => ({ name: nameOf.get(row.attributeId) || '', value: text(row.value) }))
       .filter((one) => one.name && one.value),
-    mainImages: gallery.main_images || [],
-    detailImages: filterCandidateImages(gallery.detail_images || [], { limit: 6 }),
+    mainImages: [...new Set([...rawMainImages, ...fallbackSkuImages])].filter((u) => /^https:\/\//u.test(text(u))),
+    detailImages: filterCandidateImages(rawDetailImages, { limit: 6 }),
   };
   const vision = outputs.vision?.report || null;
   return {

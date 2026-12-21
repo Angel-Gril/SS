@@ -9,6 +9,16 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.544] - 2026-12-21
+
+### Fixed
+
+- **修复淘宝 / 天猫 / 拼多多非 1688 平台精铺生图与视觉分析参考图为空的根因 Bug（M40）**：
+  - `extensions/ss-erp/shared/ozon/source-adapters.js`：`normalizeMarketplaceCapture` 现统一输出 `global_data.media_gallery = { main_images, detail_images, video_urls }`（对齐 1688 数据契约，使 `lanes/jingpu/{images,image-mode,translate,vision}.js` 全部拿到真实商品主图与详情图），并将拼多多 `/ad-promotion/` 与 `/gaudit-image/` 广告/审核图自动降权排到真实商品图之后；
+  - `extensions/ss-erp/lanes/jingpu/images.js`：`planImages` 新增 `global_data.images` 与选中 SKU 图兜底，兼容历史已采集缓存，杜绝非 1688 平台空参考图误走纯文生图导致 GPT-Image-2 返回 400 `Пожалуйста, загрузите фотографию...`；
+  - `extensions/ss-erp/shared/ozon/content-rating.js`：`pickPrimarySourceVideoUrl` 同步兼容 1688 的 `global_data.media_gallery.video_urls`；
+  - `extensions/ss-erp/shared/ozon/direct-image-client.js`：遇到上游随机 400「请上传参考图」重试时按 `singleRefIndex` 轮换不同参考图，不再死磕第 0 张。
+
 ## [1.0.543] - 2026-12-21
 
 ### Added & Fixed

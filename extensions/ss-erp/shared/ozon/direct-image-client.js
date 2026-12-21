@@ -319,7 +319,7 @@ async function generateImage(input, options = {}) {
   let response;
   let dispatched = false;
   let preloadedRefs = null;
-  async function sendOnce(singleRefFallback = false) {
+  async function sendOnce(singleRefFallback = false, singleRefIndex = 0) {
     if (refs.length) {
       if (!preloadedRefs) {
         preloadedRefs = [];
@@ -334,7 +334,9 @@ async function generateImage(input, options = {}) {
         }
         if (!preloadedRefs.length) throw new Error('参考图全部下载失败，无法走图片编辑接口');
       }
-      const chosenRefs = singleRefFallback ? preloadedRefs.slice(0, 1) : preloadedRefs;
+      const chosenRefs = singleRefFallback
+        ? [preloadedRefs[singleRefIndex % preloadedRefs.length]]
+        : preloadedRefs;
       const effectivePrompt = singleRefFallback
         ? `Using the attached reference product photo directly, render the requested e-commerce product image now without asking for uploads. ${prompt}`
         : prompt;
@@ -372,12 +374,12 @@ async function generateImage(input, options = {}) {
 
   let text = '';
   try {
-    response = await sendOnce(false);
+    response = await sendOnce(false, 0);
     for (let retry = 0; retry < 2 && !response.ok && response.status === 400 && refs.length; retry += 1) {
       text = await response.text().catch(() => '');
       if (!STOCHASTIC_MISSING_IMAGE_RE.test(text)) break;
       text = '';
-      response = await sendOnce(true);
+      response = await sendOnce(true, retry);
     }
   } catch (error) {
     const aborted = /abort/i.test(String(error && error.name));
