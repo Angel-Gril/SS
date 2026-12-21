@@ -122,7 +122,8 @@ export function createCopyWriter({ send, config, vision }) {
       } catch { /* 拉词失败不阻断文案主流程 */ }
     }
     let title = '';
-    if (split) {
+    const skipAiTitleForSplit = Boolean(split) && text(ruleTitle).length >= 20;
+    if (skipAiTitleForSplit) {
       notes.push('按款式拆卡：每张卡用规则标题');
     } else {
       try {

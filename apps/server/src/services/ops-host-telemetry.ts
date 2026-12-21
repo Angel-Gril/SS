@@ -91,12 +91,12 @@ export function summarizeBackupStatusPayload(raw: Record<string, unknown> | null
       detail: '未检测到本地备份状态文件',
     };
   }
-  const tsRaw = String(raw.timestamp || raw.completedAt || raw.lastSuccessAt || raw.updatedAt || '').trim();
+  const tsRaw = String(raw.lastBackupAt || raw.timestamp || raw.completedAt || raw.lastSuccessAt || raw.updatedAt || '').trim();
   const tsMs = tsRaw ? Date.parse(tsRaw) : NaN;
   const ageHours = Number.isFinite(tsMs) ? Math.max(0, Math.round((nowMs - tsMs) / 3600000)) : null;
   const filename = String(raw.lastLocalFile || raw.filename || raw.file || '').trim();
-  const sizeBytes = Number(raw.sizeBytes ?? raw.bytes ?? raw.lastSizeBytes ?? 0);
-  const sizeHuman = sizeBytes > 0 ? formatBytesHuman(sizeBytes) : String(raw.sizeHuman || '').trim();
+  const sizeBytes = Number(raw.lastLocalBytes ?? raw.sizeBytes ?? raw.bytes ?? raw.lastSizeBytes ?? 0);
+  const sizeHuman = sizeBytes > 0 ? formatBytesHuman(sizeBytes) : String(raw.lastLocalSize || raw.sizeHuman || '').trim();
   const okFlag = String(raw.status || 'ok').toLowerCase() === 'ok' || raw.ok === true;
 
   let status: TelemetryStatus = 'ok';
@@ -132,7 +132,7 @@ export function readLatestBackupTelemetry(nowMs = Date.now()): BackupTelemetry {
     if (!existsSync(filePath)) continue;
     try {
       const parsed = JSON.parse(readFileSync(filePath, 'utf-8')) as Record<string, unknown>;
-      const t = Date.parse(String(parsed.timestamp || parsed.completedAt || parsed.lastSuccessAt || parsed.updatedAt || ''));
+      const t = Date.parse(String(parsed.lastBackupAt || parsed.timestamp || parsed.completedAt || parsed.lastSuccessAt || parsed.updatedAt || ''));
       const score = Number.isFinite(t) ? t : 0;
       if (!bestPayload || score >= bestTs) {
         bestPayload = parsed;

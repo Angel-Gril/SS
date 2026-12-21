@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertTriangle,
   CheckCircle2,
+  ExternalLink,
   Loader2,
   Save,
   Store,
@@ -40,6 +42,7 @@ import {
   parseSourcePublishNumber,
   sourceDetailImageCount,
   sourceDetailPreviewImages,
+  sourceDirectListingInfo,
   sourceDisplayVariants,
   sourceImageCount,
   sourceOzonCategoryConflictRequiresRefresh,
@@ -84,6 +87,13 @@ export function SourceListingCheckSection({
   item: SourceCollectItem;
   onItemUpdate: (item: SourceCollectItem) => void;
 }) {
+  const directListing = sourceDirectListingInfo(item);
+  const directListingItems = useMemo(() => {
+    const dl = sourceRecord(item.metadata?.directListing);
+    return Array.isArray(dl.items)
+      ? dl.items.filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object')
+      : [];
+  }, [item.metadata]);
   const readiness = evaluateSourceListingReadiness(item);
   const fieldDiagnostics = evaluateSourceListingFieldDiagnostics(item);
   const missing = readiness.missingFields;
@@ -264,7 +274,7 @@ export function SourceListingCheckSection({
   useEffect(() => {
     const requestId = ++listingWorkflowRequestIdRef.current;
     setListingWorkflowError('');
-    if (!shopId) {
+    if (!shopId || directListing.listed) {
       desiredListingWorkflowIdentityRef.current = null;
       setListingWorkflow(null);
       setListingWorkflowLoading(false);
@@ -375,14 +385,14 @@ export function SourceListingCheckSection({
     return () => {
       listingWorkflowRequestIdRef.current += 1;
     };
-  }, [applyListingWorkflowDraft, item.id, listingWorkflowSkuIdentity, shopId]);
+  }, [applyListingWorkflowDraft, directListing.listed, item.id, listingWorkflowSkuIdentity, shopId]);
 
   useEffect(() => {
     const requestId = ++publisherCapabilityRequestIdRef.current;
     setPublisherCapability(null);
     setPublisherCapabilityError('');
     setHasV2PublishAttempt(false);
-    if (!shopId) {
+    if (!shopId || directListing.listed) {
       setPublisherCapabilityLoading(false);
       return;
     }
@@ -410,7 +420,7 @@ export function SourceListingCheckSection({
         publisherCapabilityRequestIdRef.current += 1;
       }
     };
-  }, [listingWorkflowId, shopId]);
+  }, [directListing.listed, listingWorkflowId, shopId]);
 
   useEffect(() => {
     const nextStandard = sourceStandardAttributeModel(item);
@@ -440,7 +450,7 @@ export function SourceListingCheckSection({
     setCandidateError('');
     setConfirmMessage('');
     setSelectedCandidateKey('');
-    if (!shopId) {
+    if (!shopId || directListing.listed) {
       setCandidateLoading(false);
       return false;
     }
@@ -467,7 +477,7 @@ export function SourceListingCheckSection({
         setCandidateLoading(false);
       }
     }
-  }, [item.id, shopId]);
+  }, [directListing.listed, item.id, shopId]);
 
   useEffect(() => {
     void refreshCategoryCandidates();
@@ -829,6 +839,68 @@ export function SourceListingCheckSection({
     } finally {
       setPublishing(false);
     }
+  }
+
+  if (directListing.listed) {
+    const matchedShop = shops.find((s) => s.id === directListing.shopId);
+    const syncedTimeText = directListing.syncedAt
+      ? new Date(directListing.syncedAt).toLocaleString('zh-CN', { hour12: false })
+      : '—';
+    return (
+      <div className="space-y-3">
+        <InfoPanel title="精铺扩展直连上架状态" count={`已上架 ${directListing.itemCount} 货号`}>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                <span>该商品已通过精铺扩展直连通道上架并同步回写 ERP，无需进入旧 V2 发布工作台。</span>
+              </div>
+              <Button asChild size="sm" variant="outline" className="border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100">
+                <Link href="/products">
+                  前往商品中心查看
+                  <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+                </Link>
+              </Button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <KeyValue label="已同步货号数" value={`${directListing.itemCount} 个`} />
+              <KeyValue label="首货号" value={directListing.firstOfferId || '—'} />
+              <KeyValue
+                label="同步售价"
+                value={directListing.firstPrice ? `${directListing.firstPrice} ${directListing.firstCurrency}` : '—'}
+              />
+              <KeyValue label="目标店铺 / 同步时间" value={`${matchedShop?.name || directListing.shopId || '已绑定店铺'} · ${syncedTimeText}`} />
+            </div>
+            {directListingItems.length > 0 ? (
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b bg-muted/40 text-left text-muted-foreground">
+                      <th className="px-3 py-2 font-medium">货号（offer_id）</th>
+                      <th className="px-3 py-2 font-medium">规格 / 标题</th>
+                      <th className="px-3 py-2 font-medium text-right">售价</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {directListingItems.slice(0, 30).map((entry, idx) => (
+                      <tr key={String(entry.offerId || idx)}>
+                        <td className="px-3 py-1.5 font-mono">{String(entry.offerId || '—')}</td>
+                        <td className="px-3 py-1.5 text-muted-foreground">
+                          {String(entry.variantLabel || entry.title || entry.skuKey || '默认规格')}
+                        </td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">
+                          {entry.price ? `${String(entry.price)} ${String(entry.currency || directListing.firstCurrency)}` : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </div>
+        </InfoPanel>
+      </div>
+    );
   }
 
   return (
