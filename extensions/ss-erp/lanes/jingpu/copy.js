@@ -12,7 +12,7 @@ import {
   formatOzonHashtagValue,
 } from '../../shared/ozon/content-rating.js';
 import { buildRuTitle } from '../../shared/ozon/title-rules.js';
-import { fieldId, finishAttributes, planAttributes, uniqueByLabel } from './attribute-plan.js';
+import { extractRussianPackLabel, fieldId, finishAttributes, planAttributes, uniqueByLabel } from './attribute-plan.js';
 import { createCopyWriter } from './copy-ai.js';
 import { createDictionaries } from './dictionary-match.js';
 import { readAliyunConfig } from './models.js';
@@ -193,10 +193,19 @@ export async function planCopyWithSplit(input, write) {
   }
   const cards = [];
   if (decision.enabled) {
-    for (const card of splitCards({ skus: kept, offerBase: input.offerId })) {
+    const splitList = splitCards({ skus: kept, offerBase: input.offerId });
+    const packLabels = splitList.map((c) => extractRussianPackLabel(c.segment));
+    const distinctPacks = new Set(packLabels.filter(Boolean)).size > 1;
+    for (let idx = 0; idx < splitList.length; idx += 1) {
+      const card = splitList[idx];
       const skus = kept.filter((sku) => card.skuKeys.includes(String(sku.key)));
+      let cardTitle = text(written.title);
+      if (cardTitle && distinctPacks && packLabels[idx] && !cardTitle.toLowerCase().includes(packLabels[idx].toLowerCase())) {
+        const suffix = `, ${packLabels[idx]}`;
+        cardTitle = `${cardTitle.slice(0, MAX_TITLE - suffix.length).trim()}${suffix}`;
+      }
       const planned = await planCopy({ ...input, skus, offerId: card.cardBase }, {
-        title: written.title,
+        title: cardTitle,
         description: written.description,
         searchTags: written.searchTags,
         requiredAttributes: written.requiredAttributes,

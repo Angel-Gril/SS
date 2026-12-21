@@ -38,9 +38,14 @@ export function offerSuffix(label, index) {
   }
   const tail = text.split(/[\/|]/).pop().trim();
   // Ozon 的 offer_id 只接受 ASCII：中文规格名（例如「发光诞生场景壁饰」）必须落成数字，
-  // 否则导入会被拒（precheck 不校验这一点）。
-  const ascii = tail.replace(/[^A-Za-z0-9_-]+/g, '').slice(0, 12);
-  if (ascii && !/^(?:ML|KG|CM|MM|PCS|SET)$/i.test(ascii)) return ascii.toUpperCase();
+  // 否则导入会被拒（precheck 不校验这一点）。剥离首尾连字符/下划线并要求至少含一个字母或数字，
+  // 防止「机器人-上青色」留下孤立 "-" 拼出 "894922303583--"。
+  const ascii = tail
+    .replace(/[^A-Za-z0-9_-]+/g, '')
+    .replace(/[-_]{2,}/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .slice(0, 12);
+  if (ascii && /[A-Za-z0-9]/.test(ascii) && !/^(?:ML|KG|CM|MM|PCS|SET)$/i.test(ascii)) return ascii.toUpperCase();
   const latinToken = (text.match(/[A-Za-z0-9]{1,12}/g) || [])
     .map((one) => one.replace(/[^A-Za-z0-9]/g, ''))
     .filter((one) => one && !/^(?:ML|KG|CM|MM|PCS|SET)$/i.test(one));
