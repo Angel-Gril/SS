@@ -6,6 +6,7 @@ import { redis } from '../lib/redis.js';
 import { getRuntimeConfigForStorage, getRuntimeMode } from '../adapters/runtime-config.js';
 import { getConfig, setConfig } from '../config/system-config-schema.js';
 import { isAllowedOpsAlertWebhookUrl, sendOpsAlert } from '../services/ops-alert.js';
+import { collectHostTelemetry } from '../services/ops-host-telemetry.js';
 import { getSmsRuntimeConfig } from '../lib/auth-challenge-config.js';
 import { isAliyunTemplateParamName } from '../lib/auth-provider-activation.js';
 import { getHumanChallengeRuntimeConfig, type HumanChallengeRuntimeConfig } from '../lib/human-challenge.js';
@@ -430,7 +431,11 @@ export async function systemStatusRoutes(app: FastifyInstance) {
       /* optional telemetry */
     }
 
-    const webhookUrl = String((await getConfig('ops_alert_webhook_url').catch(() => '')) || '').trim();
+    const [webhookUrlRaw, hostTelemetry] = await Promise.all([
+      getConfig('ops_alert_webhook_url').catch(() => ''),
+      collectHostTelemetry().catch(() => null),
+    ]);
+    const webhookUrl = String(webhookUrlRaw || '').trim();
     const opsAlert = {
       configured: Boolean(webhookUrl),
       host: webhookUrl ? (() => { try { return new URL(webhookUrl).hostname; } catch { return ''; } })() : '',
@@ -446,6 +451,7 @@ export async function systemStatusRoutes(app: FastifyInstance) {
         dbTables,
         retention,
         opsAlert,
+        hostTelemetry,
       },
     });
   });
