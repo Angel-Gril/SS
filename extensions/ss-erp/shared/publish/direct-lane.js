@@ -15,17 +15,35 @@
 
 const READ_ONLY_OWNERSHIPS = new Set(['SYSTEM', 'MEDIA']);
 
-/** SKU 规格里抽一个稳定的后缀（S / M / L / 2XL / 42），抽不到就用序号 */
+const PROMO_BRACKETS_RE = /[【\[][^】\]]*[】\]]/gu;
+const NOISE_UNIT_NUM_RE = /\b\d+(?:\.\d+)?\s*(?:ml|cl|dl|l|g|kg|mg|cm|mm|m|w|kw|v|a|mah|wh|pcs|pc|pack|set|oz|lb|in|inch)\b/giu;
+const NOISE_STEEL_YEAR_RE = /\b(?:304|316|316L|430|201|202\d)\b/giu;
+
+/** SKU 规格里抽一个稳定的后缀（S / M / L / 2XL / 42），剔除促销括号、材质标号(304/316)、容量/重量单位(500ml/100g)和年份噪音，抽不到就用序号 */
 export function offerSuffix(label, index) {
-  const text = String(label || '');
-  const token = text.match(/\b(?:XXS|XS|S|M|L|XL|XXL|XXXL|XXXXL|\d{2,3}(?:\/\d{2})?)\b/i);
-  if (token) return String(token[0]).toUpperCase().replace(/\//g, '-');
+  const raw = String(label || '');
+  const stripped = raw
+    .replace(PROMO_BRACKETS_RE, ' ')
+    .replace(NOISE_UNIT_NUM_RE, ' ')
+    .replace(NOISE_STEEL_YEAR_RE, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  const text = stripped || raw;
+  const letterSize = text.match(/\b(?:XXS|XS|S|M|L|XL|XXL|XXXL|XXXXL|\dXL)\b/i);
+  if (letterSize) return String(letterSize[0]).toUpperCase();
+  const numSize = text.match(/(?:^|[\s/|（(码号])(\d{2}(?:\/\d{2})?)(?=$|[\s/|）)码号])/u);
+  if (numSize) {
+    const num = Number(numSize[1].split('/')[0]);
+    if (num >= 34 && num <= 66) return String(numSize[1]).replace(/\//g, '-');
+  }
   const tail = text.split(/[\/|]/).pop().trim();
   // Ozon 的 offer_id 只接受 ASCII：中文规格名（例如「发光诞生场景壁饰」）必须落成数字，
   // 否则导入会被拒（precheck 不校验这一点）。
   const ascii = tail.replace(/[^A-Za-z0-9_-]+/g, '').slice(0, 12);
-  if (ascii) return ascii.toUpperCase();
-  const latinToken = (text.match(/[A-Za-z0-9]{1,12}/g) || []).map((one) => one.replace(/[^A-Za-z0-9]/g, '')).filter(Boolean);
+  if (ascii && !/^(?:ML|KG|CM|MM|PCS|SET)$/i.test(ascii)) return ascii.toUpperCase();
+  const latinToken = (text.match(/[A-Za-z0-9]{1,12}/g) || [])
+    .map((one) => one.replace(/[^A-Za-z0-9]/g, ''))
+    .filter((one) => one && !/^(?:ML|KG|CM|MM|PCS|SET)$/i.test(one));
   if (latinToken.length) return latinToken[latinToken.length - 1].toUpperCase();
   return String(index + 1);
 }

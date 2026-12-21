@@ -45,8 +45,14 @@ export const APPAREL_SLOT_BLUEPRINTS = Object.freeze([
 
 const APPAREL_CATEGORY_RE = /(?:服装|服饰|女装|男装|童装|内衣|文胸|胸罩|内裤|睡衣|睡裙|连衣裙|半身裙|短裙|长裙|T恤|Polo|短袖|卫衣|毛衣|针织|衬衫|外套|大衣|羽绒服|夹克|裤|牛仔|袜|鞋|靴|包|帽|围巾|бюстгальтер|плать|юбк|футболк|поло|майк|топ|толстовк|худи|свитер|джемпер|кардиган|жилет|рубашк|блузк|куртк|пальто|брюк|джинс|шорт|костюм|бель[её]|носк|колгот|пижам|сорочк|халат|комбинезон|купальник|обув|кроссовк|ботинк|туфл|сумк|рюкзак|одежд|шапк)/iu;
 
+const INTIMATE_OR_SENSITIVE_RE = /(?:内衣|文胸|胸罩|内裤|泳衣|泳装|比基尼|情趣|塑身衣|打底裤|卫生巾|护垫|脱毛|私处|бюстгальтер|трусы|нижн\S*\s*бель|бель[её]\s*жен|купальник|корсет|боди)/iu;
+
 export function isApparelCategory(categoryName) {
   return APPAREL_CATEGORY_RE.test(String(categoryName || ''));
+}
+
+export function isIntimateOrSensitiveCategory(categoryName, title = '') {
+  return INTIMATE_OR_SENSITIVE_RE.test(`${String(categoryName || '')} ${String(title || '')}`);
 }
 
 export function slotBlueprintsFor(categoryName) {
@@ -176,6 +182,9 @@ export function buildSlotPrompt({
     `Goal type: ${slot.goalType}. ${slot.brief}`,
     visualFocus ? `Composition & angle direction: ${visualFocus}.` : '',
     category ? `Ozon category: ${category}.` : '',
+    isIntimateOrSensitiveCategory(category, title)
+      ? 'Ozon moderation safety: present the product neatly laid flat (flat-lay) or on an invisible ghost mannequin / clean minimalist hanger; NEVER show exposed human skin, bare torso, suggestive poses, or close-up anatomical body parts.'
+      : '',
     variant && variant.label ? `SKU variant: ${clean(variant.label, 120)}.` : '',
     title
       // 源标题只作为隐藏身份元数据，不允许被渲染成可见文字

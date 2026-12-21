@@ -111,20 +111,34 @@
               .filter((e) => {
                 if (!e) return false;
                 if (!e.level || e.level === 'ERROR_LEVEL_ERROR') return true;
-                // 全部图片被 Ozon 拒审（images=0 + warning_all_image_failed / 图含汉字 DESCRIPTION_DECLINE）时，
+                // 全部图片被 Ozon 拒审（images=0 + warning_all_image_failed / 图含汉字 DESCRIPTION_DECLINE / 违规图被删）时，
                 // Ozon 仅标成 WARNING 但永久卡死 PRODUCT_HAS_NOT_BEEN_TAGGED_YET；必须视为致命错误立刻止损。
                 if (asArray(row.images).length === 0) {
                   const code = String(e.code || '').trim();
                   const msg = String((e.texts && (e.texts.message || e.texts.description)) || '');
-                  if (code === 'warning_all_image_failed') return true;
+                  if (code === 'warning_all_image_failed' || code === 'inappropriate_image_photo_rejected') return true;
                   if (code === 'DESCRIPTION_DECLINE' && (e.field === 'pictures' || Number(e.attribute_id) === 4194 || /иероглиф/iu.test(msg))) return true;
                 }
                 return false;
               })
               .map((e) => {
                 const code = String(e.code || '').trim();
-                const msg = String((e.texts && (e.texts.message || e.texts.description)) || '').trim();
-                return code && msg ? `${code}（${msg}）` : (code || msg);
+                const rawMsg = String((e.texts && (e.texts.message || e.texts.description)) || '').trim();
+                if (code === 'SPU_ALREADY_EXISTS_IN_ANOTHER_ACCOUNT') {
+                  let dupHint = '';
+                  try {
+                    const parsed = JSON.parse(rawMsg);
+                    const dups = Array.isArray(parsed?.DUPLICATES) ? parsed.DUPLICATES : [];
+                    dupHint = dups.map((d) => `店铺 ${d.COMPANYID} 货号 ${d.OFFERID}`).filter(Boolean).join('、');
+                  } catch {
+                    dupHint = String((e.texts && e.texts.description) || '').trim();
+                  }
+                  return `同款重复商品被 Ozon 拦截（${code}${dupHint ? `：已与 ${dupHint} 重复` : ''}）`;
+                }
+                if (code === 'inappropriate_image_photo_rejected') {
+                  return `图片被 Ozon 审核判违规删除（${code}）：建议更换纯商品平铺/棚拍图，避免露肤模特或敏感特写`;
+                }
+                return code && rawMsg ? `${code}（${rawMsg}）` : (code || rawMsg);
               })
               .filter(Boolean),
           })),

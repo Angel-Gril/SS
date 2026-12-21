@@ -4,7 +4,7 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6IzqNCUpl3MxkT99YByK98VZyXNPGD4cQiC67UIdw7CZsLFGO7zGP6n6pCM2nHjOveq5JTV6bykpmL0v1IAUH1MsDNzQIR1JWyg1f+y92Jkq09C4TZ3PM/MDgouq3uxdq0pGv6GMNFqDPvXhFRbtgIvMDdh9T8KuKMoUU3Ne/NNWB8kT7Ib0hUOKgYimlIjs4hyAjAqNhlhi/HVSnZ/NKY2rAE7aFNzz54oZ7/e06/QolnEQgJQXKrmRxN2BUGqLcuCa+Ly9YO5X422bBl3r4UHp1l1KROEqIYjirRZsORHrJjcEz8Z+lQYVy8Kfu/sLVDOXF0zt6GDZEfrFeTgNNQIDAQAB",
   "name": "SS ERP - 松鼠跨境卖家助手",
   "short_name": "SS ERP",
-  "version": "1.0.547",
+  "version": "1.0.548",
   "description": "OZON跨境电商利润计算、物流同步、商品采集、ERP对接一站式工具",
   "icons": {
     "16": "icons/icon16.png",

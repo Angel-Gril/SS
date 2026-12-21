@@ -340,9 +340,36 @@ async function colourNameFromSku(rows, { fields, skus }) {
   return [...rows, ...added];
 }
 
+const PACK_COUNT_ID = 8513;
+const PACK_COUNT_FIELD_RE = /количество в упаковке|包装数量|件数|每包数量/iu;
+const PACK_COUNT_TEXT_RE = /(\d+)\s*(?:个装?|只装?|件装?|支装?|把装?|双装?|套装?|盒装?|瓶装?|片装?|根装?|条装?|枚装?|袋装?|组装?|шт|pcs|pack)/iu;
+
+async function numericAspectFromSku(rows, { fields, skus }) {
+  if (!Array.isArray(skus) || skus.length < 2) return rows;
+  const packField = fields.find(
+    (one) => (byId(PACK_COUNT_ID)(one) || (Boolean(one?.isAspect) && PACK_COUNT_FIELD_RE.test(String(one?.name || ''))))
+      && !hasDict(one),
+  );
+  if (!packField) return rows;
+  const id = fieldId(packField);
+  if (rows.some((row) => row.attributeId === id && !row.unresolved && hasValue(row))) return rows;
+
+  const parsed = skus.map((sku) => {
+    const core = stripPromoBrackets(text(sku?.colour) || skuLabelOf(sku));
+    const m = core.match(PACK_COUNT_TEXT_RE);
+    return { skuKey: String(sku.key), value: m ? String(Number(m[1])) : '' };
+  });
+  const validValues = parsed.map((p) => p.value).filter((v) => Number(v) > 0);
+  if (validValues.length !== skus.length || new Set(validValues).size < 2) return rows;
+  return [
+    ...rows,
+    ...parsed.map((p) => ({ attributeId: id, skuKey: p.skuKey, value: p.value, dictionaryValueIds: [], unresolved: false })),
+  ];
+}
+
 export async function fillMissing(rows, input) {
   let filled = rows;
-  for (const step of [colourFromTitle, sizeFromSku, genderFromTitle, colourFromText, colourNameFromSku, visionObserved, applyStoreBrandPolicy]) {
+  for (const step of [colourFromTitle, sizeFromSku, genderFromTitle, colourFromText, numericAspectFromSku, colourNameFromSku, visionObserved, applyStoreBrandPolicy]) {
     filled = await step(filled, input);
   }
   return filled;
