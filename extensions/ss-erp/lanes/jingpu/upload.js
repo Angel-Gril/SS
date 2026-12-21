@@ -16,7 +16,7 @@ import { UNKNOWN_OUTCOME } from './messages.js';
 import { isRunLost } from './workflow.js';
 
 const RATE_LIMITED = /periodic_limit_exceeded|TOO_MANY_REQUESTS|HTTP 429/iu;
-const STOCK_LATER = new Set(['PRODUCT_IS_NOT_CREATED', 'TOO_MANY_REQUESTS', 'NOT_PASS_MODERATION']);
+const STOCK_LATER = new Set(['PRODUCT_IS_NOT_CREATED', 'TOO_MANY_REQUESTS', 'NOT_PASS_MODERATION', 'PRODUCT_HAS_NOT_BEEN_TAGGED_YET', 'ITEM_NOT_FOUND']);
 const IMPORTED = new Set(['imported', 'partial_success']);
 const LISTED = 6;
 

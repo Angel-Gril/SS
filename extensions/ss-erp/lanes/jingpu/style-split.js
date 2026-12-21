@@ -11,7 +11,8 @@ import { skuLabelOf } from './attribute-plan.js';
 const COLOUR_ID = 10096;
 const COLOUR_NAME_ID = 10097;
 const SIZE_ID = 4295;
-const VARIANT_AXES = new Set([COLOUR_ID, COLOUR_NAME_ID, SIZE_ID]);
+const PACK_COUNT_ID = 8513;
+const VARIANT_AXES = new Set([COLOUR_ID, COLOUR_NAME_ID, SIZE_ID, PACK_COUNT_ID]);
 
 export const styleOf = (sku) => skuLabelOf(sku).split('/')[0].trim();
 

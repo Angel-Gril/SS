@@ -14,7 +14,7 @@
   const PLATFORM_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u, PRODUCT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u;
   const CLIENT_ID_PATTERN = /^\d{4,12}$/u, SHOP_ID_PATTERN = /^[A-Za-z0-9_-]{4,64}$/u;
   const STOP_AUTO_ERROR = /\b(?:429|502)\b|TOO_MANY_REQUESTS|periodic_limit_exceeded/iu;
-  const STOCK_LATER = new Set(['PRODUCT_IS_NOT_CREATED', 'TOO_MANY_REQUESTS', 'NOT_PASS_MODERATION']);
+  const STOCK_LATER = new Set(['PRODUCT_IS_NOT_CREATED', 'TOO_MANY_REQUESTS', 'NOT_PASS_MODERATION', 'PRODUCT_HAS_NOT_BEEN_TAGGED_YET', 'ITEM_NOT_FOUND']);
   const IMPORTED = new Set(['imported', 'partial_success']), AUTO_WAIT_STATES = new Set(['polling', 'imported', 'created']);
   const ACTIVE_JOB_STATUSES = new Set(['queued', 'polling', 'syncing']);
   const MAX_JOBS = 60, MAX_SYNC_ITEMS = 100, MAX_SYNC_IMAGES = 15, RUN_LOST = 'JINGPU_RUN_LOST';

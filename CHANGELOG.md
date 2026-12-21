@@ -9,6 +9,17 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.549] - 2026-12-22
+
+### Fixed & Improved
+
+- **精铺上品质量与抗拒审加固（M45）**：
+  - **货号后缀去噪**（`shared/publish/direct-lane.js`）：`offerSuffix` 自动剥离促销括号 `【...】`、不锈钢标号（`304`/`316`）、容量/重量单位（`500ml`/`100g`）与年份噪音，避免非尺码商品生成 `-304` 之类异常货号，同时完整保留服装尺码与款式型号后缀；
+  - **件数/数量型 `isAspect` 多变体合卡**（`shared/ozon/attribute-plan.js`、`lanes/jingpu/style-split.js`）：无 `10097` 且同色多件数（如 `1个装/3个装/5个装`）的日百/耗材类目自动解析并填充 `8513`（`Количество в упаковке, шт`），共享 `9048` 合为一张多变体卡；
+  - **Ozon 拒审原因中文转译**（`shared/ozon/publish-steps.js`）：自动解析 `SPU_ALREADY_EXISTS_IN_ANOTHER_ACCOUNT`（展示冲突店铺 ID 与旧货号）及 `inappropriate_image_photo_rejected`（含 0 图警告止损与换图提示）；
+  - **内衣/泳装/个护防删图棚拍约束**（`shared/ozon/direct-prompt-plan.js`、`lanes/jingpu/variant-images.js`）：针对贴身与敏感类目自动注入平铺 / 隐形人台 / 禁止露肤与人体特写约束，降低 Ozon 审核删图率；
+  - **首次导入后库存等待态补全**（`lanes/jingpu/upload.js`、`upload-queue-worker.js`）：将 `PRODUCT_HAS_NOT_BEEN_TAGGED_YET` 与 `ITEM_NOT_FOUND` 纳入 `STOCK_LATER` 后台每 30 秒自动续传，无需手动重设库存。
+
 ## [1.0.548] - 2026-12-22
 
 ### Fixed

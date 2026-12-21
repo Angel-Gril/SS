@@ -9,7 +9,7 @@
 //     两个以上颜色时，不同的首图要和颜色一样多。
 // 和旧面板不同：旧面板的 SKU 首图优先用该颜色的 1688 原图，图片规则改了以后不再这样；颜色封面最多 8 张的上限没有搬
 // （每个 SKU 只带自己那一张封面，颜色多了也不超过 15 张）。
-import { buildDirectPromptPlan } from '../../shared/ozon/direct-prompt-plan.js';
+import { buildDirectPromptPlan, isIntimateOrSensitiveCategory } from '../../shared/ozon/direct-prompt-plan.js';
 import { styleOf } from './style-split.js';
 
 export const MAX_IMAGES = 15;
@@ -128,13 +128,16 @@ export function imageSlots({
   const sharedGalleryRefs = [...mainImages.slice(0, 2), ...detailImages.slice(0, 1), ...mainImages.slice(2)]
     .filter((u, i, arr) => arr.indexOf(u) === i)
     .slice(0, MAX_REFERENCES);
+  const intimateSafety = isIntimateOrSensitiveCategory(product.typeName, product.title)
+    ? ' Ozon moderation safety: present the garment neatly laid flat (flat-lay) or on an invisible ghost mannequin / clean minimalist hanger; NEVER show exposed human skin, bare torso, suggestive poses, or close-up anatomical body parts.'
+    : '';
   const heroes = groups.map((group) => ({
     id: group.key, kind: 'hero', group: group.key, allowRussianInfographic: false,
-    prompt: group.mode === 'style'
+    prompt: (group.mode === 'style'
       ? (cleanCustom ? `${STYLE_HERO_PROMPT} Additional visual art direction: ${cleanCustom}.` : STYLE_HERO_PROMPT)
       : group.mode === 'spec'
         ? specHeroPrompt(group.label, cleanCustom)
-        : colourHeroPrompt(group.label, group.specHint, cleanCustom),
+        : colourHeroPrompt(group.label, group.specHint, cleanCustom)) + intimateSafety,
     // 款式/规格封面只用这个款式自己的图（没有时不带参考图）；颜色封面没有自己的图时用商品主图
     references: group.reference ? [group.reference] : (group.mode === 'colour' ? mainImages.slice(0, 2) : []),
   }));
