@@ -9,6 +9,14 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.547] - 2026-12-22
+
+### Added
+
+- **后台运维面板实时宿主监控卡片（M43）**：
+  - 服务端新增 `apps/server/src/services/ops-host-telemetry.ts` 并接入 `GET /api/admin/system-status/ops`（零子进程开销：基于 `fs.statfsSync` 监控根目录磁盘占用与告警阈值、读取本地自动备份状态文件计算备份时效与体积、优先读取本机证书并兜底 15 分钟缓存的公网 TLS 握手探针监控 SSL 证书剩余天数）；
+  - 前端 `apps/web/src/app/(dashboard)/admin/ops/page.tsx` 在顶部状态网格新增「服务器磁盘」「最近自动备份」「SSL 证书」三张实时监控卡片。
+
 ## [1.0.546] - 2026-12-21
 
 ### Added & Fixed

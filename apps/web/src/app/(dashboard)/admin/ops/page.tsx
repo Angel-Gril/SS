@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2, Activity, Bell, Database, Cpu, Server } from 'lucide-react';
+import { Loader2, Activity, Bell, Database, Cpu, Server, HardDrive, ShieldCheck, Archive } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -34,6 +34,11 @@ interface OpsResponse {
     configured: boolean;
     host?: string;
   };
+  hostTelemetry?: {
+    disk: { status: string; usedPct: number; detail: string } | null;
+    backup: { status: string; available: boolean; ageHours: number | null; detail: string };
+    ssl: { status: string; host: string; daysRemaining: number | null; detail: string };
+  } | null;
 }
 
 export default function AdminOpsPage() {
@@ -136,6 +141,30 @@ export default function AdminOpsPage() {
               status={checks.cors?.status || 'unknown'}
               detail={checks.cors?.detail}
             />
+            {data.hostTelemetry?.disk && (
+              <StatusCard
+                icon={HardDrive}
+                title="服务器磁盘"
+                status={data.hostTelemetry.disk.status}
+                detail={data.hostTelemetry.disk.detail}
+              />
+            )}
+            {data.hostTelemetry?.backup && (
+              <StatusCard
+                icon={Archive}
+                title="最近自动备份"
+                status={data.hostTelemetry.backup.status}
+                detail={data.hostTelemetry.backup.detail}
+              />
+            )}
+            {data.hostTelemetry?.ssl && (
+              <StatusCard
+                icon={ShieldCheck}
+                title="SSL 证书"
+                status={data.hostTelemetry.ssl.status}
+                detail={data.hostTelemetry.ssl.detail}
+              />
+            )}
           </div>
 
           <Card>
@@ -281,7 +310,8 @@ function StatusCard({
 
 function statusVariant(status: string): 'default' | 'secondary' | 'destructive' | 'outline' {
   if (status === 'ok' || status === 'configured') return 'default';
-  if (status === 'fail' || status === 'unset') return 'destructive';
+  if (status === 'fail' || status === 'error' || status === 'unset') return 'destructive';
+  if (status === 'warn') return 'outline';
   if (status === 'disabled' || status === 'separated' || status === 'in-process') return 'secondary';
   return 'outline';
 }
