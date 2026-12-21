@@ -20,7 +20,22 @@ function parseJsonObject(raw) {
   }
 }
 
-/** 用中俄双语关键词在真实 Ozon 全量叶子树里宽召回最多 limit 条候选（同时搜俄文名与中文名，支持多词匹配与词干前缀）。 */
+const RU_STOP_WORDS = new Set(['для', 'из', 'на', 'по', 'от', 'до', 'со', 'под', 'над', 'при', 'без', 'или', 'под']);
+
+function expandCjkBigrams(q) {
+  const hans = q.match(/[一-鿿]{2,}/gu) || [];
+  const tokens = new Set();
+  for (const seg of hans) {
+    tokens.add(seg);
+    for (let i = 0; i <= seg.length - 2; i += 1) tokens.add(seg.slice(i, i + 2));
+  }
+  if (tokens.has('衣服')) tokens.add('服装');
+  if (tokens.has('服装')) tokens.add('衣服');
+  if (tokens.has('狗狗') || tokens.has('猫咪') || /[狗猫]/u.test(q)) tokens.add('宠物');
+  return [...tokens];
+}
+
+/** 用中俄双语关键词在真实 Ozon 全量叶子树里宽召回最多 limit 条候选（同时搜俄文名与中文名，支持多词匹配、中心词匹配、中文双字词干与路径加权）。 */
 export function recallOfficialLeaves(types, queries, limit = 30) {
   const ruList = Array.isArray(types?.ru) ? types.ru : [];
   const zhList = Array.isArray(types?.zh) ? types.zh : [];
@@ -48,18 +63,35 @@ export function recallOfficialLeaves(types, queries, limit = 30) {
   };
 
   for (const q of cleanQueries) {
-    const words = q.split(/[\s,;/|-]+/u).filter((w) => w.length >= 3);
+    const isCjk = /[一-鿿]/u.test(q);
+    const words = q.split(/[\s,;/|-]+/u).filter((w) => w.length >= 3 && !RU_STOP_WORDS.has(w));
     const stems = words.map((w) => (w.length >= 5 && /[аяоеьйыи]$/u.test(w) ? w.slice(0, -1) : w));
+    const cjkTerms = isCjk ? expandCjkBigrams(q) : [];
+    const headStem = stems[0] || '';
+
     for (const leaf of [...ruList, ...zhList]) {
       const name = fold(leaf.name);
       if (!name) continue;
+      const pathText = fold(Array.isArray(leaf.path) ? leaf.path.join(' ') : '');
       if (name === q) {
         bump(leaf, 100);
       } else if (name.includes(q)) {
         bump(leaf, 70 - Math.min(25, name.length - q.length));
       } else if (words.length >= 2 && stems.every((st) => name.includes(st))) {
-        bump(leaf, 55 - Math.min(20, name.length));
-      } else if (words.length === 1 && stems[0] && stems[0].length >= 4 && name.includes(stems[0])) {
+        bump(leaf, 58 - Math.min(20, name.length));
+      } else if (isCjk && cjkTerms.length >= 2) {
+        const nameHits = cjkTerms.filter((t) => t.length === 2 && name.includes(t)).length;
+        const pathHits = cjkTerms.filter((t) => t.length === 2 && pathText.includes(t)).length;
+        if (nameHits >= 2) {
+          bump(leaf, 64 - Math.min(18, name.length));
+        } else if (nameHits === 1 && pathHits >= 2) {
+          bump(leaf, 46 - Math.min(15, name.length));
+        }
+      } else if (words.length >= 2 && headStem.length >= 4 && name.includes(headStem)) {
+        const otherInPath = stems.slice(1).some((st) => st.length >= 4 && (name.includes(st) || pathText.includes(st)));
+        const headAtStart = name.startsWith(headStem);
+        bump(leaf, (otherInPath ? 50 : (headAtStart ? 38 : 30)) - Math.min(14, Math.floor(name.length / 2)));
+      } else if (words.length === 1 && headStem.length >= 4 && name.includes(headStem)) {
         bump(leaf, 35 - Math.min(15, name.length));
       }
     }

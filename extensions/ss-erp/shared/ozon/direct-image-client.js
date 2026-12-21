@@ -280,7 +280,7 @@ async function generateImage(input, options = {}) {
   if (provider.quality) body.quality = provider.quality;
   if (provider.aspectRatio) body.aspect_ratio = provider.aspectRatio;
 
-  const STOCHASTIC_MISSING_IMAGE_RE = /请上传|参考图|загрузите[\s*«"']*(?:фото|изображ|референс)|upload[\s*«"']*(?:the\s*)?(?:reference|product|original)?[\s*]*(?:photo|image)/iu;
+  const STOCHASTIC_MISSING_IMAGE_RE = /请上传|参考图|请(?:确认|选择)|哪(?:种|个)(?:颜色|款式|图)|загрузите[\s*«"']*(?:фото|изображ|референс)|уточните|какой\s+(?:цвет|вариант|размер)|выберите\s+(?:один|цвет|фото|вариант)|upload[\s*«"']*(?:the\s*)?(?:reference|product|original)?[\s*]*(?:photo|image)|which\s+(?:color|colour|image|variant|one)|please\s+clarify/iu;
 
   async function normalizeReferenceBlobForEdit(blob) {
     if (!blob) return null;
@@ -338,7 +338,7 @@ async function generateImage(input, options = {}) {
         ? [preloadedRefs[singleRefIndex % preloadedRefs.length]]
         : preloadedRefs;
       const effectivePrompt = singleRefFallback
-        ? `Using the attached reference product photo directly, render the requested e-commerce product image now without asking for uploads. ${prompt}`
+        ? `Using ONLY this single attached reference product photo directly, render the final e-commerce product image now without asking any clarifying questions or requesting uploads. ${prompt}`
         : prompt;
       const form = new FormData();
       form.append('model', provider.model);
