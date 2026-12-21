@@ -71,6 +71,7 @@
         excludeKeyword: '',
         onlyMatchedRules: false,
         hideCollected: false,
+        hideProhibited: false,
         ruleMode: 'all',
         ruleIds: new Set(),
         sortBy: 'default',
@@ -2583,6 +2584,7 @@
       blue_ocean: quickFilterState.maxSellerCount === 3,
       rule_hit: Boolean(quickFilterState.onlyMatchedRules),
       hide_done: Boolean(quickFilterState.hideCollected),
+      hide_prohibited: Boolean(quickFilterState.hideProhibited),
     };
     bar.querySelectorAll('[data-preset]').forEach((btn) => {
       const active = Boolean(presetActiveMap[btn.getAttribute('data-preset')]);
@@ -2883,7 +2885,8 @@
     }
 
     try {
-      const resp = await send({ type: 'ss-erp:ozon-source-image-search', platform: '1688', imageUrl }, 45000);
+      const ozonTitle = String((dom && dom.title) || (premium && (premium.title || premium.name)) || '').trim();
+      const resp = await send({ type: 'ss-erp:ozon-source-image-search', platform: '1688', imageUrl, ozonTitle, ozonPriceRub }, 45000);
       if (!resp || !resp.ok || !Array.isArray(resp.items) || !resp.items.length) {
         const errText = (resp && resp.error) || '未匹配到 1688 同款商品';
         const actionUrl = (resp && (resp.actionUrl || resp.fallbackPageUrl)) || 'https://s.1688.com/';
@@ -2895,8 +2898,19 @@
       }
       const badgeMap = { cache: '团队24h缓存·0风控', cloud_api: '云端商用接口·0风控', local_mtop: '本地MTOP直连·零成本' };
       const providerLabel = badgeMap[resp.provider] || resp.provider || '1688';
+      const v = resp.verdict || null;
+      const vStyleMap = {
+        RECOMMEND: { bg: '#f0fdf4', border: '#bbf7d0', color: '#15803d' },
+        CAUTION: { bg: '#fffbeb', border: '#fde68a', color: '#b45309' },
+        SKIP: { bg: '#fef2f2', border: '#fecaca', color: '#b91c1c' },
+      };
+      const vs = v && vStyleMap[v.verdict] ? vStyleMap[v.verdict] : null;
+      const verdictBanner = v && vs
+        ? `<div style="margin-bottom:10px;padding:8px 10px;border:1px solid ${vs.border};background:${vs.bg};border-radius:8px;color:${vs.color};font-size:11.5px;line-height:1.45;"><strong>核价判定：${escapeHtml(v.label)}</strong>（置信度 ${escapeHtml(v.confidence || '--')}）<div style="margin-top:2px;">${escapeHtml(v.reason || '')}</div></div>`
+        : '';
       body.innerHTML = [
         `<div style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;"><span style="padding:2px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:700;">来源：${escapeHtml(providerLabel)}</span><span style="font-size:11px;color:#64748b;">共找到 ${resp.items.length} 个同款</span></div>`,
+        verdictBanner,
         ...resp.items.map((it) => {
           const m = estimateQuickNetMargin(ozonPriceRub, it.priceCny);
           const marginBadge = m
@@ -3007,6 +3021,7 @@
         `      <button type="button" data-preset="blue_ocean" style="${chipStyle}">蓝海(跟卖≤3)</button>`,
         `      <button type="button" data-preset="rule_hit" style="${chipStyle}">仅规则命中</button>`,
         `      <button type="button" data-preset="hide_done" style="${chipStyle}">隐藏已采</button>`,
+        `      <button type="button" data-preset="hide_prohibited" style="${chipStyle}">隐藏违禁品</button>`,
         '    </div>',
         '  </div>',
         '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">',
@@ -3034,9 +3049,10 @@
         '      <option value="seller_asc">跟卖卖家：少 → 多（找蓝海）</option>',
         '    </select>',
         '  </label>',
-        '  <div style="display:flex;gap:14px;align-items:center;">',
+        '  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">',
         '    <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#334155;cursor:pointer;"><input type="checkbox" data-filter="onlyMatchedRules" style="margin:0;" />仅规则命中</label>',
         '    <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#334155;cursor:pointer;"><input type="checkbox" data-filter="hideCollected" style="margin:0;" />隐藏已采</label>',
+        '    <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#b91c1c;font-weight:600;cursor:pointer;"><input type="checkbox" data-filter="hideProhibited" style="margin:0;" />隐藏违禁品</label>',
         '  </div>',
         '  <div data-role="toolbar-status" style="font-size:11.5px;color:#475569;min-height:16px;"></div>',
         '</div>',
@@ -3076,6 +3092,7 @@
         quickFilterState.sortBy = String(bar.querySelector('[data-filter="sortBy"]').value || 'default');
         quickFilterState.onlyMatchedRules = Boolean(bar.querySelector('[data-filter="onlyMatchedRules"]').checked);
         quickFilterState.hideCollected = Boolean(bar.querySelector('[data-filter="hideCollected"]').checked);
+        quickFilterState.hideProhibited = Boolean(bar.querySelector('[data-filter="hideProhibited"]').checked);
         applySelectionRuleFilterToCards();
       };
       bar.querySelectorAll('[data-filter]').forEach((el) => {
@@ -3099,6 +3116,9 @@
             chk.checked = !chk.checked;
           } else if (p === 'hide_done') {
             const chk = bar.querySelector('[data-filter="hideCollected"]');
+            chk.checked = !chk.checked;
+          } else if (p === 'hide_prohibited') {
+            const chk = bar.querySelector('[data-filter="hideProhibited"]');
             chk.checked = !chk.checked;
           }
           readFilterInputs();

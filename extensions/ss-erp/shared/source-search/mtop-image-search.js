@@ -376,12 +376,104 @@
     };
   }
 
+  var ACCESSORY_NOISE_RE = /(?:表带|腕带|保护膜|钢化膜|贴膜|保护套|硅胶套|充电线|数据线|转接头|替换装|替换头|配件|零件|空盒|空盒子|喜糖盒|包装盒|礼品盒空|收纳盒空|袋子|包装袋|挂绳|说明书|防尘塞)/u;
+  var OZON_IS_ACCESSORY_RE = /(?:ремешок|чехол|пленк|стекло|кабель|зарядк|насадк|коробк|пакет|аксессуар|表带|贴膜|保护套|空盒|配件)/iu;
+
+  function evaluateSourceMatchVerdict(params) {
+    var p = params && typeof params === 'object' ? params : {};
+    var ozonTitle = String(p.ozonTitle || '').trim();
+    var ozonPriceRub = Number(p.ozonPriceRub) || 0;
+    var rubPerCny = Number(p.rubPerCny) || 12.5;
+    var commissionRate = p.commissionRate != null ? Number(p.commissionRate) : 0.22;
+    var logisticsCny = p.logisticsCny != null ? Number(p.logisticsCny) : 18;
+    var rawItems = Array.isArray(p.items) ? p.items : [];
+    var ozonIsAccessory = OZON_IS_ACCESSORY_RE.test(ozonTitle);
+    var ozonRevenueCny = ozonPriceRub > 0 && rubPerCny > 0 ? ozonPriceRub / rubPerCny : 0;
+
+    var valid = [];
+    var filteredOutCount = 0;
+    for (var i = 0; i < rawItems.length; i += 1) {
+      var it = rawItems[i];
+      if (!it || !(Number(it.priceCny) > 0)) continue;
+      var t = String(it.title || '');
+      var price = Number(it.priceCny);
+      var looksAccessoryNoise = !ozonIsAccessory && ACCESSORY_NOISE_RE.test(t);
+      var looksExtremeLowNoise = !ozonIsAccessory && ozonRevenueCny >= 80 && price < Math.max(3, ozonRevenueCny * 0.03);
+      if (looksAccessoryNoise || looksExtremeLowNoise) {
+        filteredOutCount += 1;
+        continue;
+      }
+      valid.push(it);
+    }
+
+    if (!valid.length) {
+      return {
+        verdict: 'SKIP',
+        label: '建议放弃',
+        confidence: 'LOW',
+        filteredOutCount: filteredOutCount,
+        matchedCount: 0,
+        reliableCostCny: null,
+        margin: null,
+        reason: filteredOutCount > 0
+          ? '搜出结果疑似全为空盒/配件/极低价非同款（已剔除 ' + filteredOutCount + ' 条），请人工核实真实货源'
+          : '未找到有效带价 1688 货源',
+      };
+    }
+
+    var sortedPrices = valid.map(function (x) { return Number(x.priceCny); }).sort(function (a, b) { return a - b; });
+    var qIdx = Math.min(sortedPrices.length - 1, Math.floor(sortedPrices.length * 0.25));
+    var reliableCostCny = Math.round(sortedPrices[qIdx] * 100) / 100;
+    var margin = estimateOzonQuickMargin({
+      ozonPriceRub: ozonPriceRub,
+      costCny: reliableCostCny,
+      rubPerCny: rubPerCny,
+      commissionRate: commissionRate,
+      logisticsCny: logisticsCny,
+    });
+    var confidence = valid.length >= 3 ? 'HIGH' : (valid.length >= 2 ? 'MEDIUM' : 'LOW');
+    var verdict = 'CAUTION';
+    var label = '谨慎评估';
+    var reason = '';
+
+    if (margin) {
+      if (margin.marginPct >= 20 && margin.profitCny >= 15 && confidence !== 'LOW') {
+        verdict = 'RECOMMEND';
+        label = '推荐上架';
+        reason = '有效同款 ' + valid.length + ' 家，可信拿货价 ¥' + reliableCostCny + '，预估净利 ¥' + margin.profitCny + '（净利率 ' + margin.marginPct + '%）';
+      } else if (margin.marginPct < 8 || margin.profitCny < 5) {
+        verdict = 'SKIP';
+        label = '建议放弃';
+        reason = '可信拿货价 ¥' + reliableCostCny + '，扣佣金与头程后净利仅 ¥' + margin.profitCny + '（' + margin.marginPct + '%），利润空间不足';
+      } else {
+        verdict = 'CAUTION';
+        label = '谨慎评估';
+        reason = '可信拿货价 ¥' + reliableCostCny + '，预估净利 ¥' + margin.profitCny + '（' + margin.marginPct + '%），建议二次核对重量与佣金';
+      }
+    } else {
+      reason = '有效同款 ' + valid.length + ' 家，可信拿货价 ¥' + reliableCostCny + '（缺少 Ozon 售价，暂未算净利率）';
+    }
+    if (filteredOutCount > 0) reason += '；已自动过滤 ' + filteredOutCount + ' 条配件/空盒干扰';
+
+    return {
+      verdict: verdict,
+      label: label,
+      confidence: confidence,
+      filteredOutCount: filteredOutCount,
+      matchedCount: valid.length,
+      reliableCostCny: reliableCostCny,
+      margin: margin,
+      reason: reason,
+    };
+  }
+
   var exported = {
     md5Hex: md5Hex,
     signMtopRequest: signMtopRequest,
     ensure1688ImageSearchDnrRules: ensure1688ImageSearchDnrRules,
     parse1688ImageSearchOffers: parse1688ImageSearchOffers,
     estimateOzonQuickMargin: estimateOzonQuickMargin,
+    evaluateSourceMatchVerdict: evaluateSourceMatchVerdict,
     search1688ByImageLocal: search1688ByImageLocal,
   };
 

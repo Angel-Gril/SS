@@ -6,6 +6,26 @@
   var UTF8_BOM = '﻿';
   var FORMULA_PREFIX = /^[=+\-@\t\r]/u;
 
+  function resolveRiskClassifier() {
+    if (root && root.SS_ERP_PROHIBITED_GOODS && typeof root.SS_ERP_PROHIBITED_GOODS.classifyOzonProductRisk === 'function') {
+      return root.SS_ERP_PROHIBITED_GOODS.classifyOzonProductRisk;
+    }
+    if (typeof require === 'function') {
+      try {
+        var mod = require('./prohibited-goods.js');
+        if (mod && typeof mod.classifyOzonProductRisk === 'function') return mod.classifyOzonProductRisk;
+      } catch (_e) {}
+    }
+    return null;
+  }
+
+  function assessItemRisk(item) {
+    if (item && item.riskAssessment && item.riskAssessment.level) return item.riskAssessment;
+    var fn = resolveRiskClassifier();
+    if (!fn) return { level: 'SAFE', label: '正常', reason: '' };
+    return fn(item);
+  }
+
   function toFinite(value) {
     if (value === null || value === undefined || value === '') return null;
     if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -74,6 +94,7 @@
       excludeKeyword: '',
       onlyMatchedRules: false,
       hideCollected: false,
+      hideProhibited: false,
       ruleMode: 'all', // 'all' | 'unmatched' | 'rules'
       ruleIds: new Set(),
       sortBy: 'default',
@@ -121,7 +142,7 @@
     if (f.minPriceRub != null || f.maxPriceRub != null) return true;
     if (f.minRating != null || f.minReviews != null || f.minSoldCount != null || f.maxSellerCount != null) return true;
     if (String(f.includeKeyword || '').trim() || String(f.excludeKeyword || '').trim()) return true;
-    if (f.onlyMatchedRules || f.hideCollected) return true;
+    if (f.onlyMatchedRules || f.hideCollected || f.hideProhibited) return true;
     if (f.ruleMode === 'unmatched') return true;
     if (f.ruleMode === 'rules' && f.ruleIds && f.ruleIds.size > 0) return true;
     return false;
@@ -141,6 +162,7 @@
     // 2. 顶栏即时勾选开关
     if (state.onlyMatchedRules && matchedIds.length === 0) return false;
     if (state.hideCollected && (item.collected || item.inPool)) return false;
+    if (state.hideProhibited && assessItemRisk(item).level === 'BLOCK') return false;
 
     // 3. 数值区间过滤（设了条件但商品缺该指标时，不命中）
     if (state.minPriceRub != null && (item.priceRub == null || item.priceRub < state.minPriceRub)) return false;
@@ -218,6 +240,8 @@
       '发货模式',
       '重量(g)',
       '命中选品规则',
+      '风险分级',
+      '风险原因',
       '是否已入池',
       '商品链接',
       '主图链接',
@@ -227,6 +251,7 @@
     var list = Array.isArray(items) ? items : [];
     for (var i = 0; i < list.length; i += 1) {
       var it = list[i] || {};
+      var risk = assessItemRisk(it);
       var row = [
         it.sku || '',
         it.title || '',
@@ -244,6 +269,8 @@
         it.salesSchema || '',
         it.weightGrams != null ? it.weightGrams : '',
         Array.isArray(it.matchedRuleTags) ? it.matchedRuleTags.join(' / ') : '',
+        risk.label || '正常',
+        risk.reason || '',
         it.inPool ? '是' : '否',
         it.url || '',
         it.image || '',

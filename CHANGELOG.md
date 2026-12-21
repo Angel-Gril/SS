@@ -9,6 +9,20 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.546] - 2026-12-21
+
+### Added & Fixed
+
+- **Ozon 违禁品 & 跨境敏货三级风控引擎（M42-P0）**：
+  - 新增 `extensions/ss-erp/shared/ozon/prohibited-goods.js`（去噪分级覆盖 `BLOCK` 平台禁售/禁运红线、`SENSITIVE` 敏感货带电液体提示、`OVERSIZE` 大件/易碎提醒，支持自定义 `customBlock`/`customAllow`）；
+  - 接入 Ozon 列表/店铺右侧筛选抽屉（新增「隐藏违禁品」一键快捷标签与复选框，Excel CSV 导出新增「风险分级」「风险原因」列）、精铺 `#Хештеги` 自动剔除 `FB_hashtag_prohibited` 高危标签以及审核页风控预警提示。
+- **M35「搜 1688」同款核价去噪与上架可行性判定（M42-P1）**：
+  - `extensions/ss-erp/shared/source-search/mtop-image-search.js` 新增 `evaluateSourceMatchVerdict`，自动剔除表带/贴膜/空盒/喜糖盒/极低价配件干扰，基于有效同款 25 分位可信进价与 Ozon 售价实算净利率并输出 `推荐上架 / 谨慎评估 / 建议放弃` 判定，展示在 `ozon-list-overlay.js` 搜同款浮窗顶部。
+- **系统公告与系统通知 UI 统一 + 顶栏未读角标即时归零（M42-P2）**：
+  - `apps/server/src/routes/announcements.ts` 新增 `POST /api/announcements/read-all`；
+  - `apps/web/src/app/(dashboard)/announcements/page.tsx` 移除 `max-w-4xl` 偏左窄栏，统一为与 `/notifications` 一致的全宽单卡列表并补齐 `全部 / 未读` 筛选与「全部已读」按钮；
+  - `topbar.tsx`、`notifications/page.tsx`、`announcements/page.tsx` 与 `announcement-popup.tsx` 接入 `ss-erp:notifications-updated` / `ss-erp:announcements-updated` 事件，点选已读后顶栏红点即时归零。
+
 ## [1.0.545] - 2026-12-21
 
 ### Fixed

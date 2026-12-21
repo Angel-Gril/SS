@@ -133,6 +133,26 @@ export async function announcementRoutes(app: FastifyInstance) {
     return reply.send({ code: 1, msg: 'ok' });
   });
 
+  // 用户：一键全部已读当前可见未读公告
+  app.post('/read-all', async (request, reply) => {
+    const { role, userId } = (request as any).user;
+    const now = new Date();
+    const unread = await prisma.announcement.findMany({
+      where: {
+        ...visibleAnnouncementWhere(role, now),
+        reads: { none: { userId } },
+      },
+      select: { id: true },
+    });
+    if (unread.length > 0) {
+      await prisma.announcementRead.createMany({
+        data: unread.map((a) => ({ announcementId: a.id, userId })),
+        skipDuplicates: true,
+      });
+    }
+    return reply.send({ code: 1, msg: 'ok', data: { marked: unread.length } });
+  });
+
   // 管理员：创建公告
   app.post('/admin/create', { preHandler: [requireRole('ADMIN')] }, async (request, reply) => {
     const parsed = createAnnouncementSchema.safeParse(request.body);

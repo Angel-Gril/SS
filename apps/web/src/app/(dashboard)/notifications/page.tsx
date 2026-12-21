@@ -49,10 +49,17 @@ export default function NotificationsPage() {
     setLoading(false);
   }
 
+  function notifyBadgeUpdate() {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ss-erp:notifications-updated'));
+    }
+  }
+
   async function markRead(id: string) {
     await api.put(`/api/notifications/${id}/read`, {});
     setNotifications((prev) => prev.map((n) => n.id === id ? { ...n, read: true } : n));
     setUnreadCount((c) => Math.max(0, c - 1));
+    notifyBadgeUpdate();
   }
 
   async function markAllRead() {
@@ -60,6 +67,7 @@ export default function NotificationsPage() {
     if (res.code === 1) {
       toast({ title: '已全部标为已读' });
       fetchData();
+      notifyBadgeUpdate();
     }
   }
 
@@ -68,6 +76,7 @@ export default function NotificationsPage() {
     if (res.code === 1) {
       toast({ title: '已清除已读通知' });
       fetchData();
+      notifyBadgeUpdate();
     }
   }
 
