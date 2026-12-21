@@ -19,10 +19,20 @@
 
 const SIZE_RE = /размер|尺码|尺寸/i;
 const COLOUR_RE = /цвет|颜色/i;
+const MODEL_MERGE_ATTR_ID = 9048;
+const CARD_MERGE_ATTR_ID = 8292;
+
+function fieldIdOf(field) {
+  return Number(field && (field.attributeId ?? field.id));
+}
 
 function isCollectionField(field) {
   const ownership = String((field && field.ownership) || '').toUpperCase();
   return ownership === 'SKU' || Boolean(field && (field.isCollection || field.is_collection));
+}
+
+function isExplicitAspectField(field) {
+  return Boolean(field && (field.isAspect || field.is_aspect));
 }
 
 function fieldName(field) {
@@ -33,7 +43,7 @@ function fieldName(field) {
  * @param {object} input { fields: 类目 schema 字段数组, skuCount: SKU 数 }
  * @returns {{
  *   supported: boolean,        // 该类目是否支持多变体成组
- *   variantFields: string[],   // 参与成组的集合属性名
+ *   variantFields: string[],   // 参与成组的集合/变体属性名
  *   colourField: string, sizeField: string,
  *   reason: string,
  * }}
@@ -41,20 +51,31 @@ function fieldName(field) {
 export function detectVariantSupport({ fields, skuCount }) {
   const list = Array.isArray(fields) ? fields : [];
   const collections = list.filter(isCollectionField);
+  const explicitAspects = list.filter(isExplicitAspectField);
   const colour = collections.find((field) => COLOUR_RE.test(fieldName(field))) || null;
   const size = collections.find((field) => SIZE_RE.test(fieldName(field))) || null;
+  const hasModelMerge = list.some((field) => fieldIdOf(field) === MODEL_MERGE_ATTR_ID);
+  const hasCardMerge = list.some((field) => fieldIdOf(field) === CARD_MERGE_ATTR_ID);
 
-  // 服装类：尺码 + 颜色同时在集合属性里，Ozon 才按变体成组。
-  // 只有颜色、没有尺码的类目（装饰品/家居）走单品卡，多 SKU 会被卡在 variant_wait。
-  const supported = Boolean(size) && Boolean(colour);
-  const variantFields = [size, colour].filter(Boolean).map(fieldName);
+  // 1. 服装/鞋靴类：尺码 + 颜色同时在集合属性里，按「尺码 × 颜色」成组；
+  // 2. 非服装类目（家居/日百/美妆/厨具等）：具备 9048（Название модели）合并属性且有 is_aspect 变体维度（如 10096/10097），
+  //    或带 8292 合并属性且 Ozon 明确标出 is_aspect 颜色维度的配饰类目，可共享合并属性合成一张多变体卡。
+  const supportedBySizeAndColour = Boolean(size) && Boolean(colour);
+  const supportedByModelMerge = hasModelMerge && (explicitAspects.length > 0 || Boolean(colour));
+  const supportedByCardAspect = hasCardMerge && explicitAspects.length > 0 && Boolean(colour);
+  const supported = supportedBySizeAndColour || supportedByModelMerge || supportedByCardAspect;
+
+  const variantFieldObjs = supportedBySizeAndColour
+    ? [size, colour].filter(Boolean)
+    : (explicitAspects.length ? explicitAspects : [colour].filter(Boolean));
+  const variantFields = [...new Set(variantFieldObjs.map(fieldName).filter(Boolean))];
 
   let reason = '';
   if (supported) reason = `该类型支持多变体：成组维度 ${variantFields.join(' × ')}`;
   else if (skuCount > 1) {
     reason = colour
-      ? '该类目只有颜色集合属性、没有尺码维度，Ozon 不会把多个 SKU 合成一张卡（会一直 variant_wait）'
-      : '该类目没有尺码/颜色集合属性，多 SKU 无法成组';
+      ? '该类目只有颜色集合属性、没有尺码或模型合并维度，Ozon 不会把多个 SKU 合成一张卡（会一直 variant_wait）'
+      : '该类目没有尺码/颜色或变体维度，多 SKU 无法成组';
   } else reason = '单个 SKU：不需要成组';
 
   return {

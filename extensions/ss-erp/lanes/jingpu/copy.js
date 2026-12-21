@@ -196,6 +196,7 @@ export async function planCopyWithSplit(input, write) {
     for (const card of splitCards({ skus: kept, offerBase: input.offerId })) {
       const skus = kept.filter((sku) => card.skuKeys.includes(String(sku.key)));
       const planned = await planCopy({ ...input, skus, offerId: card.cardBase }, {
+        title: written.title,
         description: written.description,
         searchTags: written.searchTags,
         requiredAttributes: written.requiredAttributes,

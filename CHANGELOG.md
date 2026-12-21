@@ -9,6 +9,21 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.548] - 2026-12-22
+
+### Fixed
+
+- **非服装类目多变体同卡合并 + 唯一俄文 `10097` 变体区分 + AI 标题兜底（M44）**：
+  - `extensions/ss-erp/shared/ozon/variant-key.js` 支持按 Ozon 真实类目规范识别 `9048` 合并属性与 `isAspect` 变体维度（家居/日百/美妆/厨具等非服装类目不再被误判 `VARIANT_UNSUPPORTED` 拆成单品卡）；
+  - `extensions/ss-erp/shared/ozon/attribute-plan.js`、`style-split.js`、`variant-images.js` 新增同色/多色组合冲突时自动生成无中文的唯一俄文 `10097`（`Название цвета`），并优先按 `10097` 为各款式独立生成首图；
+  - `extensions/ss-erp/lanes/jingpu/copy-ai.js` 与 `copy.js` 在拆卡且规则标题过短（`<20` 字符）时升级调用 AI 生成完整俄文 SEO 标题。
+- **采集详情「上架检查」兼容精铺扩展已上架商品**：
+  - `apps/web/src/components/collect-source/source-listing-check-section.tsx` 识别 `directListing.listed` 时直接展示精铺直连上架状态、货号明细与商品中心入口，跳过旧 V2 草稿接口，消除 `Owned source product was not found` 与假阻断。
+- **Yandex 商品管理弹窗加载态与操作引导**：
+  - `apps/web/src/components/yandex/product-manager.tsx` 增加店铺币种/仓库加载态、失败重试按钮与调价预览两步操作提示，避免加载中显示 `售价（—）` 与无提示置灰。
+- **运维状态页备份时间戳字段兼容**：
+  - `apps/server/src/services/ops-host-telemetry.ts` 兼容 `backup-status.json` schemaVersion 3 的 `lastBackupAt` / `lastLocalBytes` / `lastLocalSize` 字段，准确展示最近备份小时数与体积。
+
 ## [1.0.547] - 2026-12-22
 
 ### Added

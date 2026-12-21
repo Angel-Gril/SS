@@ -6,6 +6,7 @@ import { exactDictionaryValue, matchDictionaryValue } from './dictionary-match.j
 import { detectSizeProfile, manufacturerSizeOf, mapToRussianSize } from './size-map.js';
 
 const COLOUR_ID = 10096;
+const COLOUR_NAME_ID = 10097;
 const SIZE_ID = 4295;
 const MANUFACTURER_SIZE_ID = 9533;
 const TYPE_ID = 8229;
@@ -258,9 +259,90 @@ async function applyStoreBrandPolicy(rows, { fields, skus, brandPolicy, dictiona
   return [...kept, ...targets.map((skuKey) => dictionaryRow(id, skuKey, chosen))];
 }
 
+function stripPromoBrackets(raw) {
+  const cleaned = text(raw).replace(/[【\[][^】\]]*[】\]]/gu, ' ').replace(/\s+/gu, ' ').trim();
+  return cleaned || text(raw);
+}
+
+function buildRussianVariantColorName(sku, fallbackColor) {
+  const raw = text(sku?.colour) || skuLabelOf(sku);
+  const core = stripPromoBrackets(raw);
+  const colours = colorsFromText(core);
+  const countMatch = core.match(/(\d+)\s*(?:个|只|件|支|把|双|套|盒|瓶|片|根|条|枚|袋|组)/u);
+  const asciiTokens = (core.match(/[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+)*/gu) || [])
+    .filter((tok) => tok.length >= 2 && tok.length <= 24);
+  if (colours.length) {
+    let base = colours.join(' + ');
+    if (countMatch) base = `${base}, ${countMatch[1]} шт.`;
+    return base.slice(0, 60);
+  }
+  if (asciiTokens.length) {
+    const joined = asciiTokens.slice(0, 3).join(' ');
+    const prefix = countMatch ? `${countMatch[1]} шт., ` : '';
+    return `${prefix}модель ${joined}`.slice(0, 60);
+  }
+  if (countMatch) {
+    const colorPart = text(fallbackColor) ? `${text(fallbackColor)}, ` : '';
+    return `${colorPart}${countMatch[1]} шт.`.slice(0, 60);
+  }
+  return text(fallbackColor) || 'вариант';
+}
+
+function baseVariantSignature(rows, skuKey) {
+  return rows
+    .filter((row) => row.skuKey === skuKey && (row.attributeId === COLOUR_ID || row.attributeId === SIZE_ID) && !row.unresolved)
+    .map((row) => `${row.attributeId}=${text(row.dictionaryValueIds[0] || row.value)}`)
+    .sort()
+    .join('|');
+}
+
+async function colourNameFromSku(rows, { fields, skus }) {
+  if (!Array.isArray(skus) || skus.length < 2) return rows;
+  const field = fields.find((one) => byId(COLOUR_NAME_ID)(one) && !hasDict(one));
+  if (!field) return rows;
+  if (rows.some((row) => row.attributeId === COLOUR_NAME_ID && !row.unresolved && hasValue(row))) return rows;
+
+  // 仅当 (10096 颜色, 4295 尺码) 无法把所有 SKU 两两区分开时，才自动填充 10097（Название цвета）保证同卡合并不碰撞
+  const sigs = new Set();
+  let hasCollision = false;
+  for (const sku of skus) {
+    const sig = baseVariantSignature(rows, String(sku.key));
+    if (sigs.has(sig)) {
+      hasCollision = true;
+      break;
+    }
+    sigs.add(sig);
+  }
+  if (!hasCollision) return rows;
+
+  const colourBySku = new Map(
+    rows
+      .filter((row) => row.attributeId === COLOUR_ID && row.skuKey && !row.unresolved && text(row.value))
+      .map((row) => [String(row.skuKey), text(row.value)]),
+  );
+  const used = new Map();
+  const valueByStyle = new Map();
+  const added = [];
+  for (const sku of skus) {
+    const skuKey = String(sku.key);
+    const styleKey = (text(sku?.colour) || skuLabelOf(sku)).toLowerCase();
+    let value = valueByStyle.get(styleKey);
+    if (!value) {
+      const base = buildRussianVariantColorName(sku, colourBySku.get(skuKey) || '');
+      const normKey = base.toLowerCase();
+      const count = (used.get(normKey) || 0) + 1;
+      used.set(normKey, count);
+      value = count === 1 ? base : `${base} (${count})`.slice(0, 60);
+      valueByStyle.set(styleKey, value);
+    }
+    added.push({ attributeId: COLOUR_NAME_ID, skuKey, value, dictionaryValueIds: [], unresolved: false });
+  }
+  return [...rows, ...added];
+}
+
 export async function fillMissing(rows, input) {
   let filled = rows;
-  for (const step of [colourFromTitle, sizeFromSku, genderFromTitle, colourFromText, visionObserved, applyStoreBrandPolicy]) {
+  for (const step of [colourFromTitle, sizeFromSku, genderFromTitle, colourFromText, colourNameFromSku, visionObserved, applyStoreBrandPolicy]) {
     filled = await step(filled, input);
   }
   return filled;

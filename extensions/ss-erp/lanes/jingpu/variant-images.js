@@ -17,6 +17,7 @@ const SHARED_GALLERY = 7;
 const SPLIT_GALLERY = 1;
 const MAX_REFERENCES = 3;
 const COLOUR_ID = 10096;
+const COLOUR_NAME_ID = 10097;
 
 // 旧面板 STYLE_HERO_PROMPT（拆卡时的款式封面），实测出来的写法，照抄
 const STYLE_HERO_PROMPT = [
@@ -47,8 +48,10 @@ const text = (value) => String(value ?? '').trim();
 const httpsUrl = (value) => (/^https:\/\//u.test(text(value)) ? text(value) : '');
 const specKeyOf = (sku) => text(sku?.spec || sku?.style || sku?.colour || sku?.label || '').replace(/\s*[/|]\s*(?:XXS|XS|S|M|L|XL|XXL|2XL|3XL|XXXL|4XL|均码)\b.*$/iu, '').trim();
 
-/** SKU 的颜色：第 5 阶段对上字典的颜色行（俄文），没有就用规格名里的颜色。 */
+/** SKU 的颜色：若已规划 10097 颜色名称（同色多款/多色组合区分），优先按 10097 分组出图；否则取 10096 字典颜色或规格名颜色。 */
 export function colourOf(sku, rows) {
+  const nameRow = rows.find((one) => one.attributeId === COLOUR_NAME_ID && one.skuKey === String(sku.key) && !one.unresolved && text(one.value));
+  if (nameRow) return text(nameRow.value);
   const row = rows.find((one) => one.attributeId === COLOUR_ID && one.skuKey === String(sku.key) && !one.unresolved && text(one.value));
   return row ? text(row.value) : text(sku.colour);
 }

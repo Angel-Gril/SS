@@ -43,6 +43,18 @@ describe('M43: Admin Ops Host Telemetry (Disk + Backup + SSL)', () => {
     }, now);
     expect(stale.status).toBe('error');
     expect(stale.ageHours).toBe(51);
+
+    const schemaV3 = summarizeBackupStatusPayload({
+      schemaVersion: 3,
+      lastBackupAt: '2026-12-21T20:00:00.000Z',
+      lastLocalFile: 'ss_erp_20261221_200000.sql.gz',
+      lastLocalSize: '60M',
+      lastLocalBytes: 62707370,
+    }, now);
+    expect(schemaV3.status).toBe('ok');
+    expect(schemaV3.ageHours).toBe(10);
+    expect(schemaV3.sizeHuman).toContain('59.8 MB');
+    expect(schemaV3.detail).not.toContain('时间未知');
   });
 
   it('M43-3: summarizeSslExpiry flags <=21d as warn and <=7d as error', () => {
