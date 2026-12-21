@@ -27,6 +27,7 @@ export function pickPrimarySourceVideoUrl(product) {
   if (!product || typeof product !== 'object') return '';
   const list = [];
   if (Array.isArray(product?.global_data?.video_urls)) list.push(...product.global_data.video_urls);
+  if (Array.isArray(product?.global_data?.media_gallery?.video_urls)) list.push(...product.global_data.media_gallery.video_urls);
   if (Array.isArray(product?.video_urls)) list.push(...product.video_urls);
   if (Array.isArray(product?.sourceVideos)) {
     for (const v of product.sourceVideos) list.push(typeof v === 'string' ? v : (v?.url || v?.videoUrl || v?.src));

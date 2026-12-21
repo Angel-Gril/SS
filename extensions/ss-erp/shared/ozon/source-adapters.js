@@ -328,7 +328,11 @@ export function normalizeMarketplaceCapture(raw, { platform, productId, pageUrl 
 
   const title = text(raw.title || raw.goodsName || raw.productName);
   if (!title) throw new Error('未能从商品页读取商品标题');
-  const images = uniqueUrls(raw.images || raw.gallery || raw.mainImages);
+  const rawImages = uniqueUrls(raw.images || raw.gallery || raw.mainImages);
+  const isPromoOrAuditBanner = (u) => /\/(?:ad-promotion|gaudit-image)\//iu.test(String(u || ''));
+  const cleanMainImages = rawImages.filter((u) => !isPromoOrAuditBanner(u));
+  const bannerImages = rawImages.filter((u) => isPromoOrAuditBanner(u));
+  const images = cleanMainImages.length ? [...cleanMainImages, ...bannerImages] : rawImages;
   const detailImages = uniqueUrls(raw.detailImages || raw.detail_images);
   const videoUrls = collectCleanMp4Urls([
     ...(Array.isArray(raw.videos) ? raw.videos : []),
@@ -390,6 +394,11 @@ export function normalizeMarketplaceCapture(raw, { platform, productId, pageUrl 
       category_name: text(raw.sourceCategory || raw.categoryName),
       images,
       ...(videoUrls.length ? { video_urls: videoUrls } : {}),
+      media_gallery: {
+        main_images: images,
+        detail_images: detailImages,
+        ...(videoUrls.length ? { video_urls: videoUrls } : {}),
+      },
       price_range: fallbackPrice ? String(fallbackPrice) : '',
       ...(hasPkg ? {
         packaging: {
