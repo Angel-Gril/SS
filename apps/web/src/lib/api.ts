@@ -1,6 +1,7 @@
 'use client';
 
 import { normalizeLoginReturnTo } from '@/lib/auth-return-to';
+import { trackTelemetryEvent } from '@/lib/telemetry';
 
 const LOCAL_API_PORT = '3001';
 const CONFIGURED_USER_HOSTNAME = String(process.env.NEXT_PUBLIC_USER_HOSTNAME || '').trim().toLowerCase();
@@ -255,15 +256,44 @@ export async function apiFetch<T = unknown>(
   const headers = new Headers(options.headers);
   if (options.body) headers.set('Content-Type', 'application/json');
 
+  const startedAt = Date.now();
+  const isTelemetryPath = path.startsWith('/api/telemetry');
+
   const execute = withApiRequestDeadline(options, async (signal) => {
-    const res = await fetch(apiRequestUrl(path), {
-      ...requestOptions,
-      signal,
-      headers,
-      credentials: 'include',
-    });
+    let res: Response;
+    try {
+      res = await fetch(apiRequestUrl(path), {
+        ...requestOptions,
+        signal,
+        headers,
+        credentials: 'include',
+      });
+    } catch (err: any) {
+      if (!signal?.aborted && !isTelemetryPath) {
+        trackTelemetryEvent({
+          type: 'api_error',
+          route: path,
+          action: method,
+          code: err?.code === 'API_REQUEST_TIMEOUT' ? 'TIMEOUT' : 'NETWORK',
+          message: err?.message || '网络请求失败',
+          durationMs: Date.now() - startedAt,
+        });
+      }
+      throw err;
+    }
     // A transport that settles after cancellation must not run stale auth side effects.
     if (signal?.aborted) throw signal.reason;
+
+    if (res.status >= 500 && !isTelemetryPath) {
+      trackTelemetryEvent({
+        type: 'api_error',
+        route: path,
+        action: method,
+        code: String(res.status),
+        message: `HTTP ${res.status}`,
+        durationMs: Date.now() - startedAt,
+      });
+    }
 
     if (res.status === 401) {
       tokenStore.clear();

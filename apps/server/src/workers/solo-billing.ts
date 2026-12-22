@@ -16,7 +16,7 @@ export function startSoloBillingWorker() {
       removeOnComplete: 12,
       removeOnFail: 6,
     },
-  );
+  ).catch((err) => console.error('[SoloBilling] Failed to register repeat job:', err?.message || err));
 
   const worker = new Worker(
     QUEUE_NAME,
@@ -33,37 +33,43 @@ export function startSoloBillingWorker() {
       });
 
       let generated = 0;
+      let failed = 0;
       for (const user of soloUsers) {
-        const existing = await prisma.soloBillingSnapshot.findUnique({
-          where: { userId_month: { userId: user.id, month } },
-        });
-        if (existing) continue;
+        try {
+          const existing = await prisma.soloBillingSnapshot.findUnique({
+            where: { userId_month: { userId: user.id, month } },
+          });
+          if (existing) continue;
 
-        const agg = await prisma.order.aggregate({
-          where: {
-            shop: { userId: user.id },
-            soloFeeBilledAt: { gte: startOfMonth, lt: endOfMonth },
-            soloFee: { not: null },
-          },
-          _count: true,
-          _sum: { soloFee: true },
-        });
+          const agg = await prisma.order.aggregate({
+            where: {
+              shop: { userId: user.id },
+              soloFeeBilledAt: { gte: startOfMonth, lt: endOfMonth },
+              soloFee: { not: null },
+            },
+            _count: true,
+            _sum: { soloFee: true },
+          });
 
-        if (agg._count === 0) continue;
+          if (agg._count === 0) continue;
 
-        await prisma.soloBillingSnapshot.create({
-          data: {
-            userId: user.id,
-            month,
-            orderCount: agg._count,
-            totalFee: agg._sum.soloFee || 0,
-          },
-        });
-        generated++;
+          await prisma.soloBillingSnapshot.create({
+            data: {
+              userId: user.id,
+              month,
+              orderCount: agg._count,
+              totalFee: agg._sum.soloFee || 0,
+            },
+          });
+          generated++;
+        } catch (err: any) {
+          failed++;
+          console.warn(`[SoloBilling] User ${user.id} snapshot failed:`, err?.message || err);
+        }
       }
 
-      console.log(`[SoloBilling] Generated ${generated} snapshots for ${month}`);
-      return { month, generated };
+      console.log(`[SoloBilling] Generated ${generated} snapshots for ${month} (failed=${failed})`);
+      return { month, generated, failed };
     },
     { connection, concurrency: 1 },
   );

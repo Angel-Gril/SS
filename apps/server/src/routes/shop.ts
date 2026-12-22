@@ -44,6 +44,8 @@ import {
   buildShopAnalyticsSummarySnapshot,
   ShopAnalyticsPayloadError,
 } from '../services/shop-analytics-snapshot.js';
+import { checkShopCreationQuota } from '../services/membership.js';
+import { getConfig } from '../config/system-config-schema.js';
 
 const createShopSchema = z.object({
   platform: z.enum(['OZON', 'YANDEX', 'KASPI', 'WILDBERRIES']),
@@ -318,6 +320,31 @@ export async function shopRoutes(app: FastifyInstance) {
     }
 
     const { platform, name, clientId, apiKey, apiSecret } = parsed.data;
+
+    // 轻量会员店铺配额校验：默认仅软提示不拦截，管理员开启 feature_membership_enforcement 后执行硬拦截
+    const [ownerRow, existingShopCount, enforceMembership] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { role: true, membershipTier: true, membershipExpiresAt: true },
+      }),
+      prisma.shop.count({ where: { userId, status: { not: 'DISABLED' } } }),
+      getConfig('feature_membership_enforcement').catch(() => false),
+    ]);
+    const quota = checkShopCreationQuota({
+      role: ownerRow?.role,
+      membershipTier: ownerRow?.membershipTier,
+      membershipExpiresAt: ownerRow?.membershipExpiresAt,
+      currentShopCount: existingShopCount,
+      enforced: Boolean(enforceMembership),
+    });
+    if (!quota.allowed) {
+      return reply.status(403).send({
+        code: 0,
+        errorCode: 'MEMBERSHIP_SHOP_QUOTA_EXCEEDED',
+        msg: quota.warning || '当前套餐店铺配额已达上限，请升级会员后再添加店铺',
+        data: { limit: quota.limit, current: quota.current },
+      });
+    }
 
     const shop = await prisma.shop.create({
       data: {

@@ -8,6 +8,8 @@ import helmet from '@fastify/helmet';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import { authRoutes } from './routes/auth.js';
+import { telemetryRoutes } from './routes/telemetry.js';
+import { recordHttpMetric } from './services/ops-metrics.js';
 import { setupRoutes } from './routes/setup.js';
 import { userRoutes } from './routes/user.js';
 import { shopRoutes } from './routes/shop.js';
@@ -474,7 +476,23 @@ app.get('/ready', async (_request, reply) => {
   });
 });
 
+app.addHook('onResponse', async (request, reply) => {
+  try {
+    const route = request.routeOptions?.url || request.url.split('?')[0] || '/';
+    recordHttpMetric({
+      method: request.method,
+      route,
+      statusCode: reply.statusCode,
+      durationMs: reply.elapsedTime,
+      reqId: String(request.id || ''),
+    });
+  } catch {
+    /* telemetry hook must never affect responses */
+  }
+});
+
 await app.register(authRoutes, { prefix: '/api/auth' });
+await app.register(telemetryRoutes, { prefix: '/api/telemetry' });
 const sourceOzonCategoryMappingService = createSourceOzonCategoryMappingService({
   repository: new PrismaSourceOzonCategoryMappingRepository(prisma),
 });

@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SelectMenu } from '@/components/ui/select-menu';
+import { trackFeatureUse } from '@/lib/telemetry';
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
@@ -91,8 +92,36 @@ interface RechargeOrder {
   manualQrCode?: ManualQr | null;
 }
 
+interface MembershipPlan {
+  tier: 'FREE' | 'PRO' | 'ENTERPRISE';
+  label: string;
+  badge: string;
+  monthlyPriceCny: number;
+  maxShops: number;
+  maxSubAccounts: number;
+  dailyImageHostLimit: number;
+  promoAutoGuard: boolean;
+  highlights: string[];
+}
+
+interface MembershipInfo {
+  tier: 'FREE' | 'PRO' | 'ENTERPRISE';
+  rawTier: string;
+  label: string;
+  badge: string;
+  expiresAt: string | null;
+  daysRemaining: number | null;
+  expired: boolean;
+  limits: { maxShops: number; maxSubAccounts: number; dailyImageHostLimit: number; promoAutoGuard: boolean };
+  usage?: { shops: number };
+  plans?: MembershipPlan[];
+}
+
 export default function FinancePage() {
   const [account, setAccount] = useState<AccountInfo | null>(null);
+  const [membership, setMembership] = useState<MembershipInfo | null>(null);
+  const [upgradingTier, setUpgradingTier] = useState<string | null>(null);
+  const [upgradeMonths, setUpgradeMonths] = useState<1 | 3 | 12>(1);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [recharges, setRecharges] = useState<RechargeOrder[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethods>({ auto: [], manual: [] });
@@ -104,8 +133,26 @@ export default function FinancePage() {
   const limit = 20;
 
   async function loadAccount() {
-    const res = await api.get<AccountInfo>('/api/account');
-    if (res.code === 1 && res.data) setAccount(res.data);
+    const [accRes, meRes] = await Promise.all([
+      api.get<AccountInfo>('/api/account'),
+      api.get<{ membership?: MembershipInfo }>('/api/user/me'),
+    ]);
+    if (accRes.code === 1 && accRes.data) setAccount(accRes.data);
+    if (meRes.code === 1 && meRes.data?.membership) setMembership(meRes.data.membership);
+  }
+
+  async function handleUpgradeMembership(tier: 'PRO' | 'ENTERPRISE') {
+    trackFeatureUse(`membership_upgrade_${tier.toLowerCase()}`, '/finance');
+    setUpgradingTier(tier);
+    const res = await api.post('/api/account/membership/upgrade', { tier, months: upgradeMonths });
+    setUpgradingTier(null);
+    if (res.code === 1) {
+      toast({ title: res.msg || '会员开通成功' });
+      void loadAccount();
+      void loadTransactions();
+    } else {
+      toast({ title: res.msg || '开通失败', variant: 'destructive' });
+    }
   }
 
   async function loadTransactions() {
@@ -207,6 +254,82 @@ export default function FinancePage() {
             </CardContent>
           </Card>
         </div>
+      )}
+
+      {membership && (
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
+            <div>
+              <CardTitle className="text-base flex items-center gap-2">
+                会员权益与套餐
+                <Badge variant={membership.tier === 'FREE' ? 'secondary' : 'default'}>
+                  {membership.label}
+                </Badge>
+                {membership.expired && <Badge variant="destructive">已到期</Badge>}
+              </CardTitle>
+              <p className="text-xs text-muted-foreground mt-1">
+                已绑定店铺 {membership.usage?.shops ?? 0} / {membership.limits.maxShops} · 支持子账号 {membership.limits.maxSubAccounts} 个 · 每日精铺图床 {membership.limits.dailyImageHostLimit} 张
+                {membership.expiresAt ? ` · 有效期至 ${membership.expiresAt.slice(0, 10)}${membership.daysRemaining != null ? `（剩 ${membership.daysRemaining} 天）` : ''}` : ''}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-muted-foreground">续费周期：</span>
+              {([1, 3, 12] as const).map((m) => (
+                <Button
+                  key={m}
+                  size="sm"
+                  variant={upgradeMonths === m ? 'default' : 'outline'}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => setUpgradeMonths(m)}
+                >
+                  {m}个月
+                </Button>
+              ))}
+            </div>
+          </CardHeader>
+          {Array.isArray(membership.plans) && membership.plans.length > 0 && (
+            <CardContent className="grid gap-3 md:grid-cols-3">
+              {membership.plans.map((plan) => {
+                const isCurrent = membership.tier === plan.tier;
+                const totalFee = plan.monthlyPriceCny * upgradeMonths;
+                return (
+                  <div
+                    key={plan.tier}
+                    className={`rounded-lg border p-4 flex flex-col justify-between gap-3 ${isCurrent ? 'border-primary bg-primary/5' : 'bg-background'}`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-sm">{plan.label}</span>
+                        <Badge variant={isCurrent ? 'default' : 'outline'}>{isCurrent ? '当前套餐' : plan.badge}</Badge>
+                      </div>
+                      <div className="text-xl font-bold tabular-nums">
+                        {plan.monthlyPriceCny > 0 ? `¥${plan.monthlyPriceCny}/月` : '免费'}
+                      </div>
+                      <ul className="space-y-1 text-xs text-muted-foreground">
+                        {plan.highlights.map((h) => (
+                          <li key={h}>· {h}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    {plan.tier !== 'FREE' ? (
+                      <Button
+                        size="sm"
+                        variant={isCurrent ? 'outline' : 'default'}
+                        disabled={upgradingTier !== null}
+                        onClick={() => void handleUpgradeMembership(plan.tier as 'PRO' | 'ENTERPRISE')}
+                      >
+                        {upgradingTier === plan.tier ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                        {isCurrent ? `余额续费 ¥${totalFee}` : `余额升级 ¥${totalFee}`}
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="ghost" disabled>默认基础权益</Button>
+                    )}
+                  </div>
+                );
+              })}
+            </CardContent>
+          )}
+        </Card>
       )}
 
       <RechargeOrdersCard rows={recharges} onRefresh={() => { loadRecharges(); loadAccount(); loadTransactions(); }} />

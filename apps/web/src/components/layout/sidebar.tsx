@@ -149,7 +149,7 @@ const navigation: NavItem[] = [
     children: [
       { label: '利润分析', href: '/finance/profit' },
       { label: '物流账单', href: '/finance/logistics' },
-      { label: '余额充值', href: '/finance' },
+      { label: '余额与会员', href: '/finance' },
     ],
   },
   {

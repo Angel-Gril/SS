@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
+import { buildOrderSourceLinkLookup, enrichOrderItemsWithSourceLinks } from '../services/order-source-lookup.js';
 import { prisma } from '../lib/prisma.js';
 import { decrypt } from '../lib/crypto.js';
 import { PDFDocument } from 'pdf-lib';
@@ -481,14 +482,25 @@ export async function orderRoutes(app: FastifyInstance) {
     ]);
 
     const orderIds = rows.map((row) => row.id);
-    const warehouseLogs = orderIds.length > 0
-      ? await prisma.warehouseLog.findMany({
-          where: { orderId: { in: orderIds }, operationType: { in: ['scan_in', 'scan_out', 'label_print', 'stock_ready'] } },
-          orderBy: { createdAt: 'desc' },
-          select: { orderId: true, operationType: true, createdAt: true },
-        })
-      : [];
+    const [warehouseLogs, supplyGoodsRows] = await Promise.all([
+      orderIds.length > 0
+        ? prisma.warehouseLog.findMany({
+            where: { orderId: { in: orderIds }, operationType: { in: ['scan_in', 'scan_out', 'label_print', 'stock_ready'] } },
+            orderBy: { createdAt: 'desc' },
+            select: { orderId: true, operationType: true, createdAt: true },
+          })
+        : Promise.resolve([]),
+      orderIds.length > 0
+        ? prisma.supplyGoods.findMany({
+            where: { userId },
+            orderBy: { updatedAt: 'desc' },
+            take: 1000,
+            select: { sku: true, sourcePlatform: true, sourceUrl: true, purchasePrice: true, metadata: true },
+          }).catch(() => [])
+        : Promise.resolve([]),
+    ]);
     const latestWarehouseLogByOrder = buildLatestWarehouseLogMap(warehouseLogs);
+    const sourceLinkLookup = buildOrderSourceLinkLookup(supplyGoodsRows);
 
     return {
       code: 1,
@@ -497,6 +509,7 @@ export async function orderRoutes(app: FastifyInstance) {
         total,
         rows: rows.map((r) => ({
           ...r,
+          items: enrichOrderItemsWithSourceLinks(r.items, sourceLinkLookup),
           totalAmount: r.totalAmount?.toString() ?? '0',
           warehouseScanInAt: latestWarehouseLogByOrder.get(r.id)?.scanInAt ?? null,
           warehouseScanOutAt: latestWarehouseLogByOrder.get(r.id)?.scanOutAt ?? null,

@@ -563,11 +563,24 @@ export default function ShipOrdersPage() {
                                       <td className="p-2 text-right">{formatCurrency(String(price), itemCurrency)}</td>
                                       <td className="p-2 text-right font-medium">{formatCurrency(String(price * qty), itemCurrency)}</td>
                                       <td className="p-2 text-center">
-                                        {sourceUrl && (
-                                          <a href={sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center text-muted-foreground hover:text-primary" title="查看 Ozon 商品页">
-                                            <ExternalLink className="h-3.5 w-3.5" />
-                                          </a>
-                                        )}
+                                        <div className="inline-flex items-center gap-1.5">
+                                          {it.sourcePurchaseUrl && (
+                                            <a
+                                              href={it.sourcePurchaseUrl}
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              className="inline-flex items-center rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 hover:bg-amber-100"
+                                              title={`跳转原货源一键采购${it.sourceCostCny ? `（参考进价 ¥${it.sourceCostCny}）` : ''}`}
+                                            >
+                                              一键采购
+                                            </a>
+                                          )}
+                                          {sourceUrl && (
+                                            <a href={sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center text-muted-foreground hover:text-primary" title="查看 Ozon 商品页">
+                                              <ExternalLink className="h-3.5 w-3.5" />
+                                            </a>
+                                          )}
+                                        </div>
                                       </td>
                                     </tr>
                                   );

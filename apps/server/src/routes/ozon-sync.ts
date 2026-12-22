@@ -1,8 +1,16 @@
 import type { FastifyInstance } from 'fastify';
-import { randomBytes } from 'crypto';
+import { randomBytes, timingSafeEqual } from 'crypto';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
+
+function tokensMatch(expected: string | null | undefined, actual: string | null | undefined): boolean {
+  if (!expected || !actual) return false;
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(actual, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
 
 const syncRunQuerySchema = z.object({
   shopId: z.string().optional(),
@@ -30,7 +38,7 @@ export async function ozonSyncRoutes(app: FastifyInstance) {
       select: { id: true, platform: true, status: true, config: true },
     });
     const configuredToken = getOzonNotificationToken(shop?.config);
-    if (!shop || !configuredToken || configuredToken !== token) {
+    if (!shop || !tokensMatch(configuredToken, token)) {
       return reply.status(401).send({ code: 0, msg: '通知密钥无效' });
     }
     if (shop.platform !== 'OZON') {
@@ -51,7 +59,7 @@ export async function ozonSyncRoutes(app: FastifyInstance) {
     });
 
     const configuredToken = getOzonNotificationToken(shop?.config);
-    if (!shop || !configuredToken || configuredToken !== token) {
+    if (!shop || !tokensMatch(configuredToken, token)) {
       return reply.status(401).send({ code: 0, msg: '通知密钥无效' });
     }
     if (shop.platform !== 'OZON') {

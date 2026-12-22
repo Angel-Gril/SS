@@ -9,6 +9,36 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.554] - 2026-12-23
+
+### Security
+
+- **财务手动充值接口越权修复、CSV 导出防注入与 Webhook 恒定时间校验（M53）**：
+  - `POST /api/finance/recharge`（`apps/server/src/routes/finance.ts`）修复缺失管理员角色校验导致普通用户可直接自助增加 `User.balance` 的高危漏洞，强制限制 `role === 'ADMIN'` 并记录 `AuditLog`；
+  - `apps/server/src/routes/ozon-sync.ts` 对 `/notify/:shopId/:token` 通知密钥改为 `crypto.timingSafeEqual` 恒定时间比对，防止时序侧信道探测；
+  - `apps/server/src/routes/export.ts` 修复 CSV 导出公式注入风险（中和 `=`/`+`/`@`/`-非数字` 开头单元格）与非法日期参数导致的 500 报错；
+  - `apps/server/src/routes/account.ts` 会员余额扣款改为事务内条件原子扣减防并发双花，并禁止子账号直接消费主账号余额开通会员。
+
+### Added
+
+- **系统可维护性埋点与接口诊断看板（M50）**：
+  - 新增 `apps/server/src/services/ops-metrics.ts`（纯内存有界统计、零数据库膨胀，汇总 HTTP 路由请求量 / P95 延迟 / 2xx-4xx-5xx / 慢请求 >1500ms、近 30 条脱敏异常流、客户端埋点与错误归集）；
+  - 新增 `POST /api/telemetry/events`（鉴权 + 60/min 限流 + Zod 校验 + 邮箱/手机号/密钥脱敏）及 `POST /api/admin/system-status/ops/telemetry/reset`；
+  - 前端新增 `apps/web/src/lib/telemetry.ts`（防抖批量上报、全局 `window.error`/`unhandledrejection` 捕获、`trackPageView`、`trackFeatureUse`）、Dashboard 级 React 错误边界 `apps/web/src/app/(dashboard)/error.tsx`，以及 `/admin/ops` 实时「系统埋点与接口维护看板」。
+- **轻量可选会员权益与配额系统（M51）**：
+  - Prisma 增量迁移 `20261223020000_add_user_membership_fields` 为 `users` 新增 `membership_tier`（默认 `FREE`）、`membership_expires_at`、`membership_note`；
+  - 新增 `apps/server/src/services/membership.ts`（基础版/专业版/企业版三档套餐、到期自动降级、管理员豁免、可选店铺上限配额）；
+  - 新增 `POST /api/account/membership/upgrade` 余额事务开通/续费、`/finance` 会员权益与套餐卡片、Topbar 轻量套餐徽章、`/admin/users` 会员管理列与编辑弹窗，以及 `feature_membership_enforcement`（默认关闭，不阻断存量用户开店）。
+- **订单列表与打包发货页「一键原货源采购」链接（M52）**：
+  - 新增 `apps/server/src/services/order-source-lookup.ts`，在 `GET /api/orders` 中一次批量关联 `SupplyGoods`（含精铺直连 `metadata.directListing` 的 `offerId`/`productId`），自动还原 1688/淘宝/天猫/拼多多采购链接与参考进价，并在 `/orders` 与 `/orders/ship` 商品行直出「采购」按钮。
+
+### Fixed & Improved
+
+- **后台 Worker 容错隔离与被封店铺永久退避（M49 / M53）**：
+  - `apps/server/src/services/shop-auto-sync.ts` 扩展永久凭据/封禁错误正则覆盖中文 Ozon 403 提示，避免已受限店铺每 6 分钟反复重试；
+  - `apps/server/src/workers/order-sync.ts` 与 `product-sync.ts` 对永久凭据错误抛出 BullMQ `UnrecoverableError` 停止无效 3 次重试；
+  - `apps/server/src/workers/finance-sync.ts` 与 `solo-billing.ts` 实现单店铺/单用户 `try/catch` 故障隔离，避免单个失效店铺或异常账号中断全量每日财务同步与月度账单快照。
+
 ## [1.0.553] - 2026-12-23
 
 ### Fixed & Improved

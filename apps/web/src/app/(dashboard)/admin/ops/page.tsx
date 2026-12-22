@@ -39,6 +39,26 @@ interface OpsResponse {
     backup: { status: string; available: boolean; ageHours: number | null; detail: string };
     ssl: { status: string; host: string; daysRemaining: number | null; detail: string };
   } | null;
+  telemetry?: {
+    startedAt: string;
+    http: {
+      totalRequests: number;
+      status2xx: number;
+      status4xx: number;
+      status5xx: number;
+      slowRequests: number;
+      errorRatePct: number;
+      topSlowRoutes: Array<{ route: string; count: number; avgMs: number; p95Ms: number; maxMs: number; status5xx: number }>;
+      topErrorRoutes: Array<{ route: string; count: number; status5xx: number; status4xx: number }>;
+      recentIncidents: Array<{ at: string; kind: string; method: string; route: string; statusCode: number; durationMs: number; reqId: string }>;
+    };
+    client: {
+      totalEvents: number;
+      errorCount: number;
+      topFeatures: Array<{ key: string; count: number }>;
+      recentErrors: Array<{ at: string; type: string; route: string; action: string; message: string }>;
+    };
+  } | null;
 }
 
 export default function AdminOpsPage() {
@@ -83,6 +103,16 @@ export default function AdminOpsPage() {
       toast({ title: res.msg || '测试告警已发送' });
     } else {
       toast({ title: res.msg || '测试发送失败', variant: 'destructive' });
+    }
+  }
+
+  async function resetTelemetry() {
+    const res = await api.post('/api/admin/system-status/ops/telemetry/reset', {});
+    if (res.code === 1) {
+      toast({ title: res.msg || '已清空统计' });
+      void load();
+    } else {
+      toast({ title: res.msg || '操作失败', variant: 'destructive' });
     }
   }
 
@@ -227,6 +257,119 @@ export default function AdminOpsPage() {
               </div>
             </CardContent>
           </Card>
+
+          {data.telemetry && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <div>
+                  <h2 className="font-medium">系统埋点与接口维护看板（内存零落库）</h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    实时统计服务端接口 P95 延迟、慢请求（&gt;1.5s）、5xx 异常与前端页面访问/报错，便于日常排障与维护
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => void resetTelemetry()}>
+                  清空统计
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="rounded-md border bg-muted/20 p-3">
+                    <div className="text-xs text-muted-foreground">累计 HTTP 请求</div>
+                    <div className="mt-1 text-xl font-semibold tabular-nums">{data.telemetry.http.totalRequests.toLocaleString()}</div>
+                  </div>
+                  <div className="rounded-md border bg-muted/20 p-3">
+                    <div className="text-xs text-muted-foreground">5xx 异常数 / 错误率</div>
+                    <div className={`mt-1 text-xl font-semibold tabular-nums ${data.telemetry.http.status5xx > 0 ? 'text-destructive' : ''}`}>
+                      {data.telemetry.http.status5xx} ({data.telemetry.http.errorRatePct}%)
+                    </div>
+                  </div>
+                  <div className="rounded-md border bg-muted/20 p-3">
+                    <div className="text-xs text-muted-foreground">慢接口 (&gt;1.5s)</div>
+                    <div className={`mt-1 text-xl font-semibold tabular-nums ${data.telemetry.http.slowRequests > 0 ? 'text-amber-600' : ''}`}>
+                      {data.telemetry.http.slowRequests}
+                    </div>
+                  </div>
+                  <div className="rounded-md border bg-muted/20 p-3">
+                    <div className="text-xs text-muted-foreground">前端埋点 / 报错</div>
+                    <div className="mt-1 text-xl font-semibold tabular-nums">
+                      {data.telemetry.client.totalEvents} / <span className={data.telemetry.client.errorCount > 0 ? 'text-destructive' : ''}>{data.telemetry.client.errorCount}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {data.telemetry.http.topSlowRoutes.length > 0 && (
+                  <div className="overflow-x-auto">
+                    <div className="mb-1.5 text-xs font-medium text-muted-foreground">接口 P95 延迟 Top 8</div>
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b text-left text-muted-foreground">
+                          <th className="py-1.5 pr-3 font-medium">路由</th>
+                          <th className="py-1.5 pr-3 text-right font-medium">次数</th>
+                          <th className="py-1.5 pr-3 text-right font-medium">均值</th>
+                          <th className="py-1.5 pr-3 text-right font-medium">P95</th>
+                          <th className="py-1.5 pr-3 text-right font-medium">最大</th>
+                          <th className="py-1.5 text-right font-medium">5xx</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {data.telemetry.http.topSlowRoutes.map((r) => (
+                          <tr key={r.route}>
+                            <td className="py-1.5 pr-3 font-mono">{r.route}</td>
+                            <td className="py-1.5 pr-3 text-right tabular-nums">{r.count}</td>
+                            <td className="py-1.5 pr-3 text-right tabular-nums">{r.avgMs} ms</td>
+                            <td className="py-1.5 pr-3 text-right tabular-nums font-medium">{r.p95Ms} ms</td>
+                            <td className="py-1.5 pr-3 text-right tabular-nums text-muted-foreground">{r.maxMs} ms</td>
+                            <td className={`py-1.5 text-right tabular-nums ${r.status5xx > 0 ? 'text-destructive font-medium' : 'text-muted-foreground'}`}>{r.status5xx}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {data.telemetry.client.topFeatures.length > 0 && (
+                  <div>
+                    <div className="mb-1.5 text-xs font-medium text-muted-foreground">高频页面与功能使用热力</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {data.telemetry.client.topFeatures.map((f) => (
+                        <Badge key={f.key} variant="secondary" className="font-normal">
+                          {f.key} · {f.count}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {(data.telemetry.http.recentIncidents.length > 0 || data.telemetry.client.recentErrors.length > 0) && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-muted-foreground">近期慢请求 / 5xx / 前端异常</div>
+                    <div className="max-h-48 overflow-auto rounded-md border divide-y text-xs">
+                      {data.telemetry.http.recentIncidents.slice(0, 8).map((inc, idx) => (
+                        <div key={`http-${idx}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
+                          <span className="font-mono">
+                            <Badge variant={inc.kind === 'error_5xx' ? 'destructive' : 'outline'} className="mr-1.5 text-[10px]">
+                              {inc.statusCode}
+                            </Badge>
+                            {inc.method} {inc.route}
+                          </span>
+                          <span className="text-muted-foreground tabular-nums">{inc.durationMs} ms · {inc.at.slice(11, 19)}</span>
+                        </div>
+                      ))}
+                      {data.telemetry.client.recentErrors.slice(0, 8).map((err, idx) => (
+                        <div key={`fe-${idx}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
+                          <span className="truncate">
+                            <Badge variant="destructive" className="mr-1.5 text-[10px]">前端</Badge>
+                            <span className="font-mono">{err.route}</span> · {err.message}
+                          </span>
+                          <span className="text-muted-foreground tabular-nums">{err.at.slice(11, 19)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           {Array.isArray(data.dbTables) && data.dbTables.length > 0 && (
             <Card>

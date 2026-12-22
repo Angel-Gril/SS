@@ -7,6 +7,7 @@ import { getRuntimeConfigForStorage, getRuntimeMode } from '../adapters/runtime-
 import { getConfig, setConfig } from '../config/system-config-schema.js';
 import { isAllowedOpsAlertWebhookUrl, sendOpsAlert } from '../services/ops-alert.js';
 import { collectHostTelemetry } from '../services/ops-host-telemetry.js';
+import { getOpsTelemetrySnapshot, resetOpsTelemetry } from '../services/ops-metrics.js';
 import { getSmsRuntimeConfig } from '../lib/auth-challenge-config.js';
 import { isAliyunTemplateParamName } from '../lib/auth-provider-activation.js';
 import { getHumanChallengeRuntimeConfig, type HumanChallengeRuntimeConfig } from '../lib/human-challenge.js';
@@ -452,8 +453,14 @@ export async function systemStatusRoutes(app: FastifyInstance) {
         retention,
         opsAlert,
         hostTelemetry,
+        telemetry: getOpsTelemetrySnapshot(),
       },
     });
+  });
+
+  app.post('/ops/telemetry/reset', { preHandler: requireLiveAccountSession }, async (_request, reply) => {
+    resetOpsTelemetry();
+    return reply.send({ code: 1, msg: '已重置运行时埋点与接口诊断统计' });
   });
 
   app.post('/ops/alert-webhook', { preHandler: requireLiveAccountSession }, async (request, reply) => {

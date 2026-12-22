@@ -1,10 +1,11 @@
-import { Queue, Worker } from 'bullmq';
+import { Queue, UnrecoverableError, Worker } from 'bullmq';
 import { redisDisabled } from '../lib/redis.js';
 import { connection } from '../lib/bullmq-connection.js';
 import { registerWorker } from '../lib/worker-registry.js';
 import { prisma } from '../lib/prisma.js';
 import { decrypt } from '../lib/crypto.js';
 import { OzonClient, type OzonPosting } from '../services/ozon-client.js';
+import { isPermanentShopCredentialError } from '../services/shop-auto-sync.js';
 import { createNotification } from '../routes/notification.js';
 import { describeSubstatus, resolveOzonTrackingEventTime } from '../lib/ozon-substatus.js';
 import { iterateOzonPostingPages, calculateOzonOrderTotalRub } from '../services/ozon-order-sync-contract.js';
@@ -275,7 +276,15 @@ export function startOrderSyncWorker() {
       }
       const runId = syncJobId || await createPendingSyncJob(shopId, since, {});
       if (!await startPlatformSyncRun(runId, shopId, 'ORDER_PULL')) return { skipped: true };
-      const result = await syncOrdersCore(shopId, since, shop, postingNumber);
+      let result;
+      try {
+        result = await syncOrdersCore(shopId, since, shop, postingNumber);
+      } catch (err: any) {
+        if (isPermanentShopCredentialError(err?.message)) {
+          throw new UnrecoverableError(String(err.message));
+        }
+        throw err;
+      }
       await prisma.syncJob.update({
         where: { id: runId },
         data: { status: 'SUCCESS', finishedAt: new Date(), result },

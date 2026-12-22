@@ -49,6 +49,7 @@ export const SystemConfigSchema = {
   feature_extension_byok_publish: z.boolean().default(false),
   feature_new_listing_flow: z.boolean().default(false),
   feature_announcement_popup: z.boolean().default(true),
+  feature_membership_enforcement: z.boolean().default(false),
   feature_sms_register: z.boolean().default(true),
   feature_sms_login: z.boolean().default(false),
   feature_turnstile_login: z.boolean().default(true),
@@ -337,6 +338,11 @@ export const SystemConfigMeta: Record<SystemConfigKey, ConfigMeta> = {
     label: '扩展列表覆盖层',
     group: 'feature',
     description: '浏览器扩展在 OZON 商品列表页显示覆盖层',
+  },
+  feature_membership_enforcement: {
+    label: '启用会员店铺配额硬拦截',
+    group: 'feature',
+    description: '默认关闭（会员仅展示与自助续费，不限制开店）；开启后按基础版/专业版/企业版店铺上限限制新增店铺（管理员不受限）',
   },
   feature_extension_hosted_ai: {
     label: '扩展托管 AI',

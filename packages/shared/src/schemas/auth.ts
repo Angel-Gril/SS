@@ -72,6 +72,15 @@ export interface AuthUser {
   isSubAccount?: boolean;
   parentAccountCode?: string | null;
   parentNickname?: string | null;
+  membership?: {
+    tier: 'FREE' | 'PRO' | 'ENTERPRISE';
+    tierLabel: string;
+    active: boolean;
+    expired: boolean;
+    expiresAt: string | null;
+    daysLeft: number | null;
+    isAdminExempt: boolean;
+  };
 }
 
 export interface LoginResponse {

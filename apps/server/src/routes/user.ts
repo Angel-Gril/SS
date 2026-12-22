@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
+import { MEMBERSHIP_PLANS, resolveEffectiveMembership } from '../services/membership.js';
 
 const switchPortalSchema = z.object({
   portal: z.enum(['user', 'warehouse']),
@@ -42,6 +43,11 @@ export async function userRoutes(app: FastifyInstance) {
           activePortal: true,
           accountCode: true,
           nickname: true,
+          role: true,
+          isSuperAdmin: true,
+          membershipTier: true,
+          membershipExpiresAt: true,
+          membershipNote: true,
           _count: { select: { shops: true } },
         },
       }),
@@ -50,6 +56,13 @@ export async function userRoutes(app: FastifyInstance) {
     if (!actor || !owner) {
       return { code: 0, msg: '用户不存在' };
     }
+
+    const membership = resolveEffectiveMembership({
+      rawTier: owner.membershipTier,
+      expiresAt: owner.membershipExpiresAt,
+      role: owner.role,
+      isSuperAdmin: owner.isSuperAdmin,
+    });
 
     return {
       code: 1,
@@ -79,6 +92,12 @@ export async function userRoutes(app: FastifyInstance) {
         isTransitProvider: owner.isTransitProvider,
         activePortal: owner.activePortal,
         shopCount: owner._count.shops,
+        membership: {
+          ...membership,
+          note: owner.membershipNote ?? null,
+          usage: { shops: owner._count.shops },
+          plans: Object.values(MEMBERSHIP_PLANS),
+        },
       },
     };
   });
