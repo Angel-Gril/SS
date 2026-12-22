@@ -121,8 +121,22 @@ export function renderImageSettings(form, provider) {
 
 export function renderPricingSettings(form, pricing) {
   if (!form) return;
-  if (form.elements.sellPercent) form.elements.sellPercent.value = String(pricing.sellPercent);
-  if (form.elements.oldPricePercent) form.elements.oldPricePercent.value = String(pricing.oldPricePercent);
-  const sample = computePrice(20, pricing);
-  setFormStatus(form, `已生效：进价 ¥20 → 售价 ¥${sample.price.toFixed(2)} / 原价 ¥${sample.oldPrice.toFixed(2)}（${pricing.sellPercent}% / ${pricing.oldPricePercent}%）`);
+  const setVal = (name, val) => { if (form.elements[name] && val !== undefined) form.elements[name].value = String(val); };
+  setVal('mode', pricing.mode || 'multiplier');
+  setVal('preferredMode', pricing.preferredMode || 'auto');
+  setVal('sellPercent', pricing.sellPercent);
+  setVal('oldPricePercent', pricing.oldPricePercent);
+  setVal('commissionRate', pricing.commissionRate);
+  setVal('targetMarginRate', pricing.targetMarginRate);
+  setVal('minProfitCny', pricing.minProfitCny);
+  setVal('domesticFeeCny', pricing.domesticFeeCny);
+  setVal('otherRate', pricing.otherRate);
+  setVal('frontDiscountRate', pricing.frontDiscountRate);
+  const sample = computePrice(20, pricing, { weightG: 300, widthMm: 200, heightMm: 50, depthMm: 250 });
+  if (pricing.mode === 'profit_template' && sample?.profitEstimate) {
+    const pe = sample.profitEstimate;
+    setFormStatus(form, `利润模板已生效：进价 ¥20 / 300g → 售价 ¥${sample.price.toFixed(2)} / 原价 ¥${sample.oldPrice.toFixed(2)}（预估毛利 ¥${pe.grossProfitCny.toFixed(2)} / ${pe.grossMarginRate}%，运费约 ¥${pe.crossBorderFeeCny.toFixed(2)}）`);
+  } else {
+    setFormStatus(form, `固定倍率已生效：进价 ¥20 → 售价 ¥${sample.price.toFixed(2)} / 原价 ¥${sample.oldPrice.toFixed(2)}（${pricing.sellPercent}% / ${pricing.oldPricePercent}%）`);
+  }
 }

@@ -8,10 +8,13 @@ import { formatOzonPromotionDeactivateError, OzonClient } from '../services/ozon
 import { syncOzonShopWarehouses } from '../services/ozon-warehouse-sync.js';
 import {
   buildProductStatusCounts,
+  getOzonModelCount,
+  getOzonProductIssues,
   getProductSyncCategory,
   getOzonPriceIndexSnapshot,
   getOzonStatusDisplay,
   getWarehouseStock,
+  hasOzonProductIssues,
   matchesProductListComputedFilters,
   matchesProductStatusFilter,
   normalizeOzonSku,
@@ -1310,6 +1313,7 @@ export async function shopRoutes(app: FastifyInstance) {
       statusFilter?: string;
       profitFilter?: string;
       ozonPriceIndexFilter?: string;
+      anomalyOnly?: string;
     };
 
     const shop = await prisma.shop.findFirst({ where: { id, userId, status: { not: 'DISABLED' } } });
@@ -1345,7 +1349,8 @@ export async function shopRoutes(app: FastifyInstance) {
       profitFilter,
       ozonPriceIndexFilter,
     };
-    const hasComputedFilters = Object.entries(computedFilters).some(([key, value]) => (
+    const anomalyOnly = query.anomalyOnly === '1' || query.anomalyOnly === 'true';
+    const hasComputedFilters = anomalyOnly || Object.entries(computedFilters).some(([key, value]) => (
       key === 'warehouseStockMode' || key === 'profitFilter' || key === 'ozonPriceIndexFilter'
         ? value !== 'all'
         : key !== 'warehouseId' && value != null
@@ -1415,7 +1420,10 @@ export async function shopRoutes(app: FastifyInstance) {
       const filterRows = profitFilter === 'all'
         ? allRows
         : allRows.map((row) => enrichProductBuyerCost(row, buyerCostByProductId));
-      const filtered = filterRows.filter((row) => matchesProductListComputedFilters(row, computedFilters));
+      const filtered = filterRows.filter((row) => (
+        matchesProductListComputedFilters(row, computedFilters)
+        && (!anomalyOnly || hasOzonProductIssues(row))
+      ));
       statusCounts = buildProductStatusCounts(filtered);
       const statusRows = filtered.filter((row) => matchesProductStatusFilter(row, statusFilter));
       total = statusCounts[statusFilter];
@@ -1522,6 +1530,9 @@ export async function shopRoutes(app: FastifyInstance) {
             ozonStatusDescription: statusDisplay.description,
             ozonModerateStatus: statusDisplay.moderateStatus,
             ozonStatusTone: statusDisplay.tone,
+            ozonErrors: getOzonProductIssues(variants),
+            ozonModelCount: getOzonModelCount(variants),
+            hasOzonIssues: hasOzonProductIssues(r),
             ozonPriceIndexTier: ozonPrice?.tier ?? 'unknown',
             ozonPriceIndexColor: ozonPrice?.color ?? 'unknown',
             marketingPrice: ozonPrice?.marketingPrice != null ? ozonPrice.marketingPrice.toFixed(2) : null,

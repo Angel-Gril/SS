@@ -85,6 +85,7 @@ function ProductsPageInner() {
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<number | null>(null);
   const [warehouseStockMode, setWarehouseStockMode] = useState<WarehouseStockMode>('all');
   const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>('current');
+  const [anomalyOnly, setAnomalyOnly] = useState(false);
   const [profitFilter, setProfitFilter] = useState<ProductProfitFilter>('all');
   const [ozonPriceIndexFilter, setOzonPriceIndexFilter] = useState<ProductProfitFilter>('all');
   const [statusCounts, setStatusCounts] = useState<ProductStatusCounts>(EMPTY_STATUS_COUNTS);
@@ -255,6 +256,7 @@ function ProductsPageInner() {
     if (warehouseStockMode !== 'all') params.set('warehouseStockMode', warehouseStockMode);
     if (profitFilter !== 'all') params.set('profitFilter', profitFilter);
     if (ozonPriceIndexFilter !== 'all') params.set('ozonPriceIndexFilter', ozonPriceIndexFilter);
+    if (anomalyOnly) params.set('anomalyOnly', '1');
 
     const res = await api.get<ProductListResponse>(`/api/shops/${shopId}/products?${params}`);
     if (requestId !== productRead.current || currentShopScope.current !== shopId) return;
@@ -275,6 +277,7 @@ function ProductsPageInner() {
     selectedWarehouseId,
     warehouseStockMode,
     statusFilter,
+    anomalyOnly,
     profitFilter,
     ozonPriceIndexFilter,
     priceMin,
@@ -565,6 +568,7 @@ function ProductsPageInner() {
         syncingCommissions={syncingCommissions}
         statusFilter={statusFilter}
         statusCounts={statusCounts}
+        anomalyOnly={anomalyOnly}
         hasAdvancedFilters={hasAdvancedFilters}
         selectedShopLabel={selectedShopLabel}
         lastProductSyncAt={lastProductSyncAt}
@@ -589,6 +593,11 @@ function ProductsPageInner() {
         onOpenStockSync={handleOpenStockSync}
         onReload={loadProducts}
         onStatusTab={handleStatusTab}
+        onAnomalyOnlyChange={(next) => {
+          setAnomalyOnly(next);
+          setPage(0);
+          setSelected(new Set());
+        }}
         onProfitFilterChange={handleProfitFilterChange}
         onPriceIndexFilterChange={handlePriceIndexFilterChange}
         onWarehouseStockModeChange={handleWarehouseStockModeChange}

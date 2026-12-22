@@ -193,15 +193,31 @@ export const ProductTableRow = memo(function ProductTableRow({
         {isYandex ? (
           <Badge variant="secondary">{p.platformStatusName || p.status || '待同步'}</Badge>
         ) : (
-          <StatusBadge
-            status={p.status}
-            visibility={p.visibility}
-            syncStatus={p.syncStatus}
-            ozonStatusName={p.ozonStatusName}
-            ozonStatusDescription={p.ozonStatusDescription}
-            ozonModerateStatus={p.ozonModerateStatus}
-            ozonStatusTone={p.ozonStatusTone}
-          />
+          <div className="space-y-1">
+            <StatusBadge
+              status={p.status}
+              visibility={p.visibility}
+              syncStatus={p.syncStatus}
+              ozonStatusName={p.ozonStatusName}
+              ozonStatusDescription={p.ozonStatusDescription}
+              ozonModerateStatus={p.ozonModerateStatus}
+              ozonStatusTone={p.ozonStatusTone}
+            />
+            {Array.isArray(p.ozonErrors) && p.ozonErrors.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {p.ozonErrors.slice(0, 2).map((err, idx) => (
+                  <Badge
+                    key={`${err.code}-${idx}`}
+                    variant="destructive"
+                    className="px-1.5 py-0 text-[10px] font-normal"
+                    title={`${err.code}: ${err.description || err.label}`}
+                  >
+                    {err.label}
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </TableCell>
       <TableCell className="px-3 py-2 align-top">

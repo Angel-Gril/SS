@@ -1,3 +1,12 @@
+export interface OzonProductErrorItem {
+  code: string;
+  level?: string;
+  field?: string;
+  attributeId?: number;
+  label: string;
+  description: string;
+}
+
 export interface Product {
   id: string;
   platformProductId: string | null;
@@ -16,6 +25,9 @@ export interface Product {
   ozonStatusDescription?: string | null;
   ozonModerateStatus?: string | null;
   ozonStatusTone?: OzonStatusTone | null;
+  ozonErrors?: OzonProductErrorItem[];
+  ozonModelCount?: number | null;
+  hasOzonIssues?: boolean;
   warehouseStock?: number | null;
   syncStatus: string | null;
   categoryId: string | null;

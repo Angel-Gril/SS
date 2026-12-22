@@ -349,7 +349,16 @@ export function createSettingsView({
       if (button) button.disabled = true;
       try {
         showPricing(await writePricing(storage, {
-          sellPercent: valueOf(ui.pricing, 'sellPercent'), oldPricePercent: valueOf(ui.pricing, 'oldPricePercent'),
+          mode: valueOf(ui.pricing, 'mode'),
+          preferredMode: valueOf(ui.pricing, 'preferredMode'),
+          sellPercent: valueOf(ui.pricing, 'sellPercent'),
+          oldPricePercent: valueOf(ui.pricing, 'oldPricePercent'),
+          commissionRate: valueOf(ui.pricing, 'commissionRate'),
+          targetMarginRate: valueOf(ui.pricing, 'targetMarginRate'),
+          minProfitCny: valueOf(ui.pricing, 'minProfitCny'),
+          domesticFeeCny: valueOf(ui.pricing, 'domesticFeeCny'),
+          otherRate: valueOf(ui.pricing, 'otherRate'),
+          frontDiscountRate: valueOf(ui.pricing, 'frontDiscountRate'),
         }));
       } catch (error) {
         setFormStatus(ui.pricing, `没保存：${errorText(error)}`, true);

@@ -176,3 +176,52 @@ export function summarizePromotionDeactivateResult(response: unknown, requestedP
     failures,
   };
 }
+
+export interface PromotionCostSupplyRow {
+  sku?: string | null;
+  purchasePrice?: unknown;
+  metadata?: unknown;
+}
+
+/**
+ * 构建促销自动防守成本查找表：同时索引传统 supplyGoods.sku 以及精铺回写的
+ * metadata.directListing.items[].offerId 与 productId，避免精铺上架商品落入 MISSING_COST。
+ */
+export function buildPromotionCostLookup(rows: PromotionCostSupplyRow[]) {
+  const byOfferOrSku = new Map<string, number>();
+  const byProductId = new Map<string, number>();
+
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const baseCost = Number(row?.purchasePrice);
+    const hasBase = Number.isFinite(baseCost) && baseCost > 0;
+    const sku = String(row?.sku || '').trim();
+    if (sku && hasBase && !byOfferOrSku.has(sku)) {
+      byOfferOrSku.set(sku, baseCost);
+    }
+    const meta = objectRecord(row?.metadata);
+    const dl = objectRecord(meta.directListing);
+    const items = Array.isArray(dl.items) ? dl.items : [];
+    for (const rawItem of items) {
+      const item = objectRecord(rawItem);
+      const itemCostRaw = Number(item.costCny ?? item.purchasePrice);
+      const itemCost = Number.isFinite(itemCostRaw) && itemCostRaw > 0 ? itemCostRaw : (hasBase ? baseCost : 0);
+      if (!(itemCost > 0)) continue;
+      const offerId = String(item.offerId || '').trim();
+      const productId = String(item.productId || '').trim();
+      if (offerId) byOfferOrSku.set(offerId, itemCost);
+      if (productId) byProductId.set(productId, itemCost);
+    }
+  }
+
+  return {
+    resolve(target: { offerId?: string | null; sku?: string | null; productId?: string | number | null }): number {
+      const offerId = String(target?.offerId || '').trim();
+      if (offerId && byOfferOrSku.has(offerId)) return byOfferOrSku.get(offerId)!;
+      const sku = String(target?.sku || '').trim();
+      if (sku && byOfferOrSku.has(sku)) return byOfferOrSku.get(sku)!;
+      const pid = String(target?.productId ?? '').trim();
+      if (pid && byProductId.has(pid)) return byProductId.get(pid)!;
+      return 0;
+    },
+  };
+}
