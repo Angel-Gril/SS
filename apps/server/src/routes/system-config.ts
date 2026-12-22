@@ -547,6 +547,27 @@ export async function seedSystemConfig(
   }
 }
 
+const INTERNAL_TENANT_DATA_KEY_PREFIXES = [
+  'buyer_blacklist_v1:',
+  'competitor_shop_monitor_v1:',
+  'follow_sale_patrol_v1:',
+  'chat_auto_followup_log:',
+  'mcp_api_keys_v1',
+  'mcp_key_hash_v1:',
+] as const;
+
+const INTERNAL_TELEMETRY_DATA_KEYS = new Set([
+  'extension_telemetry_rollup_v1',
+]);
+
+/** 识别存放在 system_configs 中的按租户/店铺业务数据与内部遥测键，禁止泄漏到全局系统设置页。 */
+export function isInternalTenantDataConfigKey(key: string): boolean {
+  const k = String(key || '').trim();
+  if (!k) return false;
+  if (INTERNAL_TELEMETRY_DATA_KEYS.has(k)) return true;
+  return INTERNAL_TENANT_DATA_KEY_PREFIXES.some((prefix) => k.startsWith(prefix));
+}
+
 export async function systemConfigRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
   app.addHook('preHandler', requireSuperAdmin);
@@ -559,7 +580,9 @@ export async function systemConfigRoutes(app: FastifyInstance) {
     const { group } = request.query as { group?: string };
     const where = group ? { group } : undefined;
     const configs = await prisma.systemConfig.findMany({ where, orderBy: [{ group: 'asc' }, { key: 'asc' }] });
-    const masked = configs.map((c) => ({ ...c, value: toPublicConfigValue(c.key, c.value) }));
+    const masked = configs
+      .filter((c) => !isInternalTenantDataConfigKey(c.key))
+      .map((c) => ({ ...c, value: toPublicConfigValue(c.key, c.value) }));
     return reply.send({ code: 1, msg: 'ok', data: masked });
   });
 
