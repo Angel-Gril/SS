@@ -60,14 +60,26 @@ const AI_IMAGE_TRANSLATION_PROVIDER_KEYS = [
   'ai_image_translation_category_glossary_json',
 ];
 
-const AI_LIMIT_KEYS = [
-  'ai_daily_budget_cents',
-  'ai_image_generation_cost_cents',
+const AI_TEXT_LIMIT_KEYS = [
   'ai_user_daily_category_translation_limit',
   'ai_user_daily_product_generation_limit',
+];
+
+const AI_MEDIA_LIMIT_KEYS = [
   'ai_user_daily_image_generation_limit',
   'ai_user_daily_image_translation_limit',
+  'ai_image_generation_cost_cents',
   'ai_image_translation_cost_cents',
+  'ai_daily_budget_cents',
+];
+
+const AI_TEXT_FEATURE_KEYS = [
+  'ai_category_translation_enabled',
+  'ai_product_generation_enabled',
+];
+
+const AI_MEDIA_FEATURE_KEYS = [
+  'ai_image_generation_enabled',
 ];
 
 const AI_IMAGE_PROVIDER_PRESETS = [
@@ -146,12 +158,6 @@ const AI_IMAGE_TRANSLATION_PROVIDER_PRESETS = [
     model: 'qwen-mt-image',
   },
 ] as const;
-
-const AI_FEATURE_KEYS = [
-  'ai_category_translation_enabled',
-  'ai_product_generation_enabled',
-  'ai_image_generation_enabled',
-];
 
 const AI_PROMPT_KEYS = [
   'ai_category_translation_prompt',
@@ -576,6 +582,52 @@ export function AiSettingsPanel({
               <AiPromptTemplateEditor />
             </section>
 
+            <section className="space-y-3 rounded-md border bg-background p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-medium">云端托管媒体开关、额度与单价</h3>
+                  <p className="text-xs text-muted-foreground">
+                    生图按确认单价和实际成功张数记账，明确生成失败不收费；权限、配额与预算由服务端检查。
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => saveConfigs(AI_MEDIA_FEATURE_KEYS, 'AI 媒体功能开关')}
+                    disabled={savingKey !== null}
+                  >
+                    {savingKey === 'group:AI 媒体功能开关' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    <span className="ml-1">保存开关</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => saveConfigs(AI_MEDIA_LIMIT_KEYS, 'AI 媒体额度')}
+                    disabled={savingKey !== null}
+                  >
+                    {savingKey === 'group:AI 媒体额度' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    <span className="ml-1">保存额度与单价</span>
+                  </Button>
+                </div>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2">
+                <ConfigToggle cfg={configs.ai_image_generation_enabled} editing={editing} setValue={setValue} />
+                <ConfigInput cfg={configs.ai_user_daily_image_generation_limit} editing={editing} setValue={setValue} placeholder="5" />
+                <ConfigInput cfg={configs.ai_user_daily_image_translation_limit} editing={editing} setValue={setValue} placeholder="20" />
+                <ConfigInput cfg={configs.ai_image_generation_cost_cents} editing={editing} setValue={setValue} placeholder="0" />
+                <ConfigInput cfg={configs.ai_image_translation_cost_cents} editing={editing} setValue={setValue} placeholder="0" />
+                <ConfigInput cfg={configs.ai_daily_budget_cents} editing={editing} setValue={setValue} placeholder="0" />
+              </div>
+            </section>
+
             <section className="rounded-md border bg-background p-4">
               <ExtensionAiAdminControls
                 configs={configs}
@@ -591,17 +643,16 @@ export function AiSettingsPanel({
             <section className="space-y-3 rounded-md border p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-medium">功能与额度</h3>
+                  <h3 className="text-sm font-medium">文本功能与每日额度</h3>
                   <p className="text-xs text-muted-foreground">
-                    生图按确认单价和实际成功张数记账，明确生成失败不收费；
-                    权限、配额与预算由服务端检查。
+                    控制 ERP 网页端类目自动翻译与商品文本生成的开关及单用户每日调用次数上限（缓存命中不扣额度）。
                   </p>
                 </div>
                 <div className="flex gap-2">
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => saveConfigs(AI_FEATURE_KEYS, 'AI 功能开关')}
+                    onClick={() => saveConfigs(AI_TEXT_FEATURE_KEYS, 'AI 功能开关')}
                     disabled={savingKey !== null}
                   >
                     {isSavingFeatures ? (
@@ -613,7 +664,7 @@ export function AiSettingsPanel({
                   </Button>
                   <Button
                     size="sm"
-                    onClick={() => saveConfigs(AI_LIMIT_KEYS, 'AI 额度')}
+                    onClick={() => saveConfigs(AI_TEXT_LIMIT_KEYS, 'AI 额度')}
                     disabled={savingKey !== null}
                   >
                     {isSavingLimits ? (
@@ -628,14 +679,8 @@ export function AiSettingsPanel({
               <div className="grid gap-3 md:grid-cols-2">
                 <ConfigToggle cfg={configs.ai_category_translation_enabled} editing={editing} setValue={setValue} />
                 <ConfigToggle cfg={configs.ai_product_generation_enabled} editing={editing} setValue={setValue} />
-                <ConfigToggle cfg={configs.ai_image_generation_enabled} editing={editing} setValue={setValue} />
                 <ConfigInput cfg={configs.ai_user_daily_category_translation_limit} editing={editing} setValue={setValue} placeholder="1000" />
                 <ConfigInput cfg={configs.ai_user_daily_product_generation_limit} editing={editing} setValue={setValue} placeholder="20" />
-                <ConfigInput cfg={configs.ai_user_daily_image_generation_limit} editing={editing} setValue={setValue} placeholder="5" />
-                <ConfigInput cfg={configs.ai_user_daily_image_translation_limit} editing={editing} setValue={setValue} placeholder="20" />
-                <ConfigInput cfg={configs.ai_image_generation_cost_cents} editing={editing} setValue={setValue} placeholder="0" />
-                <ConfigInput cfg={configs.ai_image_translation_cost_cents} editing={editing} setValue={setValue} placeholder="0" />
-                <ConfigInput cfg={configs.ai_daily_budget_cents} editing={editing} setValue={setValue} placeholder="0" />
               </div>
             </section>
 

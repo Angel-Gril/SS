@@ -9,6 +9,14 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.553] - 2026-12-23
+
+### Fixed & Improved
+
+- **超管系统设置租户业务数据隔离与 AI 媒体配置收拢（M48）**：
+  - `apps/server/src/routes/system-config.ts` 新增 `isInternalTenantDataConfigKey`，在 `GET /api/admin/system-config` 中过滤按用户/店铺落库的业务数据键（`buyer_blacklist_v1:*`、`competitor_shop_monitor_v1:*`、`follow_sale_patrol_v1:*`、`chat_auto_followup_log:*`、`mcp_api_keys_v1*`、`mcp_key_hash_v1:*`、`extension_telemetry_rollup_v1`），防止租户业务数据泄漏至超管「系统设置 → 通用」面板；
+  - `apps/web/src/components/admin/settings/ai-settings-panel.tsx` 将云端托管生图/图片翻译的 6 项开关、额度与单价配置统一移入底部默认折叠抽屉，顶层仅保留日常活跃的文本 AI 服务与文本额度。
+
 ## [1.0.552] - 2026-12-22
 
 ### Changed & Documentation
