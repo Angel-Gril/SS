@@ -305,29 +305,12 @@ export function AiSettingsPanel({
             <span className="hidden text-xs text-muted-foreground group-open:inline">收起</span>
           </summary>
           <CardContent className="space-y-6 border-t pt-5">
-            <details className="group rounded-md border bg-muted/10">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
-                <span>高级运维：已退役旧版 BYOK 扩展开关（精铺通道已替代旧 BYOK，保持关闭即可）</span>
-                <span className="group-open:hidden">展开</span>
-                <span className="hidden group-open:inline">收起</span>
-              </summary>
-              <div className="border-t p-4">
-                <ExtensionAiAdminControls
-                  configs={configs}
-                  editing={editing}
-                  setValue={setValue}
-                  savingKey={savingKey}
-                  saveConfigs={saveConfigs}
-                />
-              </div>
-            </details>
-
             <section className="rounded-md border bg-muted/20 p-4">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <div>
-                  <h3 className="text-sm font-medium">AI 服务</h3>
+                  <h3 className="text-sm font-medium">AI 文本服务（客服与网页端翻译/文案）</h3>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    DeepSeek、MiniMax、OpenRouter、沉浸式翻译网关等统一按自定义兼容接口配置。
+                    用于 ERP 网页端买家客服翻译/回复（/chat）与采集库类目/文本翻译；DeepSeek、MiniMax、OpenRouter 等均按 OpenAI-compatible 兼容接口配置（与精铺扩展本机密钥相互独立）。
                   </p>
                 </div>
                 <Badge variant={providerReady ? 'default' : 'secondary'}>
@@ -388,7 +371,19 @@ export function AiSettingsPanel({
               </div>
             </section>
 
-            <section className="space-y-3 rounded-md border p-4">
+            <details className="group rounded-md border bg-muted/10">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>高级：云端托管 AI 生图 / 图片翻译 / Prompt Registry 与退役开关（精铺直连无需配置，仅 SaaS 云端托管模式需要）</span>
+                  <Badge variant={imageProvider === 'disabled' && translationProvider === 'disabled' ? 'outline' : 'secondary'}>
+                    {imageProvider === 'disabled' && translationProvider === 'disabled' ? '已全部关闭' : '部分已配置'}
+                  </Badge>
+                </div>
+                <span className="shrink-0 group-open:hidden">展开</span>
+                <span className="hidden shrink-0 group-open:inline">收起</span>
+              </summary>
+              <div className="space-y-6 border-t p-4">
+            <section className="space-y-3 rounded-md border bg-background p-4">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                 <div>
                   <h3 className="text-sm font-medium">AI 生图基础平台</h3>
@@ -580,6 +575,18 @@ export function AiSettingsPanel({
               </div>
               <AiPromptTemplateEditor />
             </section>
+
+            <section className="rounded-md border bg-background p-4">
+              <ExtensionAiAdminControls
+                configs={configs}
+                editing={editing}
+                setValue={setValue}
+                savingKey={savingKey}
+                saveConfigs={saveConfigs}
+              />
+            </section>
+              </div>
+            </details>
 
             <section className="space-y-3 rounded-md border p-4">
               <div className="flex items-center justify-between gap-3">
