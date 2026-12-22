@@ -3,13 +3,24 @@ import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { platformShopScopeSchema } from '../services/platform-shop-scope.js';
 
-function escapeCsv(value: string | null | undefined): string {
+export function escapeCsv(value: string | null | undefined): string {
   if (value == null) return '';
-  const str = String(value);
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+  let str = String(value);
+  // 防御 CSV 公式注入（保留合法负数如 -99.00）
+  if (/^[=+@\t\r]/.test(str) || /^-[^0-9.]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
+}
+
+export function parseOptionalExportDate(raw: string | undefined): { valid: true; date: Date | null } | { valid: false } {
+  if (!raw || !raw.trim()) return { valid: true, date: null };
+  const date = new Date(raw.trim());
+  if (Number.isNaN(date.getTime())) return { valid: false };
+  return { valid: true, date };
 }
 
 export async function exportRoutes(app: FastifyInstance) {
@@ -38,9 +49,14 @@ export async function exportRoutes(app: FastifyInstance) {
     }
     where.shop = { status: { not: 'DISABLED' }, ...(scope.data.platform ? { platform: scope.data.platform } : {}) };
 
-    if (query.startDate) where.createdAt = { ...(where.createdAt as any || {}), gte: new Date(query.startDate) };
-    if (query.endDate) {
-      const end = new Date(query.endDate);
+    const parsedStart = parseOptionalExportDate(query.startDate);
+    const parsedEnd = parseOptionalExportDate(query.endDate);
+    if (!parsedStart.valid || !parsedEnd.valid) {
+      return reply.status(400).send({ code: 0, msg: '日期筛选格式无效，请使用 YYYY-MM-DD' });
+    }
+    if (parsedStart.date) where.createdAt = { ...(where.createdAt as any || {}), gte: parsedStart.date };
+    if (parsedEnd.date) {
+      const end = new Date(parsedEnd.date.getTime());
       end.setDate(end.getDate() + 1);
       where.createdAt = { ...(where.createdAt as any || {}), lt: end };
     }
@@ -87,9 +103,14 @@ export async function exportRoutes(app: FastifyInstance) {
       where.accountId = account.id;
     }
 
-    if (query.startDate) where.createdAt = { ...(where.createdAt as any || {}), gte: new Date(query.startDate) };
-    if (query.endDate) {
-      const end = new Date(query.endDate);
+    const parsedStart = parseOptionalExportDate(query.startDate);
+    const parsedEnd = parseOptionalExportDate(query.endDate);
+    if (!parsedStart.valid || !parsedEnd.valid) {
+      return reply.status(400).send({ code: 0, msg: '日期筛选格式无效，请使用 YYYY-MM-DD' });
+    }
+    if (parsedStart.date) where.createdAt = { ...(where.createdAt as any || {}), gte: parsedStart.date };
+    if (parsedEnd.date) {
+      const end = new Date(parsedEnd.date.getTime());
       end.setDate(end.getDate() + 1);
       where.createdAt = { ...(where.createdAt as any || {}), lt: end };
     }

@@ -20,7 +20,6 @@ type Container = { container_id: string; warehouse_id: string; status: string; c
 type Operation = { id: string; kind: string; status: string; activeScope: string | null; taskId?: string | null; idempotencyKey: string;
   message?: string | null; result?: { container_ids?: string[]; error_postings?: { posting_number: string; error_message: string }[]; error_containers?: { container_id: string; error_message: string }[] } };
 type Command = { kind: string; idempotencyKey: string; [key: string]: unknown };
-const selectClass = 'h-9 min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
 const statuses: Record<string, string> = { new: '待装箱', formed: '已组包', approved: '已确认', acceptance_in_progress: '平台验收中', cancelled: '已取消', finished: '已完成', approve_enqueued: '排队确认', approve_in_process: '确认中', approve_failed: '确认失败', added: '已装托盘', cancellation_enqueded: '取消中' };
 const operationNames: Record<string, string> = { create: '新建货位', fill: '加入订单', remove: '移除订单', approve: '确认组包', cancel: '取消组包', place: '装入托盘', unplace: '移出托盘' };
 const operationStatuses: Record<string, string> = { DISPATCHING: '提交中', PENDING: '平台处理中', UNKNOWN: '结果待核对', SUCCEEDED: '已完成', PARTIAL: '部分失败', FAILED: '未完成', CLOSED_UNKNOWN: '人工关闭 · 结果未知' };

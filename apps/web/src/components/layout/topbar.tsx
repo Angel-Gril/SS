@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { Menu, Bell, LogOut, User, ArrowLeftRight, Key, Megaphone } from 'lucide-react';
+import { Menu, Bell, LogOut, User, ArrowLeftRight, Key, Megaphone, Crown } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -164,6 +164,27 @@ export function Topbar({ user, onToggle }: TopbarProps) {
 
         {(user as any).role === 'USER' && (user as any).isTransitProvider && (
           <PortalSwitcher activePortal={(user as any).activePortal || 'user'} />
+        )}
+
+        {user.role === 'USER' && user.membership && (
+          <Link
+            href="/finance"
+            title={
+              user.membership.tier === 'FREE'
+                ? '当前为基础版，点击查看专业版/企业版会员权益'
+                : `当前为${user.membership.tierLabel}${user.membership.daysLeft !== null ? `（剩余 ${user.membership.daysLeft} 天）` : ''}`
+            }
+            className={`hidden md:inline-flex items-center gap-1 h-8 px-2.5 rounded-md border text-xs font-medium transition-colors ${
+              user.membership.tier === 'ENTERPRISE'
+                ? 'border-amber-300 bg-amber-50/80 text-amber-800 hover:bg-amber-100/80 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                : user.membership.tier === 'PRO'
+                  ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15'
+                  : 'border-border bg-muted/40 text-muted-foreground hover:bg-muted'
+            }`}
+          >
+            <Crown className="h-3.5 w-3.5 shrink-0" />
+            <span>{user.membership.tierLabel}</span>
+          </Link>
         )}
 
         <ExtensionTokenDialog

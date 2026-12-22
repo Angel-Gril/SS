@@ -68,6 +68,9 @@ const updateUserSchema = z.object({
   canPublishAddress: z.boolean().optional(),
   isTransitProvider: z.boolean().optional(),
   isSuperAdmin: z.boolean().optional(),
+  membershipTier: z.enum(['FREE', 'PRO', 'ENTERPRISE']).optional(),
+  membershipExpiresAt: z.string().nullable().optional(),
+  membershipNote: z.string().max(200).nullable().optional(),
 });
 
 const resetPasswordSchema = z.object({
@@ -438,6 +441,9 @@ export async function adminRoutes(app: FastifyInstance) {
           customColorEnabled: true,
           canPublishAddress: true,
           isSuperAdmin: true,
+          membershipTier: true,
+          membershipExpiresAt: true,
+          membershipNote: true,
           createdAt: true,
           lastLoginAt: true,
         },
@@ -529,6 +535,19 @@ export async function adminRoutes(app: FastifyInstance) {
     if (parsed.data.customColorEnabled !== undefined) data.customColorEnabled = parsed.data.customColorEnabled;
     if (parsed.data.canPublishAddress !== undefined) data.canPublishAddress = parsed.data.canPublishAddress;
     if (parsed.data.isTransitProvider !== undefined) data.isTransitProvider = parsed.data.isTransitProvider;
+    if (parsed.data.membershipTier !== undefined) data.membershipTier = parsed.data.membershipTier;
+    if (parsed.data.membershipExpiresAt !== undefined) {
+      if (!parsed.data.membershipExpiresAt) {
+        data.membershipExpiresAt = null;
+      } else {
+        const dt = new Date(parsed.data.membershipExpiresAt);
+        if (!Number.isFinite(dt.getTime())) {
+          return reply.status(400).send({ code: 0, msg: '会员到期时间格式无效' });
+        }
+        data.membershipExpiresAt = dt;
+      }
+    }
+    if (parsed.data.membershipNote !== undefined) data.membershipNote = parsed.data.membershipNote;
     if (parsed.data.isSuperAdmin !== undefined) {
       const targetRole = parsed.data.role !== undefined ? parsed.data.role : existing.role;
       data.isSuperAdmin = targetRole === 'ADMIN' && parsed.data.isSuperAdmin;

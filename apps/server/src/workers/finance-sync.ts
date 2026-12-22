@@ -64,6 +64,52 @@ async function refreshMonthlyStatsQuietly(userIds: Iterable<string>) {
   }
 }
 
+export interface FinanceBatchSyncResult {
+  shopsProcessed: number;
+  shopsSucceeded: number;
+  totalStored: number;
+  failedShops: Array<{ shopId: string; name?: string | null; error: string }>;
+}
+
+/** 逐店隔离执行每日财务同步，单店密钥失效/封店绝不阻断其余健康店铺同步与月报重算。 */
+export async function syncAllFinanceShopsWithIsolation(params: {
+  shops: Array<{ id: string; userId: string; name?: string | null }>;
+  syncOne: (shopId: string) => Promise<{ totalStored: number; userId: string }>;
+  refreshUsers: (userIds: Iterable<string>) => Promise<void>;
+  delay?: (ms: number) => Promise<void>;
+}): Promise<FinanceBatchSyncResult> {
+  const { shops, syncOne, refreshUsers, delay = sleep } = params;
+  let totalStored = 0;
+  let shopsSucceeded = 0;
+  const touchedUsers = new Set<string>();
+  const failedShops: Array<{ shopId: string; name?: string | null; error: string }> = [];
+
+  for (const shop of shops) {
+    try {
+      const r = await syncOne(shop.id);
+      totalStored += r.totalStored;
+      shopsSucceeded += 1;
+      touchedUsers.add(r.userId || shop.userId);
+    } catch (err: any) {
+      const message = String(err?.message || err || 'unknown').slice(0, 240);
+      failedShops.push({ shopId: shop.id, name: shop.name, error: message });
+      console.warn(`[FinanceSync] Shop ${shop.id}${shop.name ? ` (${shop.name})` : ''} skipped: ${message}`);
+    }
+    await delay(2000);
+  }
+
+  if (touchedUsers.size > 0) {
+    await refreshUsers(touchedUsers);
+  }
+
+  return {
+    shopsProcessed: shops.length,
+    shopsSucceeded,
+    totalStored,
+    failedShops,
+  };
+}
+
 export function startFinanceSyncWorker() {
   if (redisDisabled) return null;
 
@@ -80,20 +126,15 @@ export function startFinanceSyncWorker() {
       if (job.name === 'sync-all-shops') {
         const shops = await prisma.shop.findMany({
           where: { status: 'ACTIVE', platform: 'OZON' },
-          select: { id: true, userId: true },
+          select: { id: true, userId: true, name: true },
         });
-        let total = 0;
-        const touchedUsers = new Set<string>();
-        for (const shop of shops) {
-          const from = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
-          const to = new Date().toISOString();
-          const r = await syncFinanceCore(shop.id, from, to);
-          total += r.totalStored;
-          touchedUsers.add(shop.userId);
-          await sleep(2000);
-        }
-        await refreshMonthlyStatsQuietly(touchedUsers);
-        return { shopsProcessed: shops.length, totalStored: total };
+        const from = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
+        const to = new Date().toISOString();
+        return syncAllFinanceShopsWithIsolation({
+          shops,
+          syncOne: (shopId) => syncFinanceCore(shopId, from, to),
+          refreshUsers: refreshMonthlyStatsQuietly,
+        });
       }
       const { shopId, from, to } = job.data;
       const result = await syncFinanceCore(shopId, from, to);

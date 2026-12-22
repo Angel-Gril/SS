@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
+import { logAudit, extractRequestMeta } from '../lib/audit-log.js';
+import { MEMBERSHIP_PLANS, computeMembershipRenewal, resolveEffectiveMembership } from '../services/membership.js';
 
 const rechargeSchema = z.object({
   userId: z.string().min(1, '用户ID不能为空'),
@@ -185,6 +187,99 @@ export async function accountRoutes(app: FastifyInstance) {
       msg: 'ok',
       data: templates.map((t) => ({ ...t, fee: t.fee.toString() })),
     });
+  });
+
+  // POST /api/account/membership/upgrade — 使用账户余额自助开通/续费轻量会员套餐
+  app.post('/membership/upgrade', async (request, reply) => {
+    const { userId, actorUserId, isSubAccount } = (request as any).user;
+    if (isSubAccount) {
+      return reply.status(403).send({
+        code: 0,
+        msg: '子账号无法直接使用主账号余额开通或续费会员，请联系主账号操作',
+      });
+    }
+    const upgradeSchema = z.object({
+      tier: z.enum(['PRO', 'ENTERPRISE']),
+      months: z.union([z.literal(1), z.literal(3), z.literal(12)]),
+    });
+    const parsed = upgradeSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: '请选择有效的会员套餐与周期（1/3/12 个月）' });
+    }
+    const { tier, months } = parsed.data;
+    const plan = MEMBERSHIP_PLANS[tier];
+
+    try {
+      const outcome = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { id: true, role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
+        });
+        if (!user) throw new Error('用户不存在');
+        const renewal = computeMembershipRenewal({
+          currentTier: user.membershipTier,
+          currentExpiresAt: user.membershipExpiresAt,
+          targetTier: tier,
+          months,
+        });
+        let account = await tx.userAccount.findUnique({ where: { userId } });
+        if (!account) {
+          account = await tx.userAccount.create({
+            data: { userId, balance: 0, creditLimit: 0, billingMode: 'prepaid', frozenAmount: 0 },
+          });
+        }
+        const debited = await tx.userAccount.updateMany({
+          where: { id: account.id, balance: { gte: renewal.totalCny } },
+          data: { balance: { decrement: renewal.totalCny } },
+        });
+        if (debited.count === 0) {
+          const currentBalance = Number(account.balance);
+          throw new Error(`账户余额不足（当前 ¥${currentBalance.toFixed(2)}，需 ¥${renewal.totalCny.toFixed(2)}），请先充值`);
+        }
+        const refreshedAccount = await tx.userAccount.findUnique({ where: { id: account.id } });
+        const newBalance = refreshedAccount ? refreshedAccount.balance : account.balance.sub(renewal.totalCny);
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            membershipTier: renewal.newTier,
+            membershipExpiresAt: renewal.newExpiresAt,
+          },
+        });
+        const txn = await tx.transaction.create({
+          data: {
+            accountId: account.id,
+            type: 'deduct_service',
+            amount: -renewal.totalCny,
+            balanceAfter: newBalance,
+            description: `开通/续费${plan.label}（${months}个月，有效期至 ${renewal.newExpiresAt.toISOString().slice(0, 10)}）`,
+            operator: actorUserId || userId,
+          },
+        });
+        return {
+          balance: newBalance.toString(),
+          transactionId: txn.id,
+          membership: resolveEffectiveMembership({
+            rawTier: renewal.newTier,
+            expiresAt: renewal.newExpiresAt,
+            role: user.role,
+            isSuperAdmin: user.isSuperAdmin,
+          }),
+        };
+      });
+
+      await logAudit({
+        actorId: actorUserId || userId,
+        actorRole: ((request as any).user?.role || 'USER') as 'ADMIN' | 'USER' | 'STAFF',
+        action: 'membership.upgrade',
+        target: `user:${userId}`,
+        after: { tier, months, amountCny: plan.monthlyPriceCny * months },
+        ...extractRequestMeta(request),
+      }).catch(() => undefined);
+
+      return reply.send({ code: 1, msg: `已成功开通/续费 ${plan.label}（${months} 个月）`, data: outcome });
+    } catch (err: any) {
+      return reply.status(400).send({ code: 0, msg: err?.message || '开通会员失败' });
+    }
   });
 }
 

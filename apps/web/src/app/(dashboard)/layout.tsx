@@ -9,6 +9,7 @@ import { WorkspaceTabBar } from '@/components/layout/workspace-tab-bar';
 import { AnnouncementPopup } from '@/components/announcement-popup';
 import { ReleaseChangelogToast } from '@/components/layout/release-changelog-toast';
 import { Button } from '@/components/ui/button';
+import { bindGlobalErrorTelemetry, trackPageView } from '@/lib/telemetry';
 import type { AuthUser } from 'shared';
 
 /** USER 切到 warehouse 端时，按 STAFF 视角渲染（菜单/拦截/默认页都共用 STAFF 规则）*/
@@ -77,6 +78,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       controller.abort();
     };
   }, [sessionRequest]);
+
+  useEffect(() => {
+    if (!user) return;
+    return bindGlobalErrorTelemetry();
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !pathname) return;
+    trackPageView(pathname);
+  }, [user, pathname]);
 
   // 路由权限保护：基于 effectiveRole 判断（USER 切仓库端时按 STAFF 视角拦）
   useEffect(() => {

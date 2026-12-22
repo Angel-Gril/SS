@@ -8,6 +8,7 @@ import { TableCell, TableRow } from '@/components/ui/table';
 import { cn, formatCurrency, formatOrderAmount } from '@/lib/utils';
 import { describeSubstatus } from '@/lib/ozon-substatus';
 import { defaultTrackUrl } from '@/lib/tracking';
+import { trackFeatureUse } from '@/lib/telemetry';
 import {
   isOrderAwaitingSellerShipment,
   isOrderStockPrepared,
@@ -156,6 +157,21 @@ const ProductImagePreview = memo(function ProductImagePreview({ items }: { items
                 <span className="shrink-0">
                   {item.price} {item.currency_code || item.currency || 'RUB'}
                 </span>
+              )}
+              {item.sourcePurchaseUrl && (
+                <a
+                  href={item.sourcePurchaseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    trackFeatureUse('order_one_click_purchase', '/orders');
+                  }}
+                  className="shrink-0 rounded border border-amber-300 bg-amber-50 px-1.5 py-0 text-[10px] font-medium text-amber-800 hover:bg-amber-100"
+                  title={`跳转原货源一键采购${item.sourceCostCny ? `（参考进价 ¥${item.sourceCostCny}）` : ''}`}
+                >
+                  采购{item.sourcePlatform ? ` ${String(item.sourcePlatform).toUpperCase()}` : ''}
+                </a>
               )}
             </div>
           </div>

@@ -5,7 +5,7 @@ export const SHOP_AUTO_SYNC_CONFIG_KEYS = ['sync_auto_orders_enabled', 'sync_aut
 export const PERMANENT_CREDENTIAL_FAILURE_BACKOFF_MS = 24 * 3600_000;
 
 const PERMANENT_CREDENTIAL_ERROR_PATTERN =
-  /api[\s_-]?key\s+(?:has\s+expired|is\s+deactivated|expired|deactivated|revoked)|invalid\s+api[\s_-]?key|api\s+access\s+disabled|client[\s_-]?id\s+is\s+invalid|401\s+unauthorized|company\s+is\s+blocked/iu;
+  /api[\s_-]?key\s+(?:has\s+expired|is\s+deactivated|expired|deactivated|revoked)|invalid\s+api[\s_-]?key|api\s+access\s+disabled|client[\s_-]?id\s+is\s+invalid|401\s+unauthorized|company\s+is\s+blocked|account\s+is\s+blocked|店铺或公司已被平台限制|密钥已停用|凭据无效|无权调用该接口/iu;
 
 export function isPermanentShopCredentialError(errorMessage: string | null | undefined): boolean {
   return Boolean(errorMessage && PERMANENT_CREDENTIAL_ERROR_PATTERN.test(String(errorMessage)));

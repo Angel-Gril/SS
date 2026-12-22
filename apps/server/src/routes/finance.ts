@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
+import { logAudit, extractRequestMeta } from '../lib/audit-log.js';
 import { platformShopScopeSchema, restrictOwnedShopIds } from '../services/platform-shop-scope.js';
 
 const rechargeSchema = z.object({
@@ -56,7 +57,14 @@ export async function financeRoutes(app: FastifyInstance) {
   });
 
   app.post('/recharge', async (request, reply) => {
-    const { userId } = (request as any).user;
+    const { userId, role } = (request as any).user;
+    if (role !== 'ADMIN') {
+      return reply.status(403).send({
+        code: 0,
+        msg: '无权手动充值，请使用在线支付或联系管理员',
+      });
+    }
+
     const parsed = rechargeSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
@@ -83,12 +91,21 @@ export async function financeRoutes(app: FastifyInstance) {
           amount,
           balanceBefore,
           balanceAfter,
-          description: description || '手动充值',
+          description: description || '管理员手动充值',
         },
       });
 
       return { balance: balanceAfter.toString(), logId: log.id };
     });
+
+    await logAudit({
+      actorId: userId,
+      actorRole: role,
+      action: 'finance.manual_recharge',
+      target: `user:${userId}`,
+      after: { amount, logId: result.logId },
+      ...extractRequestMeta(request),
+    }).catch(() => {});
 
     return reply.send({ code: 1, msg: '充值成功', data: result });
   });

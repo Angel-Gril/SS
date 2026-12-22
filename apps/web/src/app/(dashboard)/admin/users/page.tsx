@@ -34,7 +34,16 @@ interface UserRow {
   customColorEnabled?: boolean;
   canPublishAddress?: boolean;
   isSuperAdmin?: boolean;
+  membershipTier?: string;
+  membershipExpiresAt?: string | null;
+  membershipNote?: string | null;
 }
+
+const MEMBERSHIP_MAP: Record<string, { label: string; variant: 'default' | 'secondary' | 'outline' }> = {
+  FREE: { label: '基础版', variant: 'outline' },
+  PRO: { label: '专业版 VIP', variant: 'default' },
+  ENTERPRISE: { label: '旗舰版 SVIP', variant: 'default' },
+};
 
 const ROLE_MAP: Record<string, { label: string; variant: 'default' | 'secondary' | 'destructive' }> = {
   ADMIN: { label: '管理员', variant: 'default' },
@@ -142,6 +151,7 @@ export default function AdminUsersPage() {
                 <TableHead>昵称</TableHead>
                 <TableHead>手机号</TableHead>
                 <TableHead>角色</TableHead>
+                <TableHead>会员套餐</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead>裂变</TableHead>
                 <TableHead>创建时间</TableHead>
@@ -151,25 +161,37 @@ export default function AdminUsersPage() {
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="h-48 text-center">
+                  <TableCell colSpan={9} className="h-48 text-center">
                     <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" />
                   </TableCell>
                 </TableRow>
               ) : users.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="h-48 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="h-48 text-center text-muted-foreground">
                     暂无数据
                   </TableCell>
                 </TableRow>
               ) : (
                 users.map((u) => {
                   const roleMeta = getRoleMeta(u);
+                  const tierKey = String(u.membershipTier || 'FREE').toUpperCase();
+                  const tierMeta = MEMBERSHIP_MAP[tierKey] ?? { label: '基础版', variant: 'outline' as const };
                   return (
                     <TableRow key={u.id}>
                       <TableCell className="font-mono text-sm tabular-nums">{u.accountCode || '-'}</TableCell>
                       <TableCell className="font-medium">{u.nickname || '-'}</TableCell>
                       <TableCell className="font-mono text-sm">{u.phone}</TableCell>
                       <TableCell><Badge variant={roleMeta.variant}>{roleMeta.label}</Badge></TableCell>
+                      <TableCell>
+                        <div className="space-y-0.5">
+                          <Badge variant={tierMeta.variant}>{tierMeta.label}</Badge>
+                          {u.membershipExpiresAt && (
+                            <div className="text-[11px] text-muted-foreground">
+                              至 {new Date(u.membershipExpiresAt).toLocaleDateString()}
+                            </div>
+                          )}
+                        </div>
+                      </TableCell>
                       <TableCell><Badge variant={STATUS_MAP[u.status]?.variant || 'secondary'}>{STATUS_MAP[u.status]?.label || u.status}</Badge></TableCell>
                       <TableCell className="text-sm">{u.canInvite ? `${u.inviteCount}/${u.inviteLimit}` : '-'}</TableCell>
                       <TableCell className="text-sm text-muted-foreground">{new Date(u.createdAt).toLocaleDateString()}</TableCell>
@@ -289,6 +311,8 @@ function EditUserDialog({ user, onClose, onSuccess }: { user: UserRow; onClose: 
     perOrderFee: user.perOrderFee || '',
     customColorEnabled: user.customColorEnabled || false,
     canPublishAddress: user.canPublishAddress || false,
+    membershipTier: user.membershipTier || 'FREE',
+    membershipExpiresAt: user.membershipExpiresAt ? String(user.membershipExpiresAt).slice(0, 10) : '',
   });
   const [submitting, setSubmitting] = useState(false);
 
@@ -305,6 +329,8 @@ function EditUserDialog({ user, onClose, onSuccess }: { user: UserRow; onClose: 
       canPublishAddress: form.canPublishAddress,
       // "自建仓主授权" 隐含 isTransitProvider；两者同步切换
       isTransitProvider: form.canPublishAddress,
+      membershipTier: form.membershipTier,
+      membershipExpiresAt: form.membershipExpiresAt ? `${form.membershipExpiresAt}T23:59:59.000Z` : null,
     };
     if (form.tenantType === 'solo') {
       payload.perOrderFee = parseFloat(form.perOrderFee || '0') || 0;
@@ -347,6 +373,32 @@ function EditUserDialog({ user, onClose, onSuccess }: { user: UserRow; onClose: 
                 <Input value={form.inviteLimit} onChange={(e) => setForm({ ...form, inviteLimit: parseInt(e.target.value) || 0 })} type="number" min="0" />
               </div>
             )}
+          </div>
+
+          <div className="space-y-3 pt-3 border-t">
+            <div className="text-sm font-medium text-muted-foreground">轻量会员权益（可选）</div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>会员等级</Label>
+                <select
+                  value={form.membershipTier}
+                  onChange={(e) => setForm({ ...form, membershipTier: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  <option value="FREE">基础版 (FREE)</option>
+                  <option value="PRO">专业版 VIP (PRO)</option>
+                  <option value="ENTERPRISE">旗舰版 SVIP (ENTERPRISE)</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label>到期日期（留空长期有效）</Label>
+                <Input
+                  type="date"
+                  value={form.membershipExpiresAt}
+                  onChange={(e) => setForm({ ...form, membershipExpiresAt: e.target.value })}
+                />
+              </div>
+            </div>
           </div>
 
           <div className="space-y-3 pt-3 border-t">
