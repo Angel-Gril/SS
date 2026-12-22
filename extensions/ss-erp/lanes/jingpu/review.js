@@ -28,7 +28,7 @@ import { pickUsableWarehouse } from '../../shared/ozon/publish-flow.js';
 import { offerIdFor, planDirectItems } from '../../shared/publish/direct-lane.js';
 import { skuLabelOf } from './attribute-plan.js';
 import { createLedger, legacyConflict } from './ledger.js';
-import { DEFAULT_PRICING, computePrice, isLowPriceDiscountTooSmall, readPricing } from './pricing.js';
+import { DEFAULT_PRICING, computePrice, estimateNetProfit, isLowPriceDiscountTooSmall, readPricing } from './pricing.js';
 import { activeStoreOf, readStoreState, rememberStoreDefaults } from './stores.js';
 import { useCardBaseAsOffer } from './style-split.js';
 import { colourOf, imageEntries, imageProblems, MAX_IMAGES } from './variant-images.js';
@@ -99,9 +99,9 @@ const textsOf = (list) => (Array.isArray(list) ? list : []).map(text).filter(Boo
 // 第 6b 阶段的产出里翻译好的图（没翻译、跳过时为空）
 const translatedOf = (translate) => httpsUrls((Array.isArray(translate?.images) ? translate.images : []).map((image) => image?.url));
 
-/** 进价按设置倍率换算售价与划线原价（默认 300% = 进价 × 3.0，原价 150% = 售价 × 1.5）。 */
-export function priceFor(cost, pricing = DEFAULT_PRICING) {
-  return computePrice(cost, pricing);
+/** 按当前定价策略（固定倍率或利润反算模板）换算售价与划线原价。 */
+export function priceFor(cost, pricing = DEFAULT_PRICING, packaging = null) {
+  return computePrice(cost, pricing, packaging);
 }
 
 // 规格名 → 货号：基础货号 + 尺码后缀，撞号时依次加 -2、-3（旧面板 buildPlan 里查重用的规则）
@@ -138,22 +138,56 @@ export function prepareReview({
   let usedRealPackaging = false;
   let usedVisionPackaging = false;
   let extremeWeightIgnored = null;
+  let firstProfitSummary = null;
+  let negativeProfitCount = 0;
+  let worstProfitCny = Infinity;
+  let worstProfitPrice = 0;
   const cards = cardsOf(copy).map((card) => {
     const cardBase = card.cardBase || offerBase;
     const skus = card.skuKeys.map((key) => skuByKey.get(key)).filter(Boolean);
+    const packagingRows = skus.map((sku) => {
+      const resolved = resolvePackagingFor({ sku, collected: outputs.collect, category, vision: outputs.vision });
+      if (resolved.source === 'vision') usedVisionPackaging = true;
+      else if (resolved.source !== 'default') usedRealPackaging = true;
+      if (resolved.ignoredExtremeWeight && !extremeWeightIgnored) extremeWeightIgnored = resolved.ignoredExtremeWeight;
+      return { skuKey: String(sku.key), ...resolved.packaging };
+    });
+    const packByKey = new Map(packagingRows.map((p) => [p.skuKey, p]));
+    const pricingRows = skus.map((sku) => {
+      const pack = packByKey.get(String(sku.key)) || null;
+      const calc = priceFor(sku.priceCny, pricing, pack);
+      if (calc?.profitEstimate && !firstProfitSummary) {
+        firstProfitSummary = { price: calc.price, ...calc.profitEstimate };
+      } else if (calc && pricing?.mode !== 'profit_template') {
+        const est = estimateNetProfit({
+          costCny: sku.priceCny,
+          sellPriceCny: calc.price,
+          weightG: pack?.weightG,
+          widthMm: pack?.widthMm,
+          heightMm: pack?.heightMm,
+          depthMm: pack?.depthMm,
+          commissionRate: pricing?.commissionRate,
+          domesticFeeCny: pricing?.domesticFeeCny,
+          otherRate: pricing?.otherRate,
+          preferredMode: pricing?.preferredMode,
+        });
+        if (est.grossProfitCny < 0) {
+          negativeProfitCount += 1;
+          if (est.grossProfitCny < worstProfitCny) {
+            worstProfitCny = est.grossProfitCny;
+            worstProfitPrice = calc.price;
+          }
+        }
+      }
+      return { skuKey: String(sku.key), price: calc?.price, oldPrice: calc?.oldPrice, currencyCode: 'CNY', vat: '0' };
+    });
     const plan = planDirectItems({
       editor: {
         category: { categoryId: category.categoryId, typeId: category.typeId },
         selectedSkuKeys: card.skuKeys,
         copy: { titleRu: card.title, descriptionRu: card.description },
-        pricing: { items: skus.map((sku) => ({ skuKey: String(sku.key), ...priceFor(sku.priceCny, pricing), currencyCode: 'CNY', vat: '0' })) },
-        packaging: skus.map((sku) => {
-          const resolved = resolvePackagingFor({ sku, collected: outputs.collect, category, vision: outputs.vision });
-          if (resolved.source === 'vision') usedVisionPackaging = true;
-          else if (resolved.source !== 'default') usedRealPackaging = true;
-          if (resolved.ignoredExtremeWeight && !extremeWeightIgnored) extremeWeightIgnored = resolved.ignoredExtremeWeight;
-          return { skuKey: String(sku.key), ...resolved.packaging };
-        }),
+        pricing: { items: pricingRows },
+        packaging: packagingRows,
       },
       workspace: { fields: copy.fields, values: card.rows.filter((row) => !row.unresolved) },
       offerBase: cardBase,
@@ -211,6 +245,11 @@ export function prepareReview({
   });
   const riskWarning = assessJingpuRiskNote(`${text(outputs.collect?.product?.global_data?.product_name)} ${text(copy.title)}`);
   if (riskWarning) notes.unshift(riskWarning);
+  if (firstProfitSummary) {
+    notes.push(`利润定价模板（佣金 ${pricing.commissionRate}% / 目标毛利 ${pricing.targetMarginRate}% / 保底 ¥${pricing.minProfitCny}）：首货号售价 ¥${firstProfitSummary.price.toFixed(2)}，跨境运费约 ¥${firstProfitSummary.crossBorderFeeCny.toFixed(2)}，预估毛利 ¥${firstProfitSummary.grossProfitCny.toFixed(2)}（${firstProfitSummary.grossMarginRate}%，${firstProfitSummary.channelName}）`);
+  } else if (negativeProfitCount > 0) {
+    notes.unshift(`亏损预警：按当前固定倍率定价，有 ${negativeProfitCount} 个货号预估单件毛利为负（最低 ¥${worstProfitCny.toFixed(2)}，售价 ¥${worstProfitPrice.toFixed(2)} 未覆盖进价+跨境运费+佣金），建议在「设置 → 定价」切换为「利润反算模板」或调高售价`);
+  }
   if (uploadedVideo?.ok && isOfficialOzonTempVideoUrl(uploadedVideo.url)) {
     notes.push('已自动转存货源主视频至 Ozon 官方视频中心（将随商品写入视频属性 21841 与富内容播放器）');
   } else if (uploadedVideo?.skippedReason) {

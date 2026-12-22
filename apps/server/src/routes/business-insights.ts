@@ -4,7 +4,7 @@ import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { decrypt } from '../lib/crypto.js';
 import { OzonClient } from '../services/ozon-client.js';
-import { normalizePromotionProducts } from '../services/product-promotions.js';
+import { buildPromotionCostLookup, normalizePromotionProducts } from '../services/product-promotions.js';
 import {
   cleanRussianKeyword,
   evaluateProductSeoCoverage,
@@ -529,7 +529,7 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
         where: { shopId },
         select: { platformProductId: true, sku: true, title: true, currency: true, images: true },
       }),
-      prisma.supplyGoods.findMany({ where: { userId, purchasePrice: { not: null } }, select: { sku: true, purchasePrice: true } }),
+      prisma.supplyGoods.findMany({ where: { userId, purchasePrice: { not: null } }, select: { sku: true, purchasePrice: true, metadata: true } }),
       prisma.exchangeRate.findFirst({ where: { fromCurrency: 'RUB', toCurrency: 'CNY' }, orderBy: { date: 'desc' }, select: { rate: true } }).catch(() => null),
     ]);
 
@@ -537,15 +537,14 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
     const localByPid = new Map(localProducts.map((p) => [String(p.platformProductId), { title: p.title, offerId: p.sku, images: p.images }]));
     const localMap = new Map(localProducts.map((p) => [String(p.platformProductId), p]));
     const normalized = normalizePromotionProducts(rawPromoProducts, localByPid);
-    const costMap = new Map(supplyGoods.filter((s) => s.sku).map((s) => [s.sku!, Number(s.purchasePrice)]));
+    const costLookup = buildPromotionCostLookup(supplyGoods);
 
     const evaluated = normalized.products.map((item) => {
       const local = localMap.get(String(item.productId)) || null;
-      const sku = item.offerId || local?.sku || String(item.productId);
       return evaluatePromotionGuardRow({
         item,
         local,
-        costCny: costMap.get(sku) || 0,
+        costCny: costLookup.resolve({ offerId: item.offerId, sku: local?.sku, productId: item.productId }),
         rubToCnyRate,
         commissionPct,
         shippingCny,

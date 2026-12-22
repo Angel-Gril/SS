@@ -346,15 +346,35 @@
         </div>
       </form>
       <form id="jingpu-settings-pricing" class="jingpu-settings-form" data-settings-panel="ozon" autocomplete="off">
-        <h3>默认定价倍率（按 1688 采集进价自动算价）</h3>
-        <p class="jingpu-hint">默认售价 = 1688 进价 × 售价倍率%；默认划线原价 = 售价 × 原价倍率%（仍可在审核表按 SKU 微调）。</p>
+        <h3>默认定价策略（固定倍率 / 利润反算模板）</h3>
+        <p class="jingpu-hint">推荐使用「利润反算模板」：结合实采包装重量、GUOO 跨境运费档、Ozon 类目佣金与保底毛利自动反算售价，避免低价品亏本或高客单虚高。</p>
         <div class="jingpu-field-grid">
-          <label>售价倍率（%，默认 300 = 3 倍） <input name="sellPercent" type="number" min="50" max="2000" step="1" value="300" required></label>
-          <label>划线原价倍率（%，默认 150） <input name="oldPricePercent" type="number" min="100" max="300" step="1" value="150" required></label>
+          <label>定价模式
+            <select name="mode">
+              <option value="multiplier">固定倍率（按进价乘倍率）</option>
+              <option value="profit_template">利润反算模板（按重量运费 + 佣金 + 保底毛利）</option>
+            </select>
+          </label>
+          <label>物流档位偏好
+            <select name="preferredMode">
+              <option value="auto">自动选最省运费档</option>
+              <option value="economy">Economy 陆运</option>
+              <option value="standard">Standard 陆空</option>
+              <option value="express">Express 空运</option>
+            </select>
+          </label>
+          <label>售价倍率（%，固定倍率模式） <input name="sellPercent" type="number" min="50" max="2000" step="1" value="300" required></label>
+          <label>划线原价倍率（%，固定倍率模式） <input name="oldPricePercent" type="number" min="100" max="300" step="1" value="150" required></label>
+          <label>Ozon 类目佣金（%，默认 18） <input name="commissionRate" type="number" min="0" max="50" step="0.5" value="18"></label>
+          <label>目标毛利率（%，默认 20） <input name="targetMarginRate" type="number" min="0" max="80" step="0.5" value="20"></label>
+          <label>单件最低保底毛利（¥，默认 6） <input name="minProfitCny" type="number" min="0" max="5000" step="0.5" value="6"></label>
+          <label>国内运费/贴单费（¥，默认 3） <input name="domesticFeeCny" type="number" min="0" max="500" step="0.5" value="3"></label>
+          <label>汇损/退货杂费（%，默认 3） <input name="otherRate" type="number" min="0" max="30" step="0.5" value="3"></label>
+          <label>前台划线折扣（%，默认 30） <input name="frontDiscountRate" type="number" min="0" max="80" step="1" value="30"></label>
         </div>
         <div class="jingpu-form-footer">
           <p class="jingpu-hint" data-status role="status"></p>
-          <button type="submit" class="jingpu-submit-btn">保存定价倍率</button>
+          <button type="submit" class="jingpu-submit-btn">保存定价策略</button>
         </div>
       </form>
     </div>

@@ -9,6 +9,19 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.551] - 2026-12-22
+
+### Added & Improved
+
+- **精铺利润反算定价模板与亏本预警（M47-1）**：
+  - 新增 `extensions/ss-erp/shared/ozon/jingpu-pricing.js`（由 `lanes/jingpu/pricing.js` 桥接复用），在兼容原有固定倍率模式基础上新增 `profit_template` 利润反算定价模板：直接复用 `shared/ozon/pricing-calculator.js` 真实 GUOO FBS 重量/体积运费档、俄罗斯尾程费、Ozon 类目佣金、国内运费、汇损杂费、目标毛利率与单件最低保底毛利；
+  - `review.js` 先解析每 SKU 包装件重尺再精准算价，并在固定倍率模式下出现预估负毛利时自动弹出「亏损预警」；设置弹窗与 `settings-render.js` 支持完整参数配置与实时试算回显。
+- **淘宝/天猫 `loaderData` 多路由 SKU 切片兼容（M47-2）**：
+  - `extensions/ss-erp/content/page-bridge.js` 遍历 `__ICE_APP_CONTEXT__.loaderData` 非 `home` 路由键，避免新版详情页漏采全量 `skuBase / skuCore`。
+- **ERP 促销自动防守打通精铺成本 + 商品中心异常/拒审一键筛查（M47-3）**：
+  - `apps/server/src/services/product-promotions.ts` 新增 `buildPromotionCostLookup`，接入 `promotion-auto-guard.ts` 与 `business-insights.ts`，同步索引精铺回写的 `directListing.items[].offerId / productId` 成本，防止精铺商品落入 `MISSING_COST` 漏防；
+  - `product-sync-metadata.ts` 落库中文可读的 `ozonErrors` 与 `ozonModelCount`；`GET /api/shops/:id/products` 支持 `anomalyOnly=1`；前端 `/products` 商品中心新增「异常/拒审」一键筛选按钮与行内 Ozon 异常标签（重复 SPU / 审核删图 / 图文拒审）。
+
 ## [1.0.550] - 2026-12-22
 
 ### Fixed

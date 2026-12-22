@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Boxes,
   ChevronLeft,
   ChevronRight,
@@ -95,6 +96,7 @@ export interface ProductFilterCardProps {
   syncingCommissions: boolean;
   statusFilter: ProductStatusFilter;
   statusCounts: ProductStatusCounts;
+  anomalyOnly?: boolean;
   hasAdvancedFilters: boolean;
   selectedShopLabel: string;
   lastProductSyncAt: string | null;
@@ -119,6 +121,7 @@ export interface ProductFilterCardProps {
   onOpenStockSync: () => void;
   onReload: () => void;
   onStatusTab: (next: ProductStatusFilter) => void;
+  onAnomalyOnlyChange?: (next: boolean) => void;
   onProfitFilterChange: (next: ProductProfitFilter) => void;
   onPriceIndexFilterChange: (next: ProductProfitFilter) => void;
   onWarehouseStockModeChange: (next: WarehouseStockMode) => void;
@@ -149,6 +152,7 @@ export const ProductFilterCard = memo(function ProductFilterCard({
   syncingCommissions,
   statusFilter,
   statusCounts,
+  anomalyOnly = false,
   hasAdvancedFilters,
   selectedShopLabel,
   lastProductSyncAt,
@@ -173,6 +177,7 @@ export const ProductFilterCard = memo(function ProductFilterCard({
   onOpenStockSync,
   onReload,
   onStatusTab,
+  onAnomalyOnlyChange,
   onProfitFilterChange,
   onPriceIndexFilterChange,
   onWarehouseStockModeChange,
@@ -305,6 +310,18 @@ export const ProductFilterCard = memo(function ProductFilterCard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isOzon && onAnomalyOnlyChange && (
+              <Button
+                size="sm"
+                variant={anomalyOnly ? 'destructive' : 'outline'}
+                className="h-8"
+                onClick={() => onAnomalyOnlyChange(!anomalyOnly)}
+                title="仅查看 Ozon 审核拒审、违规删图或重复 SPU 异常商品"
+              >
+                <AlertTriangle className="h-3.5 w-3.5" />
+                异常/拒审
+              </Button>
+            )}
             <Button
               size="sm"
               variant={advancedFiltersOpen || hasAdvancedFilters ? 'secondary' : 'outline'}

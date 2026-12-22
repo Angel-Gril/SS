@@ -4,7 +4,7 @@ import { registerWorker } from '../lib/worker-registry.js';
 import { prisma } from '../lib/prisma.js';
 import { decrypt } from '../lib/crypto.js';
 import { OzonClient } from '../services/ozon-client.js';
-import { normalizePromotionActions, normalizePromotionProducts } from '../services/product-promotions.js';
+import { buildPromotionCostLookup, normalizePromotionActions, normalizePromotionProducts } from '../services/product-promotions.js';
 import { evaluatePromotionGuardRow } from '../routes/business-insights.js';
 
 const QUEUE_NAME = 'promotion-auto-guard';
@@ -50,11 +50,11 @@ export async function runScheduledPromotionAutoGuard() {
         }),
         prisma.supplyGoods.findMany({
           where: { userId: shop.userId, purchasePrice: { not: null } },
-          select: { sku: true, purchasePrice: true },
+          select: { sku: true, purchasePrice: true, metadata: true },
         }),
       ]);
       const localMap = new Map(localProducts.map((p) => [String(p.platformProductId), p]));
-      const costMap = new Map(supplyGoods.filter((s) => s.sku).map((s) => [s.sku!, Number(s.purchasePrice)]));
+      const costLookup = buildPromotionCostLookup(supplyGoods);
 
       let shopDeactivated = 0;
       for (const act of actions.slice(0, 10)) {
@@ -63,11 +63,10 @@ export async function runScheduledPromotionAutoGuard() {
         const losingRows = normalized.products
           .map((item) => {
             const local = localMap.get(String(item.productId)) || null;
-            const sku = item.offerId || local?.sku || String(item.productId);
             return evaluatePromotionGuardRow({
               item,
               local,
-              costCny: costMap.get(sku) || 0,
+              costCny: costLookup.resolve({ offerId: item.offerId, sku: local?.sku, productId: item.productId }),
               rubToCnyRate,
               commissionPct,
               shippingCny,

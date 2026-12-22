@@ -217,7 +217,18 @@
   function readTaobaoIceDetailSlice() {
     try {
       const ctx = window.__ICE_APP_CONTEXT__;
-      const res = ctx && ctx.loaderData && ctx.loaderData.home && ctx.loaderData.home.data && ctx.loaderData.home.data.res;
+      const loaderData = ctx && ctx.loaderData && typeof ctx.loaderData === "object" ? ctx.loaderData : null;
+      let res = loaderData && loaderData.home && loaderData.home.data && loaderData.home.data.res;
+      if ((!res || typeof res !== "object") && loaderData) {
+        const entries = Object.values(loaderData);
+        for (let i = 0; i < entries.length; i += 1) {
+          const cand = entries[i] && entries[i].data && entries[i].data.res;
+          if (cand && typeof cand === "object" && (cand.skuBase || cand.skuCore || cand.item)) {
+            res = cand;
+            break;
+          }
+        }
+      }
       if (!res || typeof res !== "object") return null;
       return {
         item: res.item || null,

@@ -1,3 +1,12 @@
+export interface OzonProductErrorItem {
+  code: string;
+  level: string;
+  field: string;
+  attributeId: number;
+  label: string;
+  description: string;
+}
+
 export interface ProductSyncMeta {
   ozonBarcodes?: string[];
   ozonStatus?: {
@@ -8,6 +17,8 @@ export interface ProductSyncMeta {
     status_description?: string;
     is_created?: boolean;
   } | null;
+  ozonErrors?: OzonProductErrorItem[];
+  ozonModelCount?: number | null;
   ozonStocks?: Array<{
     warehouse_id?: number | string;
     warehouse_name?: string;
@@ -257,11 +268,91 @@ function getOzonStatusTone(values: unknown[]): OzonStatusTone {
   return 'muted';
 }
 
+function formatOzonProductErrorLabel(code: string): string {
+  const normalized = code.trim().toLowerCase();
+  if (normalized === 'spu_already_exists_in_another_account') return '重复 SPU 拦截';
+  if (normalized === 'inappropriate_image_photo_rejected') return '审核删图';
+  if (normalized === 'warning_all_image_failed') return '全图失败';
+  if (normalized === 'description_decline') return '图文拒审';
+  return code || '审核异常';
+}
+
+export function normalizeOzonProductErrors(rawErrors: unknown): OzonProductErrorItem[] {
+  if (!Array.isArray(rawErrors)) return [];
+  const out: OzonProductErrorItem[] = [];
+  for (const raw of rawErrors) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, any>;
+    const code = String(item.code || '').trim();
+    const level = String(item.level || '').trim();
+    const field = String(item.field || '').trim();
+    const attributeId = Number(item.attribute_id ?? item.attributeId ?? 0) || 0;
+    const texts = item.texts && typeof item.texts === 'object' ? item.texts as Record<string, any> : {};
+    let description = String(texts.description || texts.short_description || texts.message || item.description || '').trim();
+    if (code === 'SPU_ALREADY_EXISTS_IN_ANOTHER_ACCOUNT' && typeof texts.message === 'string') {
+      try {
+        const parsed = JSON.parse(texts.message);
+        const dups = Array.isArray(parsed?.DUPLICATES) ? parsed.DUPLICATES : [];
+        const hint = dups.map((d: any) => `店铺 ${d.COMPANYID} 货号 ${d.OFFERID}`).filter(Boolean).join('、');
+        if (hint) description = `同款商品重复（${hint}）`;
+      } catch { /* keep raw description */ }
+    } else if (code === 'inappropriate_image_photo_rejected') {
+      description = '图片被 Ozon 审核判违规删除，建议更换纯商品平铺/棚拍图';
+    }
+    if (!code && !description) continue;
+    out.push({
+      code: code || 'UNKNOWN',
+      level,
+      field,
+      attributeId,
+      label: formatOzonProductErrorLabel(code),
+      description: description.slice(0, 260),
+    });
+  }
+  return out.slice(0, 10);
+}
+
+export function getOzonProductIssues(meta: unknown): OzonProductErrorItem[] {
+  const record = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta as ProductSyncMeta : {};
+  return Array.isArray(record.ozonErrors) ? record.ozonErrors : [];
+}
+
+export function getOzonModelCount(meta: unknown): number | null {
+  const record = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta as ProductSyncMeta : {};
+  const count = finiteNumber(record.ozonModelCount);
+  return count != null && count >= 0 ? Math.trunc(count) : null;
+}
+
+export function hasOzonProductIssues(product: {
+  visibility?: unknown;
+  syncStatus?: unknown;
+  status?: unknown;
+  images?: unknown;
+  variants?: unknown;
+}): boolean {
+  if (isArchivedProduct(product) || isMissingProduct(product)) return false;
+  const meta = product.variants && typeof product.variants === 'object' && !Array.isArray(product.variants)
+    ? product.variants as ProductSyncMeta
+    : {};
+  if (Array.isArray(meta.ozonErrors) && meta.ozonErrors.length > 0) return true;
+  const status = meta.ozonStatus || {};
+  if (String(status.status_failed || '').trim()) return true;
+  const mod = String(status.moderate_status || '').trim().toLowerCase();
+  if (mod === 'declined' || mod === 'failed') return true;
+  const rawStatus = `${String(product.status || '')} ${String(status.status || '')} ${String(status.status_name || '')}`.toLowerCase();
+  if (rawStatus.includes('failed') || rawStatus.includes('reject') || rawStatus.includes('declin') || rawStatus.includes('отклон')) {
+    return true;
+  }
+  return false;
+}
+
 export function buildProductSyncMeta(
   info: {
     barcodes?: unknown;
     sku?: unknown;
     statuses?: ProductSyncMeta['ozonStatus'];
+    errors?: unknown;
+    model_info?: { model_id?: unknown; count?: unknown } | null;
     description_category_id?: unknown;
     type_id?: unknown;
   },
@@ -269,9 +360,12 @@ export function buildProductSyncMeta(
 ): ProductSyncMeta {
   const descriptionCategoryId = positiveInt(info.description_category_id);
   const typeId = positiveInt(info.type_id);
+  const modelCount = finiteNumber(info.model_info?.count);
   return {
     ozonBarcodes: Array.isArray(info.barcodes) ? [...new Set(info.barcodes.filter((code): code is string => typeof code === 'string' && /^\d{8,32}$/u.test(code)))] : [],
     ozonStatus: info.statuses || null,
+    ozonErrors: normalizeOzonProductErrors(info.errors),
+    ozonModelCount: modelCount != null && modelCount >= 0 ? Math.trunc(modelCount) : null,
     ozonStocks: Array.isArray(stocks) ? stocks : [],
     ozonCategory: descriptionCategoryId ? { descriptionCategoryId, typeId: typeId ?? undefined } : null,
     ozonSyncedAt: new Date().toISOString(),
