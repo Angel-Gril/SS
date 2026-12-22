@@ -9,6 +9,15 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.552] - 2026-12-22
+
+### Changed & Documentation
+
+- **超管系统设置 AI 面板收拢优化**：
+  - `apps/web/src/components/admin/settings/ai-settings-panel.tsx` 顶层保留日常活跃的「AI 文本服务（客服与网页端翻译/文案）」「功能与额度」与「AI 用量诊断」，将云端托管 AI 生图、图片翻译 Provider、Prompt Registry 与已退役旧版 BYOK 开关统一收拢进默认折叠的高级抽屉并显示启用状态徽章。
+- **新增系统全链路白皮书**：
+  - 新增 `docs/SS-ERP-WHITEPAPER.md` 及 6 张脱敏实景截图（含 5 张 Mermaid 架构/时序/ER 图、核心自研源码与 JSON 契约、88 页前端清册、98 组路由 / 629 端点、27 个 Worker、146 Prisma Model 盘点及软著/审计指引）。
+
 ## [1.0.551] - 2026-12-22
 
 ### Added & Improved
