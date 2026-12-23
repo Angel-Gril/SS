@@ -49,7 +49,7 @@ import {
   getLiveMembershipPlans,
   resolveEffectiveMembership,
 } from '../services/membership.js';
-import { getConfig } from '../config/system-config-schema.js';
+import { getStrictConfig } from '../config/system-config-schema.js';
 
 const createShopSchema = z.object({
   platform: z.enum(['OZON', 'YANDEX', 'KASPI', 'WILDBERRIES']),
@@ -325,14 +325,19 @@ export async function shopRoutes(app: FastifyInstance) {
 
     const { platform, name, clientId, apiKey, apiSecret } = parsed.data;
 
-    // 轻量会员店铺配额校验：默认仅软提示不拦截，管理员开启 feature_membership_enforcement 后执行硬拦截
-    const [ownerRow, existingShopCount, enforceMembership, livePlans] = await Promise.all([
+    // 轻量会员店铺配额校验：默认仅软提示不拦截，管理员开启 feature_membership_enforcement 后执行硬拦截（读取异常 fail-closed）
+    let enforceMembership = false;
+    try {
+      enforceMembership = Boolean(await getStrictConfig('feature_membership_enforcement'));
+    } catch {
+      return reply.status(503).send({ code: 0, msg: '会员配额配置暂时不可用，请稍后重试' });
+    }
+    const [ownerRow, existingShopCount, livePlans] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
         select: { role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
       }),
       prisma.shop.count({ where: { userId, status: { not: 'DISABLED' } } }),
-      getConfig('feature_membership_enforcement').catch(() => false),
       getLiveMembershipPlans(),
     ]);
     const membership = resolveEffectiveMembership({

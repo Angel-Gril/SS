@@ -9,6 +9,21 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.558] - 2026-12-23
+
+### Fixed & Hardened (M57–M58 — 第二轮双引擎审计与并发一致性全量收口)
+
+- **子账号配额并发锁、fail-closed 保护与同步防漏（Task A）**：
+  - `staff.ts`、`invite.ts` 在根账号 `FOR UPDATE` 行锁下重读主账号最新套餐与活跃子账号数（含 `SUSPENDED -> ACTIVE` 恢复复核），杜绝并发超额与停用恢复绕过；
+  - `entitlement.ts`、`shop.ts`、`staff.ts`、`invite.ts`、`mcp.ts` 改用 `getStrictConfig('feature_membership_enforcement')`（配置读取异常时 fail-closed 返回 503）；
+  - `shop-auto-sync.ts` 排除单笔 Webhook 推送记录避免饿死 30 分钟兜底增量轮询；`product-sync.ts` 对照平台 `list.total` 复核抓取完整性，未抓全不误清库存且游标异常直接失败重试。
+- **核心业务路由并发一致性与计算修复（M57 / M58）**：
+  - `platform-catalog.ts`：月度结算取消 `take: 300` 截断汇总改为全量聚合；货盘发布校验同店货号跨商品碰撞，失败分支保护 `submitted/active/succeeded/imported_no_warehouse` 不被覆写；
+  - `product.ts`：显式指定仓库更新遇到 `WAREHOUSE_WRONG_STATUS` 时禁止自动跨仓改写其他仓库存；单件改价未传 `minPrice`/`oldPrice` 时保持原值不误清空；
+  - `order.ts`：采购回填按 `orderId > platformOrderId > purchaseOrderId` 唯一定位并拒绝多条歧义写入；更换采购单未带新金额时清空旧采购金额；服务标签严格校验全为启用态非空字符串；
+  - `return.ts`：退件审核改用 `status: 'pending_review'` 原子条件更新（并发返回 409）且拒绝时清空 `acceptedAt`；
+  - `business-insights.ts`、`chat.ts`、`yandex-market.ts`：所有 `shop.config` 写入统一加 `shops` 行锁重读合并防覆盖；修复 `/relist` 误写零售价为人民币采购价、`/seo-optimize/apply` 禁止回退假价格 `'100'` 与硬编码 `vat: '0'`、以及经营诊断的 KZT 汇率、`offerId` 映射、退货 `quantity` 与混合价订单分摊。
+
 ## [1.0.557] - 2026-12-23
 
 ### Security & Stability (M56 — Claude + Codex 双引擎审计全量整改)

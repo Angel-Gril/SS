@@ -24,7 +24,7 @@ export async function dispatchShopAutoSync(options: { now?: Date; afterShopId?: 
   const shops = await prisma.shop.findMany({ where: { status: 'ACTIVE', platform: { in: ['OZON', 'YANDEX'] }, user: { status: 'ACTIVE' }, ...(options.afterShopId ? { id: { gt: options.afterShopId } } : {}) }, select: { id: true, config: true, updatedAt: true }, orderBy: { id: 'asc' }, take: 100 });
   if (!shops.length) return { queued: 0, failed: 0, lastShopId: null };
   const recent = await prisma.syncJob.findMany({ where: { shopId: { in: shops.map(shop => shop.id) }, type: { in: streams.map(stream => stream.type) }, OR: [{ status: { in: ['PENDING', 'RUNNING'] } }, { createdAt: { gte: new Date(now.getTime() - 2 * 86400000) } }, { finishedAt: { gte: new Date(now.getTime() - 86400000) } }] },
-    distinct: ['shopId', 'type', 'status'], orderBy: { createdAt: 'desc' }, select: { shopId: true, type: true, status: true, errorMessage: true, createdAt: true, finishedAt: true } });
+    distinct: ['shopId', 'type', 'status'], orderBy: { createdAt: 'desc' }, select: { shopId: true, type: true, status: true, payload: true, errorMessage: true, createdAt: true, finishedAt: true } });
   let queued = 0, failed = 0;
   for (const shop of shops) for (const stream of streams) {
     const history = recent.filter(job => job.shopId === shop.id && job.type === stream.type);
@@ -37,7 +37,10 @@ export async function dispatchShopAutoSync(options: { now?: Date; afterShopId?: 
       : stream.intervalMs;
     // 失败退避：永久凭证错误（Key 过期/停用/禁用/无效）直接退避 24 小时，临时异常退避 6 倍间隔（上限 6 小时）；
     // 一旦用户在店铺页更新了凭证（shop.updatedAt > lastFailedAt），立即解除退避恢复正常轮询。
-    const latestSuccess = history.find(job => job.status === 'SUCCESS');
+    // 注意：单笔 Webhook 推送（payload.trigger === 'ozon_notification'）不视作完整增量轮询，防止高频推单饿死 30 分钟兜底补单
+    const isSingleWebhookSuccess = (job: any) =>
+      stream.type === 'ORDER_PULL' && job.status === 'SUCCESS' && (job.payload as any)?.trigger === 'ozon_notification';
+    const latestSuccess = history.find(job => job.status === 'SUCCESS' && !isSingleWebhookSuccess(job));
     const latestFailed = history.find(job => job.status === 'FAILED');
     const lastFailedAt = latestFailed ? (latestFailed.finishedAt ?? latestFailed.createdAt).getTime() : 0;
     const lastSuccessAt = latestSuccess ? (latestSuccess.finishedAt ?? latestSuccess.createdAt).getTime() : 0;
@@ -51,6 +54,7 @@ export async function dispatchShopAutoSync(options: { now?: Date; afterShopId?: 
     // Re-enqueueing a PENDING reservation uses its stable queue ID, so lost enqueue acknowledgements recover safely.
     if (!history.some(job => job.status === 'PENDING') && history.some(job => {
       if (credentialsUpdatedAfterFail && job.status === 'FAILED') return false;
+      if (isSingleWebhookSuccess(job)) return false;
       return (job.finishedAt ?? job.createdAt).getTime() > now.getTime() - effectiveIntervalMs;
     })) continue;
     try {

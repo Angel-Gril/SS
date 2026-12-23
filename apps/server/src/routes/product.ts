@@ -156,8 +156,8 @@ export async function productRoutes(app: FastifyInstance) {
       const result = await client.updatePrices([{
         product_id: platformId,
         price,
-        old_price: oldPrice || price,
-        min_price: minPrice,
+        ...(oldPrice !== undefined ? { old_price: oldPrice || price } : {}),
+        ...(minPrice !== undefined ? { min_price: minPrice } : {}),
         currency_code: product.currency || 'CNY',
       }]);
       const updateResult = resolveOzonBatchUpdateResults(result, 1);
@@ -168,13 +168,18 @@ export async function productRoutes(app: FastifyInstance) {
       return reply.send({ code: 0, msg: `OZON 价格同步失败: ${e.message}` });
     }
 
+    const updatePriceData: Record<string, unknown> = {
+      price: parseFloat(price),
+    };
+    if (oldPrice !== undefined) {
+      updatePriceData.oldPrice = oldPrice ? parseFloat(oldPrice) : null;
+    }
+    if (minPrice !== undefined) {
+      updatePriceData.minPrice = minPrice ? parseFloat(minPrice) : null;
+    }
     await prisma.product.update({
       where: { id },
-      data: {
-        price: parseFloat(price),
-        oldPrice: oldPrice ? parseFloat(oldPrice) : null,
-        minPrice: minPrice ? parseFloat(minPrice) : null,
-      },
+      data: updatePriceData,
     });
 
     return reply.send({ code: 1, msg: '价格更新成功，已同步到 OZON' });
@@ -209,6 +214,7 @@ export async function productRoutes(app: FastifyInstance) {
     });
 
     const { stock } = parsed.data;
+    const explicitWarehouseProvided = Boolean(parsed.data.warehouseId);
     let warehouseId = parsed.data.warehouseId;
 
     // Auto-detect warehouse if not provided
@@ -263,7 +269,10 @@ export async function productRoutes(app: FastifyInstance) {
           return reply.send({ code: 0, msg: '库存更新过于频繁，请等待30秒后重试' });
         }
         if (errCode === 'WAREHOUSE_WRONG_STATUS') {
-          // Refresh warehouse list and retry with a different valid warehouse
+          if (explicitWarehouseProvided) {
+            return reply.send({ code: 0, msg: '指定仓库当前状态异常，已拒绝更新（为防误改其他仓库存，未自动切仓）' });
+          }
+          // 仅未显式指定仓库（自动选仓）时，允许刷新仓库并切换至另一活跃仓重试
           try {
             const ozonWarehouses = await client.getWarehouseList();
             for (const wh of ozonWarehouses) {

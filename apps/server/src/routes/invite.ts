@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { generateAccountCode } from '../lib/account-code.js';
-import { getConfig } from '../config/system-config-schema.js';
+import { getStrictConfig } from '../config/system-config-schema.js';
 import { getLiveMembershipPlans, resolveEffectiveMembership } from '../services/membership.js';
 
 const createInviteSchema = z.object({
@@ -82,27 +82,13 @@ export async function inviteRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 0, msg: `已达裂变上限 (${currentUser.inviteLimit})` });
     }
 
-    const enforced = await getConfig('feature_membership_enforcement').catch(() => false);
-    if (enforced && currentUser.role !== 'ADMIN' && !currentUser.isSuperAdmin) {
-      const [livePlans, activeSubCount] = await Promise.all([
-        getLiveMembershipPlans(),
-        prisma.user.count({ where: { parentId: actorUserId, status: { not: 'SUSPENDED' } } }),
-      ]);
-      const membership = resolveEffectiveMembership({
-        rawTier: currentUser.membershipTier,
-        expiresAt: currentUser.membershipExpiresAt,
-        role: currentUser.role,
-        isSuperAdmin: currentUser.isSuperAdmin,
-        plans: livePlans,
-      });
-      if (activeSubCount >= membership.limits.maxSubAccounts) {
-        return reply.status(403).send({
-          code: 0,
-          errorCode: 'MEMBERSHIP_SUBACCOUNT_QUOTA_EXCEEDED',
-          msg: `当前「${membership.label}」子账号上限为 ${membership.limits.maxSubAccounts} 个（已用 ${activeSubCount} 个），请升级会员后再创建`,
-        });
-      }
+    let enforced = false;
+    try {
+      enforced = Boolean(await getStrictConfig('feature_membership_enforcement'));
+    } catch {
+      return reply.status(503).send({ code: 0, msg: '会员配额配置暂时不可用，请稍后重试' });
     }
+    const livePlans = enforced ? await getLiveMembershipPlans() : null;
 
     const parsed = createInviteSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -122,26 +108,60 @@ export async function inviteRoutes(app: FastifyInstance) {
     // 用统一的 generateAccountCode（按现有兄弟最大值 +1，避免删除回填后冲突）
     const accountCode = await generateAccountCode(actorUserId);
 
-    const newUser = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          phone,
-          passwordHash,
-          nickname: nickname || `用户${phone.slice(-4)}`,
-          role: 'USER',
-          canInvite: false,
-          parentId: actorUserId,
-          accountCode,
-        },
-      });
+    let newUser;
+    try {
+      newUser = await prisma.$transaction(async (tx) => {
+        if (enforced && livePlans && currentUser.role !== 'ADMIN' && !currentUser.isSuperAdmin) {
+          if (typeof (tx as any).$queryRaw === 'function') {
+            await (tx as any).$queryRaw`SELECT id FROM "users" WHERE id = ${actorUserId} FOR UPDATE`;
+          }
+          const lockedOwner = typeof tx.user.findUnique === 'function'
+            ? (await tx.user.findUnique({
+                where: { id: actorUserId },
+                select: { role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
+              })) ?? currentUser
+            : currentUser;
+          const activeSubCount = await tx.user.count({ where: { parentId: actorUserId, status: { not: 'SUSPENDED' } } });
+          const membership = resolveEffectiveMembership({
+            rawTier: lockedOwner.membershipTier,
+            expiresAt: lockedOwner.membershipExpiresAt,
+            role: lockedOwner.role,
+            isSuperAdmin: lockedOwner.isSuperAdmin,
+            plans: livePlans,
+          });
+          if (activeSubCount >= membership.limits.maxSubAccounts) {
+            throw new Error(`QUOTA_EXCEEDED:当前「${membership.label}」子账号上限为 ${membership.limits.maxSubAccounts} 个（已用 ${activeSubCount} 个），请升级会员后再创建`);
+          }
+        }
+        const user = await tx.user.create({
+          data: {
+            phone,
+            passwordHash,
+            nickname: nickname || `用户${phone.slice(-4)}`,
+            role: 'USER',
+            canInvite: false,
+            parentId: actorUserId,
+            accountCode,
+          },
+        });
 
-      await tx.user.update({
-        where: { id: actorUserId },
-        data: { inviteCount: { increment: 1 } },
-      });
+        await tx.user.update({
+          where: { id: actorUserId },
+          data: { inviteCount: { increment: 1 } },
+        });
 
-      return user;
-    });
+        return user;
+      });
+    } catch (err: any) {
+      if (String(err?.message || '').startsWith('QUOTA_EXCEEDED:')) {
+        return reply.status(403).send({
+          code: 0,
+          errorCode: 'MEMBERSHIP_SUBACCOUNT_QUOTA_EXCEEDED',
+          msg: String(err.message).slice('QUOTA_EXCEEDED:'.length),
+        });
+      }
+      throw err;
+    }
 
     return reply.send({
       code: 1,

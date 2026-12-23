@@ -118,9 +118,11 @@ async function syncProductsCore(shopId: string, shop: any): Promise<number> {
   const syncedPlatformProductIds = new Set<string>();
   const seenCursors = new Set<string>();
   let listComplete = true;
+  let expectedTotal = 0;
 
   while (true) {
     const list = await client.getProductList({ last_id: lastId || undefined, limit: batchSize });
+    if (Number(list.total) > expectedTotal) expectedTotal = Number(list.total);
     if (!list.items.length) break;
 
     const productIds = list.items.map((i) => i.product_id);
@@ -244,13 +246,17 @@ async function syncProductsCore(shopId: string, shop: any): Promise<number> {
     if (list.items.length < batchSize) break;
     const nextCursor = String(list.last_id || '').trim();
     if (!nextCursor || seenCursors.has(nextCursor)) {
-      listComplete = false;
-      console.warn(`[ProductSync] Abnormal pagination cursor for shop ${shopId} (cursor="${nextCursor}"), aborting pagination safely without marking MISSING`);
-      break;
+      throw new Error(`ProductSync pagination cursor invalid or repeated for shop ${shopId} (cursor="${nextCursor}")`);
     }
     seenCursors.add(nextCursor);
     lastId = nextCursor;
     await sleep(150);
+  }
+
+  // 对照平台返回的 total 复核抓取完整性，未抓全时绝不误判 MISSING 或清零库存
+  if (expectedTotal > 0 && syncedPlatformProductIds.size < expectedTotal) {
+    listComplete = false;
+    console.warn(`[ProductSync] Shop ${shopId} fetched ${syncedPlatformProductIds.size}/${expectedTotal} products; skipping MISSING sweep to avoid wiping active inventory`);
   }
 
   const localProducts = listComplete

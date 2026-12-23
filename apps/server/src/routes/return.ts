@@ -234,19 +234,24 @@ export async function returnRoutes(app: FastifyInstance) {
     const newStatus = action === 'approve' ? 'approved' : 'rejected';
     const rawData = (item.raw as Record<string, unknown>) || {};
 
-    const updated = await prisma.return.update({
-      where: { id },
+    // 原子条件状态流转，杜绝两名管理员并发批准/拒绝互相覆盖；拒绝时显式清空 acceptedAt
+    const claimed = await prisma.return.updateMany({
+      where: { id, status: 'pending_review' },
       data: {
         status: newStatus,
         raw: { ...rawData, reviewedAt: new Date().toISOString(), resolution: resolution || null },
-        acceptedAt: action === 'approve' ? new Date() : undefined,
+        acceptedAt: action === 'approve' ? new Date() : null,
       },
     });
+    if (claimed.count === 0) {
+      return reply.status(409).send({ code: 0, msg: '该退件记录已被其他管理员审核，请刷新查看最新状态' });
+    }
+    const updated = await prisma.return.findUnique({ where: { id } });
 
     return reply.send({
       code: 1,
       msg: action === 'approve' ? '已批准退件' : '已拒绝退件',
-      data: { ...updated, amount: updated.amount?.toString() ?? null },
+      data: updated ? { ...updated, amount: updated.amount?.toString() ?? null } : null,
     });
   });
 }

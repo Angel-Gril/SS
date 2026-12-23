@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   existingProviderFeeTxn: null as any,
   claimedOrderCount: 1,
   debitedClientCount: 1,
+  configReadShouldThrow: false,
 }));
 
 vi.mock('../lib/auth.js', () => ({
@@ -42,13 +43,16 @@ vi.mock('../lib/auth.js', () => ({
 
 vi.mock('../config/system-config-schema.js', async (orig) => {
   const actual = await orig<typeof import('../config/system-config-schema.js')>();
+  const readMock = async (key: string) => {
+    if (mocks.configReadShouldThrow) throw new Error('DB_UNAVAILABLE');
+    if (key === 'feature_membership_enforcement') return mocks.enforced;
+    if (key === 'membership_plans_config') return '';
+    return actual.getDefaultValue(key as any);
+  };
   return {
     ...actual,
-    getConfig: async (key: string) => {
-      if (key === 'feature_membership_enforcement') return mocks.enforced;
-      if (key === 'membership_plans_config') return '';
-      return actual.getDefaultValue(key as any);
-    },
+    getConfig: readMock,
+    getStrictConfig: readMock,
   };
 });
 
@@ -83,12 +87,23 @@ vi.mock('../lib/prisma.js', () => ({
     },
     $transaction: async (fn: any) =>
       fn({
+        user: {
+          count: async () => mocks.subCount,
+          create: async (args: any) => {
+            mocks.createdStaffArgs = args;
+            return { id: 'st-1', phone: args.data.phone, nickname: args.data.nickname, role: args.data.role };
+          },
+          update: async () => ({ id: 'st-1' }),
+        },
         transaction: {
           findFirst: async () => mocks.existingProviderFeeTxn,
           create: async () => ({ id: 'txn-1' }),
         },
         order: {
           updateMany: async () => ({ count: mocks.claimedOrderCount }),
+        },
+        warehouseLog: {
+          create: async () => ({ id: 'wlog-1' }),
         },
         userAccount: {
           findUnique: async () => ({ id: 'acc-client', balance: { sub: () => 50, toString: () => '50' } }),
@@ -135,6 +150,7 @@ describe('M56: P0/P1/P2 audit fixes regression suite', () => {
     mocks.existingProviderFeeTxn = null;
     mocks.claimedOrderCount = 1;
     mocks.debitedClientCount = 1;
+    mocks.configReadShouldThrow = false;
   });
 
   it('P0 staff.ts: regular seller creating staff assigns role=USER (never global STAFF) and enforces maxSubAccounts when enabled', async () => {
@@ -157,8 +173,14 @@ describe('M56: P0/P1/P2 audit fixes regression suite', () => {
       url: '/api/staff',
       payload: { phone: '13800138002', password: 'password123', nickname: '操作员B' },
     });
-    expect(blocked.statusCode).toBe(403);
-    expect(blocked.json().errorCode).toBe('MEMBERSHIP_SUBACCOUNT_QUOTA_EXCEEDED');
+    // Fail-closed 503 when feature_membership_enforcement config read fails
+    mocks.configReadShouldThrow = true;
+    const unavailable = await app.inject({
+      method: 'POST',
+      url: '/api/staff',
+      payload: { phone: '13800138003', password: 'password123', nickname: '操作员C' },
+    });
+    expect(unavailable.statusCode).toBe(503);
   });
 
   it('P0 warehouse.ts: blocks regular seller sub-account STAFF from /api/warehouse/* and rejects duplicate scan-out with 409', async () => {

@@ -4,7 +4,7 @@ import { authenticate, clearAuthContextCache, removeAllSessions } from '../lib/a
 import { prisma } from '../lib/prisma.js';
 import bcrypt from 'bcryptjs';
 import { revokeExtensionDeviceSessionsForUserInTransaction } from '../services/extension-device-session-prisma.js';
-import { getConfig } from '../config/system-config-schema.js';
+import { getStrictConfig } from '../config/system-config-schema.js';
 import { getLiveMembershipPlans, resolveEffectiveMembership } from '../services/membership.js';
 
 const createStaffSchema = z.object({
@@ -52,13 +52,17 @@ export async function staffRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
     }
 
-    const [owner, currentSubCount, enforced, livePlans] = await Promise.all([
+    let enforced = false;
+    try {
+      enforced = Boolean(await getStrictConfig('feature_membership_enforcement'));
+    } catch {
+      return reply.status(503).send({ code: 0, msg: '会员配额配置暂时不可用，请稍后重试' });
+    }
+    const [owner, livePlans] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
         select: { role: true, isSuperAdmin: true, isTransitProvider: true, membershipTier: true, membershipExpiresAt: true },
       }),
-      prisma.user.count({ where: { parentId: userId, status: { not: 'SUSPENDED' } } }),
-      getConfig('feature_membership_enforcement').catch(() => false),
       getLiveMembershipPlans(),
     ]);
     if (!owner) {
@@ -68,23 +72,6 @@ export async function staffRoutes(app: FastifyInstance) {
     // 仅管理员或自建中转仓主允许创建仓库 STAFF；普通卖家创建的员工账号归属为 USER 子账号，避免获得仓库端权限
     const assignedRole = (owner.role === 'ADMIN' || owner.isTransitProvider) ? 'STAFF' : 'USER';
 
-    if (enforced && owner.role !== 'ADMIN' && !owner.isSuperAdmin) {
-      const membership = resolveEffectiveMembership({
-        rawTier: owner.membershipTier,
-        expiresAt: owner.membershipExpiresAt,
-        role: owner.role,
-        isSuperAdmin: owner.isSuperAdmin,
-        plans: livePlans,
-      });
-      if (currentSubCount >= membership.limits.maxSubAccounts) {
-        return reply.status(403).send({
-          code: 0,
-          errorCode: 'MEMBERSHIP_SUBACCOUNT_QUOTA_EXCEEDED',
-          msg: `当前「${membership.label}」子账号/员工上限为 ${membership.limits.maxSubAccounts} 个（已用 ${currentSubCount} 个），请升级会员后再创建`,
-        });
-      }
-    }
-
     const existing = await prisma.user.findUnique({ where: { phone: parsed.data.phone } });
     if (existing) {
       return reply.status(409).send({ code: 0, msg: '该手机号已注册' });
@@ -92,21 +79,56 @@ export async function staffRoutes(app: FastifyInstance) {
 
     const passwordHash = await bcrypt.hash(parsed.data.password, 10);
 
-    const staff = await prisma.user.create({
-      data: {
-        phone: parsed.data.phone,
-        passwordHash,
-        nickname: parsed.data.nickname,
-        role: assignedRole,
-        parentId: userId,
-      },
-    });
+    try {
+      const staff = await prisma.$transaction(async (tx) => {
+        if (enforced && owner.role !== 'ADMIN' && !owner.isSuperAdmin) {
+          if (typeof (tx as any).$queryRaw === 'function') {
+            await (tx as any).$queryRaw`SELECT id FROM "users" WHERE id = ${userId} FOR UPDATE`;
+          }
+          const lockedOwner = typeof tx.user.findUnique === 'function'
+            ? (await tx.user.findUnique({
+                where: { id: userId },
+                select: { role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
+              })) ?? owner
+            : owner;
+          const activeCount = await tx.user.count({ where: { parentId: userId, status: { not: 'SUSPENDED' } } });
+          const membership = resolveEffectiveMembership({
+            rawTier: lockedOwner.membershipTier,
+            expiresAt: lockedOwner.membershipExpiresAt,
+            role: lockedOwner.role,
+            isSuperAdmin: lockedOwner.isSuperAdmin,
+            plans: livePlans,
+          });
+          if (activeCount >= membership.limits.maxSubAccounts) {
+            throw new Error(`QUOTA_EXCEEDED:当前「${membership.label}」子账号/员工上限为 ${membership.limits.maxSubAccounts} 个（已用 ${activeCount} 个），请升级会员后再创建`);
+          }
+        }
+        return tx.user.create({
+          data: {
+            phone: parsed.data.phone,
+            passwordHash,
+            nickname: parsed.data.nickname,
+            role: assignedRole,
+            parentId: userId,
+          },
+        });
+      });
 
-    return reply.send({
-      code: 1,
-      msg: '员工账号已创建',
-      data: { id: staff.id, phone: staff.phone, nickname: staff.nickname, role: staff.role },
-    });
+      return reply.send({
+        code: 1,
+        msg: '员工账号已创建',
+        data: { id: staff.id, phone: staff.phone, nickname: staff.nickname, role: staff.role },
+      });
+    } catch (err: any) {
+      if (String(err?.message || '').startsWith('QUOTA_EXCEEDED:')) {
+        return reply.status(403).send({
+          code: 0,
+          errorCode: 'MEMBERSHIP_SUBACCOUNT_QUOTA_EXCEEDED',
+          msg: String(err.message).slice('QUOTA_EXCEEDED:'.length),
+        });
+      }
+      throw err;
+    }
   });
 
   app.put('/:id', async (request, reply) => {
@@ -131,7 +153,78 @@ export async function staffRoutes(app: FastifyInstance) {
       : body.password && body.password.length >= 6
         ? 'PASSWORD_RESET'
         : null;
+    const isReactivating = staff.status === 'SUSPENDED' && body.status === 'ACTIVE';
     if (securityReason) data.authVersion = { increment: 1 };
+
+    // 若从 SUSPENDED 恢复为 ACTIVE，开启硬拦截时在根账号行锁下复核 maxSubAccounts，防止「停用→新建→恢复」突破配额
+    if (isReactivating) {
+      let enforced = false;
+      try {
+        enforced = Boolean(await getStrictConfig('feature_membership_enforcement'));
+      } catch {
+        return reply.status(503).send({ code: 0, msg: '会员配额配置暂时不可用，请稍后重试' });
+      }
+      if (enforced) {
+        const [owner, livePlans] = await Promise.all([
+          prisma.user.findUnique({
+            where: { id: userId },
+            select: { role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
+          }),
+          getLiveMembershipPlans(),
+        ]);
+        if (owner && owner.role !== 'ADMIN' && !owner.isSuperAdmin) {
+          try {
+            await prisma.$transaction(async (tx) => {
+              if (typeof (tx as any).$queryRaw === 'function') {
+                await (tx as any).$queryRaw`SELECT id FROM "users" WHERE id = ${userId} FOR UPDATE`;
+              }
+              // 持锁后重读员工状态与主账号最新套餐，防止并发重复恢复误计自己或读取旧套餐
+              const lockedStaff = typeof tx.user.findUnique === 'function'
+                ? await tx.user.findUnique({ where: { id }, select: { status: true } })
+                : staff;
+              if (lockedStaff && lockedStaff.status === 'SUSPENDED') {
+                const lockedOwner = typeof tx.user.findUnique === 'function'
+                  ? (await tx.user.findUnique({
+                      where: { id: userId },
+                      select: { role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
+                    })) ?? owner
+                  : owner;
+                const activeCount = await tx.user.count({ where: { parentId: userId, status: { not: 'SUSPENDED' } } });
+                const membership = resolveEffectiveMembership({
+                  rawTier: lockedOwner.membershipTier,
+                  expiresAt: lockedOwner.membershipExpiresAt,
+                  role: lockedOwner.role,
+                  isSuperAdmin: lockedOwner.isSuperAdmin,
+                  plans: livePlans,
+                });
+                if (activeCount >= membership.limits.maxSubAccounts) {
+                  throw new Error(`QUOTA_EXCEEDED:当前「${membership.label}」子账号/员工上限为 ${membership.limits.maxSubAccounts} 个（已用 ${activeCount} 个），无法恢复该账号`);
+                }
+              }
+              await tx.user.update({ where: { id }, data });
+              if (securityReason) {
+                await revokeExtensionDeviceSessionsForUserInTransaction(tx, id, securityReason);
+              }
+            });
+            if (securityReason) {
+              clearAuthContextCache(id);
+              await removeAllSessions(id).catch(() => {});
+            }
+            return reply.send({ code: 1, msg: '已更新' });
+          } catch (err: any) {
+            if (String(err?.message || '').startsWith('QUOTA_EXCEEDED:')) {
+              return reply.status(403).send({
+                code: 0,
+                errorCode: 'MEMBERSHIP_SUBACCOUNT_QUOTA_EXCEEDED',
+                msg: String(err.message).slice('QUOTA_EXCEEDED:'.length),
+              });
+            }
+            throw err;
+          }
+        }
+      }
+    }
+
     if (securityReason) {
       await prisma.$transaction(async (tx) => {
         await tx.user.update({ where: { id }, data });
