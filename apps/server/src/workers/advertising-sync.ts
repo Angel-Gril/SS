@@ -21,6 +21,7 @@ export async function runScheduledAdvertisingSync() {
   const rubToCnyRate = Number(rateRow?.rate) > 0 ? Number(rateRow!.rate) : 0.078;
 
   let shopsSynced = 0;
+  let shopsFailed = 0;
   for (const shop of shops) {
     const cfg = shop.config && typeof shop.config === 'object' ? (shop.config as Record<string, any>) : {};
     if (!cfg.performanceClientId || !cfg.performanceClientSecretEncrypted) continue;
@@ -29,11 +30,11 @@ export async function runScheduledAdvertisingSync() {
       await syncShopOzonAdvertisingSnapshot(shop, rubToCnyRate, { maxPollAttempts: 10 });
       shopsSynced += 1;
     } catch {
-      /* continue next shop */
+      shopsFailed += 1;
     }
   }
 
-  return { shopsSynced };
+  return { shopsSynced, shopsFailed };
 }
 
 export function startAdvertisingSyncWorker() {

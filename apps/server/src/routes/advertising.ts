@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { requireFeatureEntitlement } from '../lib/entitlement.js';
 import { prisma } from '../lib/prisma.js';
+import { updateShopConfigLocked } from '../lib/shop-config-lock.js';
 import { encrypt } from '../lib/crypto.js';
 import {
   computeAdPerformanceMetrics,
@@ -95,21 +96,18 @@ export async function advertisingRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
     }
     const { shopId, performanceClientId, performanceClientSecret } = parsed.data;
-    const shop = await prisma.shop.findFirst({ where: { id: shopId, userId, status: { not: 'DISABLED' } } });
+    const shop = await prisma.shop.findFirst({
+      where: { id: shopId, userId, status: { not: 'DISABLED' } },
+      select: { id: true },
+    });
     if (!shop) return reply.status(404).send({ code: 0, msg: '店铺不存在' });
 
-    const prevConfig = (shop.config && typeof shop.config === 'object') ? (shop.config as Record<string, any>) : {};
-    await prisma.shop.update({
-      where: { id: shop.id },
-      data: {
-        config: {
-          ...prevConfig,
-          performanceClientId,
-          performanceClientSecretEncrypted: encrypt(performanceClientSecret),
-          performanceUpdatedAt: new Date().toISOString(),
-        } as any,
-      },
-    });
+    const performanceClientSecretEncrypted = encrypt(performanceClientSecret);
+    await updateShopConfigLocked(shop.id, () => ({
+      performanceClientId,
+      performanceClientSecretEncrypted,
+      performanceUpdatedAt: new Date().toISOString(),
+    }));
 
     return reply.send({ code: 1, msg: '广告 API 凭证已加密保存' });
   });

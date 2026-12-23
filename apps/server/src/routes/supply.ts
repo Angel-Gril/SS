@@ -1,7 +1,9 @@
 import type { FastifyInstance } from 'fastify';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
+import { getRate } from '../services/exchange-rate.js';
 
 const safeHttpUrlSchema = z.string().trim().url().refine(
   (v) => /^https?:\/\//i.test(v),
@@ -53,7 +55,7 @@ export async function supplyRoutes(app: FastifyInstance) {
     const offset = Math.max(0, Number(query.offset) || 0);
     const limit = Math.min(50, Math.max(1, Number(query.limit) || 20));
 
-    const [total, rows, priceAgg, unpricedCount] = await Promise.all([
+    const [total, rows, priceAgg, unpricedCount, foreignCurrencyCount] = await Promise.all([
       prisma.supplyGoods.count({ where: where as any }),
       prisma.supplyGoods.findMany({
         where: where as any,
@@ -62,11 +64,14 @@ export async function supplyRoutes(app: FastifyInstance) {
         orderBy: { createdAt: 'desc' },
       }),
       prisma.supplyGoods.aggregate({
-        where: where as any,
+        where: { ...(where as any), currency: 'CNY' },
         _sum: { purchasePrice: true },
       }),
       prisma.supplyGoods.count({
         where: { ...(where as any), purchasePrice: null },
+      }),
+      prisma.supplyGoods.count({
+        where: { ...(where as any), purchasePrice: { not: null }, currency: { not: 'CNY' } },
       }),
     ]);
 
@@ -79,6 +84,7 @@ export async function supplyRoutes(app: FastifyInstance) {
           totalCount: total,
           totalPurchaseCost: Math.round(Number(priceAgg._sum.purchasePrice ?? 0) * 100) / 100,
           unpricedCount,
+          ...(foreignCurrencyCount > 0 ? { foreignCurrencyCount } : {}),
         },
         rows: rows.map((r) => ({ ...r, purchasePrice: r.purchasePrice?.toString() ?? null })),
       },
@@ -90,18 +96,54 @@ export async function supplyRoutes(app: FastifyInstance) {
     const parsed = createSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
 
+    const normalizedCurrency = String(parsed.data.currency || 'CNY').trim().toUpperCase() || 'CNY';
+    let purchasePriceCny: Prisma.Decimal | null = parsed.data.purchasePrice != null
+      ? new Prisma.Decimal(parsed.data.purchasePrice).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+      : null;
+    let originalPrice: Prisma.Decimal | null = null;
+    let originalCurrency: string | null = null;
+    let exchangeRateUsed: Prisma.Decimal | null = null;
+    let priceNeedsReview = false;
+    let metadata: Record<string, unknown> | undefined;
+
+    if (purchasePriceCny !== null && normalizedCurrency !== 'CNY') {
+      const fx = await getRate(normalizedCurrency, new Date());
+      if (fx.source === 'unknown_currency' || !Number.isFinite(fx.rate) || fx.rate <= 0) {
+        return reply.status(400).send({ code: 0, msg: `暂不支持币种 ${normalizedCurrency} 换算为人民币` });
+      }
+      originalPrice = purchasePriceCny;
+      originalCurrency = normalizedCurrency;
+      exchangeRateUsed = new Prisma.Decimal(fx.rate).toDecimalPlaces(6, Prisma.Decimal.ROUND_HALF_UP);
+      purchasePriceCny = originalPrice.mul(fx.rate).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      if (purchasePriceCny.greaterThan(new Prisma.Decimal('9999999999.99'))) {
+        return reply.status(400).send({ code: 0, msg: '换算后的人民币采购价超出有效范围' });
+      }
+      priceNeedsReview = fx.source === 'fallback';
+      metadata = {
+        originalCurrency: normalizedCurrency,
+        originalPurchasePrice: Number(originalPrice),
+        fxRateToCny: fx.rate,
+        fxSource: fx.source,
+      };
+    }
+
     const data = {
       user: { connect: { id: userId } },
       title: parsed.data.title,
       sourceUrl: parsed.data.sourceUrl || null,
       sourcePlatform: parsed.data.sourcePlatform || null,
       supplier: parsed.data.supplier || null,
-      purchasePrice: parsed.data.purchasePrice ?? null,
-      currency: parsed.data.currency,
+      purchasePrice: purchasePriceCny,
+      currency: 'CNY',
+      originalPrice,
+      originalCurrency,
+      exchangeRateUsed,
+      priceNeedsReview,
       sku: parsed.data.sku || null,
       images: parsed.data.images || undefined,
       mappedProductId: parsed.data.mappedProductId || null,
       notes: parsed.data.notes || null,
+      ...(metadata ? { metadata: metadata as any } : {}),
     };
 
     const item = await prisma.supplyGoods.create({ data });

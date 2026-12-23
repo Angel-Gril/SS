@@ -65,10 +65,10 @@ function startOfToday(): Date {
 function decryptProviderKey(value: string | null | undefined): string {
   if (!value) return '';
   try {
-    return decrypt(value);
+    return decrypt(value).trim();
   } catch {
     // Backward compatibility for providers created before encrypted storage.
-    return value;
+    return String(value).trim();
   }
 }
 
@@ -317,7 +317,10 @@ export async function handleEpayNotify(input: EpayNotifyInput): Promise<NotifyRe
     return { success: false, response: 'provider error', message: 'provider not found' };
   }
 
-  const key = decryptProviderKey(provider.merchantKeyEncrypted);
+  const key = decryptProviderKey(provider.merchantKeyEncrypted).trim();
+  if (!key) {
+    return { success: false, response: 'provider error', message: 'provider key missing' };
+  }
   const verify = verifyEpaySign(input.rawParams as EpayParams, key);
   const orderNo = String(input.rawParams.out_trade_no || '');
   const order = orderNo ? await prisma.rechargeOrder.findUnique({ where: { orderNo } }) : null;
@@ -534,13 +537,25 @@ export async function uploadManualRechargeProof(orderId: string, userId: string,
   if (!['pending', 'proof_submitted'].includes(order.status) || order.isProcessed) {
     throw new Error('当前订单状态不能提交凭证');
   }
-  const updated = await prisma.rechargeOrder.update({
-    where: { id: order.id },
-    data: {
-      proofImage: proof.proofImage || order.proofImage,
-      proofNote: proof.proofNote || order.proofNote,
-      status: 'proof_submitted',
+  const updateData: Record<string, unknown> = { status: 'proof_submitted' };
+  if (proof.proofImage) updateData.proofImage = proof.proofImage;
+  if (proof.proofNote !== undefined) updateData.proofNote = proof.proofNote;
+
+  const claimed = await prisma.rechargeOrder.updateMany({
+    where: {
+      id: order.id,
+      userId,
+      paymentType: 'manual',
+      status: { in: ['pending', 'proof_submitted'] },
+      isProcessed: false,
     },
+    data: updateData,
+  });
+  if (claimed.count !== 1) {
+    throw new Error('当前订单状态不能提交凭证');
+  }
+  const updated = await prisma.rechargeOrder.findUnique({
+    where: { id: order.id },
     include: { provider: true, manualQrCode: true },
   });
   return serializeRechargeOrder(updated);

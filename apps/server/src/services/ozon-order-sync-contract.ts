@@ -49,13 +49,20 @@ export async function calculateOzonOrderTotalRub(
   resolveRate: (currency: string, date: Date) => Promise<{ rate: number; source: string }>
     = async (currency, date) => (await import('./exchange-rate.js')).getRate(currency, date),
 ): Promise<number> {
+  const localDate = new Date(date);
+  localDate.setHours(0, 0, 0, 0);
+  const dateKey = Number.isFinite(localDate.getTime())
+    ? `${localDate.getFullYear()}-${String(localDate.getMonth() + 1).padStart(2, '0')}-${String(localDate.getDate()).padStart(2, '0')}`
+    : 'invalid';
   const rateFor = async (currency: string) => {
+    const cacheKey = `${dateKey}:${currency}`;
+    if (rates.has(cacheKey)) return rates.get(cacheKey)!;
     if (rates.has(currency)) return rates.get(currency)!;
     const value = await resolveRate(currency, date);
     if (value.source === 'unknown_currency' || !Number.isFinite(value.rate) || value.rate <= 0) {
       throw new Error(`Ozon order exchange rate is unavailable: ${currency}`);
     }
-    rates.set(currency, value.rate);
+    rates.set(cacheKey, value.rate);
     return value.rate;
   };
   let total = 0;

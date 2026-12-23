@@ -509,7 +509,7 @@ export async function orderRoutes(app: FastifyInstance) {
             select: { orderId: true, operationType: true, createdAt: true },
           })
         : Promise.resolve([]),
-      orderIds.length > 0
+      orderIds.length > 0 && typeof (prisma as any).supplyGoods?.findMany === 'function'
         ? prisma.supplyGoods.findMany({
             where: { userId },
             orderBy: { updatedAt: 'desc' },

@@ -9,6 +9,19 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.559] - 2026-12-23
+
+### Changed & Hardened (M59–M60 — `orders` 拆包唯一键迁移 + 第三批外围模块双引擎审计整改)
+
+- **`orders` 表 Ozon 拆包原生表结构迁移与财务归属隔离（M59）**：
+  - `schema.prisma` 与前向迁移 `20261223120000_order_unique_posting_number`：`Order.postingNumber` 升级为非空唯一键 `@@unique([shopId, postingNumber])`（保留 `@@index([shopId, platformOrderId])`），迁移前置 fail-fast 校验空值与重复，绝不静默篡改包裹号；
+  - `order-sync.ts`、`order-sync-direct.ts`、`yandex-order-sync.ts` 全链路切至 `shopId_postingNumber`；`ozon-finance-accrual.ts` 精确按 `postingNumber` 隔离拆包财务流水避免同父订单跨包裹重复计费；`ozon-order-sync-contract.ts` 按本地业务日分键缓存汇率消除跨日错算。
+- **P0 跨租户修复与外围业务并发/原子性整改（M59 / M60 — Claude + Codex 双向盲审）**：
+  - `logistics-bill.ts`：修复普通用户传 `?shopId` 跨租户查询 IDOR；已结算账单 `PUT`/`DELETE` 原子限定 `status: 'pending'`（409）并加严格 Zod 类型范围校验；批量结算返回 `updateMany` 真实结算数；
+  - `inventory.ts`、`warehouse-command.ts`、`warehouse-template.ts`、`warehouse-command-poll.ts`：库存出库条件原子防负库存与省略旧成本、初始化事务化；仓库指令凭证前置解密、`accept`/`reject` 原子抢占、禁止撤回 `accepted/running`、校验非空 `operation_id`、单指令异常隔离与 `accepted`/`running` 超时收敛；
+  - `services/recharge.ts`、`routes/recharge.ts`、`issue.ts`、`supply.ts`：手工充值凭证提交条件原子更新、统一密钥去空白并拒绝空密钥验签、严格校验凭证图地址；异常件关闭/编辑防并发覆写；货源非 CNY 采购价按 `Prisma.Decimal` 精确折算写入 `originalPrice`/`originalCurrency`/`exchangeRateUsed`/`priceNeedsReview`；
+  - `lib/shop-config-lock.ts`、`advertising.ts`、`ozon-advertising-sync.ts`、`promotion-auto-guard.ts`、`chat-auto-followup.ts`：统一店铺配置行锁局部合并；广告统计批次失败保留上一份完整快照；促销防守遍历全部活动按游标分页并按真实回执区分退促/保护/失败；自动跟进保护异常日志、游标分页扫描并标记 `pending_dispatch` 不再伪造 `sentAt`。
+
 ## [1.0.558] - 2026-12-23
 
 ### Fixed & Hardened (M57–M58 — 第二轮双引擎审计与并发一致性全量收口)

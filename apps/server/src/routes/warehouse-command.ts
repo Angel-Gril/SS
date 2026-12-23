@@ -74,12 +74,36 @@ export async function warehouseCommandRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 0, msg: '店铺未配置 OZON 凭证' });
     }
 
-    const client = new OzonClient({
-      clientId: shop.clientId,
-      apiKey: decrypt(shop.apiKeyEncrypted),
-    });
-
     const tpl = cmd.template;
+    if (cmd.commandType === 'update_delivery_method') {
+      const dmPayload = tpl.deliveryMethodPayload as any;
+      if (!dmPayload?.warehouse_id) {
+        return reply.status(400).send({ code: 0, msg: '模板缺少 warehouse_id，无法更新物流方式' });
+      }
+    }
+
+    // 抢占前先解密凭证并构造客户端，避免解密异常导致指令永久停留在 accepted
+    let client: OzonClient;
+    try {
+      client = new OzonClient({
+        clientId: shop.clientId,
+        apiKey: decrypt(shop.apiKeyEncrypted),
+      });
+    } catch (decErr: any) {
+      return reply.status(400).send({
+        code: 0,
+        msg: `店铺 OZON 凭证解密失败，请重新配置店铺密钥：${decErr?.message || 'decrypt error'}`,
+      });
+    }
+
+    // 调用 Ozon 前原子抢占 pending -> accepted，避免并发 accept/reject 导致重复外部写操作
+    const claimed = await prisma.warehouseUpdateCommand.updateMany({
+      where: { id, status: 'pending' },
+      data: { status: 'accepted', acceptedAt: new Date() },
+    });
+    if (claimed.count !== 1) {
+      return reply.status(409).send({ code: 0, msg: '指令已被处理或状态已变化，请刷新后重试' });
+    }
 
     try {
       let result: { operation_id: string };
@@ -87,9 +111,6 @@ export async function warehouseCommandRoutes(app: FastifyInstance) {
       if (cmd.commandType === 'update_delivery_method') {
         // 更新已有仓库的物流方式
         const dmPayload = tpl.deliveryMethodPayload as any;
-        if (!dmPayload?.warehouse_id) {
-          return reply.status(400).send({ code: 0, msg: '模板缺少 warehouse_id，无法更新物流方式' });
-        }
         if (tpl.warehouseType === 'non_integrated') {
           result = await client.updateNonIntegratedDeliveryMethod({
             warehouse_id: dmPayload.warehouse_id,
@@ -143,24 +164,41 @@ export async function warehouseCommandRoutes(app: FastifyInstance) {
         }
       }
 
-      await prisma.warehouseUpdateCommand.update({
-        where: { id },
+      const operationId = String(result?.operation_id ?? '').trim();
+      if (!operationId) {
+        const missingMsg = 'OZON 返回成功但未携带 operation_id，请前往 OZON 后台人工核对仓库状态';
+        await prisma.warehouseUpdateCommand.updateMany({
+          where: { id, status: 'accepted' },
+          data: { status: 'failed', errorMessage: missingMsg, finishedAt: new Date() },
+        });
+        return reply.status(502).send({ code: 0, msg: missingMsg });
+      }
+
+      const moved = await prisma.warehouseUpdateCommand.updateMany({
+        where: { id, status: 'accepted' },
         data: {
           status: 'running',
-          operationId: result.operation_id,
-          acceptedAt: new Date(),
+          operationId,
         },
       });
+      if (moved.count !== 1) {
+        request.log.error({ commandId: id, operationId }, 'Warehouse command submitted to Ozon but local record was modified or removed');
+        return reply.status(409).send({
+          code: 0,
+          msg: `指令已提交 OZON（operationId=${operationId}），但本地记录状态异常，请人工核对`,
+          data: { operationId },
+        });
+      }
 
       return reply.send({
         code: 1,
         msg: '指令已提交 OZON，等待异步执行结果',
-        data: { operationId: result.operation_id },
+        data: { operationId },
       });
     } catch (err) {
       const msg = err instanceof OzonApiError ? err.message : err instanceof Error ? err.message : '未知错误';
-      await prisma.warehouseUpdateCommand.update({
-        where: { id },
+      await prisma.warehouseUpdateCommand.updateMany({
+        where: { id, status: 'accepted' },
         data: { status: 'failed', errorMessage: msg, finishedAt: new Date() },
       });
       await createNotification(userId, {
@@ -188,10 +226,13 @@ export async function warehouseCommandRoutes(app: FastifyInstance) {
       return reply.status(403).send({ code: 0, msg: '无权操作' });
     }
 
-    await prisma.warehouseUpdateCommand.update({
-      where: { id },
+    const rejected = await prisma.warehouseUpdateCommand.updateMany({
+      where: { id, status: 'pending' },
       data: { status: 'rejected', finishedAt: new Date() },
     });
+    if (rejected.count !== 1) {
+      return reply.status(409).send({ code: 0, msg: '指令已被处理或状态已变化，无法拒绝' });
+    }
 
     return reply.send({ code: 1, msg: '已拒绝指令' });
   });

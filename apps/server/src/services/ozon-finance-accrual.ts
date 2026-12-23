@@ -231,6 +231,8 @@ export async function readEffectiveFinanceTransactions(
   const result: EffectiveFinanceTransaction[] = [];
   for (const row of rows) {
     if (row.operationType === SNAPSHOT_TYPE) continue;
+    // 拆包场景：当调用方指定了 postingNumber 且流水自带了其它包裹号时，绝不把同 orderId 下另一包裹的费用重复计入当前包裹
+    if (input.postingNumber && row.postingNumber && row.postingNumber !== input.postingNumber) continue;
     const day = row.operationDate.toISOString().slice(0, 10);
     const raw = row.raw as RecordValue;
     if (row.operationId.startsWith(ROOT_PREFIX)) {

@@ -85,14 +85,24 @@ export async function inventoryRoutes(app: FastifyInstance) {
       return reply.status(409).send({ code: 0, msg: `SKU ${sku} 已存在` });
     }
 
-    const item = await prisma.inventoryItem.create({
-      data: { userId, sku, productName, quantity, costPrice, location, remark },
-    });
-
-    if (quantity > 0) {
-      await prisma.inventoryRecord.create({
-        data: { itemId: item.id, type: 'IN', quantity, costPrice, reason: '初始入库' },
+    let item;
+    try {
+      item = await prisma.$transaction(async (tx) => {
+        const created = await tx.inventoryItem.create({
+          data: { userId, sku, productName, quantity, costPrice, location, remark },
+        });
+        if (quantity > 0) {
+          await tx.inventoryRecord.create({
+            data: { itemId: created.id, type: 'IN', quantity, costPrice, reason: '初始入库' },
+          });
+        }
+        return created;
       });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        return reply.status(409).send({ code: 0, msg: `SKU ${sku} 已存在` });
+      }
+      throw err;
     }
 
     return reply.status(201).send({ code: 1, msg: '创建成功', data: { id: item.id } });
@@ -119,16 +129,33 @@ export async function inventoryRoutes(app: FastifyInstance) {
     }
 
     const delta = type === 'OUT' ? -quantity : quantity;
+    const updateData: Record<string, unknown> = { quantity: { increment: delta } };
+    if (costPrice !== undefined) {
+      updateData.costPrice = costPrice;
+    }
 
-    await prisma.$transaction([
-      prisma.inventoryItem.update({
-        where: { id: item.id },
-        data: { quantity: { increment: delta }, costPrice: costPrice ?? item.costPrice },
-      }),
-      prisma.inventoryRecord.create({
-        data: { itemId: item.id, type, quantity, costPrice, reason },
-      }),
-    ]);
+    try {
+      await prisma.$transaction(async (tx) => {
+        const updated = await tx.inventoryItem.updateMany({
+          where: type === 'OUT'
+            ? { id: item.id, quantity: { gte: quantity } }
+            : { id: item.id },
+          data: updateData,
+        });
+        if (updated.count !== 1) {
+          throw new Error('INSUFFICIENT_STOCK');
+        }
+        await tx.inventoryRecord.create({
+          data: { itemId: item.id, type, quantity, costPrice, reason },
+        });
+      });
+    } catch (err: any) {
+      if (err?.message === 'INSUFFICIENT_STOCK') {
+        const latest = await prisma.inventoryItem.findUnique({ where: { userId_sku: { userId, sku } } });
+        return reply.send({ code: 0, msg: `库存不足，当前库存 ${latest?.quantity ?? 0}` });
+      }
+      throw err;
+    }
 
     return reply.send({ code: 1, msg: `${type === 'IN' ? '入库' : type === 'OUT' ? '出库' : '调整'}成功` });
   });
