@@ -9,6 +9,15 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.555] - 2026-12-23
+
+### Fixed
+
+- **官网发布离线全量门禁修复（`POST /api/shops` 会员配额入参、Topbar 徽章字段与全量 `tsc` 清零）**：
+  - 修复 `apps/server/src/routes/shop.ts` 中 `POST /api/shops` 调用 `checkShopCreationQuota` 漏经 `resolveEffectiveMembership` 的入参缺陷；
+  - 修复 `apps/server/src/services/ops-metrics.ts` 严格索引类型检查与 `topbar.tsx` / `AuthUser` 会员展示字段（`label` / `daysRemaining`）对齐；
+  - 更新 `scripts/jingpu-lane-bench-fixes.test.mjs` B5 断言以匹配 M47 利润反算定价模板扩展字段，全量 `pnpm release:jingpu:gate` 门禁（含 6GB 堆全仓库 `server tsc --noEmit`）全部通过。
+
 ## [1.0.554] - 2026-12-23
 
 ### Security

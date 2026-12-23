@@ -44,7 +44,7 @@ import {
   buildShopAnalyticsSummarySnapshot,
   ShopAnalyticsPayloadError,
 } from '../services/shop-analytics-snapshot.js';
-import { checkShopCreationQuota } from '../services/membership.js';
+import { checkShopCreationQuota, resolveEffectiveMembership } from '../services/membership.js';
 import { getConfig } from '../config/system-config-schema.js';
 
 const createShopSchema = z.object({
@@ -325,15 +325,19 @@ export async function shopRoutes(app: FastifyInstance) {
     const [ownerRow, existingShopCount, enforceMembership] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
-        select: { role: true, membershipTier: true, membershipExpiresAt: true },
+        select: { role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
       }),
       prisma.shop.count({ where: { userId, status: { not: 'DISABLED' } } }),
       getConfig('feature_membership_enforcement').catch(() => false),
     ]);
-    const quota = checkShopCreationQuota({
+    const membership = resolveEffectiveMembership({
+      rawTier: ownerRow?.membershipTier,
+      expiresAt: ownerRow?.membershipExpiresAt,
       role: ownerRow?.role,
-      membershipTier: ownerRow?.membershipTier,
-      membershipExpiresAt: ownerRow?.membershipExpiresAt,
+      isSuperAdmin: ownerRow?.isSuperAdmin,
+    });
+    const quota = checkShopCreationQuota({
+      membership,
       currentShopCount: existingShopCount,
       enforced: Boolean(enforceMembership),
     });
@@ -341,8 +345,8 @@ export async function shopRoutes(app: FastifyInstance) {
       return reply.status(403).send({
         code: 0,
         errorCode: 'MEMBERSHIP_SHOP_QUOTA_EXCEEDED',
-        msg: quota.warning || '当前套餐店铺配额已达上限，请升级会员后再添加店铺',
-        data: { limit: quota.limit, current: quota.current },
+        msg: quota.reason || '当前套餐店铺配额已达上限，请升级会员后再添加店铺',
+        data: { limit: membership.limits.maxShops, current: existingShopCount },
       });
     }
 

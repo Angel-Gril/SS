@@ -74,12 +74,11 @@ export interface AuthUser {
   parentNickname?: string | null;
   membership?: {
     tier: 'FREE' | 'PRO' | 'ENTERPRISE';
-    tierLabel: string;
-    active: boolean;
+    label: string;
+    badge: string;
     expired: boolean;
     expiresAt: string | null;
-    daysLeft: number | null;
-    isAdminExempt: boolean;
+    daysRemaining: number | null;
   };
 }
 

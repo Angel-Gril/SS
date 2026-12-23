@@ -172,7 +172,7 @@ export function Topbar({ user, onToggle }: TopbarProps) {
             title={
               user.membership.tier === 'FREE'
                 ? '当前为基础版，点击查看专业版/企业版会员权益'
-                : `当前为${user.membership.tierLabel}${user.membership.daysLeft !== null ? `（剩余 ${user.membership.daysLeft} 天）` : ''}`
+                : `当前为${user.membership.label}${user.membership.daysRemaining !== null ? `（剩余 ${user.membership.daysRemaining} 天）` : ''}`
             }
             className={`hidden md:inline-flex items-center gap-1 h-8 px-2.5 rounded-md border text-xs font-medium transition-colors ${
               user.membership.tier === 'ENTERPRISE'
@@ -183,7 +183,7 @@ export function Topbar({ user, onToggle }: TopbarProps) {
             }`}
           >
             <Crown className="h-3.5 w-3.5 shrink-0" />
-            <span>{user.membership.tierLabel}</span>
+            <span>{user.membership.label}</span>
           </Link>
         )}
 
