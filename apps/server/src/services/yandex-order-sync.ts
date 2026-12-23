@@ -33,11 +33,11 @@ export async function syncYandexOrders(shop: { id: string; userId: string; clien
     if (!current) throw new Error('Yandex 店铺状态或凭据已变化，同步未保存');
     let created = 0; let updated = 0;
     for (const { raw, data } of prepared) {
-    const existing = await tx.order.findUnique({ where: { shopId_platformOrderId: { shopId: shop.id, platformOrderId: data.platformOrderId } }, select: { id: true, shippingInfo: true } });
+    const existing = await tx.order.findUnique({ where: { shopId_postingNumber: { shopId: shop.id, postingNumber: data.postingNumber } }, select: { id: true, shippingInfo: true } });
     const previous = (existing?.shippingInfo as { yandexMarket?: { updateDate?: string } } | null)?.yandexMarket?.updateDate;
     if (previous && (!raw.updateDate || Date.parse(previous) > Date.parse(raw.updateDate))) continue;
     const order = await tx.order.upsert({
-      where: { shopId_platformOrderId: { shopId: shop.id, platformOrderId: data.platformOrderId } },
+      where: { shopId_postingNumber: { shopId: shop.id, postingNumber: data.postingNumber } },
       create: { shopId: shop.id, ...data, shippingInfo: data.shippingInfo as any, items: data.items as any },
       update: { ...data, shippingInfo: data.shippingInfo as any, items: data.items as any },
     });

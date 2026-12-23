@@ -18,9 +18,30 @@ const createRechargeSchema = z.object({
   providerId: z.string().optional(),
 });
 
+function isValidProofImage(value: string): boolean {
+  if (!value) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]{16,}={0,2}$/i.test(value)) {
+    return true;
+  }
+  if (/^\/(?!\/)\S+$/.test(value)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(value);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+const safeProofImageSchema = z.string().trim().max(2000).refine(
+  isValidProofImage,
+  '付款凭证图片地址格式不支持',
+);
+
 const proofSchema = z.object({
-  proofImage: z.string().optional(),
-  proofNote: z.string().optional(),
+  proofImage: safeProofImageSchema.optional(),
+  proofNote: z.string().trim().max(500).optional(),
 }).refine((data) => !!data.proofImage || !!data.proofNote, '请填写付款备注或上传付款凭证');
 
 export async function rechargeRoutes(app: FastifyInstance) {

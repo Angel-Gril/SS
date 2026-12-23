@@ -124,15 +124,18 @@ export async function syncOrdersDirect(
 
   try {
     for await (const postings of iterateOzonPostingPages(client, requestedSince, finalTo)) {
-      const platformOrderIds = postings.map((p) => String(p.order_id));
+      const postingNumbers = [...new Set(
+        postings.map((p) => String(p.posting_number || '').trim() || String(p.order_id)),
+      )];
       const [imageMap, existingRows] = await Promise.all([
         fetchOfferImages(shop.id, client, postings),
         prisma.order.findMany({
-          where: { shopId: shop.id, platformOrderId: { in: platformOrderIds } },
-          select: { platformOrderId: true },
+          where: { shopId: shop.id, postingNumber: { in: postingNumbers } },
+          select: { postingNumber: true },
         }),
       ]);
-      const existingSet = new Set(existingRows.map((r) => r.platformOrderId));
+      const existingSet = new Set(existingRows.map((r) => r.postingNumber));
+      const seenInPage = new Set<string>();
 
       await mapWithConcurrency(postings, 8, async (posting) => {
         const itemsWithImages = posting.products.map((p) => ({
@@ -145,14 +148,15 @@ export async function syncOrdersDirect(
         const totalAmount = await calculateOzonOrderTotalRub(posting.products, orderDate, rateCache);
         const shippingInfo = pickShippingInfo(posting);
         const pid = String(posting.order_id);
+        const postingNum = String(posting.posting_number || '').trim() || pid;
         const catalogAttribution = await matchCatalogDistributionForPosting(prisma, shop.id, posting.products).catch(() => null);
 
         const upserted = await prisma.order.upsert({
-          where: { shopId_platformOrderId: { shopId: shop.id, platformOrderId: pid } },
+          where: { shopId_postingNumber: { shopId: shop.id, postingNumber: postingNum } },
           create: {
             shopId: shop.id,
             platformOrderId: pid,
-            postingNumber: posting.posting_number,
+            postingNumber: postingNum,
             status: posting.status,
             subStatus: posting.substatus || null,
             trackingNumber: intlTracking,
@@ -170,6 +174,7 @@ export async function syncOrdersDirect(
             createdAt: posting.in_process_at ? new Date(posting.in_process_at) : new Date(),
           },
           update: {
+            platformOrderId: pid,
             status: posting.status,
             subStatus: posting.substatus || null,
             trackingNumber: intlTracking ?? undefined,
@@ -188,8 +193,9 @@ export async function syncOrdersDirect(
 
         await recordTrackingEvent(upserted.id, posting);
 
-        if (existingSet.has(pid)) updated++;
+        if (existingSet.has(postingNum) || seenInPage.has(postingNum)) updated++;
         else created++;
+        seenInPage.add(postingNum);
       });
     }
 

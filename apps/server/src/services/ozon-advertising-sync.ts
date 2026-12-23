@@ -1,5 +1,5 @@
 import { decrypt } from '../lib/crypto.js';
-import { prisma } from '../lib/prisma.js';
+import { updateShopConfigLocked } from '../lib/shop-config-lock.js';
 
 export const OZON_PERFORMANCE_API = 'https://api-performance.ozon.ru';
 export const OZON_PERFORMANCE_STATS_BATCH_SIZE = 10;
@@ -155,6 +155,28 @@ export async function fetchOzonPerformanceToken(
   return String(json.access_token);
 }
 
+interface StatisticsResult {
+  campaigns: Map<string, AdMetricsInput>;
+  skuRows: AdSkuRow[];
+  failedBatchCount: number;
+  failedCampaignIds: string[];
+}
+
+function failedStatisticsBatch(batchIds: string[]): StatisticsResult {
+  return { campaigns: new Map(), skuRows: [], failedBatchCount: 1, failedCampaignIds: batchIds };
+}
+
+function isStatisticsReport(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  // 空报表可以表示零消耗，但不能把 HTTP 200 中的错误对象当成空报表。
+  return Object.values(payload).every((entry) => {
+    const report = entry?.report ?? entry;
+    if (!report || entry.error || report.error) return false;
+    return Array.isArray(report.rows)
+      || (report.totals && typeof report.totals === 'object' && !Array.isArray(report.totals));
+  });
+}
+
 async function fetchSingleStatisticsBatch(
   token: string,
   batchIds: string[],
@@ -163,7 +185,7 @@ async function fetchSingleStatisticsBatch(
   fetchImpl: typeof fetch,
   pollDelayMs: number,
   maxPollAttempts: number,
-): Promise<{ campaigns: Map<string, AdMetricsInput>; skuRows: AdSkuRow[] }> {
+): Promise<StatisticsResult> {
   const createResp = await fetchImpl(`${OZON_PERFORMANCE_API}/api/client/statistics/json`, {
     method: 'POST',
     headers: {
@@ -180,31 +202,35 @@ async function fetchSingleStatisticsBatch(
   });
   const createJson: any = await createResp.json().catch(() => null);
   const uuid = String(createJson?.UUID || createJson?.uuid || '').trim();
-  if (!createResp.ok || !uuid) return { campaigns: new Map(), skuRows: [] };
+  if (!createResp.ok || !uuid) return failedStatisticsBatch(batchIds);
 
   for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
     const statusResp = await fetchImpl(`${OZON_PERFORMANCE_API}/api/client/statistics/${encodeURIComponent(uuid)}`, {
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
     });
     const statusJson: any = await statusResp.json().catch(() => null);
-    const state = String(statusJson?.state || '').toUpperCase();
+    const state = String(statusJson?.state || '').trim().toUpperCase();
+    if (!statusResp.ok || !state || state === 'ERROR') return failedStatisticsBatch(batchIds);
     if (state === 'OK') {
       const reportResp = await fetchImpl(
         `${OZON_PERFORMANCE_API}/api/client/statistics/report?UUID=${encodeURIComponent(uuid)}`,
         { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } },
       );
-      const reportJson: any = await reportResp.json().catch(() => null);
+      if (!reportResp.ok) return failedStatisticsBatch(batchIds);
+      const reportJson = await reportResp.json();
+      if (!isStatisticsReport(reportJson)) return failedStatisticsBatch(batchIds);
       return {
         campaigns: parseOzonPerformanceStatsReport(reportJson),
         skuRows: parseOzonPerformanceSkuRows(reportJson),
+        failedBatchCount: 0,
+        failedCampaignIds: [],
       };
     }
-    if (state === 'ERROR') break;
-    if (pollDelayMs > 0) {
+    if (pollDelayMs > 0 && attempt + 1 < maxPollAttempts) {
       await new Promise((r) => setTimeout(r, pollDelayMs));
     }
   }
-  return { campaigns: new Map(), skuRows: [] };
+  return failedStatisticsBatch(batchIds);
 }
 
 /**
@@ -216,9 +242,8 @@ export async function fetchOzonPerformanceStatistics(
   dateFrom: string,
   dateTo: string,
   options: FetchOzonPerformanceStatisticsOptions = {},
-): Promise<{ campaigns: Map<string, AdMetricsInput>; skuRows: AdSkuRow[] }> {
+): Promise<StatisticsResult> {
   const uniqueIds = [...new Set(campaignIds.map((id) => String(id || '').trim()).filter(Boolean))];
-  if (!uniqueIds.length) return { campaigns: new Map(), skuRows: [] };
 
   const fetchImpl = options.fetchImpl ?? fetch;
   const pollDelayMs = options.pollDelayMs ?? 1500;
@@ -226,6 +251,8 @@ export async function fetchOzonPerformanceStatistics(
   const batchSize = Math.max(1, Math.min(OZON_PERFORMANCE_STATS_BATCH_SIZE, options.batchSize ?? OZON_PERFORMANCE_STATS_BATCH_SIZE));
 
   const mergedCampaigns = new Map<string, AdMetricsInput>();
+  const failedCampaignIds: string[] = [];
+  let failedBatchCount = 0;
   const mergedSkuMap = new Map<string, { sku: string; title: string; campaignId: string; agg: AdMetricsInput }>();
 
   for (let offset = 0; offset < uniqueIds.length; offset += batchSize) {
@@ -238,7 +265,9 @@ export async function fetchOzonPerformanceStatistics(
       fetchImpl,
       pollDelayMs,
       maxPollAttempts,
-    ).catch(() => ({ campaigns: new Map<string, AdMetricsInput>(), skuRows: [] as AdSkuRow[] }));
+    ).catch(() => failedStatisticsBatch(batchIds));
+    failedBatchCount += batchResult.failedBatchCount;
+    failedCampaignIds.push(...batchResult.failedCampaignIds);
 
     for (const [cid, metrics] of batchResult.campaigns.entries()) {
       mergedCampaigns.set(cid, metrics);
@@ -270,7 +299,7 @@ export async function fetchOzonPerformanceStatistics(
     .sort((a, b) => b.spend - a.spend)
     .slice(0, 200);
 
-  return { campaigns: mergedCampaigns, skuRows };
+  return { campaigns: mergedCampaigns, skuRows, failedBatchCount, failedCampaignIds };
 }
 
 export async function syncShopOzonAdvertisingSnapshot(
@@ -296,24 +325,39 @@ export async function syncShopOzonAdvertisingSnapshot(
   if (!listResp.ok) {
     throw new Error(listJson?.message || `获取广告计划失败 HTTP ${listResp.status}`);
   }
-  const rawCampaigns = Array.isArray(listJson?.list) ? listJson.list : [];
+  const rawCampaigns = listJson?.list;
+  if (!Array.isArray(rawCampaigns) || listJson.error || rawCampaigns.some((campaign) =>
+    !['string', 'number'].includes(typeof campaign?.id) || !String(campaign.id).trim(),
+  )) {
+    throw new Error('广告计划列表格式错误，未更新快照');
+  }
+  const campaignIds = rawCampaigns.map((campaign) => String(campaign.id).trim());
   const now = new Date();
   const dateTo = now.toISOString().slice(0, 10);
   const dateFrom = new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
 
   const statsResult = await fetchOzonPerformanceStatistics(
     token,
-    rawCampaigns.map((c: any) => String(c.id || '')).filter(Boolean),
+    campaignIds,
     dateFrom,
     dateTo,
     options,
-  ).catch(() => ({ campaigns: new Map<string, AdMetricsInput>(), skuRows: [] as AdSkuRow[] }));
+  );
+  const attemptedAt = now.toISOString();
+  if (rawCampaigns.length > 0 && statsResult.failedBatchCount > 0) {
+    const message = `广告统计同步不完整，${statsResult.failedBatchCount} 个批次失败，涉及 ${statsResult.failedCampaignIds.length} 个计划，未更新快照`;
+    await updateShopConfigLocked(shop.id, () => ({
+      performanceLastError: message,
+      performanceLastAttemptAt: attemptedAt,
+    }));
+    throw new Error(message);
+  }
 
   const statsMap = statsResult.campaigns;
   const skuMetrics = statsResult.skuRows;
 
   const campaigns = rawCampaigns.map((c: any) => {
-    const cid = String(c.id || '');
+    const cid = String(c.id).trim();
     const stat = statsMap.get(cid);
     return {
       id: cid,
@@ -334,24 +378,20 @@ export async function syncShopOzonAdvertisingSnapshot(
   const totalSpendRub = Math.round(campaigns.reduce((sum: number, c: any) => sum + Number(c.spend || 0), 0) * 100) / 100;
   const totalSpendCny = Math.round(totalSpendRub * rubToCnyRate * 100) / 100;
 
-  await prisma.shop.update({
-    where: { id: shop.id },
-    data: {
-      config: {
-        ...cfg,
-        performanceSnapshot: {
-          syncedAt: new Date().toISOString(),
-          dateFrom,
-          dateTo,
-          statsFetched: statsMap.size > 0,
-          totalSpendRub,
-          totalSpendCny,
-          campaigns,
-          skuMetrics,
-        },
-      } as any,
+  await updateShopConfigLocked(shop.id, () => ({
+    performanceLastError: null,
+    performanceLastAttemptAt: attemptedAt,
+    performanceSnapshot: {
+      syncedAt: new Date().toISOString(),
+      dateFrom,
+      dateTo,
+      statsFetched: statsMap.size > 0,
+      totalSpendRub,
+      totalSpendCny,
+      campaigns,
+      skuMetrics,
     },
-  });
+  }));
 
   return { campaigns, skuMetrics, totalSpendRub, totalSpendCny };
 }

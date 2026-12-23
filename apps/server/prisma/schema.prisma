@@ -780,7 +780,7 @@ model Order {
   shopId          String    @map("shop_id")
   shop            Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
   platformOrderId String    @map("platform_order_id")
-  postingNumber   String?   @map("posting_number")
+  postingNumber   String    @map("posting_number")
   status          String
   subStatus       String?   @map("sub_status")
   totalAmount     Decimal?  @map("total_amount") @db.Decimal(12, 2)
@@ -831,7 +831,8 @@ model Order {
   warehouseLogs  WarehouseLog[]
   trackingEvents OrderTrackingEvent[]
 
-  @@unique([shopId, platformOrderId])
+  @@unique([shopId, postingNumber])
+  @@index([shopId, platformOrderId])
   @@index([shopId])
   @@index([status])
   @@index([postingNumber])

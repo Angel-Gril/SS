@@ -114,6 +114,10 @@ export async function issueRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 0, msg: '异常件不存在' });
     }
 
+    if (issue.status === 'closed') {
+      return reply.status(409).send({ code: 0, msg: '已关闭异常件不可再次修改' });
+    }
+
     const data: Record<string, unknown> = {};
     if (parsed.data.status) data.status = parsed.data.status;
     if (parsed.data.resolution !== undefined) data.resolution = parsed.data.resolution;
@@ -121,7 +125,14 @@ export async function issueRoutes(app: FastifyInstance) {
       data.resolvedAt = new Date();
     }
 
-    const updated = await prisma.expressIssue.update({ where: { id }, data });
+    const res = await prisma.expressIssue.updateMany({
+      where: { id, status: { not: 'closed' } },
+      data,
+    });
+    if (res.count !== 1) {
+      return reply.status(409).send({ code: 0, msg: '该记录已关闭或状态已变化' });
+    }
+    const updated = await prisma.expressIssue.findUnique({ where: { id } });
     return reply.send({ code: 1, msg: '已更新', data: updated });
   });
 
@@ -154,17 +165,24 @@ export async function issueRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 0, msg: '异常件不存在' });
     }
     if (issue.status === 'closed') {
-      return reply.status(400).send({ code: 0, msg: '该记录已关闭' });
+      return reply.status(409).send({ code: 0, msg: '该记录已关闭' });
     }
 
-    const updated = await prisma.expressIssue.update({
-      where: { id },
-      data: {
-        status: 'closed',
-        resolution: body.resolution || issue.resolution || null,
-        resolvedAt: new Date(),
-      },
+    const closeData: Record<string, unknown> = {
+      status: 'closed',
+      resolvedAt: new Date(),
+    };
+    if (typeof body?.resolution === 'string' && body.resolution.trim().length > 0) {
+      closeData.resolution = body.resolution.trim();
+    }
+    const closed = await prisma.expressIssue.updateMany({
+      where: { id, status: { not: 'closed' } },
+      data: closeData,
     });
+    if (closed.count !== 1) {
+      return reply.status(409).send({ code: 0, msg: '该记录已关闭或状态已变化' });
+    }
+    const updated = await prisma.expressIssue.findUnique({ where: { id } });
     return reply.send({ code: 1, msg: '已关闭', data: updated });
   });
 }

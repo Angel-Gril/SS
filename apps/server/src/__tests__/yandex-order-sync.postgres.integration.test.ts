@@ -40,13 +40,13 @@ suite('Yandex order snapshot on isolated PostgreSQL', () => {
     transport(); const since = new Date(Date.now() - 29 * 86400000).toISOString();
     expect(await syncYandexOrders(binding, since)).toMatchObject({ created: 1, orders: 1 });
     expect(await syncYandexOrders(binding, since)).toMatchObject({ created: 0, updated: 1 });
-    const saved = await prisma.order.findUniqueOrThrow({ where: { shopId_platformOrderId: { shopId, platformOrderId: '12' } } });
+    const saved = await prisma.order.findUniqueOrThrow({ where: { shopId_postingNumber: { shopId, postingNumber: '12' } } });
     expect(saved).toMatchObject({ status: 'awaiting_deliver', shippingMethod: 'Yandex carrier', trackingNumber: 'T1', subStatus: 'yandex:PROCESSING:READY_TO_SHIP', totalAmount: expect.anything() });
     expect(saved.shippingInfo).toMatchObject({ yandexMarket: { sourcePlatform: 'MARKET', deliveryServiceId: 9 } });
     expect(await prisma.orderTrackingEvent.count({ where: { orderId: saved.id, source: 'yandex' } })).toBe(1);
   });
   it('keeps a later platform state and internal warehouse/purchase fields intact', async () => {
-    const saved = await prisma.order.findUniqueOrThrow({ where: { shopId_platformOrderId: { shopId, platformOrderId: '12' } } });
+    const saved = await prisma.order.findUniqueOrThrow({ where: { shopId_postingNumber: { shopId, postingNumber: '12' } } });
     await prisma.order.update({ where: { id: saved.id }, data: { purchaseOrderId: 'synthetic-purchase', domesticTrackingNumber: 'DOMESTIC1' } });
     transport({ ...nativeOrder, status: 'DELIVERED', updateDate: '2026-10-03T00:00:00Z' });
     await syncYandexOrders(binding, new Date(Date.now() - 29 * 86400000).toISOString());

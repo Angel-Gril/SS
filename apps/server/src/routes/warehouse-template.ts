@@ -222,12 +222,15 @@ export async function warehouseTemplateRoutes(app: FastifyInstance) {
 
   app.delete('/commands/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const cmd = await prisma.warehouseUpdateCommand.findUnique({ where: { id } });
-    if (!cmd) return reply.status(404).send({ code: 0, msg: '指令不存在' });
-    if (cmd.status === 'running') {
-      return reply.status(400).send({ code: 0, msg: '指令正在执行中，无法撤回' });
+    // 原子禁止撤回正在提交(accepted)或轮询中(running)的指令，避免已发 Ozon 的外部任务失联
+    const deleted = await prisma.warehouseUpdateCommand.deleteMany({
+      where: { id, status: { notIn: ['accepted', 'running'] } },
+    });
+    if (deleted.count === 0) {
+      const cmd = await prisma.warehouseUpdateCommand.findUnique({ where: { id }, select: { id: true, status: true } });
+      if (!cmd) return reply.status(404).send({ code: 0, msg: '指令不存在' });
+      return reply.status(409).send({ code: 0, msg: `指令状态为 ${cmd.status}，正在执行中无法撤回` });
     }
-    await prisma.warehouseUpdateCommand.delete({ where: { id } });
     return reply.send({ code: 1, msg: '已撤回' });
   });
 

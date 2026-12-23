@@ -156,46 +156,24 @@ async function syncOrdersCore(shopId: string, since: string, shop: any, postingN
     const persistPosting = async (posting: OzonPosting) => {
       const enrichedProducts = attachImagesFromMaps(posting.products, offerMap, skuMap);
       const intlTracking = posting.tracking_number || null;
-      const totalAmount = await calculateOzonOrderTotalRub(posting.products, new Date(), rateCache);
+      const orderDate = posting.in_process_at ? new Date(posting.in_process_at) : new Date();
+      const totalAmount = await calculateOzonOrderTotalRub(posting.products, orderDate, rateCache);
       const catalogAttribution = await matchCatalogDistributionForPosting(prisma, shopId, posting.products).catch(() => null);
 
       const orderIdStr = String(posting.order_id);
       const postingNum = String(posting.posting_number || '').trim() || orderIdStr;
 
-      // 兼容拆包（1 个 order_id 对应多个 posting_number）：
-      // 先按 postingNumber 匹配已有包裹；未命中时再查 legacy platformOrderId，若其已被另一包裹占用则以 postingNumber 独立落库防覆盖
-      let existingRow = await prisma.order.findFirst({
-        where: { shopId, postingNumber: postingNum },
-        select: { id: true, platformOrderId: true, postingNumber: true },
-      });
-      if (!existingRow) {
-        const legacyRow = await prisma.order.findUnique({
-          where: { shopId_platformOrderId: { shopId, platformOrderId: orderIdStr } },
-          select: { id: true, platformOrderId: true, postingNumber: true },
-        });
-        if (legacyRow && (!legacyRow.postingNumber || legacyRow.postingNumber === postingNum)) {
-          existingRow = legacyRow;
-        }
-      }
-      const targetPlatformOrderId = existingRow
-        ? existingRow.platformOrderId
-        : (await prisma.order.findUnique({
-            where: { shopId_platformOrderId: { shopId, platformOrderId: orderIdStr } },
-            select: { id: true },
-          }))
-          ? postingNum
-          : orderIdStr;
-
+      // orders 表以 (shopId, postingNumber) 为唯一键，天然支持 Ozon 同 order_id 多包裹拆包落库
       const upserted = await prisma.order.upsert({
         where: {
-          shopId_platformOrderId: {
+          shopId_postingNumber: {
             shopId,
-            platformOrderId: targetPlatformOrderId,
+            postingNumber: postingNum,
           },
         },
         create: {
           shopId,
-          platformOrderId: targetPlatformOrderId,
+          platformOrderId: orderIdStr,
           postingNumber: postingNum,
           status: posting.status,
           subStatus: posting.substatus || null,
@@ -211,7 +189,7 @@ async function syncOrdersCore(shopId: string, since: string, shop: any, postingN
           createdAt: posting.in_process_at ? new Date(posting.in_process_at) : new Date(),
         },
         update: {
-          postingNumber: postingNum,
+          platformOrderId: orderIdStr,
           status: posting.status,
           subStatus: posting.substatus || null,
           trackingNumber: intlTracking ?? undefined,

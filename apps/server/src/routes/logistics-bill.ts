@@ -14,6 +14,24 @@ const createSchema = z.object({
   remark: z.string().optional(),
 });
 
+const strictIntSchema = z.union([
+  z.number().int().min(0).max(2147483647),
+  z.string().trim().regex(/^\d+$/).transform((v) => Number(v)).refine((v) => Number.isSafeInteger(v) && v >= 0 && v <= 2147483647),
+]);
+
+const strictFeeSchema = z.union([
+  z.number().finite().min(0).max(99999999.99),
+  z.string().trim().regex(/^\d+(?:\.\d{1,2})?$/).transform((v) => Number(v)).refine((v) => Number.isFinite(v) && v >= 0 && v <= 99999999.99),
+]).transform((v) => Math.round(v * 100) / 100);
+
+const updateBillSchema = z.object({
+  weight: strictIntSchema.optional(),
+  fee: strictFeeSchema.optional(),
+  country: z.string().trim().min(1).max(60).optional(),
+  shippingMethod: z.string().trim().min(1).max(120).optional(),
+  remark: z.string().max(500).nullable().optional(),
+});
+
 const querySchema = z.object({
   shopId: z.string().optional(),
   status: z.string().optional(),
@@ -33,8 +51,18 @@ export async function logisticsBillRoutes(app: FastifyInstance) {
     const shopIds = role === 'ADMIN' ? undefined : userShops.map((s) => s.id);
 
     const where: Record<string, unknown> = {};
-    if (shopIds) where.shopId = { in: shopIds };
-    if (query.shopId) where.shopId = query.shopId;
+    if (shopIds) {
+      if (query.shopId) {
+        if (!shopIds.includes(query.shopId)) {
+          return { code: 1, msg: 'ok', data: { total: 0, rows: [] } };
+        }
+        where.shopId = query.shopId;
+      } else {
+        where.shopId = { in: shopIds };
+      }
+    } else if (query.shopId) {
+      where.shopId = query.shopId;
+    }
     if (query.status) where.status = query.status;
     if (query.search) where.trackingNumber = { contains: query.search, mode: 'insensitive' };
 
@@ -71,17 +99,29 @@ export async function logisticsBillRoutes(app: FastifyInstance) {
     if (role !== 'ADMIN') return reply.status(403).send({ code: 0, msg: '无权操作' });
 
     const { id } = request.params as { id: string };
-    const body = request.body as Record<string, unknown>;
+    const parsed = updateBillSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数格式无效' });
+    }
 
     const data: Record<string, unknown> = {};
-    if (body.weight != null) data.weight = Number(body.weight);
-    if (body.fee != null) data.fee = Number(body.fee);
-    if (body.country) data.country = body.country as string;
-    if (body.shippingMethod) data.shippingMethod = body.shippingMethod as string;
-    if (body.remark !== undefined) data.remark = body.remark as string;
+    if (parsed.data.weight !== undefined) data.weight = parsed.data.weight;
+    if (parsed.data.fee !== undefined) data.fee = parsed.data.fee;
+    if (parsed.data.country !== undefined) data.country = parsed.data.country;
+    if (parsed.data.shippingMethod !== undefined) data.shippingMethod = parsed.data.shippingMethod;
+    if (parsed.data.remark !== undefined) data.remark = parsed.data.remark;
 
-    const bill = await prisma.logisticsBill.update({ where: { id }, data });
-    return reply.send({ code: 1, msg: '更新成功', data: { ...bill, fee: bill.fee.toString() } });
+    const updated = await prisma.logisticsBill.updateMany({
+      where: { id, status: 'pending' },
+      data,
+    });
+    if (updated.count === 0) {
+      const existing = await prisma.logisticsBill.findUnique({ where: { id }, select: { id: true, status: true } });
+      if (!existing) return reply.status(404).send({ code: 0, msg: '账单不存在' });
+      return reply.status(409).send({ code: 0, msg: `当前账单状态为 ${existing.status}，已结算账单不可修改` });
+    }
+    const bill = await prisma.logisticsBill.findUnique({ where: { id } });
+    return reply.send({ code: 1, msg: '更新成功', data: bill ? { ...bill, fee: bill.fee.toString() } : null });
   });
 
   app.delete('/:id', async (request, reply) => {
@@ -89,7 +129,12 @@ export async function logisticsBillRoutes(app: FastifyInstance) {
     if (role !== 'ADMIN') return reply.status(403).send({ code: 0, msg: '无权操作' });
 
     const { id } = request.params as { id: string };
-    await prisma.logisticsBill.delete({ where: { id } });
+    const deleted = await prisma.logisticsBill.deleteMany({ where: { id, status: 'pending' } });
+    if (deleted.count === 0) {
+      const existing = await prisma.logisticsBill.findUnique({ where: { id }, select: { id: true, status: true } });
+      if (!existing) return reply.status(404).send({ code: 0, msg: '账单不存在' });
+      return reply.status(409).send({ code: 0, msg: `当前账单状态为 ${existing.status}，已结算账单不可删除` });
+    }
     return reply.send({ code: 1, msg: '删除成功' });
   });
 
@@ -134,13 +179,19 @@ export async function logisticsBillRoutes(app: FastifyInstance) {
     if (role !== 'ADMIN') return reply.status(403).send({ code: 0, msg: '无权操作' });
 
     const { ids } = request.body as { ids: string[] };
-    if (!ids?.length) return reply.status(400).send({ code: 0, msg: '请选择账单' });
+    const uniqueIds = [...new Set((Array.isArray(ids) ? ids : []).map((v) => String(v || '').trim()).filter(Boolean))];
+    if (!uniqueIds.length) return reply.status(400).send({ code: 0, msg: '请选择账单' });
 
-    await prisma.logisticsBill.updateMany({
-      where: { id: { in: ids }, status: 'pending' },
+    const settled = await prisma.logisticsBill.updateMany({
+      where: { id: { in: uniqueIds }, status: 'pending' },
       data: { status: 'settled', settledAt: new Date() },
     });
+    const skippedCount = uniqueIds.length - settled.count;
 
-    return reply.send({ code: 1, msg: `已结算 ${ids.length} 条` });
+    return reply.send({
+      code: 1,
+      msg: skippedCount > 0 ? `已结算 ${settled.count} 条，跳过 ${skippedCount} 条非待结算账单` : `已结算 ${settled.count} 条`,
+      data: { settledCount: settled.count, skippedCount, requestedCount: uniqueIds.length },
+    });
   });
 }
