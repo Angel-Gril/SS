@@ -1,4 +1,6 @@
 import type { FastifyInstance } from 'fastify';
+import type { Prisma } from '@prisma/client';
+import { OZON_LISTING_SUPPORTED_VAT_RATES } from 'shared';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { requireFeatureEntitlement } from '../lib/entitlement.js';
@@ -17,6 +19,14 @@ import {
   buildOzonSearchTagsAttribute,
   OZON_SEARCH_TAGS_ATTR_ID,
 } from '../services/ozon-rich-content.js';
+
+const KZT_TO_CNY = 0.015;
+
+function decimalText(value: unknown) {
+  if (typeof value !== 'number' && typeof value !== 'string') return undefined;
+  const text = String(value).trim();
+  return /^\d+(?:\.\d+)?$/.test(text) && Number.isFinite(Number(text)) ? text : undefined;
+}
 
 export type DiagnosisAnomalyType =
   | 'NEGATIVE_MARGIN'
@@ -123,7 +133,7 @@ export function evaluatePromotionGuardRow(input: {
   const currency = String(item.currency || input.local?.currency || 'CNY').trim().toUpperCase();
   const fx = currency === 'RUB' ? (input.rubToCnyRate > 0 ? input.rubToCnyRate : 0.078)
     : currency === 'USD' ? 7.25
-    : currency === 'KZT' ? 0.015
+    : currency === 'KZT' ? KZT_TO_CNY
     : 1;
   const actionPriceCny = r2(rawAction * fx);
   const costCny = Math.max(0, Number(input.costCny) || 0);
@@ -340,6 +350,22 @@ const shopGroupsSchema = z.object({
   })).min(1).max(100),
 });
 
+async function updateShopConfig(userId: string, shopId: string, patch: (config: Prisma.JsonObject) => Prisma.InputJsonObject) {
+  return prisma.$transaction(async (tx) => {
+    if (typeof (tx as any).$queryRaw === 'function') {
+      await tx.$queryRaw`SELECT id FROM "shops" WHERE id = ${shopId} FOR UPDATE`;
+    }
+    const shop = await tx.shop.findFirst({
+      where: { id: shopId, userId, status: { not: 'DISABLED' } },
+      select: { config: true },
+    });
+    if (!shop) return false;
+    const config = shop.config && typeof shop.config === 'object' && !Array.isArray(shop.config) ? shop.config : {};
+    await tx.shop.update({ where: { id: shopId }, data: { config: { ...config, ...patch(config) } } });
+    return true;
+  });
+}
+
 export async function businessInsightsRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
   const guardPromotion = requireFeatureEntitlement('promotion_guard');
@@ -388,7 +414,7 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
     const [products, orders, returns, supplyGoods, rateRow, analyticsSnapshots] = await Promise.all([
       prisma.product.findMany({
         where: { shopId: { in: shopIds }, visibility: { notIn: ['ARCHIVED', 'archived'] } },
-        select: { id: true, shopId: true, platformProductId: true, sku: true, title: true, stock: true, createdAt: true },
+        select: { id: true, shopId: true, platformProductId: true, offerId: true, sku: true, title: true, stock: true, createdAt: true },
         take: 800,
       }),
       prisma.order.findMany({
@@ -397,7 +423,7 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
       }),
       prisma.return.findMany({
         where: { shopId: { in: shopIds }, createdAt: { gte: since } },
-        select: { shopId: true, product: true },
+        select: { shopId: true, product: true, quantity: true },
       }).catch(() => []),
       prisma.supplyGoods.findMany({
         where: { userId, purchasePrice: { not: null } },
@@ -419,15 +445,42 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
       ),
     ]);
 
+    // 先匹配同名字段，再兼容把其他标识写进 sku 的历史快照。所有统计按本地商品 ID 汇总。
+    const identifiers = ['offerId', 'sku', 'platformProductId'] as const;
+    const productByKey = new Map<string, typeof products[number]>();
+    for (const p of products) {
+      for (const field of identifiers) {
+        const value = p[field]?.trim();
+        if (value) productByKey.set(`${p.shopId}:${field}:${value}`, p);
+      }
+    }
+    function lookupProduct(shopId: string, item: any) {
+      const offerId = String(item?.offer_id || item?.offerId || '').trim();
+      const sku = String(item?.sku || '').trim();
+      const pid = String(item?.product_id || item?.productId || item?.platformProductId || '').trim();
+      const refs = { offerId, sku, platformProductId: pid };
+      for (const field of identifiers) {
+        const match = refs[field] && productByKey.get(`${shopId}:${field}:${refs[field]}`);
+        if (match) return match;
+      }
+      for (const value of [offerId, sku, pid]) {
+        if (!value) continue;
+        for (const field of identifiers) {
+          const match = productByKey.get(`${shopId}:${field}:${value}`);
+          if (match) return match;
+        }
+      }
+    }
+
     const trafficByKey = new Map<string, { impressions: number; views: number; addToCart: number }>();
     for (const snap of analyticsSnapshots) {
       if (!snap?.data) continue;
       const raw = snap.data as any;
       const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.items) ? raw.items : []);
       for (const it of list) {
-        const skuKey = String(it?.offerId || it?.offer_id || it?.sku || '').trim();
-        if (!skuKey) continue;
-        trafficByKey.set(`${snap.shopId}:${skuKey}`, {
+        const product = lookupProduct(snap.shopId, it);
+        if (!product) continue;
+        trafficByKey.set(product.id, {
           impressions: Number(it?.hitsViewSearch || it?.impressions || it?.hitsView || 0) || 0,
           views: Number(it?.hitsViewPdp || it?.sessionViewPdp || it?.views || 0) || 0,
           addToCart: Number(it?.hitsTocartPdp || it?.hitsTocart || it?.addToCart || 0) || 0,
@@ -442,10 +495,10 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
         ? ((s.config as any).performanceSnapshot.skuMetrics as any[])
         : [];
       for (const sm of skuMetrics) {
-        const sku = String(sm?.sku || '').trim();
+        const product = lookupProduct(s.id, sm);
         const spendCny = Math.max(0, Number(sm?.spend || 0)) * rubRate;
-        if (sku && spendCny > 0) {
-          adSpendByKey.set(`${s.id}:${sku}`, (adSpendByKey.get(`${s.id}:${sku}`) || 0) + spendCny);
+        if (product && spendCny > 0) {
+          adSpendByKey.set(product.id, (adSpendByKey.get(product.id) || 0) + spendCny);
         }
       }
     }
@@ -457,36 +510,48 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
     const salesByKey = new Map<string, { units: number; revCny: number; costCny: number }>();
     for (const o of orders) {
       const code = String(o.currency || 'RUB').trim().toUpperCase();
-      const fx = code === 'CNY' || code === 'RMB' ? 1 : code === 'USD' ? 7.2 : rubRate;
+      const fx = code === 'CNY' || code === 'RMB' ? 1 : code === 'USD' ? 7.2 : code === 'KZT' ? KZT_TO_CNY : rubRate;
       const items = Array.isArray(o.items) ? (o.items as any[]) : [];
-      const totalQty = items.reduce((a, it) => a + Math.max(1, Number(it?.quantity || 1)), 0) || 1;
-      for (const it of items) {
-        const sku = String(it?.offer_id || it?.sku || '').trim();
-        if (!sku) continue;
-        const qty = Math.max(1, Number(it?.quantity || 1));
-        const key = `${o.shopId}:${sku}`;
+      let totalQty = 0;
+      let unpricedQty = 0;
+      let knownAmount = 0;
+      const lines = items.map(it => {
+        const qty = Math.max(1, Number(it?.quantity) || 1);
+        const price = Number(it?.price);
+        const amount = Number.isFinite(price) && price > 0 ? price * qty : null;
+        totalQty += qty;
+        if (amount == null) unpricedQty += qty;
+        else knownAmount += amount;
+        return { it, qty, amount };
+      });
+      const remaining = Math.max(0, Number(o.totalAmount || 0) - knownAmount);
+      const unpricedUnitPrice = unpricedQty > 0 ? remaining / unpricedQty : 0;
+      for (const { it, qty, amount } of lines) {
+        const product = lookupProduct(o.shopId, it);
+        if (!product) continue;
+        const key = product.id;
         const prev = salesByKey.get(key) || { units: 0, revCny: 0, costCny: 0 };
         prev.units += qty;
-        prev.revCny += (Number(it?.price || 0) > 0 ? Number(it.price) * qty * fx : Number(o.totalAmount || 0) * fx * (qty / totalQty));
+        prev.revCny += (amount ?? unpricedUnitPrice * qty) * fx;
         prev.costCny += Number(o.purchaseAmount || 0) > 0
           ? Number(o.purchaseAmount) * (qty / totalQty)
-          : (costMap.get(sku) || 0) * qty;
+          : (costMap.get(product.sku || '') ?? costMap.get(product.offerId || '') ?? costMap.get(product.platformProductId || '') ?? 0) * qty;
         salesByKey.set(key, prev);
       }
     }
 
     const returnsByKey = new Map<string, number>();
-    for (const r of returns as any[]) {
-      const sid = r?.shopId;
-      const prod = (r?.product && typeof r.product === 'object') ? r.product : {};
-      const sku = String(prod.offer_id || prod.sku || '').trim();
-      if (sid && sku) returnsByKey.set(`${sid}:${sku}`, (returnsByKey.get(`${sid}:${sku}`) || 0) + 1);
+    for (const r of returns) {
+      const product = lookupProduct(r.shopId, r.product);
+      if (!product) continue;
+      const qty = Math.max(1, Number(r.quantity || 1));
+      returnsByKey.set(product.id, (returnsByKey.get(product.id) || 0) + qty);
     }
 
     const nowMs = Date.now();
     const inputs: DiagnosisProductInput[] = products.map((p) => {
-      const sku = String(p.sku || p.platformProductId || '').trim();
-      const key = `${p.shopId}:${sku}`;
+      const sku = String(p.sku || p.offerId || p.platformProductId || '').trim();
+      const key = p.id;
       const stat = salesByKey.get(key) || { units: 0, revCny: 0, costCny: 0 };
       const ageDays = Math.max(0, Math.floor((nowMs - p.createdAt.getTime()) / (24 * 3600 * 1000)));
       const traffic = trafficByKey.get(key);
@@ -643,22 +708,12 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
     }
     const { shopId, ...settings } = parsed.data;
-    const shop = await prisma.shop.findFirst({ where: { id: shopId, userId, status: { not: 'DISABLED' } }, select: { id: true, config: true } });
-    if (!shop) return reply.status(404).send({ code: 0, msg: '店铺不存在' });
-    const prev = (shop.config && typeof shop.config === 'object') ? (shop.config as Record<string, any>) : {};
-    await prisma.shop.update({
-      where: { id: shop.id },
-      data: {
-        config: {
-          ...prev,
-          promotionAutoGuard: {
-            ...(prev.promotionAutoGuard || {}),
-            ...settings,
-            updatedAt: new Date().toISOString(),
-          },
-        } as any,
-      },
+    const saved = await updateShopConfig(userId, shopId, ({ promotionAutoGuard }) => {
+      const guard = promotionAutoGuard && typeof promotionAutoGuard === 'object' && !Array.isArray(promotionAutoGuard)
+        ? promotionAutoGuard : {};
+      return { promotionAutoGuard: { ...guard, ...settings, updatedAt: new Date().toISOString() } };
     });
+    if (!saved) return reply.status(404).send({ code: 0, msg: '店铺不存在' });
     return reply.send({ code: 1, msg: settings.enabled ? '已开启每小时定时促销自动防守' : '已关闭定时促销自动防守' });
   });
 
@@ -675,6 +730,14 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
     });
     if (!products.length) return reply.status(404).send({ code: 0, msg: '未找到可重上的商品' });
 
+    const skus = [...new Set(products.map(p => p.sku).filter((sku): sku is string => !!sku?.trim()))];
+    const costs = skus.length ? await prisma.supplyGoods.findMany({
+      where: { userId, sku: { in: skus }, purchasePrice: { not: null } },
+      select: { sku: true, purchasePrice: true },
+      orderBy: { updatedAt: 'desc' },
+      distinct: ['sku'],
+    }) : [];
+    const costBySku = new Map(costs.map(row => [row.sku, row.purchasePrice]));
     const createdIds: string[] = [];
     let archivedCount = 0;
 
@@ -683,19 +746,21 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
       // Rotate cover image so the relisted card avoids visual duplicate detection
       const rotatedImages = imgs.length > 1 ? [...imgs.slice(1), imgs[0]!] : imgs;
       const newOfferSuffix = `RL${String(Date.now()).slice(-4)}`;
+      const purchasePrice = costBySku.get(p.sku);
       const sg = await prisma.supplyGoods.create({
         data: {
           userId,
           sourcePlatform: 'ozon',
           sku: String(p.sku || p.platformProductId || ''),
           title: String(p.title || '待重上商品'),
-          purchasePrice: p.price ?? undefined,
+          ...(purchasePrice != null ? { purchasePrice } : {}),
           currency: 'CNY',
           images: rotatedImages as any,
           status: 'collected',
           metadata: {
             sourcePlatform: 'ozon',
             relistedFromProductId: p.id,
+            lastSellingPrice: p.price == null ? null : Number(p.price),
             suggestedOfferId: `${String(p.sku || p.platformProductId)}-${newOfferSuffix}`,
           } as any,
         },
@@ -745,14 +810,8 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
     }
     let updated = 0;
     for (const item of parsed.data.assignments) {
-      const shop = await prisma.shop.findFirst({ where: { id: item.shopId, userId, status: { not: 'DISABLED' } } });
-      if (!shop) continue;
-      const prevConfig = (shop.config && typeof shop.config === 'object') ? (shop.config as Record<string, unknown>) : {};
-      await prisma.shop.update({
-        where: { id: shop.id },
-        data: { config: { ...prevConfig, groupName: item.groupName || '默认分组' } as any },
-      });
-      updated++;
+      const saved = await updateShopConfig(userId, item.shopId, () => ({ groupName: item.groupName || '默认分组' }));
+      if (saved) updated++;
     }
     return reply.send({ code: 1, msg: `已更新 ${updated} 个店铺分组`, data: { updated } });
   });
@@ -1047,6 +1106,24 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
         return reply.status(404).send({ code: 0, msg: `Ozon 上未找到货号 ${targetOfferId}` });
       }
 
+      const prevMeta = (product.attributes && typeof product.attributes === 'object' && !Array.isArray(product.attributes) ? product.attributes : {}) as Record<string, any>;
+      const localCurrency = product.currency.trim().toUpperCase();
+      const currency = String(info.currency_code || localCurrency).trim().toUpperCase();
+      const localPrice = currency === localCurrency ? product.price?.toString() : undefined;
+      const price = [info.price, localPrice]
+        .map(decimalText)
+        .find(value => Number(value) > 0);
+      if (!price) {
+        return reply.status(400).send({ code: 0, msg: `货号 ${targetOfferId} 缺少有效的正数价格，已跳过更新` });
+      }
+      const vat = [info.vat, prevMeta.ozonSync?.vat, prevMeta.vat]
+        .map(decimalText)
+        .map(value => OZON_LISTING_SUPPORTED_VAT_RATES.find(rate => Number(rate) === Number(value)))
+        .find(rate => rate != null);
+      if (vat == null) {
+        return reply.status(400).send({ code: 0, msg: `货号 ${targetOfferId} 缺少有效的原税率，已跳过更新` });
+      }
+
       const rawTagTokens = parsed.data.hashtags.split(/[\s,;#，；]+/u).map((s) => s.replace(/^#+/u, '').replace(/_/gu, ' ')).filter(Boolean);
       const tagsAttr = buildOzonSearchTagsAttribute(rawTagTokens);
       const attrs = (Array.isArray(row.attributes) ? row.attributes : [])
@@ -1066,10 +1143,10 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
           name: parsed.data.title,
           description_category_id: row.description_category_id,
           type_id: row.type_id,
-          price: String(info.price || product.price || '100'),
+          price,
           ...(info.old_price ? { old_price: String(info.old_price) } : {}),
-          currency_code: String(info.currency_code || product.currency || 'CNY'),
-          vat: '0',
+          currency_code: currency,
+          vat,
           weight: row.weight || 250,
           weight_unit: row.weight_unit || 'g',
           width: row.width || 200,
@@ -1082,7 +1159,6 @@ export async function businessInsightsRoutes(app: FastifyInstance) {
         }],
       });
 
-      const prevMeta = (product.attributes && typeof product.attributes === 'object' && !Array.isArray(product.attributes) ? product.attributes : {}) as Record<string, any>;
       await prisma.product.update({
         where: { id: product.id },
         data: {

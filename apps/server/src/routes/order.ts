@@ -215,10 +215,19 @@ export async function orderRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 0, msg: '订单不存在' });
     }
 
-    // 查询选中的标签
-    const tags = await prisma.serviceTagConfig.findMany({
-      where: { id: { in: body.tagIds }, isActive: true },
-    });
+    // 严格校验数组每项均为非空字符串（防止 [null]/[" "] 静默清空已有标签与费用），并确保全部为当前启用标签
+    if (body.tagIds.some((t) => typeof t !== 'string' || !t.trim())) {
+      return reply.status(400).send({ code: 0, msg: '标签 ID 格式无效' });
+    }
+    const uniqueTagIds = [...new Set(body.tagIds.map((t) => t.trim()))];
+    const tags = uniqueTagIds.length
+      ? await prisma.serviceTagConfig.findMany({
+          where: { id: { in: uniqueTagIds }, isActive: true },
+        })
+      : [];
+    if (tags.length !== uniqueTagIds.length) {
+      return reply.status(400).send({ code: 0, msg: '存在已停用或无效的服务标签，请刷新页面后重新选择' });
+    }
 
     // 计算总费用
     const totalFee = tags.reduce((sum, t) => sum + Number(t.fee), 0);
@@ -228,7 +237,7 @@ export async function orderRoutes(app: FastifyInstance) {
     await prisma.order.update({
       where: { id },
       data: {
-        serviceTags: body.tagIds,
+        serviceTags: uniqueTagIds,
         serviceFee: totalFee,
         inspectionStatus: needInspection ? 'pending' : null,
       },
@@ -237,7 +246,7 @@ export async function orderRoutes(app: FastifyInstance) {
     return reply.send({
       code: 1,
       msg: '标签设置成功',
-      data: { serviceTags: body.tagIds, serviceFee: totalFee.toString(), inspectionStatus: needInspection ? 'pending' : null },
+      data: { serviceTags: uniqueTagIds, serviceFee: totalFee.toString(), inspectionStatus: needInspection ? 'pending' : null },
     });
   });
 
@@ -262,16 +271,26 @@ export async function orderRoutes(app: FastifyInstance) {
     });
     const validIds = orders.map((o) => o.id);
 
+    if (body.tagIds.some((t) => typeof t !== 'string' || !t.trim())) {
+      return reply.status(400).send({ code: 0, msg: '标签 ID 格式无效' });
+    }
+    const uniqueTagIds = [...new Set(body.tagIds.map((t) => t.trim()))];
+    if (!uniqueTagIds.length) {
+      return reply.status(400).send({ code: 0, msg: '请至少选择一个有效服务标签' });
+    }
     const tags = await prisma.serviceTagConfig.findMany({
-      where: { id: { in: body.tagIds }, isActive: true },
+      where: { id: { in: uniqueTagIds }, isActive: true },
     });
+    if (tags.length !== uniqueTagIds.length) {
+      return reply.status(400).send({ code: 0, msg: '存在已停用或无效的服务标签，请刷新后重试' });
+    }
     const totalFee = tags.reduce((sum, t) => sum + Number(t.fee), 0);
     const needInspection = tags.some((t) => t.needInspection);
 
     await prisma.order.updateMany({
       where: { id: { in: validIds } },
       data: {
-        serviceTags: body.tagIds,
+        serviceTags: uniqueTagIds,
         serviceFee: totalFee,
         inspectionStatus: needInspection ? 'pending' : null,
       },
@@ -1033,7 +1052,10 @@ export async function orderRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 0, msg: '订单不存在' });
     }
 
-    const { domesticTrackingNumber, domesticCarrier, purchaseOrderId, purchasePlatform, purchaseAmount } = parsed.data;
+    const { domesticTrackingNumber, domesticCarrier, purchasePlatform, purchaseAmount } = parsed.data;
+    const normalizedPurchaseOrderId = parsed.data.purchaseOrderId?.trim() || undefined;
+    const existingPurchaseOrderId = order.purchaseOrderId?.trim() || null;
+    const purchaseOrderChanged = Boolean(normalizedPurchaseOrderId && existingPurchaseOrderId && normalizedPurchaseOrderId !== existingPurchaseOrderId);
 
     await prisma.order.update({
       where: { id },
@@ -1041,9 +1063,9 @@ export async function orderRoutes(app: FastifyInstance) {
         domesticTrackingNumber,
         domesticCarrier,
         domesticStatus: 'shipped',
-        ...(purchaseOrderId && { purchaseOrderId }),
-        ...(purchasePlatform && { purchasePlatform }),
-        ...(purchaseAmount && { purchaseAmount }),
+        ...(normalizedPurchaseOrderId ? { purchaseOrderId: normalizedPurchaseOrderId } : {}),
+        ...(purchasePlatform ? { purchasePlatform } : {}),
+        ...(purchaseAmount != null ? { purchaseAmount } : purchaseOrderChanged ? { purchaseAmount: null } : {}),
       },
     });
 
@@ -1182,26 +1204,47 @@ export async function orderRoutes(app: FastifyInstance) {
     let updated = 0;
 
     for (const item of parsed.data.items) {
-      const orClauses: Record<string, unknown>[] = [];
-      if (item.orderId) orClauses.push({ id: item.orderId });
-      if (item.platformOrderId) orClauses.push({ platformOrderId: item.platformOrderId });
-      orClauses.push({ purchaseOrderId: item.purchaseOrderId });
-
-      const target = await prisma.order.findFirst({
-        where: { shopId: { in: shopIds }, OR: orClauses },
-        select: { id: true },
-      });
+      // 按明确优先级唯一定位（orderId > platformOrderId > purchaseOrderId），拒绝多条歧义匹配，防止回填错订单
+      let target: { id: string; purchaseOrderId: string | null } | null = null;
+      let ambiguous = false;
+      if (item.orderId) {
+        target = await prisma.order.findFirst({
+          where: { shopId: { in: shopIds }, id: item.orderId },
+          select: { id: true, purchaseOrderId: true },
+        });
+      } else if (item.platformOrderId) {
+        const matches = await prisma.order.findMany({
+          where: { shopId: { in: shopIds }, platformOrderId: item.platformOrderId },
+          select: { id: true, purchaseOrderId: true },
+          take: 2,
+        });
+        if (matches.length === 1) target = matches[0]!;
+        else if (matches.length > 1) ambiguous = true;
+      } else {
+        const matches = await prisma.order.findMany({
+          where: { shopId: { in: shopIds }, purchaseOrderId: item.purchaseOrderId },
+          select: { id: true, purchaseOrderId: true },
+          take: 2,
+        });
+        if (matches.length === 1) target = matches[0]!;
+        else if (matches.length > 1) ambiguous = true;
+      }
+      if (ambiguous) {
+        results.push({ purchaseOrderId: item.purchaseOrderId, orderId: null, matched: false, msg: '命中多笔订单存在歧义，已拒绝写入' });
+        continue;
+      }
       if (!target) {
         results.push({ purchaseOrderId: item.purchaseOrderId, orderId: null, matched: false, msg: '未匹配到 Ozon 订单' });
         continue;
       }
 
+      const purchaseChanged = Boolean(target.purchaseOrderId && target.purchaseOrderId !== item.purchaseOrderId);
       await prisma.order.update({
         where: { id: target.id },
         data: {
           purchaseOrderId: item.purchaseOrderId,
           purchasePlatform: item.purchasePlatform,
-          ...(item.purchaseAmount != null ? { purchaseAmount: item.purchaseAmount } : {}),
+          ...(item.purchaseAmount != null ? { purchaseAmount: item.purchaseAmount } : purchaseChanged ? { purchaseAmount: null } : {}),
           ...(item.domesticTrackingNumber ? { domesticTrackingNumber: item.domesticTrackingNumber, domesticStatus: 'shipped' } : {}),
           ...(item.domesticCarrier ? { domesticCarrier: item.domesticCarrier } : {}),
         },

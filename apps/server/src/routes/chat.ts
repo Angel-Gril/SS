@@ -258,18 +258,28 @@ export async function chatRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
     }
     const { shopId, ...rules } = parsed.data;
-    const shop = await prisma.shop.findFirst({ where: { id: shopId, userId, status: { not: 'DISABLED' } }, select: { id: true, config: true } });
-    if (!shop) return reply.status(404).send({ code: 0, msg: '店铺不存在' });
-    const prev = (shop.config && typeof shop.config === 'object') ? (shop.config as Record<string, any>) : {};
-    await prisma.shop.update({
-      where: { id: shop.id },
-      data: {
-        config: {
-          ...prev,
-          chatAutoFollowups: { ...DEFAULT_CHAT_AUTO_FOLLOWUPS, ...rules, updatedAt: new Date().toISOString() },
-        } as any,
-      },
+    const saved = await prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "shops" WHERE id = ${shopId} FOR UPDATE`;
+      }
+      const shop = await tx.shop.findFirst({
+        where: { id: shopId, userId, status: { not: 'DISABLED' } },
+        select: { config: true },
+      });
+      if (!shop) return false;
+      const prev = shop.config && typeof shop.config === 'object' && !Array.isArray(shop.config) ? shop.config : {};
+      await tx.shop.update({
+        where: { id: shopId },
+        data: {
+          config: {
+            ...prev,
+            chatAutoFollowups: { ...DEFAULT_CHAT_AUTO_FOLLOWUPS, ...rules, updatedAt: new Date().toISOString() },
+          },
+        },
+      });
+      return true;
     });
+    if (!saved) return reply.status(404).send({ code: 0, msg: '店铺不存在' });
     return reply.send({ code: 1, msg: rules.enabled ? '已开启自动催单助手（单单限发 1 次）' : '已关闭自动催单助手' });
   });
 

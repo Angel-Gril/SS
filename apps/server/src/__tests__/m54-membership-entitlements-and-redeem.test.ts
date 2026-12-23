@@ -20,13 +20,15 @@ vi.mock('../lib/auth.js', () => ({
 
 vi.mock('../config/system-config-schema.js', async (orig) => {
   const actual = await orig<typeof import('../config/system-config-schema.js')>();
+  const readMock = async (key: string) => {
+    if (key === 'feature_membership_enforcement') return mocks.enforced;
+    if (key === 'membership_plans_config') return mocks.plansJson;
+    return actual.getDefaultValue(key as any);
+  };
   return {
     ...actual,
-    getConfig: async (key: string) => {
-      if (key === 'feature_membership_enforcement') return mocks.enforced;
-      if (key === 'membership_plans_config') return mocks.plansJson;
-      return actual.getDefaultValue(key as any);
-    },
+    getConfig: readMock,
+    getStrictConfig: readMock,
   };
 });
 

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { requireFeatureEntitlement } from '../lib/entitlement.js';
 import { prisma } from '../lib/prisma.js';
-import { getConfig } from '../config/system-config-schema.js';
+import { getStrictConfig } from '../config/system-config-schema.js';
 import { checkFeatureEntitlement, getLiveMembershipPlans, resolveEffectiveMembership } from '../services/membership.js';
 import { evaluateBusinessDiagnoses } from './business-insights.js';
 
@@ -317,13 +317,22 @@ export async function mcpRoutes(app: FastifyInstance) {
       });
     }
 
-    // 校验密钥归属账号是否仍为启用状态，且开启硬拦截时校验 agent_mcp 会员权益
-    const [keyOwner, enforced, livePlans] = await Promise.all([
+    // 校验密钥归属账号是否仍为启用状态，且开启硬拦截时校验 agent_mcp 会员权益（配置读失败 fail-closed）
+    let enforced = false;
+    try {
+      enforced = Boolean(await getStrictConfig('feature_membership_enforcement'));
+    } catch {
+      return reply.status(503).send({
+        jsonrpc: '2.0',
+        id: (request.body as any)?.id ?? null,
+        error: { code: -32000, message: 'Membership configuration temporarily unavailable' },
+      });
+    }
+    const [keyOwner, livePlans] = await Promise.all([
       prisma.user.findUnique({
         where: { id: keyRecord.userId },
         select: { status: true, role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
       }),
-      getConfig('feature_membership_enforcement').catch(() => false),
       getLiveMembershipPlans(),
     ]);
     if (!keyOwner || keyOwner.status !== 'ACTIVE') {

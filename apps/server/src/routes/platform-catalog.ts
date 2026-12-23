@@ -266,6 +266,22 @@ export async function platformCatalogRoutes(app: FastifyInstance) {
         continue;
       }
 
+      // 校验货号是否已被同店其他货盘商品占用，避免不同商品因前缀拼接碰撞串价
+      const existingListing = await prisma.catalogDistributionListing.findUnique({
+        where: { shopId_offerId: { shopId: shop.id, offerId } },
+        select: { id: true, catalogItemId: true, status: true },
+      });
+      if (existingListing && existingListing.catalogItemId !== item.id) {
+        results.push({
+          shopId: shop.id,
+          shopName: shop.name,
+          offerId,
+          success: false,
+          msg: `货号 ${offerId} 已被同店其他货盘商品占用，请修改货号前缀后重试`,
+        });
+        continue;
+      }
+
       try {
         const importItem = buildCatalogOzonImportItem({
           item,
@@ -309,21 +325,31 @@ export async function platformCatalogRoutes(app: FastifyInstance) {
         results.push({ shopId: shop.id, shopName: shop.name, offerId, success: true, taskId: taskId || undefined, msg: '已提交 Ozon 审核上架' });
       } catch (err: any) {
         const msg = String(err?.message || '上架失败').slice(0, 240);
-        await prisma.catalogDistributionListing.upsert({
-          where: { shopId_offerId: { shopId: shop.id, offerId } },
-          create: {
-            catalogItemId: item.id,
-            userId,
+        // 仅当不存在已成功/已提交/待补库存记录时才写入 failed，防止并发重试失败覆盖前一次成功的平台任务
+        const updatedFailed = await prisma.catalogDistributionListing.updateMany({
+          where: {
             shopId: shop.id,
             offerId,
-            lockedSupplyPriceCny: pricing.supplyPriceCny,
-            sellPriceCny: pricing.sellPriceCny,
-            markupPct: pricing.markupPct,
-            status: 'failed',
-            errorMessage: msg,
+            catalogItemId: item.id,
+            status: { notIn: ['submitted', 'active', 'succeeded', 'imported_no_warehouse'] },
           },
-          update: { status: 'failed', errorMessage: msg },
-        }).catch(() => {});
+          data: { status: 'failed', errorMessage: msg },
+        }).catch(() => ({ count: 0 }));
+        if (updatedFailed.count === 0 && !existingListing) {
+          await prisma.catalogDistributionListing.create({
+            data: {
+              catalogItemId: item.id,
+              userId,
+              shopId: shop.id,
+              offerId,
+              lockedSupplyPriceCny: pricing.supplyPriceCny,
+              sellPriceCny: pricing.sellPriceCny,
+              markupPct: pricing.markupPct,
+              status: 'failed',
+              errorMessage: msg,
+            },
+          }).catch(() => {});
+        }
         results.push({ shopId: shop.id, shopName: shop.name, offerId, success: false, msg });
       }
     }
@@ -466,23 +492,40 @@ export async function platformCatalogRoutes(app: FastifyInstance) {
       ];
     }
 
-    const rows = await prisma.order.findMany({
-      where: where as any,
-      include: {
-        shop: {
-          select: {
-            id: true,
-            name: true,
-            userId: true,
-            user: { select: { id: true, nickname: true, email: true } },
+    // 全量拉取当月轻量字段计算真实月度结算汇总（避免 take:300 截断导致少算结算金额），明细列表单独取前 300 条
+    const [allForSettlement, rows] = await Promise.all([
+      prisma.order.findMany({
+        where: where as any,
+        select: {
+          status: true,
+          domesticStatus: true,
+          purchaseAmount: true,
+          shop: {
+            select: {
+              userId: true,
+              user: { select: { id: true, nickname: true, email: true } },
+            },
           },
         },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 300,
-    });
+      }),
+      prisma.order.findMany({
+        where: where as any,
+        include: {
+          shop: {
+            select: {
+              id: true,
+              name: true,
+              userId: true,
+              user: { select: { id: true, nickname: true, email: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 300,
+      }),
+    ]);
 
-    const settlementBySeller = summarizeCatalogFulfillmentBySeller(rows);
+    const settlementBySeller = summarizeCatalogFulfillmentBySeller(allForSettlement as any);
     const totalSupplyCostCny = Math.round(
       settlementBySeller.reduce((acc, s) => acc + s.totalSupplyCostCny, 0) * 100,
     ) / 100;
@@ -492,7 +535,7 @@ export async function platformCatalogRoutes(app: FastifyInstance) {
       msg: 'ok',
       data: {
         summary: {
-          totalOrders: rows.length,
+          totalOrders: allForSettlement.length,
           validOrders: settlementBySeller.reduce((acc, s) => acc + s.validOrderCount, 0),
           pendingShipOrders: settlementBySeller.reduce((acc, s) => acc + s.pendingShipCount, 0),
           shippedOrders: settlementBySeller.reduce((acc, s) => acc + s.shippedCount, 0),
