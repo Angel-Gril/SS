@@ -101,6 +101,7 @@ interface MembershipPlan {
   maxSubAccounts: number;
   dailyImageHostLimit: number;
   promoAutoGuard: boolean;
+  features?: string[];
   highlights: string[];
 }
 
@@ -112,9 +113,12 @@ interface MembershipInfo {
   expiresAt: string | null;
   daysRemaining: number | null;
   expired: boolean;
+  enforced?: boolean;
+  features?: string[];
   limits: { maxShops: number; maxSubAccounts: number; dailyImageHostLimit: number; promoAutoGuard: boolean };
   usage?: { shops: number };
   plans?: MembershipPlan[];
+  featureCatalog?: Array<{ key: string; label: string; description: string }>;
 }
 
 export default function FinancePage() {
@@ -122,6 +126,8 @@ export default function FinancePage() {
   const [membership, setMembership] = useState<MembershipInfo | null>(null);
   const [upgradingTier, setUpgradingTier] = useState<string | null>(null);
   const [upgradeMonths, setUpgradeMonths] = useState<1 | 3 | 12>(1);
+  const [redeemCode, setRedeemCode] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [recharges, setRecharges] = useState<RechargeOrder[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethods>({ auto: [], manual: [] });
@@ -152,6 +158,26 @@ export default function FinancePage() {
       void loadTransactions();
     } else {
       toast({ title: res.msg || '开通失败', variant: 'destructive' });
+    }
+  }
+
+  async function handleRedeemCode(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = redeemCode.trim();
+    if (!trimmed) {
+      toast({ title: '请输入会员兑换码', variant: 'destructive' });
+      return;
+    }
+    trackFeatureUse('membership_code_redeem', '/finance');
+    setRedeeming(true);
+    const res = await api.post('/api/account/membership/redeem', { code: trimmed });
+    setRedeeming(false);
+    if (res.code === 1) {
+      setRedeemCode('');
+      toast({ title: res.msg || '兑换码激活成功' });
+      void loadAccount();
+    } else {
+      toast({ title: res.msg || '兑换失败', variant: 'destructive' });
     }
   }
 
@@ -288,45 +314,74 @@ export default function FinancePage() {
             </div>
           </CardHeader>
           {Array.isArray(membership.plans) && membership.plans.length > 0 && (
-            <CardContent className="grid gap-3 md:grid-cols-3">
-              {membership.plans.map((plan) => {
-                const isCurrent = membership.tier === plan.tier;
-                const totalFee = plan.monthlyPriceCny * upgradeMonths;
-                return (
-                  <div
-                    key={plan.tier}
-                    className={`rounded-lg border p-4 flex flex-col justify-between gap-3 ${isCurrent ? 'border-primary bg-primary/5' : 'bg-background'}`}
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium text-sm">{plan.label}</span>
-                        <Badge variant={isCurrent ? 'default' : 'outline'}>{isCurrent ? '当前套餐' : plan.badge}</Badge>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 md:grid-cols-3">
+                {membership.plans.map((plan) => {
+                  const isCurrent = membership.tier === plan.tier;
+                  const totalFee = plan.monthlyPriceCny * upgradeMonths;
+                  const featureLabelMap = new Map((membership.featureCatalog || []).map((f) => [f.key, f.label]));
+                  return (
+                    <div
+                      key={plan.tier}
+                      className={`rounded-lg border p-4 flex flex-col justify-between gap-3 ${isCurrent ? 'border-primary bg-primary/5' : 'bg-background'}`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium text-sm">{plan.label}</span>
+                          <Badge variant={isCurrent ? 'default' : 'outline'}>{isCurrent ? '当前套餐' : plan.badge}</Badge>
+                        </div>
+                        <div className="text-xl font-bold tabular-nums">
+                          {plan.monthlyPriceCny > 0 ? `¥${plan.monthlyPriceCny}/月` : '免费'}
+                        </div>
+                        <ul className="space-y-1 text-xs text-muted-foreground">
+                          {plan.highlights.map((h) => (
+                            <li key={h}>· {h}</li>
+                          ))}
+                        </ul>
+                        {Array.isArray(plan.features) && plan.features.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {plan.features.map((fk) => (
+                              <span
+                                key={fk}
+                                className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                              >
+                                {featureLabelMap.get(fk) || fk}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <div className="text-xl font-bold tabular-nums">
-                        {plan.monthlyPriceCny > 0 ? `¥${plan.monthlyPriceCny}/月` : '免费'}
-                      </div>
-                      <ul className="space-y-1 text-xs text-muted-foreground">
-                        {plan.highlights.map((h) => (
-                          <li key={h}>· {h}</li>
-                        ))}
-                      </ul>
+                      {plan.tier !== 'FREE' ? (
+                        <Button
+                          size="sm"
+                          variant={isCurrent ? 'outline' : 'default'}
+                          disabled={upgradingTier !== null}
+                          onClick={() => void handleUpgradeMembership(plan.tier as 'PRO' | 'ENTERPRISE')}
+                        >
+                          {upgradingTier === plan.tier ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                          {isCurrent ? `余额续费 ¥${totalFee}` : `余额升级 ¥${totalFee}`}
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="ghost" disabled>默认基础权益</Button>
+                      )}
                     </div>
-                    {plan.tier !== 'FREE' ? (
-                      <Button
-                        size="sm"
-                        variant={isCurrent ? 'outline' : 'default'}
-                        disabled={upgradingTier !== null}
-                        onClick={() => void handleUpgradeMembership(plan.tier as 'PRO' | 'ENTERPRISE')}
-                      >
-                        {upgradingTier === plan.tier ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-                        {isCurrent ? `余额续费 ¥${totalFee}` : `余额升级 ¥${totalFee}`}
-                      </Button>
-                    ) : (
-                      <Button size="sm" variant="ghost" disabled>默认基础权益</Button>
-                    )}
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+
+              <form onSubmit={handleRedeemCode} className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3.5 py-2.5">
+                <span className="text-xs font-medium text-muted-foreground shrink-0">兑换码 / 卡密激活：</span>
+                <Input
+                  value={redeemCode}
+                  onChange={(e) => setRedeemCode(e.target.value)}
+                  placeholder="输入卡密，如 SS-XXXX-XXXX-XXXX"
+                  className="h-8 max-w-xs font-mono text-xs uppercase"
+                />
+                <Button type="submit" size="sm" variant="outline" className="h-8 text-xs" disabled={redeeming}>
+                  {redeeming && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+                  立即兑换时长
+                </Button>
+              </form>
             </CardContent>
           )}
         </Card>

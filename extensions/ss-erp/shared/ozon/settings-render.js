@@ -131,11 +131,13 @@ export function renderPricingSettings(form, pricing) {
   setVal('minProfitCny', pricing.minProfitCny);
   setVal('domesticFeeCny', pricing.domesticFeeCny);
   setVal('otherRate', pricing.otherRate);
+  setVal('vatRate', pricing.vatRate ?? 0);
   setVal('frontDiscountRate', pricing.frontDiscountRate);
   const sample = computePrice(20, pricing, { weightG: 300, widthMm: 200, heightMm: 50, depthMm: 250 });
   if (pricing.mode === 'profit_template' && sample?.profitEstimate) {
     const pe = sample.profitEstimate;
-    setFormStatus(form, `利润模板已生效：进价 ¥20 / 300g → 售价 ¥${sample.price.toFixed(2)} / 原价 ¥${sample.oldPrice.toFixed(2)}（预估毛利 ¥${pe.grossProfitCny.toFixed(2)} / ${pe.grossMarginRate}%，运费约 ¥${pe.crossBorderFeeCny.toFixed(2)}）`);
+    const vatText = pe.vatFeeCny > 0 ? `，含VAT ¥${pe.vatFeeCny.toFixed(2)}` : '';
+    setFormStatus(form, `利润模板已生效：进价 ¥20 / 300g → 售价 ¥${sample.price.toFixed(2)} / 原价 ¥${sample.oldPrice.toFixed(2)}（预估毛利 ¥${pe.grossProfitCny.toFixed(2)} / ${pe.grossMarginRate}%，运费约 ¥${pe.crossBorderFeeCny.toFixed(2)}${vatText}）`);
   } else {
     setFormStatus(form, `固定倍率已生效：进价 ¥20 → 售价 ¥${sample.price.toFixed(2)} / 原价 ¥${sample.oldPrice.toFixed(2)}（${pricing.sellPercent}% / ${pricing.oldPricePercent}%）`);
   }

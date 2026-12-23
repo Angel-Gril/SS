@@ -2,7 +2,12 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
-import { MEMBERSHIP_PLANS, resolveEffectiveMembership } from '../services/membership.js';
+import {
+  ERP_FEATURE_CATALOG,
+  getLiveMembershipPlans,
+  resolveEffectiveMembership,
+} from '../services/membership.js';
+import { getConfig } from '../config/system-config-schema.js';
 
 const switchPortalSchema = z.object({
   portal: z.enum(['user', 'warehouse']),
@@ -57,11 +62,16 @@ export async function userRoutes(app: FastifyInstance) {
       return { code: 0, msg: '用户不存在' };
     }
 
+    const [plans, enforced] = await Promise.all([
+      getLiveMembershipPlans(),
+      getConfig('feature_membership_enforcement').catch(() => false),
+    ]);
     const membership = resolveEffectiveMembership({
       rawTier: owner.membershipTier,
       expiresAt: owner.membershipExpiresAt,
       role: owner.role,
       isSuperAdmin: owner.isSuperAdmin,
+      plans,
     });
 
     return {
@@ -94,9 +104,11 @@ export async function userRoutes(app: FastifyInstance) {
         shopCount: owner._count.shops,
         membership: {
           ...membership,
+          enforced: Boolean(enforced),
           note: owner.membershipNote ?? null,
           usage: { shops: owner._count.shops },
-          plans: Object.values(MEMBERSHIP_PLANS),
+          plans: Object.values(plans),
+          featureCatalog: ERP_FEATURE_CATALOG,
         },
       },
     };

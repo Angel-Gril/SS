@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Loader2, Plus, Search, Pencil, KeyRound, Ban, CheckCircle, Trash2 } from 'lucide-react';
+import { AlertTriangle, Loader2, Plus, Search, Pencil, KeyRound, Ban, CheckCircle, Trash2, Crown, Ticket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/use-toast';
 import { api } from '@/lib/api';
+import { MembershipPlansDialog, MembershipCodesDialog } from '@/components/admin/membership-ops-dialogs';
 
 interface UserRow {
   id: string;
@@ -78,6 +79,8 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [showPlansConfig, setShowPlansConfig] = useState(false);
+  const [showRedeemCodes, setShowRedeemCodes] = useState(false);
   const [editTarget, setEditTarget] = useState<UserRow | null>(null);
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<UserRow | null>(null);
@@ -132,7 +135,15 @@ export default function AdminUsersPage() {
           <h1 className="text-2xl font-semibold tracking-tight">用户管理</h1>
           <p className="text-muted-foreground mt-1">管理系统用户、角色分配和裂变权限</p>
         </div>
-        <Button onClick={() => setShowCreate(true)}><Plus className="h-4 w-4 mr-1" />创建用户</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={() => setShowPlansConfig(true)}>
+            <Crown className="h-4 w-4 mr-1" />套餐与功能配置
+          </Button>
+          <Button variant="outline" onClick={() => setShowRedeemCodes(true)}>
+            <Ticket className="h-4 w-4 mr-1" />时长兑换码
+          </Button>
+          <Button onClick={() => setShowCreate(true)}><Plus className="h-4 w-4 mr-1" />创建用户</Button>
+        </div>
       </div>
 
       <Card>
@@ -228,6 +239,8 @@ export default function AdminUsersPage() {
       </Card>
 
       {showCreate && <CreateUserDialog onClose={() => setShowCreate(false)} onSuccess={() => { setShowCreate(false); loadUsers(); }} />}
+      {showPlansConfig && <MembershipPlansDialog onClose={() => setShowPlansConfig(false)} />}
+      {showRedeemCodes && <MembershipCodesDialog onClose={() => setShowRedeemCodes(false)} />}
       {editTarget && <EditUserDialog user={editTarget} onClose={() => setEditTarget(null)} onSuccess={() => { setEditTarget(null); loadUsers(); }} />}
       {resetTarget && <ResetPasswordDialog user={resetTarget} onClose={() => setResetTarget(null)} onSuccess={() => { setResetTarget(null); }} />}
       {deleteTarget && <DeleteUserDialog user={deleteTarget} onClose={() => setDeleteTarget(null)} onSuccess={() => { setDeleteTarget(null); loadUsers(); }} />}
@@ -315,6 +328,28 @@ function EditUserDialog({ user, onClose, onSuccess }: { user: UserRow; onClose: 
     membershipExpiresAt: user.membershipExpiresAt ? String(user.membershipExpiresAt).slice(0, 10) : '',
   });
   const [submitting, setSubmitting] = useState(false);
+  const [extendingDays, setExtendingDays] = useState<number | null>(null);
+
+  async function handleQuickExtend(days: number) {
+    setExtendingDays(days);
+    const targetTier: 'PRO' | 'ENTERPRISE' = form.membershipTier === 'ENTERPRISE' ? 'ENTERPRISE' : 'PRO';
+    const res = await api.post<{ membershipTier: string; membershipExpiresAt: string | null }>(
+      `/api/admin/users/${user.id}/membership/extend`,
+      { days, tier: targetTier },
+    );
+    setExtendingDays(null);
+    if (res.code === 1 && res.data) {
+      setForm((prev) => ({
+        ...prev,
+        membershipTier: res.data!.membershipTier,
+        membershipExpiresAt: res.data!.membershipExpiresAt ? String(res.data!.membershipExpiresAt).slice(0, 10) : '',
+      }));
+      toast({ title: res.msg || `已延长 ${days} 天` });
+      onSuccess();
+    } else {
+      toast({ title: res.msg || '延长失败', variant: 'destructive' });
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -398,6 +433,28 @@ function EditUserDialog({ user, onClose, onSuccess }: { user: UserRow; onClose: 
                   onChange={(e) => setForm({ ...form, membershipExpiresAt: e.target.value })}
                 />
               </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">快捷叠加时长：</span>
+              {[
+                { days: 7, label: '+7天试用' },
+                { days: 30, label: '+30天' },
+                { days: 90, label: '+90天' },
+                { days: 365, label: '+365天' },
+              ].map((btn) => (
+                <Button
+                  key={btn.days}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs"
+                  disabled={extendingDays !== null}
+                  onClick={() => void handleQuickExtend(btn.days)}
+                >
+                  {extendingDays === btn.days && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+                  {btn.label}
+                </Button>
+              ))}
             </div>
           </div>
 

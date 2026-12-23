@@ -13,6 +13,7 @@ import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import { PlatformShopFilter, type ShopPlatformFilter, shopPlatformLabel } from '@/components/shops/platform-shop-filter';
 import { ProfitRankingBoard } from '@/components/finance/profit-ranking-board';
+import { VatProfitEstimator } from '@/components/finance/vat-profit-estimator';
 
 interface Shop { id: string; name: string; platform: string; }
 
@@ -25,6 +26,7 @@ interface ProfitRow {
   purchaseCost: string;
   commission: string;
   shipping: string;
+  vat?: string;
   profit: string;
   margin: string;
   createdAt: string;
@@ -35,6 +37,8 @@ interface ProfitSummary {
   totalCost: string;
   totalCommission: string;
   totalShipping: string;
+  totalVat?: string;
+  vatRate?: string;
   totalAdSpend?: string;
   totalProfit: string;
   netProfit?: string;
@@ -83,6 +87,7 @@ export default function ProfitPage() {
   }
 
   const [commissionRate, setCommissionRate] = useState('15');
+  const [vatRate, setVatRate] = useState('0');
   const [exchangeRate, setExchangeRate] = useState('0.078');
   const [shippingCost, setShippingCost] = useState('0');
   const [startDate, setStartDate] = useState(() => {
@@ -101,6 +106,7 @@ export default function ProfitPage() {
     setLoading(true);
     const params = new URLSearchParams({
       commissionRate: String(Number(commissionRate) / 100),
+      vatRate: String((Number(vatRate) || 0) / 100),
       exchangeRate,
       shippingCost,
       startDate,
@@ -173,19 +179,48 @@ export default function ProfitPage() {
               计算
             </Button>
           </div>
-          <div className="mt-2">
+          <div className="mt-3 flex flex-wrap items-end gap-4">
             <div className="space-y-1">
               <Label className="text-xs">默认物流费 (CNY/单)</Label>
-              <Input type="number" step="0.1" value={shippingCost} onChange={(e) => setShippingCost(e.target.value)} className="h-9 w-40" />
+              <Input type="number" step="0.1" value={shippingCost} onChange={(e) => setShippingCost(e.target.value)} className="h-9 w-36" />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">跨境增值税 VAT (%)</Label>
+              <div className="flex items-center gap-1.5">
+                <Input type="number" step="1" min="0" max="50" value={vatRate} onChange={(e) => setVatRate(e.target.value)} className="h-9 w-24" />
+                {[
+                  { label: '0%', val: '0' },
+                  { label: '10%', val: '10' },
+                  { label: '22% 俄VAT', val: '22' },
+                ].map((preset) => (
+                  <Button
+                    key={preset.val}
+                    type="button"
+                    size="sm"
+                    variant={vatRate === preset.val ? 'default' : 'outline'}
+                    className="h-9 px-2.5 text-xs"
+                    onClick={() => setVatRate(preset.val)}
+                  >
+                    {preset.label}
+                  </Button>
+                ))}
+              </div>
             </div>
           </div>
         </CardContent>
       </Card>
 
+      <VatProfitEstimator />
+
       {summary && (
         <div className="grid gap-4 md:grid-cols-4">
           <StatCard icon={DollarSign} label="总营收 (CNY)" value={`¥ ${summary.totalRevenue}`} />
-          <StatCard icon={TrendingDown} label="总成本 (CNY)" value={`¥ ${summary.totalCost}`} sub={`佣金 ¥${summary.totalCommission} + 物流 ¥${summary.totalShipping}`} />
+          <StatCard
+            icon={TrendingDown}
+            label="总成本 (CNY)"
+            value={`¥ ${summary.totalCost}`}
+            sub={`佣金 ¥${summary.totalCommission} + 物流 ¥${summary.totalShipping}${Number(summary.totalVat || 0) > 0 ? ` + VAT ¥${summary.totalVat}` : ''}`}
+          />
           <StatCard
             icon={TrendingUp}
             label={Number(summary.totalAdSpend || 0) > 0 ? '扣广告净利 (CNY)' : '总利润 (CNY)'}
@@ -213,6 +248,7 @@ export default function ProfitPage() {
                 <TableHead className="text-right">采购成本</TableHead>
                 <TableHead className="text-right">佣金</TableHead>
                 <TableHead className="text-right">物流</TableHead>
+                <TableHead className="text-right">增值税(VAT)</TableHead>
                 <TableHead className="text-right">利润</TableHead>
                 <TableHead className="text-right">利润率</TableHead>
                 <TableHead>日期</TableHead>
@@ -221,13 +257,13 @@ export default function ProfitPage() {
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="h-48 text-center">
+                  <TableCell colSpan={10} className="h-48 text-center">
                     <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" />
                   </TableCell>
                 </TableRow>
               ) : rows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="h-48 text-center text-muted-foreground">
+                  <TableCell colSpan={10} className="h-48 text-center text-muted-foreground">
                     暂无数据，请调整筛选条件后点击"计算"
                   </TableCell>
                 </TableRow>
@@ -242,6 +278,7 @@ export default function ProfitPage() {
                       <TableCell className="text-right tabular-nums">{r.purchaseCost}</TableCell>
                       <TableCell className="text-right tabular-nums">{r.commission}</TableCell>
                       <TableCell className="text-right tabular-nums">{r.shipping}</TableCell>
+                      <TableCell className="text-right tabular-nums text-muted-foreground">{r.vat ?? '0.00'}</TableCell>
                       <TableCell className={`text-right tabular-nums font-medium ${profitNum >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                         {r.profit}
                       </TableCell>

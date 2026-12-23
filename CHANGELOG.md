@@ -9,6 +9,19 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.556] - 2026-12-23
+
+### Added
+
+- **ERP 会员功能权益、使用时长管理与兑换码（卡密）闭环（M54）**：
+  - **可配置套餐与 ERP 功能权限矩阵**：新增 `membership_plans_config` 配置项与 `GET/PUT /api/admin/membership/plans`，管理员可在 `/admin/users` →「套餐与功能配置」中直接编辑三档套餐月价、店铺上限、子账号上限、勾选 7 项进阶 ERP 功能（促销自动防守、跟卖巡查、竞品店铺监控、广告分析、智能经营诊断、Agent/MCP 接入、数据批量导出）并一键切换总拦截开关 `feature_membership_enforcement`（默认关闭，不阻断存量用户）；新增统一门禁 `requireFeatureEntitlement` 接入对应路由；
+  - **使用时长快捷管理与到期提醒**：新增 `POST /api/admin/users/:id/membership/extend`（在 `/admin/users` 编辑弹窗直出 `+7天试用` / `+30天` / `+90天` / `+365天` 按钮，叠加剩余天数且不降档）；新增 `MembershipExpiryBanner` 在付费会员到期前 7 天或已到期时于顶部温和提醒并支持当次会话关闭；
+  - **会员时长兑换码（卡密）**：新增非破坏性 Prisma 迁移 `20261223060000_add_membership_redeem_codes`（`membership_redeem_codes` 表），管理员可在 `/admin/users` →「时长兑换码」批量生成/复制/作废卡密，用户在 `/finance` 输入卡密经事务条件原子核销并自动叠加使用时长；
+  - **新用户注册自动赠送免费试用与首页/注册页/工作台展示**：新增 `membership_signup_trial_days`（默认 7 天，设 0 关闭）与 `membership_signup_trial_tier`（默认 `PRO`）、公开接口 `GET /api/auth/public-plans`；`/landing` 官网首页新增「套餐与试用」分区与首屏试用引导，`/register` 显示注册立赠免费试用提示，`/dashboard` 工作台新增当前会员与剩余时长紧凑条；
+- **俄罗斯跨境 22% 增值税（VAT）利润核算与定价支持（M55）**：
+  - `GET /api/finance/profit` 与 `/finance/profit` 利润分析页新增跨境增值税率参数（支持 `0% / 10% / 22% 俄VAT` 一键切换，按含税价剥离公式 `售价 × VAT / (1 + VAT)` 核算税额与税后净利），并新增可折叠「单品含税利润与售价速算器」（实时给出税后净利、保本最低售价与目标净利建议售价）；
+  - 扩展精铺利润反算定价模板（`shared/ozon/jingpu-pricing.js` / `settings-render.js` / `workbench.html`）新增可选 `vatRate`（默认 `0%`，可填 `22%`），反算售价与亏本预警自动扣减增值税。
+
 ## [1.0.555] - 2026-12-23
 
 ### Fixed

@@ -79,6 +79,8 @@ export interface AuthUser {
     expired: boolean;
     expiresAt: string | null;
     daysRemaining: number | null;
+    features?: string[];
+    enforced?: boolean;
   };
 }
 

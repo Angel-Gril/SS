@@ -169,6 +169,7 @@ export function prepareReview({
           commissionRate: pricing?.commissionRate,
           domesticFeeCny: pricing?.domesticFeeCny,
           otherRate: pricing?.otherRate,
+          vatRate: pricing?.vatRate,
           preferredMode: pricing?.preferredMode,
         });
         if (est.grossProfitCny < 0) {

@@ -12,6 +12,16 @@ import {
   readStoredExtensionHotConfig,
   validateExtensionHotConfig,
 } from './extension-config.js';
+import { getConfig, setConfig } from '../config/system-config-schema.js';
+import {
+  ERP_FEATURE_CATALOG,
+  computeMembershipExtension,
+  generateRedeemCode,
+  getLiveMembershipPlans,
+  getLiveSignupTrialConfig,
+  invalidateMembershipPlansCache,
+  parseMembershipPlansConfig,
+} from '../services/membership.js';
 
 const createTagSchema = z.object({
   name: z.string().min(1, '标签名称不能为空'),
@@ -867,6 +877,251 @@ export async function adminRoutes(app: FastifyInstance) {
     try { events = row?.value ? JSON.parse(row.value) : []; } catch { events = []; }
     if (!Array.isArray(events)) events = [];
     return reply.send({ code: 1, msg: 'ok', data: { count: events.length, events: events.slice(0, 100) } });
+  });
+
+  // ==================== 会员套餐配置、快捷延期与时长兑换码 ====================
+
+  app.get('/membership/plans', async (_request, reply) => {
+    const [plans, enforced, signupTrial] = await Promise.all([
+      getLiveMembershipPlans(),
+      getConfig('feature_membership_enforcement').catch(() => false),
+      getLiveSignupTrialConfig(),
+    ]);
+    return reply.send({
+      code: 1,
+      msg: 'ok',
+      data: {
+        enforced: Boolean(enforced),
+        signupTrial,
+        plans: Object.values(plans),
+        featureCatalog: ERP_FEATURE_CATALOG,
+      },
+    });
+  });
+
+  app.put('/membership/plans', async (request, reply) => {
+    const actor = (request as any).user;
+    const planItemSchema = z.object({
+      tier: z.enum(['FREE', 'PRO', 'ENTERPRISE']),
+      label: z.string().min(1).max(24).optional(),
+      badge: z.string().min(1).max(12).optional(),
+      monthlyPriceCny: z.coerce.number().min(0).max(99999).optional(),
+      maxShops: z.coerce.number().int().min(1).max(10000).optional(),
+      maxSubAccounts: z.coerce.number().int().min(0).max(1000).optional(),
+      dailyImageHostLimit: z.coerce.number().int().min(10).max(100000).optional(),
+      features: z.array(z.string()).optional(),
+    });
+    const bodySchema = z.object({
+      enforced: z.boolean().optional(),
+      signupTrial: z.object({
+        days: z.coerce.number().int().min(0).max(365),
+        tier: z.enum(['PRO', 'ENTERPRISE']),
+      }).optional(),
+      plans: z.array(planItemSchema).min(1).max(3).optional(),
+    });
+    const parsed = bodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message || '套餐配置参数错误' });
+    }
+
+    if (parsed.data.plans) {
+      const map: Record<string, unknown> = {};
+      for (const item of parsed.data.plans) {
+        map[item.tier] = item;
+      }
+      const normalized = parseMembershipPlansConfig(JSON.stringify(map));
+      await setConfig('membership_plans_config', JSON.stringify(normalized));
+      invalidateMembershipPlansCache();
+    }
+    if (typeof parsed.data.enforced === 'boolean') {
+      await setConfig('feature_membership_enforcement', parsed.data.enforced);
+    }
+    if (parsed.data.signupTrial) {
+      await setConfig('membership_signup_trial_days', parsed.data.signupTrial.days);
+      await setConfig('membership_signup_trial_tier', parsed.data.signupTrial.tier);
+    }
+
+    const [plans, enforced, signupTrial] = await Promise.all([
+      getLiveMembershipPlans(),
+      getConfig('feature_membership_enforcement').catch(() => false),
+      getLiveSignupTrialConfig(),
+    ]);
+
+    await logAudit({
+      actorId: actor?.actorUserId || actor?.userId,
+      actorRole: actor?.role || 'ADMIN',
+      action: 'membership.plans_update',
+      target: 'membership_plans_config',
+      after: { enforced: Boolean(enforced), signupTrial, tiers: Object.values(plans).map((p) => ({ tier: p.tier, price: p.monthlyPriceCny, maxShops: p.maxShops, features: p.features })) },
+      ...extractRequestMeta(request),
+    }).catch(() => undefined);
+
+    return reply.send({
+      code: 1,
+      msg: '会员套餐、免费试用与功能权益配置已保存',
+      data: { enforced: Boolean(enforced), signupTrial, plans: Object.values(plans), featureCatalog: ERP_FEATURE_CATALOG },
+    });
+  });
+
+  // POST /api/admin/users/:id/membership/extend — 管理员快捷延长/赠送使用时长
+  app.post('/users/:id/membership/extend', async (request, reply) => {
+    const actor = (request as any).user;
+    const { id } = request.params as { id: string };
+    const extendSchema = z.object({
+      days: z.coerce.number().int().min(1).max(3650),
+      tier: z.enum(['PRO', 'ENTERPRISE']).optional(),
+      note: z.string().max(200).optional(),
+    });
+    const parsed = extendSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: '请输入有效的延期天数（1-3650 天）' });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, phone: true, nickname: true, membershipTier: true, membershipExpiresAt: true, membershipNote: true },
+    });
+    if (!user) return reply.status(404).send({ code: 0, msg: '用户不存在' });
+
+    const ext = computeMembershipExtension({
+      currentTier: user.membershipTier,
+      currentExpiresAt: user.membershipExpiresAt,
+      targetTier: parsed.data.tier,
+      days: parsed.data.days,
+    });
+
+    const updated = await prisma.user.update({
+      where: { id },
+      data: {
+        membershipTier: ext.newTier,
+        membershipExpiresAt: ext.newExpiresAt,
+        ...(parsed.data.note !== undefined ? { membershipNote: parsed.data.note.trim() || null } : {}),
+      },
+      select: { id: true, membershipTier: true, membershipExpiresAt: true, membershipNote: true },
+    });
+
+    await logAudit({
+      actorId: actor?.actorUserId || actor?.userId,
+      actorRole: actor?.role || 'ADMIN',
+      action: 'membership.admin_extend',
+      target: `user:${id}`,
+      before: { tier: user.membershipTier, expiresAt: user.membershipExpiresAt },
+      after: { tier: updated.membershipTier, expiresAt: updated.membershipExpiresAt, daysAdded: ext.daysAdded },
+      ...extractRequestMeta(request),
+    }).catch(() => undefined);
+
+    return reply.send({
+      code: 1,
+      msg: `已延长 ${ext.daysAdded} 天，有效期至 ${ext.newExpiresAt.toISOString().slice(0, 10)}`,
+      data: updated,
+    });
+  });
+
+  // GET /api/admin/membership/codes — 查看时长兑换码列表
+  app.get('/membership/codes', async (request, reply) => {
+    const query = request.query as { status?: string; limit?: string };
+    const limit = Math.min(200, Math.max(1, Number(query.limit) || 50));
+    const where: Record<string, unknown> = {};
+    if (query.status && ['UNUSED', 'USED', 'REVOKED'].includes(query.status.toUpperCase())) {
+      where.status = query.status.toUpperCase();
+    }
+    const rows = await prisma.membershipRedeemCode.findMany({
+      where: where as any,
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+    const redeemerIds = [...new Set(rows.map((r) => r.redeemedBy).filter(Boolean) as string[])];
+    const redeemers = redeemerIds.length > 0
+      ? await prisma.user.findMany({
+          where: { id: { in: redeemerIds } },
+          select: { id: true, phone: true, nickname: true, accountCode: true },
+        })
+      : [];
+    const redeemerMap = new Map(redeemers.map((u) => [u.id, u]));
+
+    return reply.send({
+      code: 1,
+      msg: 'ok',
+      data: {
+        rows: rows.map((r) => ({
+          ...r,
+          redeemer: r.redeemedBy ? redeemerMap.get(r.redeemedBy) ?? null : null,
+        })),
+      },
+    });
+  });
+
+  // POST /api/admin/membership/codes/generate — 批量生成会员时长兑换码
+  app.post('/membership/codes/generate', async (request, reply) => {
+    const actor = (request as any).user;
+    const genSchema = z.object({
+      tier: z.enum(['PRO', 'ENTERPRISE']).default('PRO'),
+      days: z.coerce.number().int().min(1).max(3650).default(30),
+      count: z.coerce.number().int().min(1).max(50).default(5),
+      batchNote: z.string().max(120).optional(),
+      expiresInDays: z.coerce.number().int().min(1).max(3650).optional(),
+    });
+    const parsed = genSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message || '生成参数错误' });
+    }
+    const { tier, days, count, batchNote, expiresInDays } = parsed.data;
+    const expiresAt = expiresInDays ? new Date(Date.now() + expiresInDays * 86400000) : null;
+    const creatorId = actor?.actorUserId || actor?.userId || 'admin';
+
+    const generatedCodes = new Set<string>();
+    while (generatedCodes.size < count) {
+      generatedCodes.add(generateRedeemCode('SS'));
+    }
+    const items = [...generatedCodes].map((code) => ({
+      code,
+      tier,
+      days,
+      status: 'UNUSED',
+      batchNote: batchNote?.trim() || null,
+      createdBy: creatorId,
+      expiresAt,
+    }));
+
+    await prisma.membershipRedeemCode.createMany({ data: items, skipDuplicates: true });
+
+    await logAudit({
+      actorId: creatorId,
+      actorRole: actor?.role || 'ADMIN',
+      action: 'membership.codes_generate',
+      target: 'membership_redeem_codes',
+      after: { tier, days, count: items.length, batchNote: batchNote?.trim() || null },
+      ...extractRequestMeta(request),
+    }).catch(() => undefined);
+
+    return reply.send({
+      code: 1,
+      msg: `已生成 ${items.length} 个兑换码`,
+      data: { codes: items.map((i) => i.code), rows: items },
+    });
+  });
+
+  // POST /api/admin/membership/codes/:id/revoke — 作废未使用的兑换码
+  app.post('/membership/codes/:id/revoke', async (request, reply) => {
+    const actor = (request as any).user;
+    const { id } = request.params as { id: string };
+    const updated = await prisma.membershipRedeemCode.updateMany({
+      where: { id, status: 'UNUSED' },
+      data: { status: 'REVOKED' },
+    });
+    if (updated.count === 0) {
+      return reply.status(400).send({ code: 0, msg: '仅支持作废未使用的兑换码' });
+    }
+
+    await logAudit({
+      actorId: actor?.actorUserId || actor?.userId,
+      actorRole: actor?.role || 'ADMIN',
+      action: 'membership.code_revoke',
+      target: `redeem_code:${id}`,
+      ...extractRequestMeta(request),
+    }).catch(() => undefined);
+
+    return reply.send({ code: 1, msg: '兑换码已作废' });
   });
 }
 

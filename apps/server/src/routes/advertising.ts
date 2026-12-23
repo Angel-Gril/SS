@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
+import { requireFeatureEntitlement } from '../lib/entitlement.js';
 import { prisma } from '../lib/prisma.js';
 import { encrypt } from '../lib/crypto.js';
 import {
@@ -30,6 +31,7 @@ const credsSchema = z.object({
 
 export async function advertisingRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
+  app.addHook('preHandler', requireFeatureEntitlement('advertising'));
 
   app.get('/summary', async (request) => {
     const { userId } = (request as any).user;

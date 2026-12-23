@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Sparkles } from 'lucide-react';
 import { registerSchema, type RegisterInput } from 'shared';
 import { api, tokenStore } from '@/lib/api';
 import { formatAuthNetworkError } from '@/lib/auth-ui';
@@ -37,6 +37,7 @@ export default function RegisterPage() {
   const [countdown, setCountdown] = useState(0);
   const [challengeConfig, setChallengeConfig] = useState<HumanChallengeConfig>(DEFAULT_CHALLENGE_CONFIG);
   const [challengeReady, setChallengeReady] = useState(true);
+  const [signupTrial, setSignupTrial] = useState<{ enabled: boolean; days: number; tierLabel: string } | null>(null);
   const challengeRef = useRef<HumanChallengeHandle | null>(null);
   const needsSms = challengeConfig.runtimeMode === 'cloud' && challengeConfig.smsRegisterEnabled;
   const challengeProvider = needsSms ? resolveHumanChallengeProvider(challengeConfig) : 'disabled';
@@ -44,9 +45,15 @@ export default function RegisterPage() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await api.get<HumanChallengeConfig>('/api/auth/challenge-config');
-        if (res.code === 1 && res.data) {
-          setChallengeConfig(res.data);
+        const [cfgRes, planRes] = await Promise.all([
+          api.get<HumanChallengeConfig>('/api/auth/challenge-config'),
+          api.get<{ signupTrial?: { enabled: boolean; days: number; tierLabel: string } }>('/api/auth/public-plans'),
+        ]);
+        if (cfgRes.code === 1 && cfgRes.data) {
+          setChallengeConfig(cfgRes.data);
+        }
+        if (planRes.code === 1 && planRes.data?.signupTrial) {
+          setSignupTrial(planRes.data.signupTrial);
         }
       } catch {
         // keep build-time fallback
@@ -119,7 +126,7 @@ export default function RegisterPage() {
       const res = await api.post<{ token?: string }>('/api/auth/register', data);
       if (res.code === 1) {
         tokenStore.clear();
-        toast({ title: '注册成功，欢迎使用松鼠跨境 ERP' });
+        toast({ title: res.msg || '注册成功，欢迎使用松鼠跨境 ERP' });
         router.push('/dashboard');
       } else {
         toast({ title: res.msg || '注册失败', variant: 'destructive' });
@@ -144,6 +151,14 @@ export default function RegisterPage() {
       }
     >
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-3.5">
+        {signupTrial?.enabled && (
+          <div className="flex items-center gap-2 rounded-xl border border-blue-200/80 bg-blue-50/80 px-3 py-2 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+            <span>
+              新用户注册立赠 <strong>{signupTrial.days} 天{signupTrial.tierLabel}</strong> 全功能免费试用，无需绑卡
+            </span>
+          </div>
+        )}
         <div className="space-y-1.5">
           <Label htmlFor="phone" className="text-xs font-medium text-slate-600 dark:text-slate-300">手机号</Label>
           <Input

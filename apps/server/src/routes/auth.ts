@@ -13,6 +13,12 @@ import {
 import { getPublicHumanChallengeConfig, issueHumanChallenge, verifyHumanChallenge, type HumanChallengeAction } from '../lib/human-challenge.js';
 import { isLegacyExtensionTokenIssuanceEnabled } from '../lib/extension-device-auth.js';
 import { revokeExtensionDeviceSessionsForUserInTransaction } from '../services/extension-device-session-prisma.js';
+import {
+  ERP_FEATURE_CATALOG,
+  computeSignupTrialGrant,
+  getLiveMembershipPlans,
+  getLiveSignupTrialConfig,
+} from '../services/membership.js';
 
 const authRateLimitConfig = {
   rateLimit: {
@@ -198,12 +204,23 @@ export async function authRoutes(app: FastifyInstance) {
     const userAgent = typeof request.headers['user-agent'] === 'string'
       ? request.headers['user-agent'].slice(0, 500)
       : null;
+    const [trialCfg, livePlans] = await Promise.all([
+      getLiveSignupTrialConfig(),
+      getLiveMembershipPlans(),
+    ]);
+    const trialGrant = computeSignupTrialGrant({
+      trialDays: trialCfg.days,
+      trialTier: trialCfg.tier,
+    });
     const user = await prisma.user.create({
       data: {
         phone,
         passwordHash,
         nickname: nickname || ('用户' + phone.slice(-4)),
         accountCode,
+        membershipTier: trialGrant.membershipTier,
+        membershipExpiresAt: trialGrant.membershipExpiresAt,
+        membershipNote: trialGrant.membershipNote,
         legalAcceptances: {
           create: {
             profile: legalProfile.id,
@@ -221,9 +238,12 @@ export async function authRoutes(app: FastifyInstance) {
     await storeSession(user.id, token);
     setAuthCookie(reply, token);
 
+    const grantedPlanLabel = trialGrant.granted ? livePlans[trialGrant.membershipTier].label : null;
     return reply.status(201).send({
       code: 1,
-      msg: '注册成功',
+      msg: trialGrant.granted
+        ? `注册成功，已自动赠送 ${trialGrant.days} 天${grantedPlanLabel}免费试用`
+        : '注册成功',
       data: {
         user: {
           id: user.id,
@@ -234,6 +254,45 @@ export async function authRoutes(app: FastifyInstance) {
           status: user.status,
           balance: user.balance.toString(),
         },
+        signupTrial: {
+          granted: trialGrant.granted,
+          tier: trialGrant.membershipTier,
+          tierLabel: grantedPlanLabel,
+          days: trialGrant.days,
+          expiresAt: trialGrant.membershipExpiresAt ? trialGrant.membershipExpiresAt.toISOString() : null,
+        },
+      },
+    });
+  });
+
+  // 公开只读接口：供官网首页 /landing 与注册页 /register 动态展示套餐与新用户注册免费试用配置
+  app.get('/public-plans', async (_request, reply) => {
+    const [plans, trialCfg] = await Promise.all([
+      getLiveMembershipPlans(),
+      getLiveSignupTrialConfig(),
+    ]);
+    const trialPlan = plans[trialCfg.tier];
+    return reply.send({
+      code: 1,
+      msg: 'ok',
+      data: {
+        signupTrial: {
+          enabled: trialCfg.days > 0,
+          days: trialCfg.days,
+          tier: trialCfg.tier,
+          tierLabel: trialPlan.label,
+        },
+        plans: Object.values(plans).map((p) => ({
+          tier: p.tier,
+          label: p.label,
+          badge: p.badge,
+          monthlyPriceCny: p.monthlyPriceCny,
+          maxShops: p.maxShops,
+          maxSubAccounts: p.maxSubAccounts,
+          features: p.features,
+          highlights: p.highlights,
+        })),
+        featureCatalog: ERP_FEATURE_CATALOG,
       },
     });
   });
