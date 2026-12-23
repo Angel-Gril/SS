@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -79,29 +79,57 @@ interface DashboardMembershipSummary {
 
 export default function DashboardPage() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [shops, setShops] = useState<ShopHealthSummary[]>([]);
+  const [shops, setShops] = useState<ShopHealthSummary[] | null>(null);
   const [membership, setMembership] = useState<DashboardMembershipSummary | null>(null);
   const [userRole, setUserRole] = useState<string>('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const loadSeqRef = useRef(0);
 
   async function loadAll(forceRefresh = false) {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
-    const [statsRes, shopsRes, meRes] = await Promise.all([
-      api.get<DashboardStats>(forceRefresh ? '/api/dashboard/stats?refresh=1' : '/api/dashboard/stats', forceRefresh ? { noCache: true } : undefined),
-      api.get<ShopHealthSummary[]>('/api/shops', forceRefresh ? { noCache: true } : undefined),
-      api.get<{ role?: string; membership?: DashboardMembershipSummary }>('/api/user/me', forceRefresh ? { noCache: true } : undefined),
-    ]);
-    if (statsRes.code === 1 && statsRes.data) setStats(statsRes.data);
-    if (shopsRes.code === 1 && Array.isArray(shopsRes.data)) setShops(shopsRes.data);
-    if (meRes.code === 1 && meRes.data) {
-      setUserRole(meRes.data.role || '');
-      if (meRes.data.membership) setMembership(meRes.data.membership);
+    setLoadError('');
+    try {
+      const options = forceRefresh ? { noCache: true } : undefined;
+      const [statsRes, shopsRes, meRes] = await Promise.allSettled([
+        api.get<DashboardStats>(forceRefresh ? '/api/dashboard/stats?refresh=1' : '/api/dashboard/stats', options),
+        api.get<ShopHealthSummary[]>('/api/shops', options),
+        api.get<{ role?: string; membership?: DashboardMembershipSummary }>('/api/user/me', options),
+      ]);
+      if (seq !== loadSeqRef.current) return;
+
+      const failed: string[] = [];
+      if (statsRes.status === 'fulfilled' && statsRes.value.code === 1 && statsRes.value.data) {
+        setStats(statsRes.value.data);
+      } else {
+        setStats(null);
+        failed.push('经营统计');
+      }
+      if (shopsRes.status === 'fulfilled' && shopsRes.value.code === 1 && Array.isArray(shopsRes.value.data)) {
+        setShops(shopsRes.value.data);
+      } else {
+        setShops(null);
+        failed.push('店铺状态');
+      }
+      if (meRes.status === 'fulfilled' && meRes.value.code === 1 && meRes.value.data) {
+        setUserRole(meRes.value.data.role || '');
+        setMembership(meRes.value.data.membership ?? null);
+      } else {
+        setMembership(null);
+        failed.push('账号信息');
+      }
+      if (failed.length) setLoadError(`${failed.join('、')}加载失败，请重试`);
+    } catch {
+      if (seq === loadSeqRef.current) setLoadError('工作台数据加载失败，请重试');
+    } finally {
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-    setLoading(false);
   }
 
   useEffect(() => {
     void loadAll();
+    return () => { loadSeqRef.current += 1; };
   }, []);
 
   const todayLabel = useMemo(() => {
@@ -115,7 +143,7 @@ export default function DashboardPage() {
   }, []);
 
   const invalidShops = useMemo(
-    () => shops.filter((s) => s.status === 'ERROR' || /401|403|deactivated|invalid/i.test(String(s.errorMessage || ''))),
+    () => (shops ?? []).filter((s) => s.status === 'ERROR' || /401|403|deactivated|invalid/i.test(String(s.errorMessage || ''))),
     [shops],
   );
 
@@ -288,7 +316,15 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <InvalidShopKeyBanner shops={shops} />
+      {loadError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          <span>{loadError}</span>
+          <Button variant="outline" size="sm" onClick={() => void loadAll(true)} disabled={loading}>
+            重试
+          </Button>
+        </div>
+      )}
+      {shops && <InvalidShopKeyBanner shops={shops} />}
 
       {membership && userRole !== 'ADMIN' && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 shadow-2xs">
@@ -334,7 +370,7 @@ export default function DashboardPage() {
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-muted-foreground">{card.label}</p>
                       <p className="mt-2 text-2xl font-bold tracking-tight tabular-nums text-foreground">
-                        {card.value}
+                        {stats ? card.value : '-'}
                       </p>
                     </div>
                     <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${card.iconBg}`}>
@@ -342,7 +378,9 @@ export default function DashboardPage() {
                     </span>
                   </div>
                   <div className="mt-3 space-y-1.5 text-xs">
-                    <div className="text-muted-foreground leading-snug">{card.sub}</div>
+                    <div className="text-muted-foreground leading-snug">
+                      {stats ? card.sub : loading ? '加载中…' : '统计数据暂不可用'}
+                    </div>
                     {card.delta && (
                       <span
                         className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
@@ -377,12 +415,16 @@ export default function DashboardPage() {
                 <p className="text-xs text-muted-foreground mt-0.5">需优先关注的履约、店铺与刊登事项</p>
               </div>
               <Badge variant={todoItems.length > 0 ? 'secondary' : 'outline'} className="text-xs">
-                {todoItems.length} 项
+                {!todoItems.length && (loading || loadError) ? '-' : `${todoItems.length} 项`}
               </Badge>
             </div>
           </CardHeader>
           <CardContent className="flex-1 flex flex-col justify-between gap-3">
-            {todoItems.length === 0 ? (
+            {!todoItems.length && (loading || loadError) ? (
+              <div className="flex flex-1 items-center justify-center py-10 text-sm text-muted-foreground">
+                {loading ? '正在加载待办…' : '数据不完整，暂时无法确认待办状态'}
+              </div>
+            ) : todoItems.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 py-10 px-4 text-center">
                 <CheckCircle2 className="h-8 w-8 text-emerald-600 mb-2" />
                 <p className="text-sm font-medium text-foreground">一切运转正常</p>
@@ -425,7 +467,7 @@ export default function DashboardPage() {
             <div className="pt-2 border-t flex items-center justify-between text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <Store className="h-3.5 w-3.5 text-primary" />
-                活跃授权店铺：{shops.filter((s) => s.status === 'ACTIVE').length} / {shops.length}
+                活跃授权店铺：{shops ? `${shops.filter((s) => s.status === 'ACTIVE').length} / ${shops.length}` : '-'}
               </span>
               <Link href="/shops/ozon" className="text-primary hover:underline">管理店铺</Link>
             </div>

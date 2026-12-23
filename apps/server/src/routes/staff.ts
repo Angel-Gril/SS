@@ -4,6 +4,8 @@ import { authenticate, clearAuthContextCache, removeAllSessions } from '../lib/a
 import { prisma } from '../lib/prisma.js';
 import bcrypt from 'bcryptjs';
 import { revokeExtensionDeviceSessionsForUserInTransaction } from '../services/extension-device-session-prisma.js';
+import { getConfig } from '../config/system-config-schema.js';
+import { getLiveMembershipPlans, resolveEffectiveMembership } from '../services/membership.js';
 
 const createStaffSchema = z.object({
   phone: z.string().min(5).max(20),
@@ -50,6 +52,39 @@ export async function staffRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
     }
 
+    const [owner, currentSubCount, enforced, livePlans] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { role: true, isSuperAdmin: true, isTransitProvider: true, membershipTier: true, membershipExpiresAt: true },
+      }),
+      prisma.user.count({ where: { parentId: userId, status: { not: 'SUSPENDED' } } }),
+      getConfig('feature_membership_enforcement').catch(() => false),
+      getLiveMembershipPlans(),
+    ]);
+    if (!owner) {
+      return reply.status(404).send({ code: 0, msg: '主账号不存在' });
+    }
+
+    // 仅管理员或自建中转仓主允许创建仓库 STAFF；普通卖家创建的员工账号归属为 USER 子账号，避免获得仓库端权限
+    const assignedRole = (owner.role === 'ADMIN' || owner.isTransitProvider) ? 'STAFF' : 'USER';
+
+    if (enforced && owner.role !== 'ADMIN' && !owner.isSuperAdmin) {
+      const membership = resolveEffectiveMembership({
+        rawTier: owner.membershipTier,
+        expiresAt: owner.membershipExpiresAt,
+        role: owner.role,
+        isSuperAdmin: owner.isSuperAdmin,
+        plans: livePlans,
+      });
+      if (currentSubCount >= membership.limits.maxSubAccounts) {
+        return reply.status(403).send({
+          code: 0,
+          errorCode: 'MEMBERSHIP_SUBACCOUNT_QUOTA_EXCEEDED',
+          msg: `当前「${membership.label}」子账号/员工上限为 ${membership.limits.maxSubAccounts} 个（已用 ${currentSubCount} 个），请升级会员后再创建`,
+        });
+      }
+    }
+
     const existing = await prisma.user.findUnique({ where: { phone: parsed.data.phone } });
     if (existing) {
       return reply.status(409).send({ code: 0, msg: '该手机号已注册' });
@@ -62,7 +97,7 @@ export async function staffRoutes(app: FastifyInstance) {
         phone: parsed.data.phone,
         passwordHash,
         nickname: parsed.data.nickname,
-        role: 'STAFF',
+        role: assignedRole,
         parentId: userId,
       },
     });
@@ -70,7 +105,7 @@ export async function staffRoutes(app: FastifyInstance) {
     return reply.send({
       code: 1,
       msg: '员工账号已创建',
-      data: { id: staff.id, phone: staff.phone, nickname: staff.nickname },
+      data: { id: staff.id, phone: staff.phone, nickname: staff.nickname, role: staff.role },
     });
   });
 

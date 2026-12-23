@@ -223,15 +223,21 @@ export async function providerRoutes(app: FastifyInstance) {
     if (!order) return reply.status(404).send({ code: 0, msg: '订单不存在' });
 
     const clientUserId = order.shop.userId;
+    if (clientUserId === userId) {
+      return reply.status(400).send({ code: 0, msg: '不能对自己名下订单发起代理计费' });
+    }
     const rel = await prisma.providerClient.findFirst({
       where: { providerId: userId, clientId: clientUserId, status: 'active' },
     });
-    if (!rel && clientUserId !== userId) {
+    if (!rel) {
       return reply.status(403).send({ code: 0, msg: '该订单用户非您的子用户' });
     }
 
-    const clientFee = Number(rel?.feeOverride ?? user.providerFee ?? 2);
+    const clientFee = Number(rel.feeOverride ?? user.providerFee ?? 2);
     const platformCut = Number(user.platformFee ?? 0.5);
+    if (!Number.isFinite(clientFee) || clientFee <= 0 || !Number.isFinite(platformCut) || platformCut < 0 || clientFee < platformCut) {
+      return reply.status(400).send({ code: 0, msg: '代理计费单价配置异常，请检查费用设置' });
+    }
     const clientAccount = order.shop.user.account;
     const providerAccount = user.account;
 
@@ -239,40 +245,65 @@ export async function providerRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 0, msg: '账户未初始化' });
     }
 
-    await prisma.$transaction(async (tx) => {
-      const updatedClient = await tx.userAccount.update({
-        where: { id: clientAccount.id },
-        data: { balance: { decrement: clientFee } },
-      });
-      await tx.transaction.create({
-        data: {
-          accountId: clientAccount.id,
-          type: 'consume',
-          amount: -clientFee,
-          balanceAfter: updatedClient.balance,
-          orderId,
-          module: 'provider_fee',
-          description: `代理服务费 - 订单 ${order.postingNumber}`,
-        },
-      });
+    try {
+      await prisma.$transaction(async (tx) => {
+        // 对订单行加行锁后独立校验 provider_fee 流水，避免与仓库出库 feeDeducted 标志冲突
+        if (typeof (tx as any).$queryRaw === 'function') {
+          await (tx as any).$queryRaw`SELECT id FROM "orders" WHERE id = ${orderId} FOR UPDATE`;
+        }
+        const alreadyBilled = await tx.transaction.findFirst({
+          where: { orderId, module: 'provider_fee' },
+          select: { id: true },
+        });
+        if (alreadyBilled) {
+          throw new Error('ALREADY_BILLED');
+        }
 
-      const providerIncome = clientFee - platformCut;
-      const updatedProvider = await tx.userAccount.update({
-        where: { id: providerAccount.id },
-        data: { balance: { increment: providerIncome } },
+        const debitedClient = await tx.userAccount.updateMany({
+          where: { id: clientAccount.id, balance: { gte: clientFee } },
+          data: { balance: { decrement: clientFee } },
+        });
+        if (debitedClient.count === 0) {
+          throw new Error('客户账户余额不足，无法完成代理扣费');
+        }
+        const refreshedClient = await tx.userAccount.findUnique({ where: { id: clientAccount.id } });
+        await tx.transaction.create({
+          data: {
+            accountId: clientAccount.id,
+            type: 'consume',
+            amount: -clientFee,
+            balanceAfter: refreshedClient ? refreshedClient.balance : clientAccount.balance.sub(clientFee),
+            orderId,
+            module: 'provider_fee',
+            description: `代理服务费 - 订单 ${order.postingNumber}`,
+          },
+        });
+
+        const providerIncome = Math.round((clientFee - platformCut) * 100) / 100;
+        if (providerIncome > 0) {
+          const updatedProvider = await tx.userAccount.update({
+            where: { id: providerAccount.id },
+            data: { balance: { increment: providerIncome } },
+          });
+          await tx.transaction.create({
+            data: {
+              accountId: providerAccount.id,
+              type: 'recharge',
+              amount: providerIncome,
+              balanceAfter: updatedProvider.balance,
+              orderId,
+              module: 'provider_income',
+              description: `代理收入 - 订单 ${order.postingNumber}（扣平台费 ¥${platformCut}）`,
+            },
+          });
+        }
       });
-      await tx.transaction.create({
-        data: {
-          accountId: providerAccount.id,
-          type: 'recharge',
-          amount: providerIncome,
-          balanceAfter: updatedProvider.balance,
-          orderId,
-          module: 'provider_income',
-          description: `代理收入 - 订单 ${order.postingNumber}（扣平台费 ¥${platformCut}）`,
-        },
-      });
-    });
+    } catch (err: any) {
+      if (err?.message === 'ALREADY_BILLED') {
+        return reply.status(409).send({ code: 0, msg: '该订单已完成计费，请勿重复操作' });
+      }
+      return reply.status(400).send({ code: 0, msg: err?.message || '代理计费失败' });
+    }
 
     return reply.send({
       code: 1,

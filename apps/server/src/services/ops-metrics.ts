@@ -133,7 +133,7 @@ export function recordHttpMetric(input: HttpMetricInput): void {
   totalRequests += 1;
   if (status >= 500) total5xx += 1;
   else if (status >= 400) total4xx += 1;
-  else if (status >= 200 && status < 400) total2xx += 1;
+  else if (status >= 200 && status < 300) total2xx += 1;
   const isSlow = durationMs >= SLOW_THRESHOLD_MS;
   if (isSlow) totalSlow += 1;
 
@@ -156,7 +156,7 @@ export function recordHttpMetric(input: HttpMetricInput): void {
     bucket.count += 1;
     if (status >= 500) bucket.status5xx += 1;
     else if (status >= 400) bucket.status4xx += 1;
-    else if (status >= 200 && status < 400) bucket.status2xx += 1;
+    else if (status >= 200 && status < 300) bucket.status2xx += 1;
     if (isSlow) bucket.slowCount += 1;
     bucket.totalMs += durationMs;
     if (durationMs > bucket.maxMs) bucket.maxMs = durationMs;

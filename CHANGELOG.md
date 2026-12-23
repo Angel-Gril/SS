@@ -9,6 +9,25 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.557] - 2026-12-23
+
+### Security & Stability (M56 — Claude + Codex 双引擎审计全量整改)
+
+- **P0 跨租户权限与资金安全修复**：
+  - `apps/server/src/routes/staff.ts` & `warehouse.ts`：普通卖家创建子员工归属 `USER` 角色，仓库端严格区分平台直属 `STAFF` 与仓主下属 `STAFF`，彻底阻断跨租户访问他人店铺/订单；
+  - `apps/server/src/routes/warehouse.ts`：`POST /api/warehouse/scan-out` 事务内原子抢占出库状态防重复扫码双扣，预付/月结均改用条件原子扣款消除并发丢账；
+  - `apps/server/src/routes/provider.ts`：`POST /api/provider/warehouse/bill-order` 禁止自计费、校验单价边界、事务内原子防重并校验客户余额条件原子扣款。
+- **P1 同步数据完整性、MCP 与会员边界修复**：
+  - `apps/server/src/workers/order-sync.ts`：Ozon 拆包订单（同 `order_id` 多 `posting_number`）按包裹独立落库不互相覆盖（兼容存量历史订单、无需删店重建），SoloSeller 扣费改用事务内条件原子扣款防止扣成负余额；
+  - `apps/server/src/workers/product-sync.ts`：以 `getProductList` 全量商品 ID 判存防止详情接口偶发缺失误标 `MISSING` 清库存，新增分页游标判重/判空防死循环；
+  - `apps/server/src/workers/finance-sync.ts`：无 Redis 内联同步补齐月报刷新；
+  - `apps/server/src/routes/mcp.ts`：`POST /api/mcp` 校验账号启用状态与 `agent_mcp` 会员门禁，密钥管理拦截子账号并校验 `shopIds` 归属；
+  - `apps/server/src/services/membership.ts`、`account.ts`、`admin.ts`、`invite.ts`：保护永久有效会员不被卡密/延期覆写为有限天数、禁止未到期旗舰版误降档、禁止 0 元自助续费、接入 `maxSubAccounts` 子账号上限，并将套餐全局配置与卡密签发收紧至超级管理员。
+- **前端体验、埋点精准度与精铺定价边界修复**：
+  - `apps/web/src/lib/api.ts`、`telemetry.ts`、`landing/page.tsx`：引入 `cacheEpoch` 与 `inFlightGets` 失效隔离、新增 `noAuthRedirect` 并将落地页登录探测修正为 `/api/user/me`、修复 `TIMEOUT` 埋点上报、`apiDownload` 校验 `res.ok`、前后端 `durationMs <= 600000` 对齐及 `ops-metrics` 排除 3xx；
+  - `register/page-client.tsx`、`dashboard/page.tsx`、`finance/page.tsx`、`finance/profit/page.tsx`、`vat-profit-estimator.tsx`：解耦注册页验证码与套餐加载、清理倒计时定时器、补齐异步 `try/finally` 与切店防乱序、更换凭证清空旧图、VAT 速算器超限显式提示；
+  - `extensions/ss-erp/shared/ozon/jingpu-pricing.js`：先按持久化精度规整费率再校验总和 `< 90%`，并修正超大件兜底分支按含税售价目标毛利率反算。
+
 ## [1.0.556] - 2026-12-23
 
 ### Added

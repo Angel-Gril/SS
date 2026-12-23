@@ -159,17 +159,44 @@ async function syncOrdersCore(shopId: string, since: string, shop: any, postingN
       const totalAmount = await calculateOzonOrderTotalRub(posting.products, new Date(), rateCache);
       const catalogAttribution = await matchCatalogDistributionForPosting(prisma, shopId, posting.products).catch(() => null);
 
+      const orderIdStr = String(posting.order_id);
+      const postingNum = String(posting.posting_number || '').trim() || orderIdStr;
+
+      // 兼容拆包（1 个 order_id 对应多个 posting_number）：
+      // 先按 postingNumber 匹配已有包裹；未命中时再查 legacy platformOrderId，若其已被另一包裹占用则以 postingNumber 独立落库防覆盖
+      let existingRow = await prisma.order.findFirst({
+        where: { shopId, postingNumber: postingNum },
+        select: { id: true, platformOrderId: true, postingNumber: true },
+      });
+      if (!existingRow) {
+        const legacyRow = await prisma.order.findUnique({
+          where: { shopId_platformOrderId: { shopId, platformOrderId: orderIdStr } },
+          select: { id: true, platformOrderId: true, postingNumber: true },
+        });
+        if (legacyRow && (!legacyRow.postingNumber || legacyRow.postingNumber === postingNum)) {
+          existingRow = legacyRow;
+        }
+      }
+      const targetPlatformOrderId = existingRow
+        ? existingRow.platformOrderId
+        : (await prisma.order.findUnique({
+            where: { shopId_platformOrderId: { shopId, platformOrderId: orderIdStr } },
+            select: { id: true },
+          }))
+          ? postingNum
+          : orderIdStr;
+
       const upserted = await prisma.order.upsert({
         where: {
           shopId_platformOrderId: {
             shopId,
-            platformOrderId: String(posting.order_id),
+            platformOrderId: targetPlatformOrderId,
           },
         },
         create: {
           shopId,
-          platformOrderId: String(posting.order_id),
-          postingNumber: posting.posting_number,
+          platformOrderId: targetPlatformOrderId,
+          postingNumber: postingNum,
           status: posting.status,
           subStatus: posting.substatus || null,
           trackingNumber: intlTracking,
@@ -184,6 +211,7 @@ async function syncOrdersCore(shopId: string, since: string, shop: any, postingN
           createdAt: posting.in_process_at ? new Date(posting.in_process_at) : new Date(),
         },
         update: {
+          postingNumber: postingNum,
           status: posting.status,
           subStatus: posting.substatus || null,
           trackingNumber: intlTracking ?? undefined,
@@ -202,34 +230,64 @@ async function syncOrdersCore(shopId: string, since: string, shop: any, postingN
 
       if (isSolo && soloFee > 0 && !upserted.soloFeeBilledAt && shop.user.account) {
         const account = shop.user.account;
-        await prisma.$transaction(async (tx) => {
-          const acct = await tx.userAccount.update({
-            where: { id: account.id },
+        const charged = await prisma.$transaction(async (tx) => {
+          const claimed = await tx.order.updateMany({
+            where: { id: upserted.id, soloFeeBilledAt: null },
+            data: { soloFee, soloFeeBilledAt: new Date() },
+          });
+          if (claimed.count === 0) return 0;
+
+          const debited = await tx.userAccount.updateMany({
+            where: { id: account.id, balance: { gte: soloFee } },
             data: { balance: { decrement: soloFee } },
           });
+          if (debited.count === 0) {
+            throw new Error(`SOLO_BALANCE_DEPLETED:${shop.userId}`);
+          }
+          const acct = await tx.userAccount.findUnique({ where: { id: account.id } });
           await tx.transaction.create({
             data: {
               accountId: account.id,
               type: 'consume',
               amount: -soloFee,
-              balanceAfter: acct.balance,
+              balanceAfter: acct ? acct.balance : 0,
               orderId: upserted.id,
               module: 'solo_fee',
-              description: `SoloSeller 服务费 - 订单 ${posting.posting_number}`,
+              description: `SoloSeller 服务费 - 订单 ${postingNum}`,
             },
           });
-          await tx.order.update({
-            where: { id: upserted.id },
-            data: { soloFee, soloFeeBilledAt: new Date() },
-          });
+          return soloFee;
+        }).catch(async (err: any) => {
+          if (String(err?.message || '').startsWith('SOLO_BALANCE_DEPLETED:')) {
+            await createNotification(shop.userId, {
+              type: 'balance_warning',
+              title: '余额不足，订单同步已暂停',
+              content: `同步期间余额不足以扣除单笔服务费 ¥${soloFee.toFixed(2)}，已暂停后续扣费。请充值后重新同步。`,
+              link: '/finance',
+            }).catch(() => {});
+            throw new UnrecoverableError(`SoloSeller ${shop.userId} balance insufficient for soloFee ${soloFee}, sync paused`);
+          }
+          throw err;
         });
-        soloFeeTotal += soloFee;
+        soloFeeTotal += charged;
       }
     };
 
-    // Solo 扣费需要严格串行更新余额；普通租户 8 路并发落库提速 8-10x
+    // 按 order_id 分组：不同订单可并发落库，同一 order_id 的拆包严格串行选键写入避免并发竞态覆盖
+    const groupsByOrderId = new Map<string, OzonPosting[]>();
+    for (const posting of postings) {
+      const k = String(posting.order_id);
+      const bucket = groupsByOrderId.get(k);
+      if (bucket) bucket.push(posting);
+      else groupsByOrderId.set(k, [posting]);
+    }
+    const groups = [...groupsByOrderId.values()];
     const concurrency = isSolo && soloFee > 0 ? 1 : ORDER_UPSERT_CONCURRENCY;
-    await mapWithConcurrency(postings, concurrency, persistPosting);
+    await mapWithConcurrency(groups, concurrency, async (group) => {
+      for (const posting of group) {
+        await persistPosting(posting);
+      }
+    });
   };
 
   // Webhook 单笔快路径：携带具体 posting_number 时直接单笔拉取落库（<200ms），失败自动降级增量窗口

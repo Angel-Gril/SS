@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { requireFeatureEntitlement } from '../lib/entitlement.js';
 import { prisma } from '../lib/prisma.js';
+import { getConfig } from '../config/system-config-schema.js';
+import { checkFeatureEntitlement, getLiveMembershipPlans, resolveEffectiveMembership } from '../services/membership.js';
 import { evaluateBusinessDiagnoses } from './business-insights.js';
 
 const LEGACY_MCP_KEYS_CONFIG_KEY = 'mcp_api_keys_v1';
@@ -228,10 +230,22 @@ export async function mcpRoutes(app: FastifyInstance) {
   });
 
   app.post('/keys', { preHandler: [authenticate, requireFeatureEntitlement('agent_mcp')] }, async (request, reply) => {
-    const { userId } = (request as any).user;
+    const { userId, isSubAccount } = (request as any).user;
+    if (isSubAccount) {
+      return reply.status(403).send({ code: 0, msg: '二级子账号无法签发主账号 MCP 密钥，请联系主账号操作' });
+    }
     const parsed = createKeySchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message ?? '参数错误' });
+    }
+    const uniqueShopIds = [...new Set(parsed.data.shopIds)];
+    if (uniqueShopIds.length > 0) {
+      const ownedCount = await prisma.shop.count({
+        where: { userId, id: { in: uniqueShopIds }, status: { not: 'DISABLED' } },
+      });
+      if (ownedCount !== uniqueShopIds.length) {
+        return reply.status(403).send({ code: 0, msg: '包含无权访问的店铺 ID，请重新选择' });
+      }
     }
     const rawSecret = `ss_mcp_${randomBytes(24).toString('hex')}`;
     const now = new Date();
@@ -245,7 +259,7 @@ export async function mcpRoutes(app: FastifyInstance) {
       label: parsed.data.label,
       prefix: `${rawSecret.slice(0, 14)}...`,
       keyHash: hashMcpToken(rawSecret),
-      shopIds: parsed.data.shopIds,
+      shopIds: uniqueShopIds,
       scopes: parsed.data.scopes,
       createdAt: now.toISOString(),
       expiresAt,
@@ -267,7 +281,10 @@ export async function mcpRoutes(app: FastifyInstance) {
   });
 
   app.delete('/keys/:keyId', { preHandler: [authenticate] }, async (request, reply) => {
-    const { userId } = (request as any).user;
+    const { userId, isSubAccount } = (request as any).user;
+    if (isSubAccount) {
+      return reply.status(403).send({ code: 0, msg: '二级子账号无法吊销主账号 MCP 密钥' });
+    }
     const { keyId } = request.params as { keyId: string };
     const existing = await readTenantKeys(userId);
     const target = existing.find((k) => k.id === keyId && k.userId === userId);
@@ -300,11 +317,51 @@ export async function mcpRoutes(app: FastifyInstance) {
       });
     }
 
-    keyRecord.requestCount += 1;
-    keyRecord.lastUsedAt = new Date().toISOString();
+    // 校验密钥归属账号是否仍为启用状态，且开启硬拦截时校验 agent_mcp 会员权益
+    const [keyOwner, enforced, livePlans] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: keyRecord.userId },
+        select: { status: true, role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
+      }),
+      getConfig('feature_membership_enforcement').catch(() => false),
+      getLiveMembershipPlans(),
+    ]);
+    if (!keyOwner || keyOwner.status !== 'ACTIVE') {
+      return reply.status(401).send({
+        jsonrpc: '2.0',
+        id: (request.body as any)?.id ?? null,
+        error: { code: -32001, message: 'Account is suspended or inactive' },
+      });
+    }
+    if (enforced && !keyOwner.isSuperAdmin && keyOwner.role !== 'ADMIN') {
+      const membership = resolveEffectiveMembership({
+        rawTier: keyOwner.membershipTier,
+        expiresAt: keyOwner.membershipExpiresAt,
+        role: keyOwner.role,
+        isSuperAdmin: keyOwner.isSuperAdmin,
+        plans: livePlans,
+      });
+      const ent = checkFeatureEntitlement({ membership, feature: 'agent_mcp', enforced: true });
+      if (!ent.allowed) {
+        return reply.status(403).send({
+          jsonrpc: '2.0',
+          id: (request.body as any)?.id ?? null,
+          error: { code: -32003, message: ent.reason || 'Membership feature agent_mcp required' },
+        });
+      }
+    }
+
+    // 异步刷新使用统计时重读最新列表，避免覆写并发刚执行的密钥吊销状态
     if (resolved) {
-      void writeTenantKeys(keyRecord.userId, resolved.tenantKeys).catch(() => {});
-      if (resolved.isLegacy) void upsertHashOwnerEntry(keyRecord.keyHash, keyRecord.userId).catch(() => {});
+      void (async () => {
+        const latestKeys = await readTenantKeys(keyRecord.userId);
+        const liveTarget = latestKeys.find((k) => k.id === keyRecord.id);
+        if (!liveTarget || liveTarget.revokedAt) return;
+        liveTarget.requestCount += 1;
+        liveTarget.lastUsedAt = new Date().toISOString();
+        await writeTenantKeys(keyRecord.userId, latestKeys);
+        if (resolved.isLegacy) await upsertHashOwnerEntry(keyRecord.keyHash, keyRecord.userId);
+      })().catch(() => {});
     }
 
     const rpc = (request.body || {}) as { jsonrpc?: string; id?: string | number | null; method?: string; params?: any };

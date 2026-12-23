@@ -215,7 +215,7 @@ export default function LandingPage() {
     } catch {
       // ignore
     }
-    api.get<{ id?: string }>('/api/auth/me')
+    api.get<{ id?: string }>('/api/user/me', { noAuthRedirect: true, noCache: true })
       .then((res) => {
         if (active && res.code === 1 && res.data?.id) {
           setHasSession(true);

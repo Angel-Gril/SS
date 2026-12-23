@@ -136,12 +136,16 @@ export default function AdminUsersPage() {
           <p className="text-muted-foreground mt-1">管理系统用户、角色分配和裂变权限</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={() => setShowPlansConfig(true)}>
-            <Crown className="h-4 w-4 mr-1" />套餐与功能配置
-          </Button>
-          <Button variant="outline" onClick={() => setShowRedeemCodes(true)}>
-            <Ticket className="h-4 w-4 mr-1" />时长兑换码
-          </Button>
+          {currentUser?.isSuperAdmin && (
+            <>
+              <Button variant="outline" onClick={() => setShowPlansConfig(true)}>
+                <Crown className="h-4 w-4 mr-1" />套餐与功能配置
+              </Button>
+              <Button variant="outline" onClick={() => setShowRedeemCodes(true)}>
+                <Ticket className="h-4 w-4 mr-1" />时长兑换码
+              </Button>
+            </>
+          )}
           <Button onClick={() => setShowCreate(true)}><Plus className="h-4 w-4 mr-1" />创建用户</Button>
         </div>
       </div>

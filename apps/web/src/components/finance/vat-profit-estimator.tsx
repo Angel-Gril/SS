@@ -15,6 +15,13 @@ const VAT_PRESETS = [
   { label: '22% 俄新VAT', value: '22' },
 ];
 
+function rateError(label: string, input: string, max: number) {
+  const value = Number(input);
+  if (!input.trim() || !Number.isFinite(value) || value < 0 || value > max) {
+    return `${label}请输入 0% 至 ${max}% 之间的数值`;
+  }
+}
+
 export function VatProfitEstimator() {
   const [open, setOpen] = useState(false);
   const [purchaseCny, setPurchaseCny] = useState('28');
@@ -27,14 +34,20 @@ export function VatProfitEstimator() {
   const [sellPriceCny, setSellPriceCny] = useState('120');
 
   const calc = useMemo(() => {
+    const error = rateError('平台佣金', commissionPct, 60)
+      || rateError('增值税 VAT', vatPct, 50)
+      || rateError('汇损/杂费', otherPct, 40)
+      || rateError('目标净利率', targetMarginPct, 70);
+    if (error) return { error };
+
     const fixed = Math.max(0, Number(purchaseCny) || 0)
       + Math.max(0, Number(shippingCny) || 0)
       + Math.max(0, Number(domesticCny) || 0);
-    const comm = Math.min(60, Math.max(0, Number(commissionPct) || 0)) / 100;
-    const vat = Math.min(50, Math.max(0, Number(vatPct) || 0)) / 100;
+    const comm = Number(commissionPct) / 100;
+    const vat = Number(vatPct) / 100;
     const vatEffective = vat > 0 ? vat / (1 + vat) : 0;
-    const other = Math.min(40, Math.max(0, Number(otherPct) || 0)) / 100;
-    const targetMargin = Math.min(70, Math.max(0, Number(targetMarginPct) || 0)) / 100;
+    const other = Number(otherPct) / 100;
+    const targetMargin = Number(targetMarginPct) / 100;
     const sell = Math.max(0, Number(sellPriceCny) || 0);
 
     const varRate = comm + vatEffective + other;
@@ -133,49 +146,55 @@ export function VatProfitEstimator() {
                 {p.label}
               </Button>
             ))}
-            <span className="ml-2 text-muted-foreground">
-              当前含税价实际税负占比：<strong className="text-foreground">{calc.vatEffectivePct.toFixed(2)}%</strong>
-            </span>
+            {calc.error === undefined && (
+              <span className="ml-2 text-muted-foreground">
+                当前含税价实际税负占比：<strong className="text-foreground">{calc.vatEffectivePct.toFixed(2)}%</strong>
+              </span>
+            )}
           </div>
 
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg border bg-muted/20 p-3">
-              <div className="text-xs text-muted-foreground">税后预估净利（按 ¥{sellPriceCny || '0'} 售价）</div>
-              <div className={`text-lg font-bold tabular-nums mt-0.5 ${calc.netProfit >= 0 ? 'text-emerald-600' : 'text-destructive'}`}>
-                ¥ {calc.netProfit.toFixed(2)}（{calc.netMarginPct.toFixed(1)}%）
+          {calc.error !== undefined ? (
+            <p role="alert" className="text-sm text-destructive">{calc.error}</p>
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-lg border bg-muted/20 p-3">
+                <div className="text-xs text-muted-foreground">税后预估净利（按 ¥{sellPriceCny || '0'} 售价）</div>
+                <div className={`text-lg font-bold tabular-nums mt-0.5 ${calc.netProfit >= 0 ? 'text-emerald-600' : 'text-destructive'}`}>
+                  ¥ {calc.netProfit.toFixed(2)}（{calc.netMarginPct.toFixed(1)}%）
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  VAT ¥{calc.vatAmt.toFixed(2)} · 佣金 ¥{calc.commissionAmt.toFixed(2)} · 杂费 ¥{calc.otherAmt.toFixed(2)}
+                </div>
               </div>
-              <div className="text-[11px] text-muted-foreground mt-0.5">
-                VAT ¥{calc.vatAmt.toFixed(2)} · 佣金 ¥{calc.commissionAmt.toFixed(2)} · 杂费 ¥{calc.otherAmt.toFixed(2)}
+              <div className="rounded-lg border bg-muted/20 p-3">
+                <div className="text-xs text-muted-foreground">保本最低售价（0% 净利）</div>
+                <div className="text-lg font-bold tabular-nums mt-0.5">
+                  {calc.breakEvenPrice !== null ? `¥ ${calc.breakEvenPrice.toFixed(2)}` : '扣点超限'}
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">低于此价每单必亏（含固定成本 ¥{calc.fixed.toFixed(2)}）</div>
+              </div>
+              <div className="rounded-lg border border-primary/30 bg-primary/5 p-3">
+                <div className="text-xs text-muted-foreground">建议含税售价（达成 {targetMarginPct}% 净利）</div>
+                <div className="text-lg font-bold tabular-nums text-primary mt-0.5">
+                  {calc.suggestedPrice !== null ? `¥ ${calc.suggestedPrice.toFixed(2)}` : '目标+扣点 ≥ 95%'}
+                </div>
+                {calc.suggestedPrice !== null && (
+                  <button
+                    type="button"
+                    className="text-[11px] text-primary underline mt-0.5"
+                    onClick={() => setSellPriceCny(calc.suggestedPrice!.toFixed(2))}
+                  >
+                    一键填入试算售价
+                  </button>
+                )}
+              </div>
+              <div className="rounded-lg border bg-muted/20 p-3">
+                <div className="text-xs text-muted-foreground">固定成本小计</div>
+                <div className="text-lg font-bold tabular-nums mt-0.5">¥ {calc.fixed.toFixed(2)}</div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">采购 + 跨境物流 + 国内贴单</div>
               </div>
             </div>
-            <div className="rounded-lg border bg-muted/20 p-3">
-              <div className="text-xs text-muted-foreground">保本最低售价（0% 净利）</div>
-              <div className="text-lg font-bold tabular-nums mt-0.5">
-                {calc.breakEvenPrice !== null ? `¥ ${calc.breakEvenPrice.toFixed(2)}` : '扣点超限'}
-              </div>
-              <div className="text-[11px] text-muted-foreground mt-0.5">低于此价每单必亏（含固定成本 ¥{calc.fixed.toFixed(2)}）</div>
-            </div>
-            <div className="rounded-lg border border-primary/30 bg-primary/5 p-3">
-              <div className="text-xs text-muted-foreground">建议含税售价（达成 {targetMarginPct}% 净利）</div>
-              <div className="text-lg font-bold tabular-nums text-primary mt-0.5">
-                {calc.suggestedPrice !== null ? `¥ ${calc.suggestedPrice.toFixed(2)}` : '目标+扣点 ≥ 95%'}
-              </div>
-              {calc.suggestedPrice !== null && (
-                <button
-                  type="button"
-                  className="text-[11px] text-primary underline mt-0.5"
-                  onClick={() => setSellPriceCny(calc.suggestedPrice!.toFixed(2))}
-                >
-                  一键填入试算售价
-                </button>
-              )}
-            </div>
-            <div className="rounded-lg border bg-muted/20 p-3">
-              <div className="text-xs text-muted-foreground">固定成本小计</div>
-              <div className="text-lg font-bold tabular-nums mt-0.5">¥ {calc.fixed.toFixed(2)}</div>
-              <div className="text-[11px] text-muted-foreground mt-0.5">采购 + 跨境物流 + 国内贴单</div>
-            </div>
-          </div>
+          )}
         </CardContent>
       )}
     </Card>
