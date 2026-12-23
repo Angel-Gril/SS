@@ -105,7 +105,7 @@ export function sanitizeTelemetryText(value: unknown, maxLen = 180): string {
 }
 
 function normalizeRoutePath(rawRoute: string): string {
-  const clean = String(rawRoute || '/').split('?')[0].trim() || '/';
+  const clean = (String(rawRoute || '/').split('?')[0] ?? '/').trim() || '/';
   // Collapse raw CUID/UUID/numeric segments when routeOptions.url isn't available
   return clean
     .replace(/\/c[a-z0-9]{20,30}(?=\/|$)/gi, '/:id')

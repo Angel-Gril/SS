@@ -164,8 +164,13 @@ test('B4: fast image defaults use sharedCount=3 (options 3/4/5/7) and PRODUCTION
 
 test('B5: configurable 1688 pricing multiplier persists in storage, applies in review stage, and workbench exposes pricing & bulk cost UI', async () => {
   assert.equal(PRICING_KEY, 'ss-erp:jingpu:pricing:v1');
-  assert.deepEqual(DEFAULT_PRICING, { sellPercent: 300, oldPricePercent: 150 });
-  assert.deepEqual(normalizePricing({ sellPercent: 250, oldPricePercent: 120 }), { sellPercent: 250, oldPricePercent: 120 });
+  assert.equal(DEFAULT_PRICING.mode, 'multiplier');
+  assert.equal(DEFAULT_PRICING.sellPercent, 300);
+  assert.equal(DEFAULT_PRICING.oldPricePercent, 150);
+  const normalized = normalizePricing({ sellPercent: 250, oldPricePercent: 120 });
+  assert.equal(normalized.mode, 'multiplier');
+  assert.equal(normalized.sellPercent, 250);
+  assert.equal(normalized.oldPricePercent, 120);
   assert.throws(() => normalizePricing({ sellPercent: 20, oldPricePercent: 150 }), /50.*2000/);
   assert.throws(() => normalizePricing({ sellPercent: 300, oldPricePercent: 80 }), /100.*300/);
 
@@ -176,7 +181,10 @@ test('B5: configurable 1688 pricing multiplier persists in storage, applies in r
 
   const storage = memoryStorage();
   await writePricing(storage, { sellPercent: 250, oldPricePercent: 125 });
-  assert.deepEqual(await readPricing(storage), { sellPercent: 250, oldPricePercent: 125 });
+  const stored = await readPricing(storage);
+  assert.equal(stored.mode, 'multiplier');
+  assert.equal(stored.sellPercent, 250);
+  assert.equal(stored.oldPricePercent, 125);
 
   // 在 createReviewStage 里自动读出自定义倍率（32 元进价 × 250% = 80.00，原价 × 125% = 100.00）
   const { offerId, outputs } = await reviewed('skirt');
