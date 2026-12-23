@@ -127,15 +127,90 @@ const FAQS = [
   },
 ];
 
+interface PublicPlanItem {
+  tier: 'FREE' | 'PRO' | 'ENTERPRISE';
+  label: string;
+  badge: string;
+  monthlyPriceCny: number;
+  maxShops: number;
+  maxSubAccounts: number;
+  features: string[];
+  highlights: string[];
+}
+
+interface PublicPlansPayload {
+  signupTrial: {
+    enabled: boolean;
+    days: number;
+    tier: 'PRO' | 'ENTERPRISE';
+    tierLabel: string;
+  };
+  plans: PublicPlanItem[];
+  featureCatalog: Array<{ key: string; label: string; description: string }>;
+}
+
+const FALLBACK_PUBLIC_PLANS: PublicPlansPayload = {
+  signupTrial: { enabled: true, days: 7, tier: 'PRO', tierLabel: '专业版 VIP' },
+  plans: [
+    {
+      tier: 'FREE',
+      label: '基础版',
+      badge: '基础版',
+      monthlyPriceCny: 0,
+      maxShops: 3,
+      maxSubAccounts: 2,
+      features: ['batch_export'],
+      highlights: ['最多绑定 3 个店铺', '支持 2 个员工子账号', '精铺直连上架与基础订单/商品管理'],
+    },
+    {
+      tier: 'PRO',
+      label: '专业版 VIP',
+      badge: '热门',
+      monthlyPriceCny: 99,
+      maxShops: 20,
+      maxSubAccounts: 10,
+      features: ['promotion_guard', 'follow_patrol', 'competitor_monitor', 'advertising', 'business_insights', 'batch_export'],
+      highlights: ['最多绑定 20 个多平台店铺', '支持 10 个子账号协同', '促销防守、跟卖巡查、竞品监控与广告/经营分析'],
+    },
+    {
+      tier: 'ENTERPRISE',
+      label: '旗舰版 SVIP',
+      badge: '团队',
+      monthlyPriceCny: 299,
+      maxShops: 200,
+      maxSubAccounts: 50,
+      features: ['promotion_guard', 'follow_patrol', 'competitor_monitor', 'advertising', 'business_insights', 'agent_mcp', 'batch_export'],
+      highlights: ['最多绑定 200 个多平台店铺', '支持 50 个子账号协同', '全量 ERP 运营功能 + Agent / MCP 自动化接口'],
+    },
+  ],
+  featureCatalog: [
+    { key: 'promotion_guard', label: '促销自动防守', description: '' },
+    { key: 'follow_patrol', label: '跟卖巡查', description: '' },
+    { key: 'competitor_monitor', label: '竞品店铺监控', description: '' },
+    { key: 'advertising', label: '广告分析', description: '' },
+    { key: 'business_insights', label: '智能经营诊断', description: '' },
+    { key: 'agent_mcp', label: 'Agent / MCP 接入', description: '' },
+    { key: 'batch_export', label: '数据批量导出', description: '' },
+  ],
+};
+
 export default function LandingPage() {
   const [hasSession, setHasSession] = useState(false);
+  const [publicPlans, setPublicPlans] = useState<PublicPlansPayload>(FALLBACK_PUBLIC_PLANS);
 
   useEffect(() => {
     let active = true;
+    api.get<PublicPlansPayload>('/api/auth/public-plans')
+      .then((res) => {
+        if (active && res.code === 1 && res.data && Array.isArray(res.data.plans) && res.data.plans.length > 0) {
+          setPublicPlans(res.data);
+        }
+      })
+      .catch(() => undefined);
     try {
       if (tokenStore.get()) {
         setHasSession(true);
-        return undefined;
+        return () => { active = false; };
       }
     } catch {
       // ignore
@@ -151,6 +226,9 @@ export default function LandingPage() {
       active = false;
     };
   }, []);
+
+  const trial = publicPlans.signupTrial;
+  const featureLabelMap = new Map(publicPlans.featureCatalog.map((f) => [f.key, f.label]));
 
   return (
     <div className="min-h-screen bg-[#F5F7FB] text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
@@ -174,6 +252,7 @@ export default function LandingPage() {
             <a href="#capabilities" className="hover:text-[#2563EB] transition-colors">核心能力</a>
             <a href="#compare" className="hover:text-[#2563EB] transition-colors">对比优势</a>
             <a href="#scenarios" className="hover:text-[#2563EB] transition-colors">卖家场景</a>
+            <a href="#pricing" className="hover:text-[#2563EB] transition-colors">套餐与试用</a>
             <a href="#faq" className="hover:text-[#2563EB] transition-colors">常见问题</a>
             <a href={downloadHref} className="hover:text-[#2563EB] transition-colors">扩展下载</a>
           </nav>
@@ -250,7 +329,7 @@ export default function LandingPage() {
                   href={registerHref}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-6 py-3.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-colors"
                 >
-                  立即开启免费试用
+                  {trial.enabled ? `注册免费试用 ${trial.days} 天` : '立即开启免费试用'}
                   <ArrowRight className="h-4 w-4" />
                 </a>
                 <a
@@ -267,6 +346,11 @@ export default function LandingPage() {
                   下载 Chrome 扩展
                 </a>
               </div>
+              {trial.enabled && (
+                <p className="text-xs text-slate-500">
+                  新用户注册即自动赠送 <strong className="text-[#2563EB]">{trial.days} 天{trial.tierLabel}</strong> 全功能体验，无需绑卡，到期自动切回基础版。
+                </p>
+              )}
             </div>
 
             {/* 右侧亮色真实工作台高精展示卡片 */}
@@ -466,6 +550,105 @@ export default function LandingPage() {
                 </ul>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 套餐权益与免费试用 */}
+      <section id="pricing" className="py-20 bg-[#F8FAFC] border-b border-slate-200/70">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="text-center max-w-2xl mx-auto">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-[#2563EB]">
+              <Sparkles className="h-3.5 w-3.5" />
+              {trial.enabled ? `新用户注册即送 ${trial.days} 天${trial.tierLabel}免费试用` : '透明按需订阅 · 随时升降档'}
+            </span>
+            <h2 className="mt-3 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+              清晰透明的 ERP 功能与使用时长方案
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              无需绑卡、无隐形扣费；支持月/季/年余额续费与兑换码激活，到期自动切回基础版且业务数据永久保留。
+            </p>
+          </div>
+
+          <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-3">
+            {publicPlans.plans.map((plan) => {
+              const isHighlight = plan.tier === 'PRO';
+              return (
+                <div
+                  key={plan.tier}
+                  className={`flex flex-col justify-between rounded-2xl border p-6 shadow-xs transition-shadow hover:shadow-md ${
+                    isHighlight
+                      ? 'border-[#2563EB] bg-white ring-1 ring-blue-500/20'
+                      : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-lg font-bold text-slate-900">{plan.label}</h3>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          isHighlight
+                            ? 'bg-blue-50 text-[#2563EB]'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {plan.tier === trial.tier && trial.enabled ? `注册送 ${trial.days} 天` : plan.badge}
+                      </span>
+                    </div>
+
+                    <div className="mt-4 flex items-baseline gap-1">
+                      <span className="text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
+                        {plan.monthlyPriceCny > 0 ? `¥${plan.monthlyPriceCny}` : '免费'}
+                      </span>
+                      {plan.monthlyPriceCny > 0 && (
+                        <span className="text-sm text-slate-500">/ 月</span>
+                      )}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-600">
+                      <span className="rounded-md bg-slate-100 px-2 py-1 font-medium">店铺上限 {plan.maxShops}</span>
+                      <span className="rounded-md bg-slate-100 px-2 py-1 font-medium">子账号 {plan.maxSubAccounts}</span>
+                    </div>
+
+                    <ul className="mt-5 space-y-2 text-sm text-slate-600">
+                      {plan.highlights.map((item) => (
+                        <li key={item} className="flex items-start gap-2">
+                          <Check className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {plan.features.length > 0 && (
+                      <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap gap-1.5">
+                        {plan.features.map((fk) => (
+                          <span
+                            key={fk}
+                            className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+                          >
+                            {featureLabelMap.get(fk) || fk}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <a
+                    href={hasSession ? `${appOrigin}/finance` : registerHref}
+                    className={`mt-6 inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${
+                      isHighlight
+                        ? 'bg-[#2563EB] text-white hover:bg-blue-700 shadow-sm shadow-blue-600/20'
+                        : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    {hasSession
+                      ? (plan.tier === 'FREE' ? '查看当前权益' : '前往开通 / 续费')
+                      : (plan.tier === trial.tier && trial.enabled ? `免费注册试用 ${trial.days} 天` : '立即注册体验')}
+                    <ArrowRight className="h-4 w-4" />
+                  </a>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>

@@ -16,6 +16,7 @@ export const DEFAULT_PRICING = Object.freeze({
   minProfitCny: 6,
   domesticFeeCny: 3,
   otherRate: 3,
+  vatRate: 0,
   frontDiscountRate: 30,
   preferredMode: 'auto',
 });
@@ -64,6 +65,7 @@ export function normalizePricing(input) {
   const minProfitCny = numOr(input?.minProfitCny, DEFAULT_PRICING.minProfitCny);
   const domesticFeeCny = numOr(input?.domesticFeeCny, DEFAULT_PRICING.domesticFeeCny);
   const otherRate = numOr(input?.otherRate, DEFAULT_PRICING.otherRate);
+  const vatRate = numOr(input?.vatRate, DEFAULT_PRICING.vatRate);
   const frontDiscountRate = numOr(input?.frontDiscountRate, DEFAULT_PRICING.frontDiscountRate);
   const rawTransport = String(input?.preferredMode || DEFAULT_PRICING.preferredMode).trim().toLowerCase();
   const preferredMode = VALID_TRANSPORT.has(rawTransport) ? rawTransport : DEFAULT_PRICING.preferredMode;
@@ -74,8 +76,12 @@ export function normalizePricing(input) {
   if (!Number.isFinite(targetMarginRate) || targetMarginRate < 0 || targetMarginRate > 80) {
     throw new Error('目标毛利率应在 0%～80% 之间');
   }
-  if (commissionRate + targetMarginRate + otherRate >= 90) {
-    throw new Error('佣金率 + 目标毛利率 + 杂费率总和必须小于 90%，否则无法反算有效售价');
+  if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 35) {
+    throw new Error('跨境增值税 VAT 应在 0%～35% 之间');
+  }
+  const vatEffectivePct = vatRate > 0 ? (vatRate / (100 + vatRate)) * 100 : 0;
+  if (commissionRate + targetMarginRate + otherRate + vatEffectivePct >= 90) {
+    throw new Error('佣金率 + 目标毛利率 + 杂费率 + 增值税占比总和必须小于 90%，否则无法反算有效售价');
   }
   if (!Number.isFinite(minProfitCny) || minProfitCny < 0 || minProfitCny > 5000) {
     throw new Error('最低保底毛利应在 ¥0～¥5000 之间');
@@ -99,6 +105,7 @@ export function normalizePricing(input) {
     minProfitCny: money(minProfitCny),
     domesticFeeCny: money(domesticFeeCny),
     otherRate: Math.round(otherRate * 10) / 10,
+    vatRate: Math.round(vatRate * 10) / 10,
     frontDiscountRate: Math.round(frontDiscountRate * 10) / 10,
     preferredMode,
   };
@@ -172,10 +179,13 @@ export function estimateNetProfit({
   commissionRate = DEFAULT_PRICING.commissionRate,
   domesticFeeCny = DEFAULT_PRICING.domesticFeeCny,
   otherRate = DEFAULT_PRICING.otherRate,
+  vatRate = DEFAULT_PRICING.vatRate,
   preferredMode = DEFAULT_PRICING.preferredMode,
 }) {
   const cost = Math.max(0, Number(costCny) || 0);
   const sell = Math.max(0, Number(sellPriceCny) || 0);
+  const vat = Math.min(35, Math.max(0, Number(vatRate) || 0));
+  const vatEffectivePct = vat > 0 ? (vat / (100 + vat)) * 100 : 0;
   const metrics = packagingMetrics({ weightG, widthMm, heightMm, depthMm });
   const calc = calculatePricing({
     procurementCostCny: cost,
@@ -185,7 +195,7 @@ export function estimateNetProfit({
     frontDiscountRate: 0,
     domesticFeeCny,
     adRate: 0,
-    otherRate,
+    otherRate: otherRate + vatEffectivePct,
     preferredMode,
   });
   const selected = calc?.selected || null;
@@ -194,7 +204,8 @@ export function estimateNetProfit({
   const lastMileFeeCny = lastMileFeeCnyOf(sell);
   const commissionFeeCny = money(sell * (commissionRate / 100));
   const otherFeeCny = money(sell * (otherRate / 100));
-  const grossProfitCny = money(sell - cost - domesticFeeCny - crossBorderFeeCny - lastMileFeeCny - commissionFeeCny - otherFeeCny);
+  const vatFeeCny = money(sell * (vatEffectivePct / 100));
+  const grossProfitCny = money(sell - cost - domesticFeeCny - crossBorderFeeCny - lastMileFeeCny - commissionFeeCny - otherFeeCny - vatFeeCny);
   const grossMarginRate = sell > 0 ? money((grossProfitCny / sell) * 100) : 0;
   return {
     grossProfitCny,
@@ -202,6 +213,7 @@ export function estimateNetProfit({
     crossBorderFeeCny,
     lastMileFeeCny,
     commissionFeeCny,
+    vatFeeCny,
     channelName,
   };
 }
@@ -217,6 +229,9 @@ export function computePrice(cost, pricing = DEFAULT_PRICING, packaging = null) 
     const minProfitCny = numOr(pricing?.minProfitCny, DEFAULT_PRICING.minProfitCny);
     const domesticFeeCny = numOr(pricing?.domesticFeeCny, DEFAULT_PRICING.domesticFeeCny);
     const otherRate = numOr(pricing?.otherRate, DEFAULT_PRICING.otherRate);
+    const vatRate = Math.min(35, Math.max(0, numOr(pricing?.vatRate, DEFAULT_PRICING.vatRate)));
+    const vatEffectivePct = vatRate > 0 ? (vatRate / (100 + vatRate)) * 100 : 0;
+    const effectiveOtherRate = otherRate + vatEffectivePct;
     const frontDiscountRate = numOr(pricing?.frontDiscountRate, DEFAULT_PRICING.frontDiscountRate);
     const preferredMode = String(pricing?.preferredMode || DEFAULT_PRICING.preferredMode);
     const metrics = packagingMetrics(packaging);
@@ -229,7 +244,7 @@ export function computePrice(cost, pricing = DEFAULT_PRICING, packaging = null) 
       frontDiscountRate,
       domesticFeeCny,
       adRate: 0,
-      otherRate,
+      otherRate: effectiveOtherRate,
       preferredMode,
     });
     const selected = calc?.selected || null;
@@ -241,14 +256,14 @@ export function computePrice(cost, pricing = DEFAULT_PRICING, packaging = null) 
       fixedCostsCny,
       minProfitCny: Math.max(minProfitCny, base * (targetMarginRate / 100)),
       commissionPct: commissionRate,
-      otherPct: otherRate,
+      otherPct: effectiveOtherRate,
     });
     if (minProfitCny > 0) {
       const floorPrice = solveMinProfitPriceCny({
         fixedCostsCny,
         minProfitCny,
         commissionPct: commissionRate,
-        otherPct: otherRate,
+        otherPct: effectiveOtherRate,
       });
       if (floorPrice > price) price = floorPrice;
     }
@@ -263,7 +278,8 @@ export function computePrice(cost, pricing = DEFAULT_PRICING, packaging = null) 
     const lastMileFeeCny = lastMileFeeCnyOf(price);
     const commissionFeeCny = money(price * (commissionRate / 100));
     const otherFeeCny = money(price * (otherRate / 100));
-    const grossProfitCny = money(price - fixedCostsCny - lastMileFeeCny - commissionFeeCny - otherFeeCny);
+    const vatFeeCny = money(price * (vatEffectivePct / 100));
+    const grossProfitCny = money(price - fixedCostsCny - lastMileFeeCny - commissionFeeCny - otherFeeCny - vatFeeCny);
     const grossMarginRate = price > 0 ? money((grossProfitCny / price) * 100) : 0;
 
     return {
@@ -275,6 +291,7 @@ export function computePrice(cost, pricing = DEFAULT_PRICING, packaging = null) 
         crossBorderFeeCny,
         lastMileFeeCny,
         commissionFeeCny,
+        vatFeeCny,
         channelName,
         mode: selected ? selected.mode : 'fallback',
       },

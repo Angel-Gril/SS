@@ -50,6 +50,9 @@ export const SystemConfigSchema = {
   feature_new_listing_flow: z.boolean().default(false),
   feature_announcement_popup: z.boolean().default(true),
   feature_membership_enforcement: z.boolean().default(false),
+  membership_plans_config: z.string().max(16384).default(''),
+  membership_signup_trial_days: z.number().int().min(0).max(365).default(7),
+  membership_signup_trial_tier: z.enum(['PRO', 'ENTERPRISE']).default('PRO'),
   feature_sms_register: z.boolean().default(true),
   feature_sms_login: z.boolean().default(false),
   feature_turnstile_login: z.boolean().default(true),
@@ -340,9 +343,24 @@ export const SystemConfigMeta: Record<SystemConfigKey, ConfigMeta> = {
     description: '浏览器扩展在 OZON 商品列表页显示覆盖层',
   },
   feature_membership_enforcement: {
-    label: '启用会员店铺配额硬拦截',
+    label: '启用会员功能与配额硬拦截',
     group: 'feature',
-    description: '默认关闭（会员仅展示与自助续费，不限制开店）；开启后按基础版/专业版/企业版店铺上限限制新增店铺（管理员不受限）',
+    description: '默认关闭（会员仅作权益展示与使用时长续费/兑换，不阻断存量用户）；开启后按套餐上限与功能清单执行校验（管理员始终豁免）',
+  },
+  membership_plans_config: {
+    label: '会员套餐与功能权限配置（JSON）',
+    group: 'feature',
+    description: '自定义基础版/专业版/旗舰版的月价、店铺数、子账号数与开放的 ERP 功能模块；留空使用系统默认值（建议在用户管理页可视化配置）',
+  },
+  membership_signup_trial_days: {
+    label: '新用户注册赠送试用天数',
+    group: 'feature',
+    description: '新用户首次注册时自动赠送的免费试用使用时长（天），设为 0 表示关闭注册赠送',
+  },
+  membership_signup_trial_tier: {
+    label: '新用户注册赠送试用档位',
+    group: 'feature',
+    description: '新用户注册获赠免费试用时对应的套餐档位（PRO 专业版 / ENTERPRISE 旗舰版）',
   },
   feature_extension_hosted_ai: {
     label: '扩展托管 AI',

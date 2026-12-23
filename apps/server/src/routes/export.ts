@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { authenticate } from '../lib/auth.js';
+import { requireFeatureEntitlement } from '../lib/entitlement.js';
 import { prisma } from '../lib/prisma.js';
 import { platformShopScopeSchema } from '../services/platform-shop-scope.js';
 
@@ -25,6 +26,7 @@ export function parseOptionalExportDate(raw: string | undefined): { valid: true;
 
 export async function exportRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
+  app.addHook('preHandler', requireFeatureEntitlement('batch_export'));
 
   app.get('/orders', async (request, reply) => {
     const { userId, role } = (request as any).user;

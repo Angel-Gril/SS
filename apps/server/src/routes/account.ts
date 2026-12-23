@@ -3,7 +3,13 @@ import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { logAudit, extractRequestMeta } from '../lib/audit-log.js';
-import { MEMBERSHIP_PLANS, computeMembershipRenewal, resolveEffectiveMembership } from '../services/membership.js';
+import {
+  computeMembershipExtension,
+  computeMembershipRenewal,
+  getLiveMembershipPlans,
+  normalizeRedeemCode,
+  resolveEffectiveMembership,
+} from '../services/membership.js';
 
 const rechargeSchema = z.object({
   userId: z.string().min(1, '用户ID不能为空'),
@@ -207,7 +213,8 @@ export async function accountRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 0, msg: '请选择有效的会员套餐与周期（1/3/12 个月）' });
     }
     const { tier, months } = parsed.data;
-    const plan = MEMBERSHIP_PLANS[tier];
+    const livePlans = await getLiveMembershipPlans();
+    const plan = livePlans[tier];
 
     try {
       const outcome = await prisma.$transaction(async (tx) => {
@@ -221,6 +228,7 @@ export async function accountRoutes(app: FastifyInstance) {
           currentExpiresAt: user.membershipExpiresAt,
           targetTier: tier,
           months,
+          plans: livePlans,
         });
         let account = await tx.userAccount.findUnique({ where: { userId } });
         if (!account) {
@@ -228,16 +236,31 @@ export async function accountRoutes(app: FastifyInstance) {
             data: { userId, balance: 0, creditLimit: 0, billingMode: 'prepaid', frozenAmount: 0 },
           });
         }
-        const debited = await tx.userAccount.updateMany({
-          where: { id: account.id, balance: { gte: renewal.totalCny } },
-          data: { balance: { decrement: renewal.totalCny } },
-        });
-        if (debited.count === 0) {
-          const currentBalance = Number(account.balance);
-          throw new Error(`账户余额不足（当前 ¥${currentBalance.toFixed(2)}，需 ¥${renewal.totalCny.toFixed(2)}），请先充值`);
+        let newBalance = account.balance;
+        let txnId: string | null = null;
+        if (renewal.totalCny > 0) {
+          const debited = await tx.userAccount.updateMany({
+            where: { id: account.id, balance: { gte: renewal.totalCny } },
+            data: { balance: { decrement: renewal.totalCny } },
+          });
+          if (debited.count === 0) {
+            const currentBalance = Number(account.balance);
+            throw new Error(`账户余额不足（当前 ¥${currentBalance.toFixed(2)}，需 ¥${renewal.totalCny.toFixed(2)}），请先充值`);
+          }
+          const refreshedAccount = await tx.userAccount.findUnique({ where: { id: account.id } });
+          newBalance = refreshedAccount ? refreshedAccount.balance : account.balance.sub(renewal.totalCny);
+          const txn = await tx.transaction.create({
+            data: {
+              accountId: account.id,
+              type: 'deduct_service',
+              amount: -renewal.totalCny,
+              balanceAfter: newBalance,
+              description: `开通/续费${plan.label}（${months}个月，有效期至 ${renewal.newExpiresAt.toISOString().slice(0, 10)}）`,
+              operator: actorUserId || userId,
+            },
+          });
+          txnId = txn.id;
         }
-        const refreshedAccount = await tx.userAccount.findUnique({ where: { id: account.id } });
-        const newBalance = refreshedAccount ? refreshedAccount.balance : account.balance.sub(renewal.totalCny);
         await tx.user.update({
           where: { id: userId },
           data: {
@@ -245,24 +268,15 @@ export async function accountRoutes(app: FastifyInstance) {
             membershipExpiresAt: renewal.newExpiresAt,
           },
         });
-        const txn = await tx.transaction.create({
-          data: {
-            accountId: account.id,
-            type: 'deduct_service',
-            amount: -renewal.totalCny,
-            balanceAfter: newBalance,
-            description: `开通/续费${plan.label}（${months}个月，有效期至 ${renewal.newExpiresAt.toISOString().slice(0, 10)}）`,
-            operator: actorUserId || userId,
-          },
-        });
         return {
           balance: newBalance.toString(),
-          transactionId: txn.id,
+          transactionId: txnId,
           membership: resolveEffectiveMembership({
             rawTier: renewal.newTier,
             expiresAt: renewal.newExpiresAt,
             role: user.role,
             isSuperAdmin: user.isSuperAdmin,
+            plans: livePlans,
           }),
         };
       });
@@ -279,6 +293,113 @@ export async function accountRoutes(app: FastifyInstance) {
       return reply.send({ code: 1, msg: `已成功开通/续费 ${plan.label}（${months} 个月）`, data: outcome });
     } catch (err: any) {
       return reply.status(400).send({ code: 0, msg: err?.message || '开通会员失败' });
+    }
+  });
+
+  // POST /api/account/membership/redeem — 使用兑换码（卡密）激活或叠加会员时长
+  app.post('/membership/redeem', {
+    config: {
+      rateLimit: {
+        max: 10,
+        timeWindow: '1 minute',
+      },
+    },
+  }, async (request, reply) => {
+    const { userId, actorUserId, isSubAccount } = (request as any).user;
+    if (isSubAccount) {
+      return reply.status(403).send({
+        code: 0,
+        msg: '子账号无法核销会员兑换码，请使用主账号操作',
+      });
+    }
+    const body = (request.body && typeof request.body === 'object') ? (request.body as { code?: unknown }) : {};
+    const normalizedCode = normalizeRedeemCode(body.code);
+    if (!normalizedCode || normalizedCode.length < 8) {
+      return reply.status(400).send({ code: 0, msg: '请输入有效的会员兑换码' });
+    }
+
+    const livePlans = await getLiveMembershipPlans();
+    const now = new Date();
+    try {
+      const outcome = await prisma.$transaction(async (tx) => {
+        const record = await tx.membershipRedeemCode.findUnique({ where: { code: normalizedCode } });
+        if (!record) throw new Error('兑换码不存在，请检查输入');
+        if (record.status === 'USED') throw new Error('该兑换码已被使用');
+        if (record.status !== 'UNUSED') throw new Error('该兑换码已失效或已作废');
+        if (record.expiresAt && record.expiresAt.getTime() <= now.getTime()) {
+          throw new Error('该兑换码已超过兑换有效期');
+        }
+
+        // 条件原子核销，彻底杜绝并发双兑
+        const claimed = await tx.membershipRedeemCode.updateMany({
+          where: {
+            id: record.id,
+            status: 'UNUSED',
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          },
+          data: {
+            status: 'USED',
+            redeemedBy: userId,
+            redeemedAt: now,
+          },
+        });
+        if (claimed.count === 0) {
+          throw new Error('该兑换码已被核销，请勿重复提交');
+        }
+
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { id: true, role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
+        });
+        if (!user) throw new Error('用户不存在');
+
+        const targetTier: 'PRO' | 'ENTERPRISE' = record.tier === 'ENTERPRISE' ? 'ENTERPRISE' : 'PRO';
+        const ext = computeMembershipExtension({
+          currentTier: user.membershipTier,
+          currentExpiresAt: user.membershipExpiresAt,
+          targetTier,
+          days: record.days,
+          now,
+        });
+
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            membershipTier: ext.newTier,
+            membershipExpiresAt: ext.newExpiresAt,
+          },
+        });
+
+        return {
+          code: record.code,
+          daysAdded: ext.daysAdded,
+          membership: resolveEffectiveMembership({
+            rawTier: ext.newTier,
+            expiresAt: ext.newExpiresAt,
+            role: user.role,
+            isSuperAdmin: user.isSuperAdmin,
+            plans: livePlans,
+            now,
+          }),
+        };
+      });
+
+      await logAudit({
+        actorId: actorUserId || userId,
+        actorRole: ((request as any).user?.role || 'USER') as 'ADMIN' | 'USER' | 'STAFF',
+        action: 'membership.redeem_code',
+        target: `user:${userId}`,
+        after: { code: normalizedCode, daysAdded: outcome.daysAdded, newTier: outcome.membership.tier },
+        ...extractRequestMeta(request),
+      }).catch(() => undefined);
+
+      return reply.send({
+        code: 1,
+        msg: `兑换成功！已叠加 ${outcome.daysAdded} 天「${outcome.membership.label}」使用时长`,
+        data: outcome,
+      });
+    } catch (err: any) {
+      return reply.status(400).send({ code: 0, msg: err?.message || '兑换失败' });
     }
   });
 }

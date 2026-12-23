@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
+import { requireFeatureEntitlement } from '../lib/entitlement.js';
 import { prisma } from '../lib/prisma.js';
 import { evaluateBusinessDiagnoses } from './business-insights.js';
 
@@ -226,7 +227,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     return reply.send({ code: 1, msg: '已驳回并删除草稿' });
   });
 
-  app.post('/keys', { preHandler: [authenticate] }, async (request, reply) => {
+  app.post('/keys', { preHandler: [authenticate, requireFeatureEntitlement('agent_mcp')] }, async (request, reply) => {
     const { userId } = (request as any).user;
     const parsed = createKeySchema.safeParse(request.body);
     if (!parsed.success) {

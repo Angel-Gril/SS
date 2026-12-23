@@ -5,6 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { loadDashboardSession, type DashboardSessionResult } from '@/lib/dashboard-session';
 import { Sidebar } from '@/components/layout/sidebar';
 import { Topbar } from '@/components/layout/topbar';
+import { MembershipExpiryBanner } from '@/components/layout/membership-expiry-banner';
 import { WorkspaceTabBar } from '@/components/layout/workspace-tab-bar';
 import { AnnouncementPopup } from '@/components/announcement-popup';
 import { ReleaseChangelogToast } from '@/components/layout/release-changelog-toast';
@@ -173,6 +174,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           collapsed={collapsed}
           onToggle={toggleNavigation}
         />
+        <MembershipExpiryBanner user={user} />
         <WorkspaceTabBar pathname={pathname} />
         <main className="flex-1 overflow-auto p-4 sm:p-5 lg:p-6">
           <div className="w-full">{children}</div>

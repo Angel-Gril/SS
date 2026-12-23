@@ -16,6 +16,18 @@ export interface ParsedPurchaseCostRow {
   purchaseCostCny: number;
 }
 
+/**
+ * 含税零售价剥离增值税（VAT）估算：
+ * 若商品含税售价为 R、增值税率为 r（例如 0.22 代表 22%），则税额 = R * r / (1 + r)。
+ */
+export function computeInclusiveVat(revenueCny: number, vatRate: number): number {
+  const rev = Number(revenueCny);
+  const rate = Number(vatRate);
+  if (!Number.isFinite(rev) || rev <= 0 || !Number.isFinite(rate) || rate <= 0) return 0;
+  const clamped = Math.min(0.5, rate);
+  return (rev * clamped) / (1 + clamped);
+}
+
 export function parsePurchaseCostCsvRows(csvText: string): ParsedPurchaseCostRow[] {
   const cleaned = String(csvText || '').replace(/^﻿/, '');
   const lines = cleaned.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -219,6 +231,8 @@ export async function financeRoutes(app: FastifyInstance) {
     const commissionRate = Number(query.commissionRate) || 0.15;
     const exchangeRate = Number(query.exchangeRate) || 0.078;
     const defaultShipping = Number(query.shippingCost) || 0;
+    const rawVatRate = Number((query as any).vatRate);
+    const vatRate = Number.isFinite(rawVatRate) && rawVatRate > 0 ? Math.min(0.5, rawVatRate) : 0;
 
     const orders = await prisma.order.findMany({
       where: {
@@ -250,6 +264,7 @@ export async function financeRoutes(app: FastifyInstance) {
     let totalCost = 0;
     let totalCommission = 0;
     let totalShipping = 0;
+    let totalVat = 0;
 
     const rows = orders.map((order) => {
       const revenue = Number(order.totalAmount || 0);
@@ -263,6 +278,7 @@ export async function financeRoutes(app: FastifyInstance) {
             : exchangeRate;
       const revenueCny = revenue * fx;
       const commission = revenueCny * commissionRate;
+      const vat = computeInclusiveVat(revenueCny, vatRate);
 
       let purchaseCost = Number(order.purchaseAmount || 0);
       if (!(purchaseCost > 0) && Array.isArray(order.items)) {
@@ -275,7 +291,7 @@ export async function financeRoutes(app: FastifyInstance) {
       }
 
       const shipping = defaultShipping;
-      const totalCostItem = purchaseCost + commission + shipping;
+      const totalCostItem = purchaseCost + commission + shipping + vat;
       const profit = revenueCny - totalCostItem;
       const margin = revenueCny > 0 ? profit / revenueCny : 0;
 
@@ -283,6 +299,7 @@ export async function financeRoutes(app: FastifyInstance) {
       totalCost += totalCostItem;
       totalCommission += commission;
       totalShipping += shipping;
+      totalVat += vat;
 
       return {
         id: order.id,
@@ -293,6 +310,7 @@ export async function financeRoutes(app: FastifyInstance) {
         purchaseCost: purchaseCost.toFixed(2),
         commission: commission.toFixed(2),
         shipping: shipping.toFixed(2),
+        vat: vat.toFixed(2),
         profit: profit.toFixed(2),
         margin: (margin * 100).toFixed(1),
         createdAt: order.createdAt,
@@ -326,6 +344,8 @@ export async function financeRoutes(app: FastifyInstance) {
           totalCost: totalCost.toFixed(2),
           totalCommission: totalCommission.toFixed(2),
           totalShipping: totalShipping.toFixed(2),
+          totalVat: totalVat.toFixed(2),
+          vatRate: (vatRate * 100).toFixed(1),
           totalAdSpend: totalAdSpend.toFixed(2),
           totalProfit: totalProfit.toFixed(2),
           netProfit: netProfit.toFixed(2),

@@ -358,6 +358,7 @@ export function createSettingsView({
           minProfitCny: valueOf(ui.pricing, 'minProfitCny'),
           domesticFeeCny: valueOf(ui.pricing, 'domesticFeeCny'),
           otherRate: valueOf(ui.pricing, 'otherRate'),
+          vatRate: valueOf(ui.pricing, 'vatRate'),
           frontDiscountRate: valueOf(ui.pricing, 'frontDiscountRate'),
         }));
       } catch (error) {

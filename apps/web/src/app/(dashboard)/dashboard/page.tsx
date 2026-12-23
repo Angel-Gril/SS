@@ -7,6 +7,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
+  Crown,
   DollarSign,
   Package,
   RefreshCw,
@@ -65,19 +66,37 @@ function formatMomDelta(current: number, previous: number): { label: string; pos
   return { label: `${sign}${pct.toFixed(1)}% 较上月`, positive: pct >= 0 };
 }
 
+interface DashboardMembershipSummary {
+  tier: 'FREE' | 'PRO' | 'ENTERPRISE';
+  label: string;
+  badge: string;
+  expiresAt: string | null;
+  daysRemaining: number | null;
+  expired: boolean;
+  limits?: { maxShops: number; maxSubAccounts: number };
+  usage?: { shops: number };
+}
+
 export default function DashboardPage() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [shops, setShops] = useState<ShopHealthSummary[]>([]);
+  const [membership, setMembership] = useState<DashboardMembershipSummary | null>(null);
+  const [userRole, setUserRole] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
   async function loadAll(forceRefresh = false) {
     setLoading(true);
-    const [statsRes, shopsRes] = await Promise.all([
+    const [statsRes, shopsRes, meRes] = await Promise.all([
       api.get<DashboardStats>(forceRefresh ? '/api/dashboard/stats?refresh=1' : '/api/dashboard/stats', forceRefresh ? { noCache: true } : undefined),
       api.get<ShopHealthSummary[]>('/api/shops', forceRefresh ? { noCache: true } : undefined),
+      api.get<{ role?: string; membership?: DashboardMembershipSummary }>('/api/user/me', forceRefresh ? { noCache: true } : undefined),
     ]);
     if (statsRes.code === 1 && statsRes.data) setStats(statsRes.data);
     if (shopsRes.code === 1 && Array.isArray(shopsRes.data)) setShops(shopsRes.data);
+    if (meRes.code === 1 && meRes.data) {
+      setUserRole(meRes.data.role || '');
+      if (meRes.data.membership) setMembership(meRes.data.membership);
+    }
     setLoading(false);
   }
 
@@ -270,6 +289,38 @@ export default function DashboardPage() {
       </div>
 
       <InvalidShopKeyBanner shops={shops} />
+
+      {membership && userRole !== 'ADMIN' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 shadow-2xs">
+          <div className="flex flex-wrap items-center gap-2.5 text-sm">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Crown className="h-4 w-4" />
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-foreground">当前会员：{membership.label}</span>
+                {membership.expired ? (
+                  <Badge variant="destructive" className="text-[11px]">已到期</Badge>
+                ) : membership.daysRemaining !== null ? (
+                  <Badge variant={membership.daysRemaining <= 7 ? 'warning' : 'secondary'} className="text-[11px]">
+                    剩余 {membership.daysRemaining} 天
+                  </Badge>
+                ) : null}
+              </div>
+              <div className="text-xs text-muted-foreground mt-0.5">
+                已绑定店铺 {membership.usage?.shops ?? stats?.shopCount ?? 0} / {membership.limits?.maxShops ?? 3}
+                {membership.expiresAt ? ` · 有效期至 ${membership.expiresAt.slice(0, 10)}` : ' · 默认基础权益'}
+              </div>
+            </div>
+          </div>
+          <Button asChild size="sm" variant="outline">
+            <Link href="/finance">
+              {membership.tier === 'FREE' ? '升级套餐 / 兑换卡密' : '续费 / 兑换卡密'}
+              <ArrowRight className="ml-1 h-3.5 w-3.5" />
+            </Link>
+          </Button>
+        </div>
+      )}
 
       {/* 4 张柔影彩底环比 KPI 卡 */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

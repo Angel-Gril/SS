@@ -44,7 +44,11 @@ import {
   buildShopAnalyticsSummarySnapshot,
   ShopAnalyticsPayloadError,
 } from '../services/shop-analytics-snapshot.js';
-import { checkShopCreationQuota, resolveEffectiveMembership } from '../services/membership.js';
+import {
+  checkShopCreationQuota,
+  getLiveMembershipPlans,
+  resolveEffectiveMembership,
+} from '../services/membership.js';
 import { getConfig } from '../config/system-config-schema.js';
 
 const createShopSchema = z.object({
@@ -322,19 +326,21 @@ export async function shopRoutes(app: FastifyInstance) {
     const { platform, name, clientId, apiKey, apiSecret } = parsed.data;
 
     // 轻量会员店铺配额校验：默认仅软提示不拦截，管理员开启 feature_membership_enforcement 后执行硬拦截
-    const [ownerRow, existingShopCount, enforceMembership] = await Promise.all([
+    const [ownerRow, existingShopCount, enforceMembership, livePlans] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
         select: { role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
       }),
       prisma.shop.count({ where: { userId, status: { not: 'DISABLED' } } }),
       getConfig('feature_membership_enforcement').catch(() => false),
+      getLiveMembershipPlans(),
     ]);
     const membership = resolveEffectiveMembership({
       rawTier: ownerRow?.membershipTier,
       expiresAt: ownerRow?.membershipExpiresAt,
       role: ownerRow?.role,
       isSuperAdmin: ownerRow?.isSuperAdmin,
+      plans: livePlans,
     });
     const quota = checkShopCreationQuota({
       membership,

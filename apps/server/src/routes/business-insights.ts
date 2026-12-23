@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
+import { requireFeatureEntitlement } from '../lib/entitlement.js';
 import { prisma } from '../lib/prisma.js';
 import { decrypt } from '../lib/crypto.js';
 import { OzonClient } from '../services/ozon-client.js';
@@ -341,6 +342,19 @@ const shopGroupsSchema = z.object({
 
 export async function businessInsightsRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
+  const guardPromotion = requireFeatureEntitlement('promotion_guard');
+  const guardFollow = requireFeatureEntitlement('follow_patrol');
+  const guardCompetitor = requireFeatureEntitlement('competitor_monitor');
+  const guardInsights = requireFeatureEntitlement('business_insights');
+  app.addHook('preHandler', async (request, reply) => {
+    const url = request.url || '';
+    if (url.includes('/promotions/')) return guardPromotion(request, reply);
+    if (url.includes('/follow-patrol')) return guardFollow(request, reply);
+    if (url.includes('/competitor-shops')) return guardCompetitor(request, reply);
+    if (url.includes('/diagnoses') || url.includes('/seo-audit') || url.includes('/seo-optimize')) {
+      return guardInsights(request, reply);
+    }
+  });
 
   app.get('/diagnoses', async (request) => {
     const { userId } = (request as any).user;
