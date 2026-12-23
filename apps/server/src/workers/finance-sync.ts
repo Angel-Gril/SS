@@ -17,9 +17,9 @@ export async function addFinanceSyncJob(shopId: string, days = 30) {
   const from = new Date(Date.now() - days * 24 * 3600 * 1000).toISOString();
   const to = new Date().toISOString();
   if (redisDisabled) {
-    syncFinanceCore(shopId, from, to).catch((e) =>
-      console.error(`[FinanceSync inline] shop ${shopId} failed:`, e.message),
-    );
+    syncFinanceCore(shopId, from, to)
+      .then((res) => refreshMonthlyStatsQuietly([res.userId]))
+      .catch((e) => console.error(`[FinanceSync inline] shop ${shopId} failed:`, e.message));
     return { id: 'inline-' + Date.now() };
   }
   return financeSyncQueue!.add('sync', { shopId, from, to }, {

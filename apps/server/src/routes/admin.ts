@@ -901,6 +901,9 @@ export async function adminRoutes(app: FastifyInstance) {
 
   app.put('/membership/plans', async (request, reply) => {
     const actor = (request as any).user;
+    if (!actor?.isSuperAdmin) {
+      return reply.status(403).send({ code: 0, msg: '仅超级管理员可修改全局会员套餐与试用配置' });
+    }
     const planItemSchema = z.object({
       tier: z.enum(['FREE', 'PRO', 'ENTERPRISE']),
       label: z.string().min(1).max(24).optional(),
@@ -1012,7 +1015,9 @@ export async function adminRoutes(app: FastifyInstance) {
 
     return reply.send({
       code: 1,
-      msg: `已延长 ${ext.daysAdded} 天，有效期至 ${ext.newExpiresAt.toISOString().slice(0, 10)}`,
+      msg: ext.alreadyPermanent
+        ? '该用户已是长期有效会员，保留长期有效状态'
+        : `已延长 ${ext.daysAdded} 天，有效期至 ${ext.newExpiresAt!.toISOString().slice(0, 10)}`,
       data: updated,
     });
   });
@@ -1054,6 +1059,9 @@ export async function adminRoutes(app: FastifyInstance) {
   // POST /api/admin/membership/codes/generate — 批量生成会员时长兑换码
   app.post('/membership/codes/generate', async (request, reply) => {
     const actor = (request as any).user;
+    if (!actor?.isSuperAdmin) {
+      return reply.status(403).send({ code: 0, msg: '仅超级管理员可生成会员兑换码' });
+    }
     const genSchema = z.object({
       tier: z.enum(['PRO', 'ENTERPRISE']).default('PRO'),
       days: z.coerce.number().int().min(1).max(3650).default(30),
@@ -1104,6 +1112,9 @@ export async function adminRoutes(app: FastifyInstance) {
   // POST /api/admin/membership/codes/:id/revoke — 作废未使用的兑换码
   app.post('/membership/codes/:id/revoke', async (request, reply) => {
     const actor = (request as any).user;
+    if (!actor?.isSuperAdmin) {
+      return reply.status(403).send({ code: 0, msg: '仅超级管理员可作废会员兑换码' });
+    }
     const { id } = request.params as { id: string };
     const updated = await prisma.membershipRedeemCode.updateMany({
       where: { id, status: 'UNUSED' },

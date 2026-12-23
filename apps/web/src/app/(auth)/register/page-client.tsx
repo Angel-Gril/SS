@@ -36,6 +36,9 @@ export default function RegisterPage() {
   const [sending, setSending] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [challengeConfig, setChallengeConfig] = useState<HumanChallengeConfig>(DEFAULT_CHALLENGE_CONFIG);
+  const [configStatus, setConfigStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [configAttempt, setConfigAttempt] = useState(0);
+  const configBlocked = !IS_LOCAL_RUNTIME && configStatus !== 'ready';
   const [challengeReady, setChallengeReady] = useState(true);
   const [signupTrial, setSignupTrial] = useState<{ enabled: boolean; days: number; tierLabel: string } | null>(null);
   const challengeRef = useRef<HumanChallengeHandle | null>(null);
@@ -43,23 +46,43 @@ export default function RegisterPage() {
   const challengeProvider = needsSms ? resolveHumanChallengeProvider(challengeConfig) : 'disabled';
 
   useEffect(() => {
-    (async () => {
-      try {
-        const [cfgRes, planRes] = await Promise.all([
-          api.get<HumanChallengeConfig>('/api/auth/challenge-config'),
-          api.get<{ signupTrial?: { enabled: boolean; days: number; tierLabel: string } }>('/api/auth/public-plans'),
-        ]);
-        if (cfgRes.code === 1 && cfgRes.data) {
-          setChallengeConfig(cfgRes.data);
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.get<HumanChallengeConfig>('/api/auth/challenge-config', { signal })
+      .then(({ code, data }) => {
+        if (signal.aborted) return;
+        if (code !== 1 || !data || typeof data.smsRegisterEnabled !== 'boolean'
+          || (!IS_LOCAL_RUNTIME && data.runtimeMode !== 'cloud')) {
+          setConfigStatus('error');
+          return;
         }
-        if (planRes.code === 1 && planRes.data?.signupTrial) {
-          setSignupTrial(planRes.data.signupTrial);
-        }
-      } catch {
-        // keep build-time fallback
-      }
-    })();
+        setChallengeConfig(data);
+        setConfigStatus('ready');
+      })
+      .catch(() => {
+        if (!signal.aborted) setConfigStatus('error');
+      });
+    return () => controller.abort();
+  }, [configAttempt]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.get<{ signupTrial?: { enabled: boolean; days: number; tierLabel: string } }>('/api/auth/public-plans', { signal })
+      .then(({ code, data }) => {
+        if (!signal.aborted && code === 1 && data?.signupTrial) setSignupTrial(data.signupTrial);
+      })
+      .catch(() => {
+        // 套餐提示为可选信息，不影响注册。
+      });
+    return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const timer = window.setTimeout(() => setCountdown((value) => value - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [countdown]);
 
   const {
     register,
@@ -70,19 +93,6 @@ export default function RegisterPage() {
     resolver: zodResolver(registerSchema),
     defaultValues: { legalAccepted: false },
   });
-
-  function startCountdown() {
-    setCountdown(challengeConfig.smsRateLimitSeconds || 60);
-    const timer = setInterval(() => {
-      setCountdown((c) => {
-        if (c <= 1) {
-          clearInterval(timer);
-          return 0;
-        }
-        return c - 1;
-      });
-    }, 1000);
-  }
 
   async function onSendCode() {
     const phone = getValues('phone');
@@ -101,7 +111,7 @@ export default function RegisterPage() {
       const res = await api.post<unknown>('/api/auth/sms-code', { phone, humanChallengeToken });
       if (res.code === 1) {
         toast({ title: '验证码已发送' });
-        startCountdown();
+        setCountdown(challengeConfig.smsRateLimitSeconds || 60);
         challengeRef.current?.reset();
       } else {
         toast({ title: res.msg || '发送失败', variant: 'destructive' });
@@ -116,6 +126,7 @@ export default function RegisterPage() {
   }
 
   async function onSubmit(data: RegisterInput) {
+    if (configBlocked) return;
     if (needsSms && !data.smsCode) {
       toast({ title: '请输入 6 位验证码', variant: 'destructive' });
       return;
@@ -259,12 +270,28 @@ export default function RegisterPage() {
           turnstileSiteKey={challengeConfig.turnstileSiteKey}
           onStatusChange={setChallengeReady}
         />
+        {configBlocked && configStatus === 'error' && (
+          <div role="alert" className="flex items-center justify-between gap-2 text-sm text-destructive">
+            验证码配置加载失败，请重试
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setConfigStatus('loading');
+                setConfigAttempt((attempt) => attempt + 1);
+              }}
+            >
+              重试
+            </Button>
+          </div>
+        )}
         <Button
           type="submit"
           className="h-11 w-full rounded-xl bg-gradient-to-r from-[#1d4ed8] to-[#2563eb] text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:opacity-95"
-          disabled={loading}
+          disabled={loading || configBlocked}
         >
-          {loading ? '注册中...' : '立即注册'}
+          {loading ? '注册中...' : configBlocked && configStatus === 'loading' ? '正在加载验证码配置…' : '立即注册'}
         </Button>
       </form>
     </AuthFluidShell>

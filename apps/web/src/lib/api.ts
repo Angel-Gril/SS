@@ -98,6 +98,8 @@ export interface ApiRequestOptions extends RequestInit {
   timeoutMs?: number;
   /** Bypass the in-memory GET read cache and always hit the network. */
   noCache?: boolean;
+  /** Allow public pages to probe a cookie session without clearing it or navigating. */
+  noAuthRedirect?: boolean;
 }
 
 export class ApiRequestTimeoutError extends Error {
@@ -174,6 +176,7 @@ const NO_CACHE_FRAGMENTS = ['/api/auth/', '/unread-count', '/status', '/progress
 
 const readCache = new Map<string, { expiresAt: number; value: ApiResponse<unknown> }>();
 const inFlightGets = new Map<string, Promise<ApiResponse<unknown>>>();
+let cacheEpoch = 0;
 
 function getReadCacheTtlMs(path: string): number {
   if (typeof window === 'undefined') return 0;
@@ -189,6 +192,8 @@ function getReadCacheTtlMs(path: string): number {
 }
 
 export function invalidateApiCache(prefix?: string) {
+  cacheEpoch++;
+  inFlightGets.clear();
   if (!prefix) {
     readCache.clear();
     return;
@@ -204,6 +209,7 @@ export const tokenStore = {
     return localStorage.getItem(TOKEN_KEY);
   },
   set(token: string) {
+    invalidateApiCache();
     localStorage.setItem(TOKEN_KEY, token);
   },
   clear() {
@@ -234,10 +240,10 @@ export async function apiFetch<T = unknown>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<ApiResponse<T>> {
-  const { timeoutMs: _timeoutMs, noCache, ...requestOptions } = options;
+  const { timeoutMs: _timeoutMs, noCache, noAuthRedirect = false, ...requestOptions } = options;
   const method = (options.method || 'GET').toUpperCase();
   const isGet = method === 'GET';
-  const cacheTtlMs = isGet && !noCache && options.cache !== 'no-store' && !options.signal
+  const cacheTtlMs = isGet && !noCache && !noAuthRedirect && options.cache !== 'no-store' && !options.signal
     ? getReadCacheTtlMs(path)
     : 0;
 
@@ -253,6 +259,7 @@ export async function apiFetch<T = unknown>(
     if (pending) return pending as Promise<ApiResponse<T>>;
   }
 
+  const epoch = cacheEpoch;
   const headers = new Headers(options.headers);
   if (options.body) headers.set('Content-Type', 'application/json');
 
@@ -269,12 +276,12 @@ export async function apiFetch<T = unknown>(
         credentials: 'include',
       });
     } catch (err: any) {
-      if (!signal?.aborted && !isTelemetryPath) {
+      if (!signal?.aborted && !isTelemetryPath && !(err instanceof ApiRequestTimeoutError)) {
         trackTelemetryEvent({
           type: 'api_error',
           route: path,
           action: method,
-          code: err?.code === 'API_REQUEST_TIMEOUT' ? 'TIMEOUT' : 'NETWORK',
+          code: 'NETWORK',
           message: err?.message || '网络请求失败',
           durationMs: Date.now() - startedAt,
         });
@@ -295,7 +302,7 @@ export async function apiFetch<T = unknown>(
       });
     }
 
-    if (res.status === 401) {
+    if (res.status === 401 && !noAuthRedirect) {
       tokenStore.clear();
       redirectToLoginForCurrentPath();
     }
@@ -320,7 +327,8 @@ export async function apiFetch<T = unknown>(
 
     try {
       const parsed = await res.json();
-      if (cacheTtlMs > 0 && res.status >= 200 && res.status < 300 && parsed?.code === 1) {
+      if (signal?.aborted) throw signal.reason;
+      if (cacheTtlMs > 0 && epoch === cacheEpoch && res.ok && parsed?.code === 1) {
         if (readCache.size >= MAX_READ_CACHE_ENTRIES) {
           const oldestKey = readCache.keys().next().value;
           if (oldestKey) readCache.delete(oldestKey);
@@ -331,18 +339,30 @@ export async function apiFetch<T = unknown>(
     } catch {
       if (signal?.aborted) throw signal.reason;
       return { code: 0, msg: `服务器错误 (${res.status})` } as ApiResponse<T>;
+    } finally {
+      // Reads started during a write may still reflect the previous state.
+      if (!isGet && res.ok) invalidateApiCache();
     }
   });
 
-  if (cacheTtlMs > 0) {
-    inFlightGets.set(path, execute as Promise<ApiResponse<unknown>>);
-    try {
-      return await execute;
-    } finally {
-      inFlightGets.delete(path);
+  if (cacheTtlMs > 0) inFlightGets.set(path, execute);
+  try {
+    return await execute;
+  } catch (err) {
+    if (err instanceof ApiRequestTimeoutError && !options.signal?.aborted && !isTelemetryPath) {
+      trackTelemetryEvent({
+        type: 'api_error',
+        route: path,
+        action: method,
+        code: 'TIMEOUT',
+        message: err.message,
+        durationMs: Date.now() - startedAt,
+      });
     }
+    throw err;
+  } finally {
+    if (inFlightGets.get(path) === execute) inFlightGets.delete(path);
   }
-  return execute;
 }
 
 export async function apiDownload(
@@ -369,6 +389,8 @@ export async function apiDownload(
     const data = await res.json().catch(() => ({ msg: '下载失败' }));
     return { ok: false, msg: data.msg || '下载失败' };
   }
+
+  if (!res.ok) return { ok: false, msg: `下载失败 (HTTP ${res.status})` };
 
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);

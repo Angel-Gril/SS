@@ -218,6 +218,9 @@ export async function accountRoutes(app: FastifyInstance) {
 
     try {
       const outcome = await prisma.$transaction(async (tx) => {
+        if (typeof (tx as any).$queryRaw === 'function') {
+          await (tx as any).$queryRaw`SELECT id FROM "users" WHERE id = ${userId} FOR UPDATE`;
+        }
         const user = await tx.user.findUnique({
           where: { id: userId },
           select: { id: true, role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
@@ -230,37 +233,36 @@ export async function accountRoutes(app: FastifyInstance) {
           months,
           plans: livePlans,
         });
+        if (!(renewal.totalCny > 0)) {
+          throw new Error('该套餐暂未配置自助购买单价，请联系管理员或使用兑换码开通');
+        }
         let account = await tx.userAccount.findUnique({ where: { userId } });
         if (!account) {
           account = await tx.userAccount.create({
             data: { userId, balance: 0, creditLimit: 0, billingMode: 'prepaid', frozenAmount: 0 },
           });
         }
-        let newBalance = account.balance;
-        let txnId: string | null = null;
-        if (renewal.totalCny > 0) {
-          const debited = await tx.userAccount.updateMany({
-            where: { id: account.id, balance: { gte: renewal.totalCny } },
-            data: { balance: { decrement: renewal.totalCny } },
-          });
-          if (debited.count === 0) {
-            const currentBalance = Number(account.balance);
-            throw new Error(`账户余额不足（当前 ¥${currentBalance.toFixed(2)}，需 ¥${renewal.totalCny.toFixed(2)}），请先充值`);
-          }
-          const refreshedAccount = await tx.userAccount.findUnique({ where: { id: account.id } });
-          newBalance = refreshedAccount ? refreshedAccount.balance : account.balance.sub(renewal.totalCny);
-          const txn = await tx.transaction.create({
-            data: {
-              accountId: account.id,
-              type: 'deduct_service',
-              amount: -renewal.totalCny,
-              balanceAfter: newBalance,
-              description: `开通/续费${plan.label}（${months}个月，有效期至 ${renewal.newExpiresAt.toISOString().slice(0, 10)}）`,
-              operator: actorUserId || userId,
-            },
-          });
-          txnId = txn.id;
+        const debited = await tx.userAccount.updateMany({
+          where: { id: account.id, balance: { gte: renewal.totalCny } },
+          data: { balance: { decrement: renewal.totalCny } },
+        });
+        if (debited.count === 0) {
+          const currentBalance = Number(account.balance);
+          throw new Error(`账户余额不足（当前 ¥${currentBalance.toFixed(2)}，需 ¥${renewal.totalCny.toFixed(2)}），请先充值`);
         }
+        const refreshedAccount = await tx.userAccount.findUnique({ where: { id: account.id } });
+        const newBalance = refreshedAccount ? refreshedAccount.balance : account.balance.sub(renewal.totalCny);
+        const txn = await tx.transaction.create({
+          data: {
+            accountId: account.id,
+            type: 'deduct_service',
+            amount: -renewal.totalCny,
+            balanceAfter: newBalance,
+            description: `开通/续费${plan.label}（${months}个月，有效期至 ${renewal.newExpiresAt.toISOString().slice(0, 10)}）`,
+            operator: actorUserId || userId,
+          },
+        });
+        const txnId = txn.id;
         await tx.user.update({
           where: { id: userId },
           data: {
@@ -322,12 +324,33 @@ export async function accountRoutes(app: FastifyInstance) {
     const now = new Date();
     try {
       const outcome = await prisma.$transaction(async (tx) => {
+        if (typeof (tx as any).$queryRaw === 'function') {
+          await (tx as any).$queryRaw`SELECT id FROM "users" WHERE id = ${userId} FOR UPDATE`;
+        }
         const record = await tx.membershipRedeemCode.findUnique({ where: { code: normalizedCode } });
         if (!record) throw new Error('兑换码不存在，请检查输入');
         if (record.status === 'USED') throw new Error('该兑换码已被使用');
         if (record.status !== 'UNUSED') throw new Error('该兑换码已失效或已作废');
         if (record.expiresAt && record.expiresAt.getTime() <= now.getTime()) {
           throw new Error('该兑换码已超过兑换有效期');
+        }
+
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { id: true, role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
+        });
+        if (!user) throw new Error('用户不存在');
+
+        const targetTier: 'PRO' | 'ENTERPRISE' = record.tier === 'ENTERPRISE' ? 'ENTERPRISE' : 'PRO';
+        const ext = computeMembershipExtension({
+          currentTier: user.membershipTier,
+          currentExpiresAt: user.membershipExpiresAt,
+          targetTier,
+          days: record.days,
+          now,
+        });
+        if (ext.alreadyPermanent) {
+          throw new Error('当前已是长期有效会员，无需核销该时长兑换码（卡密未消耗）');
         }
 
         // 条件原子核销，彻底杜绝并发双兑
@@ -346,21 +369,6 @@ export async function accountRoutes(app: FastifyInstance) {
         if (claimed.count === 0) {
           throw new Error('该兑换码已被核销，请勿重复提交');
         }
-
-        const user = await tx.user.findUnique({
-          where: { id: userId },
-          select: { id: true, role: true, isSuperAdmin: true, membershipTier: true, membershipExpiresAt: true },
-        });
-        if (!user) throw new Error('用户不存在');
-
-        const targetTier: 'PRO' | 'ENTERPRISE' = record.tier === 'ENTERPRISE' ? 'ENTERPRISE' : 'PRO';
-        const ext = computeMembershipExtension({
-          currentTier: user.membershipTier,
-          currentExpiresAt: user.membershipExpiresAt,
-          targetTier,
-          days: record.days,
-          now,
-        });
 
         await tx.user.update({
           where: { id: userId },

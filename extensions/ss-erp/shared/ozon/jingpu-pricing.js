@@ -30,6 +30,7 @@ const VALID_TRANSPORT = new Set(['auto', 'express', 'standard', 'economy']);
 const FALLBACK_WEIGHT_G = 300;
 const FALLBACK_DIMS_MM = { widthMm: 200, heightMm: 50, depthMm: 250 };
 const CNY_TO_RUB = DEFAULT_PRICING_INPUT.cnyToRubRate;
+const MAX_LAST_MILE_RUB = 200;
 export const OZON_LOW_PRICE_THRESHOLD = 25;
 export const OZON_LOW_PRICE_MIN_DISCOUNT = 2;
 const OZON_LOW_PRICE_SAFE_GAP = 2.5;
@@ -79,10 +80,6 @@ export function normalizePricing(input) {
   if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 35) {
     throw new Error('跨境增值税 VAT 应在 0%～35% 之间');
   }
-  const vatEffectivePct = vatRate > 0 ? (vatRate / (100 + vatRate)) * 100 : 0;
-  if (commissionRate + targetMarginRate + otherRate + vatEffectivePct >= 90) {
-    throw new Error('佣金率 + 目标毛利率 + 杂费率 + 增值税占比总和必须小于 90%，否则无法反算有效售价');
-  }
   if (!Number.isFinite(minProfitCny) || minProfitCny < 0 || minProfitCny > 5000) {
     throw new Error('最低保底毛利应在 ¥0～¥5000 之间');
   }
@@ -96,16 +93,26 @@ export function normalizePricing(input) {
     throw new Error('前台划线折扣率应在 0%～80% 之间');
   }
 
+  // 单项校验保留原始输入边界，合计校验与存储、重读使用相同精度。
+  const rates = {
+    commissionRate: Math.round(commissionRate * 10) / 10,
+    targetMarginRate: Math.round(targetMarginRate * 10) / 10,
+    otherRate: Math.round(otherRate * 10) / 10,
+    vatRate: Math.round(vatRate * 10) / 10,
+  };
+  const vatEffectivePct = rates.vatRate / (100 + rates.vatRate) * 100;
+  const subtotal = Math.round((rates.commissionRate + rates.targetMarginRate + rates.otherRate) * 10) / 10;
+  if (subtotal + vatEffectivePct >= 90) {
+    throw new Error('佣金率 + 目标毛利率 + 杂费率 + 增值税占比总和必须小于 90%，否则无法反算有效售价');
+  }
+
   return {
     mode,
     sellPercent: Math.round(sellPercent * 10) / 10,
     oldPricePercent: Math.round(oldPricePercent * 10) / 10,
-    commissionRate: Math.round(commissionRate * 10) / 10,
-    targetMarginRate: Math.round(targetMarginRate * 10) / 10,
+    ...rates,
     minProfitCny: money(minProfitCny),
     domesticFeeCny: money(domesticFeeCny),
-    otherRate: Math.round(otherRate * 10) / 10,
-    vatRate: Math.round(vatRate * 10) / 10,
     frontDiscountRate: Math.round(frontDiscountRate * 10) / 10,
     preferredMode,
   };
@@ -142,7 +149,7 @@ function packagingMetrics(packaging) {
 }
 
 function lastMileFeeCnyOf(priceCny) {
-  const rub = clamp(priceCny * CNY_TO_RUB * 0.02, 15, 200);
+  const rub = clamp(priceCny * CNY_TO_RUB * 0.02, 15, MAX_LAST_MILE_RUB);
   return money(rub / CNY_TO_RUB);
 }
 
@@ -252,20 +259,41 @@ export function computePrice(cost, pricing = DEFAULT_PRICING, packaging = null) 
     const channelName = selected ? selected.tariff.channelName : '估算超大件陆运';
     const fixedCostsCny = money(base + domesticFeeCny + crossBorderFeeCny);
 
-    let price = selected ? selected.salePriceCny : solveMinProfitPriceCny({
+    const profitAt = (price) => {
+      const lastMileFeeCny = lastMileFeeCnyOf(price);
+      const commissionFeeCny = money(price * (commissionRate / 100));
+      const otherFeeCny = money(price * (otherRate / 100));
+      const vatFeeCny = money(price * (vatEffectivePct / 100));
+      const grossProfitCny = money(price - fixedCostsCny - lastMileFeeCny - commissionFeeCny - otherFeeCny - vatFeeCny);
+      return { lastMileFeeCny, commissionFeeCny, vatFeeCny, grossProfitCny };
+    };
+    const floorPrice = minProfitCny > 0 ? solveMinProfitPriceCny({
       fixedCostsCny,
-      minProfitCny: Math.max(minProfitCny, base * (targetMarginRate / 100)),
+      minProfitCny,
       commissionPct: commissionRate,
       otherPct: effectiveOtherRate,
-    });
-    if (minProfitCny > 0) {
-      const floorPrice = solveMinProfitPriceCny({
-        fixedCostsCny,
-        minProfitCny,
-        commissionPct: commissionRate,
-        otherPct: effectiveOtherRate,
-      });
-      if (floorPrice > price) price = floorPrice;
+    }) : 0;
+    let price = Math.max(selected?.salePriceCny ?? 0, floorPrice);
+    if (!selected) {
+      // 按分搜索，以下限保底价起算。上界预留尾程封顶额及三项费用分别四舍五入的误差。
+      const keep = 1 - (commissionRate + effectiveOtherRate + targetMarginRate) / 100;
+      if (!(keep > 0)) return null;
+      const maxFees = money(MAX_LAST_MILE_RUB / CNY_TO_RUB) + 0.02;
+      let low = Math.round(floorPrice * 100);
+      let high = Math.ceil((fixedCostsCny + minProfitCny + maxFees) / keep * 100);
+      if (!Number.isSafeInteger(high)) return null;
+      while (low < high) {
+        const mid = low + Math.floor((high - low) / 2);
+        const p = mid / 100;
+        const { lastMileFeeCny, grossProfitCny } = profitAt(p);
+        if (p * keep - lastMileFeeCny >= fixedCostsCny &&
+            grossProfitCny >= Math.max(minProfitCny, p * targetMarginRate / 100)) {
+          high = mid;
+        } else {
+          low = mid + 1;
+        }
+      }
+      price = high / 100;
     }
 
     let oldPrice = frontDiscountRate > 0 && frontDiscountRate < 90
@@ -275,11 +303,7 @@ export function computePrice(cost, pricing = DEFAULT_PRICING, packaging = null) 
       oldPrice = money(price + OZON_LOW_PRICE_SAFE_GAP);
     }
 
-    const lastMileFeeCny = lastMileFeeCnyOf(price);
-    const commissionFeeCny = money(price * (commissionRate / 100));
-    const otherFeeCny = money(price * (otherRate / 100));
-    const vatFeeCny = money(price * (vatEffectivePct / 100));
-    const grossProfitCny = money(price - fixedCostsCny - lastMileFeeCny - commissionFeeCny - otherFeeCny - vatFeeCny);
+    const { lastMileFeeCny, commissionFeeCny, vatFeeCny, grossProfitCny } = profitAt(price);
     const grossMarginRate = price > 0 ? money((grossProfitCny / price) * 100) : 0;
 
     return {

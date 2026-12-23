@@ -328,8 +328,19 @@ export function computeMembershipRenewal(input: {
   const daysAdded = input.months * 30;
   const currentTier = normalizeMembershipTier(input.currentTier);
   const currentExp = input.currentExpiresAt ? new Date(input.currentExpiresAt) : null;
-  const anchorMs = currentTier === input.targetTier && currentExp && Number.isFinite(currentExp.getTime()) && currentExp.getTime() > now.getTime()
-    ? currentExp.getTime()
+  const hasFutureExpiry = Boolean(currentExp && Number.isFinite(currentExp.getTime()) && currentExp.getTime() > now.getTime());
+  const isPermanentPaid = currentTier !== 'FREE' && !currentExp;
+  const isActivePaid = currentTier !== 'FREE' && (hasFutureExpiry || isPermanentPaid);
+
+  if (isPermanentPaid) {
+    throw new Error('当前已是长期有效会员，如需调整套餐档位请联系管理员处理');
+  }
+  if (isActivePaid && TIER_RANK[currentTier] > TIER_RANK[input.targetTier]) {
+    throw new Error('当前高档会员尚未到期，暂不支持直接降档续费');
+  }
+
+  const anchorMs = currentTier === input.targetTier && hasFutureExpiry
+    ? currentExp!.getTime()
     : now.getTime();
   return {
     newTier: input.targetTier,
@@ -344,6 +355,7 @@ const TIER_RANK: Record<MembershipTier, number> = { FREE: 0, PRO: 1, ENTERPRISE:
 /**
  * 管理员快捷延长时长 / 兑换码叠加时长计算：
  * - 若当前已有未到期付费会员，从现有到期日叠加（绝不吞剩余天数）
+ * - 若当前已是同档或更高档「长期有效会员」（membershipExpiresAt === null），保持长期有效绝不覆写为有限天数
  * - 套餐等级取 max(当前未到期等级, 目标等级)，避免高档用户兑换低档体验卡时被意外降档
  */
 export function computeMembershipExtension(input: {
@@ -352,13 +364,14 @@ export function computeMembershipExtension(input: {
   targetTier?: 'PRO' | 'ENTERPRISE';
   days: number;
   now?: Date;
-}): { newTier: 'PRO' | 'ENTERPRISE'; newExpiresAt: Date; daysAdded: number } {
+}): { newTier: 'PRO' | 'ENTERPRISE'; newExpiresAt: Date | null; daysAdded: number; alreadyPermanent?: boolean } {
   const now = input.now ?? new Date();
   const days = Math.min(3650, Math.max(1, Math.round(input.days)));
   const currentTier = normalizeMembershipTier(input.currentTier);
   const currentExp = input.currentExpiresAt ? new Date(input.currentExpiresAt) : null;
   const hasFutureExpiry = Boolean(currentExp && Number.isFinite(currentExp.getTime()) && currentExp.getTime() > now.getTime());
-  const activeCurrentTier: MembershipTier = currentTier !== 'FREE' && (hasFutureExpiry || !currentExp) ? currentTier : 'FREE';
+  const isPermanentPaid = currentTier !== 'FREE' && !currentExp;
+  const activeCurrentTier: MembershipTier = currentTier !== 'FREE' && (hasFutureExpiry || isPermanentPaid) ? currentTier : 'FREE';
 
   const desired: 'PRO' | 'ENTERPRISE' = input.targetTier
     ?? (activeCurrentTier === 'ENTERPRISE' ? 'ENTERPRISE' : 'PRO');
@@ -366,6 +379,15 @@ export function computeMembershipExtension(input: {
     TIER_RANK[activeCurrentTier] > TIER_RANK[desired]
       ? (activeCurrentTier as 'PRO' | 'ENTERPRISE')
       : desired;
+
+  if (isPermanentPaid) {
+    return {
+      newTier: finalTier,
+      newExpiresAt: null,
+      daysAdded: 0,
+      alreadyPermanent: true,
+    };
+  }
 
   const anchorMs = activeCurrentTier !== 'FREE' && hasFutureExpiry ? currentExp!.getTime() : now.getTime();
   return {

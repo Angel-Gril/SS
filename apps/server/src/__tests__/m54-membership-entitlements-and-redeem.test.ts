@@ -114,7 +114,7 @@ describe('M54: configurable ERP membership entitlements, duration extension & re
       now,
     });
     expect(extPro.newTier).toBe('PRO');
-    expect(extPro.newExpiresAt.toISOString()).toBe('2027-02-01T00:00:00.000Z');
+    expect(extPro.newExpiresAt?.toISOString()).toBe('2027-02-01T00:00:00.000Z');
 
     // Active ENTERPRISE redeeming a PRO gift card keeps ENTERPRISE and stacks days
     const extEnt = computeMembershipExtension({
@@ -125,7 +125,7 @@ describe('M54: configurable ERP membership entitlements, duration extension & re
       now,
     });
     expect(extEnt.newTier).toBe('ENTERPRISE');
-    expect(extEnt.newExpiresAt.toISOString()).toBe('2027-01-09T00:00:00.000Z');
+    expect(extEnt.newExpiresAt?.toISOString()).toBe('2027-01-09T00:00:00.000Z');
 
     // Expired PRO starts cleanly from now
     const extExpired = computeMembershipExtension({
@@ -135,7 +135,7 @@ describe('M54: configurable ERP membership entitlements, duration extension & re
       days: 7,
       now,
     });
-    expect(extExpired.newExpiresAt.toISOString()).toBe('2026-12-30T00:00:00.000Z');
+    expect(extExpired.newExpiresAt?.toISOString()).toBe('2026-12-30T00:00:00.000Z');
   });
 
   it('generates and normalizes unambiguous redeem codes', () => {

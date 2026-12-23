@@ -53,6 +53,8 @@ export default function ProfitPage() {
   const [rows, setRows] = useState<ProfitRow[]>([]);
   const [summary, setSummary] = useState<ProfitSummary | null>(null);
   const [loading, setLoading] = useState(false);
+  const requestSeqRef = useRef(0);
+  const [reloadTick, setReloadTick] = useState(0);
   const [importingCost, setImportingCost] = useState(false);
   const costFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -77,10 +79,12 @@ export default function ProfitPage() {
       const res = await api.post('/api/finance/purchase-costs/import', { csv });
       if (res.code === 1) {
         toast({ title: res.msg || '批量导入采购成本成功' });
-        void calculate();
+        setReloadTick((tick) => tick + 1);
       } else {
         toast({ title: res.msg || '导入失败', variant: 'destructive' });
       }
+    } catch {
+      toast({ title: '未能确认采购成本导入结果，请刷新核对', variant: 'destructive' });
     } finally {
       setImportingCost(false);
     }
@@ -99,30 +103,47 @@ export default function ProfitPage() {
   useEffect(() => {
     api.get<Shop[]>('/api/shops').then((res) => {
       if (res.code === 1 && res.data) setShops(res.data);
-    });
+    }).catch(() => toast({ title: '店铺加载失败，请刷新重试', variant: 'destructive' }));
   }, []);
 
   async function calculate() {
+    const seq = ++requestSeqRef.current;
     setLoading(true);
-    const params = new URLSearchParams({
-      commissionRate: String(Number(commissionRate) / 100),
-      vatRate: String((Number(vatRate) || 0) / 100),
-      exchangeRate,
-      shippingCost,
-      startDate,
-      endDate,
-    });
-    if (platform) params.set('platform', platform);
-    if (shopId) params.set('shopId', shopId);
-    const res = await api.get<{ summary: ProfitSummary; rows: ProfitRow[] }>(`/api/finance/profit?${params}`);
-    if (res.code === 1 && res.data) {
+    setSummary(null);
+    setRows([]);
+    try {
+      const params = new URLSearchParams({
+        commissionRate: String(Number(commissionRate) / 100),
+        vatRate: String((Number(vatRate) || 0) / 100),
+        exchangeRate,
+        shippingCost,
+        startDate,
+        endDate,
+      });
+      if (platform) params.set('platform', platform);
+      if (shopId) params.set('shopId', shopId);
+      const res = await api.get<{ summary: ProfitSummary; rows: ProfitRow[] }>(`/api/finance/profit?${params}`);
+      if (seq !== requestSeqRef.current) return;
+      if (res.code !== 1 || !res.data) {
+        toast({ title: res.msg || '利润计算失败，请重试', variant: 'destructive' });
+        return;
+      }
       setSummary(res.data.summary);
       setRows(res.data.rows);
+    } catch {
+      if (seq === requestSeqRef.current) {
+        toast({ title: '利润计算失败，请重试', variant: 'destructive' });
+      }
+    } finally {
+      if (seq === requestSeqRef.current) setLoading(false);
     }
-    setLoading(false);
   }
 
-  useEffect(() => { calculate(); }, [platform, shopId]);
+  // Rates and dates apply on explicit calculation or the next shop/import refresh.
+  useEffect(() => {
+    void calculate();
+    return () => { requestSeqRef.current += 1; };
+  }, [platform, shopId, reloadTick]);
 
   return (
     <div className="space-y-6">

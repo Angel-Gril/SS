@@ -139,25 +139,34 @@ export default function FinancePage() {
   const limit = 20;
 
   async function loadAccount() {
-    const [accRes, meRes] = await Promise.all([
-      api.get<AccountInfo>('/api/account'),
-      api.get<{ membership?: MembershipInfo }>('/api/user/me'),
-    ]);
-    if (accRes.code === 1 && accRes.data) setAccount(accRes.data);
-    if (meRes.code === 1 && meRes.data?.membership) setMembership(meRes.data.membership);
+    try {
+      const [accRes, meRes] = await Promise.all([
+        api.get<AccountInfo>('/api/account'),
+        api.get<{ membership?: MembershipInfo }>('/api/user/me'),
+      ]);
+      if (accRes.code === 1 && accRes.data) setAccount(accRes.data);
+      if (meRes.code === 1 && meRes.data?.membership) setMembership(meRes.data.membership);
+    } catch {
+      toast({ title: '账户信息加载失败，请刷新重试', variant: 'destructive' });
+    }
   }
 
   async function handleUpgradeMembership(tier: 'PRO' | 'ENTERPRISE') {
     trackFeatureUse(`membership_upgrade_${tier.toLowerCase()}`, '/finance');
     setUpgradingTier(tier);
-    const res = await api.post('/api/account/membership/upgrade', { tier, months: upgradeMonths });
-    setUpgradingTier(null);
-    if (res.code === 1) {
-      toast({ title: res.msg || '会员开通成功' });
-      void loadAccount();
-      void loadTransactions();
-    } else {
-      toast({ title: res.msg || '开通失败', variant: 'destructive' });
+    try {
+      const res = await api.post('/api/account/membership/upgrade', { tier, months: upgradeMonths });
+      if (res.code === 1) {
+        toast({ title: res.msg || '会员开通成功' });
+        void loadAccount();
+        void loadTransactions();
+      } else {
+        toast({ title: res.msg || '开通失败', variant: 'destructive' });
+      }
+    } catch {
+      toast({ title: '未能确认开通结果，请刷新核对会员权益和交易流水', variant: 'destructive' });
+    } finally {
+      setUpgradingTier(null);
     }
   }
 
@@ -170,37 +179,57 @@ export default function FinancePage() {
     }
     trackFeatureUse('membership_code_redeem', '/finance');
     setRedeeming(true);
-    const res = await api.post('/api/account/membership/redeem', { code: trimmed });
-    setRedeeming(false);
-    if (res.code === 1) {
-      setRedeemCode('');
-      toast({ title: res.msg || '兑换码激活成功' });
-      void loadAccount();
-    } else {
-      toast({ title: res.msg || '兑换失败', variant: 'destructive' });
+    try {
+      const res = await api.post('/api/account/membership/redeem', { code: trimmed });
+      if (res.code === 1) {
+        setRedeemCode('');
+        toast({ title: res.msg || '兑换码激活成功' });
+        void loadAccount();
+      } else {
+        toast({ title: res.msg || '兑换失败', variant: 'destructive' });
+      }
+    } catch {
+      toast({ title: '未能确认兑换结果，请刷新核对会员权益', variant: 'destructive' });
+    } finally {
+      setRedeeming(false);
     }
   }
 
   async function loadTransactions() {
     setLoading(true);
-    const params = new URLSearchParams({ offset: String(page * limit), limit: String(limit) });
-    if (typeFilter && typeFilter !== 'all') params.set('type', typeFilter);
-    const res = await api.get<{ total: number; rows: Transaction[] }>(`/api/account/transactions?${params}`);
-    if (res.code === 1 && res.data) {
-      setTransactions(res.data.rows);
-      setTotal(res.data.total);
+    try {
+      const params = new URLSearchParams({ offset: String(page * limit), limit: String(limit) });
+      if (typeFilter && typeFilter !== 'all') params.set('type', typeFilter);
+      const res = await api.get<{ total: number; rows: Transaction[] }>(`/api/account/transactions?${params}`);
+      if (res.code === 1 && res.data) {
+        setTransactions(res.data.rows);
+        setTotal(res.data.total);
+      } else {
+        toast({ title: res.msg || '交易流水加载失败', variant: 'destructive' });
+      }
+    } catch {
+      toast({ title: '交易流水加载失败，请刷新重试', variant: 'destructive' });
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }
 
   async function loadRecharges() {
-    const res = await api.get<{ total: number; rows: RechargeOrder[] }>('/api/recharges?limit=8');
-    if (res.code === 1 && res.data) setRecharges(res.data.rows);
+    try {
+      const res = await api.get<{ total: number; rows: RechargeOrder[] }>('/api/recharges?limit=8');
+      if (res.code === 1 && res.data) setRecharges(res.data.rows);
+    } catch {
+      toast({ title: '充值订单加载失败，请刷新重试', variant: 'destructive' });
+    }
   }
 
   async function loadPaymentMethods() {
-    const res = await api.get<PaymentMethods>('/api/recharges/payment-methods');
-    if (res.code === 1 && res.data) setPaymentMethods(res.data);
+    try {
+      const res = await api.get<PaymentMethods>('/api/recharges/payment-methods');
+      if (res.code === 1 && res.data) setPaymentMethods(res.data);
+    } catch {
+      toast({ title: '充值方式加载失败，请刷新重试', variant: 'destructive' });
+    }
   }
 
   useEffect(() => {
@@ -532,71 +561,97 @@ function RechargeDialog({
   onClose: () => void;
   onSuccess: () => void;
 }) {
-  const defaultProvider = methods.auto[0];
-  const defaultManual = methods.manual[0];
-  const [paymentType, setPaymentType] = useState<'auto' | 'manual'>(defaultProvider ? 'auto' : 'manual');
+  const [preferredType, setPaymentType] = useState<'auto' | 'manual'>('auto');
   const [amount, setAmount] = useState('100');
-  const [paymentMethod, setPaymentMethod] = useState(defaultProvider?.supportedMethods[0] || defaultManual?.method || 'alipay');
-  const [providerId, setProviderId] = useState(defaultProvider?.id || '');
+  const [preferredMethod, setPaymentMethod] = useState('');
+  const [preferredProviderId, setProviderId] = useState('');
   const [createdOrder, setCreatedOrder] = useState<RechargeOrder | null>(null);
   const [proofNote, setProofNote] = useState('');
   const [proofImage, setProofImage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
 
+  // 显示与提交共用当前可用的渠道，兼容弹窗打开后才返回的支付配置。
+  const providers = methods.auto.filter((provider) => provider.supportedMethods.length > 0);
+  const provider = providers.find((item) => item.id === preferredProviderId) ?? providers[0];
+  const manualMethods = [...new Set(methods.manual.map((item) => item.method))];
+  const paymentType = provider && (preferredType === 'auto' || manualMethods.length === 0) ? 'auto' : 'manual';
+  const availableMethods = paymentType === 'auto' && provider ? provider.supportedMethods : manualMethods;
+  const paymentMethod = availableMethods.includes(preferredMethod) ? preferredMethod : availableMethods[0] || '';
+
   async function createOrder(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting || !paymentMethod) return;
     if (!amount || Number(amount) <= 0) {
       toast({ title: '请输入有效金额', variant: 'destructive' });
       return;
     }
     setSubmitting(true);
-    const res = await api.post<RechargeOrder>('/api/recharges', {
-      amount: Number(amount),
-      paymentMethod,
-      paymentType,
-      providerId: paymentType === 'auto' ? providerId || undefined : undefined,
-    });
-    setSubmitting(false);
-    if (res.code !== 1 || !res.data) {
-      toast({ title: res.msg || '创建充值订单失败', variant: 'destructive' });
-      return;
+    try {
+      const res = await api.post<RechargeOrder>('/api/recharges', {
+        amount: Number(amount),
+        paymentMethod,
+        paymentType,
+        providerId: paymentType === 'auto' ? provider?.id : undefined,
+      });
+      if (res.code !== 1 || !res.data) {
+        toast({ title: res.msg || '创建充值订单失败', variant: 'destructive' });
+        return;
+      }
+      setCreatedOrder(res.data);
+      if (res.data.payUrl) window.open(res.data.payUrl, '_blank', 'noopener,noreferrer');
+      toast({ title: '充值订单已创建' });
+    } catch {
+      toast({ title: '未能确认创建结果，请刷新核对充值订单', variant: 'destructive' });
+    } finally {
+      setSubmitting(false);
     }
-    setCreatedOrder(res.data);
-    if (res.data.payUrl) window.open(res.data.payUrl, '_blank', 'noopener,noreferrer');
-    toast({ title: '充值订单已创建' });
   }
 
-  async function uploadProofFile(file: File | null) {
+  async function uploadProofFile(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    setProofImage('');
     if (!file) return;
     setUploading(true);
-    const result = await uploadDirect(file);
-    setUploading(false);
-    if (!result.ok) {
-      toast({ title: result.msg, variant: 'destructive' });
-      return;
+    try {
+      const result = await uploadDirect(file);
+      if (!result.ok) {
+        input.value = '';
+        toast({ title: result.msg, variant: 'destructive' });
+        return;
+      }
+      setProofImage(result.url);
+      toast({ title: '凭证图片已上传' });
+    } catch {
+      input.value = '';
+      toast({ title: '凭证图片上传失败，请重新上传', variant: 'destructive' });
+    } finally {
+      setUploading(false);
     }
-    setProofImage(result.url);
-    toast({ title: '凭证图片已上传' });
   }
 
   async function submitProof() {
-    if (!createdOrder) return;
+    if (!createdOrder || uploading || submitting) return;
     if (!proofImage && !proofNote.trim()) {
       toast({ title: '请上传截图或填写付款备注', variant: 'destructive' });
       return;
     }
     setSubmitting(true);
-    const res = await api.post(`/api/recharges/${createdOrder.id}/upload-proof`, {
-      proofImage: proofImage || undefined,
-      proofNote: proofNote || undefined,
-    });
-    setSubmitting(false);
-    if (res.code === 1) {
-      toast({ title: '付款凭证已提交' });
-      onSuccess();
-    } else {
-      toast({ title: res.msg || '提交失败', variant: 'destructive' });
+    try {
+      const res = await api.post(`/api/recharges/${createdOrder.id}/upload-proof`, {
+        proofImage: proofImage || undefined,
+        proofNote: proofNote || undefined,
+      });
+      if (res.code === 1) {
+        toast({ title: '付款凭证已提交' });
+        onSuccess();
+      } else {
+        toast({ title: res.msg || '提交失败', variant: 'destructive' });
+      }
+    } catch {
+      toast({ title: '未能确认凭证提交结果，请刷新核对订单状态', variant: 'destructive' });
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -619,8 +674,8 @@ function RechargeDialog({
                   value={paymentType}
                   onChange={(v) => setPaymentType(v as 'auto' | 'manual')}
                   options={[
-                    { value: 'auto', label: '在线支付', disabled: methods.auto.length === 0 },
-                    { value: 'manual', label: '人工转账', disabled: methods.manual.length === 0 },
+                    { value: 'auto', label: '在线支付', disabled: providers.length === 0 },
+                    { value: 'manual', label: '人工转账', disabled: manualMethods.length === 0 },
                   ]}
                 />
               </div>
@@ -631,14 +686,10 @@ function RechargeDialog({
                 <div className="space-y-2">
                   <Label>支付网关</Label>
                   <SelectMenu
-                    value={providerId}
-                    onChange={(v) => {
-                      const next = methods.auto.find((p) => p.id === v);
-                      setProviderId(v);
-                      setPaymentMethod(next?.supportedMethods[0] || 'alipay');
-                    }}
+                    value={provider?.id || ''}
+                    onChange={setProviderId}
                     placeholder="选择支付网关"
-                    options={methods.auto.map((provider) => ({ value: provider.id, label: provider.name }))}
+                    options={providers.map((item) => ({ value: item.id, label: item.name }))}
                   />
                 </div>
                 <div className="space-y-2">
@@ -646,7 +697,7 @@ function RechargeDialog({
                   <SelectMenu
                     value={paymentMethod}
                     onChange={setPaymentMethod}
-                    options={(methods.auto.find((p) => p.id === providerId)?.supportedMethods || ['alipay', 'wxpay']).map((method) => ({
+                    options={availableMethods.map((method) => ({
                       value: method,
                       label: methodLabel(method),
                     }))}
@@ -660,7 +711,7 @@ function RechargeDialog({
                   value={paymentMethod}
                   onChange={setPaymentMethod}
                   placeholder="选择收款渠道"
-                  options={[...new Set(methods.manual.map((q) => q.method))].map((method) => ({
+                  options={availableMethods.map((method) => ({
                     value: method,
                     label: methodLabel(method),
                   }))}
@@ -669,7 +720,7 @@ function RechargeDialog({
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>取消</Button>
-              <Button type="submit" disabled={submitting || (paymentType === 'auto' && methods.auto.length === 0) || (paymentType === 'manual' && methods.manual.length === 0)}>
+              <Button type="submit" disabled={submitting || !paymentMethod}>
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 创建订单
               </Button>
@@ -697,7 +748,12 @@ function RechargeDialog({
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-2">
                 <Label>付款截图</Label>
-                <Input type="file" accept="image/*" onChange={(e) => uploadProofFile(e.target.files?.[0] || null)} disabled={uploading} />
+                <Input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploading || submitting}
+                  onChange={(e) => uploadProofFile(e.target)}
+                />
                 {proofImage && <div className="truncate text-xs text-muted-foreground">{proofImage}</div>}
               </div>
               <div className="space-y-2">

@@ -21,35 +21,49 @@ const inspectionSchema = z.object({
 
 export async function warehouseRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
-  // 仅放行：ADMIN / STAFF / USER+isTransitProvider（自建仓主）；普通 USER 403
+  // 仅放行：ADMIN / 平台直属 STAFF / 自建仓主本人（USER+isTransitProvider）/ 管理员或仓主名下的 STAFF 子账号
   app.addHook('preHandler', async (request, reply) => {
-    const { userId, role } = (request as any).user;
-    if (role === 'ADMIN' || role === 'STAFF') return;
-    const me = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { isTransitProvider: true },
-    });
-    if (!me?.isTransitProvider) {
+    const auth = (request as any).user;
+    const { userId, role, isSubAccount } = auth;
+    if (role === 'ADMIN') return;
+    if (role === 'STAFF' && !isSubAccount) return;
+    if (isSubAccount && role !== 'STAFF') {
       return reply.status(403).send({ code: 0, msg: '无仓库端权限' });
     }
+    const owner = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true, isTransitProvider: true },
+    });
+    if (role === 'STAFF' && owner?.role === 'ADMIN') return;
+    if (owner?.isTransitProvider) return;
+    return reply.status(403).send({ code: 0, msg: '无仓库端权限' });
   });
 
   /**
    * 拿到当前用户能扫的 shopIds：
-   * - ADMIN/STAFF：全平台所有店铺（中转仓员工要看所有走中转的订单）
-   * - USER+isTransitProvider：自己的店铺 + 所有 parentId=自己的下线的店铺
-   * - 普通 USER：被前面的 hook 已 403，不会走到这里
+   * - ADMIN 或平台直属 STAFF（无父账号，或父账号为 ADMIN 且自身为 STAFF）：全平台所有店铺
+   * - 自建仓主（isTransitProvider）或其下属 STAFF：自己的店铺 + 下游客户/子账号店铺
+   * - 普通 USER 及普通卖家子账号：已被前置 hook 403 拦截
    */
-  async function getAccessibleShopIds(userId: string, role: string): Promise<string[]> {
-    if (role === 'ADMIN' || role === 'STAFF') {
+  async function getAccessibleShopIds(auth: { userId: string; role: string; isSubAccount?: boolean }): Promise<string[]> {
+    const { userId, role, isSubAccount } = auth;
+    if (role === 'ADMIN' || (role === 'STAFF' && !isSubAccount)) {
       const shops = await prisma.shop.findMany({ select: { id: true } });
       return shops.map((s) => s.id);
     }
-    const downstream = await prisma.user.findMany({
-      where: { parentId: userId },
-      select: { id: true },
+    const owner = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true },
     });
-    const ownerIds = [userId, ...downstream.map((u) => u.id)];
+    if (role === 'STAFF' && owner?.role === 'ADMIN') {
+      const shops = await prisma.shop.findMany({ select: { id: true } });
+      return shops.map((s) => s.id);
+    }
+    const [downstreamUsers, providerClients] = await Promise.all([
+      prisma.user.findMany({ where: { parentId: userId }, select: { id: true } }),
+      prisma.providerClient.findMany({ where: { providerId: userId, status: 'active' }, select: { clientId: true } }),
+    ]);
+    const ownerIds = [...new Set([userId, ...downstreamUsers.map((u) => u.id), ...providerClients.map((c) => c.clientId)])];
     const shops = await prisma.shop.findMany({
       where: { userId: { in: ownerIds } },
       select: { id: true },
@@ -58,14 +72,15 @@ export async function warehouseRoutes(app: FastifyInstance) {
   }
 
   app.post('/scan-in', async (request, reply) => {
-    const { userId, role, actorUserId } = (request as any).user;
+    const auth = (request as any).user;
+    const { actorUserId } = auth;
     const parsed = scanInSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ code: 0, msg: parsed.error.errors[0]?.message ?? '参数错误' });
     }
 
     const { trackingNumber } = parsed.data;
-    const shopIds = await getAccessibleShopIds(userId, role);
+    const shopIds = await getAccessibleShopIds(auth);
 
     if (shopIds.length === 0) {
       return reply.send({ code: 0, msg: '未找到对应订单' });
@@ -110,14 +125,15 @@ export async function warehouseRoutes(app: FastifyInstance) {
   });
 
   app.post('/scan-out', async (request, reply) => {
-    const { userId, role, actorUserId } = (request as any).user;
+    const auth = (request as any).user;
+    const { actorUserId } = auth;
     const parsed = scanOutSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ code: 0, msg: parsed.error.errors[0]?.message ?? '参数错误' });
     }
 
     const { trackingNumber, shippingFee: inputShippingFee } = parsed.data;
-    const shopIds = await getAccessibleShopIds(userId, role);
+    const shopIds = await getAccessibleShopIds(auth);
 
     if (shopIds.length === 0) {
       return reply.send({ code: 0, msg: '未找到对应订单' });
@@ -138,6 +154,10 @@ export async function warehouseRoutes(app: FastifyInstance) {
       return reply.send({ code: 0, msg: `未找到单号 ${trackingNumber} 对应的订单` });
     }
 
+    if (order.feeDeducted || order.internationalStatus === 'shipped') {
+      return reply.status(409).send({ code: 0, msg: '该包裹已出库并完成计费，请勿重复扫码' });
+    }
+
     if (order.inspectionStatus === 'pending') {
       return reply.send({ code: 0, msg: '该包裹需先完成验视，无法出库' });
     }
@@ -155,129 +175,127 @@ export async function warehouseRoutes(app: FastifyInstance) {
     const shippingFee = resolvedShippingFee;
     const totalFee = serviceFee + shippingFee;
 
-    // 扣费逻辑
+    // 原子抢占出库权 + 条件原子扣款（防重复扫码双扣 & 防并发覆盖丢账）
     const orderOwnerId = order.shop.userId;
     let feeDeducted = false;
 
-    if (totalFee > 0) {
-      let account = await prisma.userAccount.findUnique({ where: { userId: orderOwnerId } });
-      if (!account) {
-        account = await prisma.userAccount.create({
-          data: { userId: orderOwnerId, balance: 0, creditLimit: 0, billingMode: 'prepaid', frozenAmount: 0 },
+    try {
+      await prisma.$transaction(async (tx) => {
+        const claimed = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            feeDeducted: false,
+            OR: [
+              { internationalStatus: null },
+              { internationalStatus: { not: 'shipped' } },
+            ],
+          },
+          data: {
+            shippingFee,
+            feeDeducted: totalFee > 0,
+            internationalStatus: 'shipped',
+            status: 'delivering',
+          },
         });
-      }
-
-      if (account.billingMode === 'prepaid') {
-        // 预充值模式：余额不足则拒绝出库
-        if (Number(account.balance) < totalFee) {
-          return reply.send({
-            code: 0,
-            msg: `余额不足，请充值。当前余额: ${account.balance.toString()}元，需扣费: ${totalFee.toFixed(2)}元`,
-          });
+        if (claimed.count === 0) {
+          throw new Error('ALREADY_SHIPPED');
         }
 
-        // 原子扣款
-        await prisma.$transaction(async (tx) => {
-          const acc = await tx.userAccount.findUnique({ where: { userId: orderOwnerId } });
-          if (!acc || Number(acc.balance) < totalFee) {
-            throw new Error('余额不足');
-          }
-
-          const newBalance = acc.balance.sub(totalFee);
-          await tx.userAccount.update({ where: { id: acc.id }, data: { balance: newBalance } });
-
-          if (serviceFee > 0) {
-            await tx.transaction.create({
-              data: {
-                accountId: acc.id,
-                type: 'deduct_service',
-                amount: -serviceFee,
-                balanceAfter: acc.balance.sub(serviceFee),
-                orderId: order.id,
-                description: `服务费扣款 - ${order.postingNumber || order.platformOrderId}`,
-              },
+        if (totalFee > 0) {
+          let acc = await tx.userAccount.findUnique({ where: { userId: orderOwnerId } });
+          if (!acc) {
+            acc = await tx.userAccount.create({
+              data: { userId: orderOwnerId, balance: 0, creditLimit: 0, billingMode: 'prepaid', frozenAmount: 0 },
             });
           }
 
-          if (shippingFee > 0) {
-            await tx.transaction.create({
-              data: {
-                accountId: acc.id,
-                type: 'deduct_shipping',
-                amount: -shippingFee,
-                balanceAfter: newBalance,
-                orderId: order.id,
-                description: `快递费扣款 - ${order.postingNumber || order.platformOrderId}`,
-              },
+          if (acc.billingMode === 'prepaid') {
+            const debited = await tx.userAccount.updateMany({
+              where: { id: acc.id, balance: { gte: totalFee } },
+              data: { balance: { decrement: totalFee } },
             });
-          }
+            if (debited.count === 0) {
+              throw new Error(`余额不足，请充值。当前余额: ${acc.balance.toString()}元，需扣费: ${totalFee.toFixed(2)}元`);
+            }
+            const afterAcc = await tx.userAccount.findUnique({ where: { id: acc.id } });
+            const newBalance = afterAcc ? afterAcc.balance : acc.balance.sub(totalFee);
 
-          await tx.order.update({
-            where: { id: order.id },
-            data: { shippingFee: shippingFee, feeDeducted: true },
-          });
+            if (serviceFee > 0) {
+              await tx.transaction.create({
+                data: {
+                  accountId: acc.id,
+                  type: 'deduct_service',
+                  amount: -serviceFee,
+                  balanceAfter: newBalance.add(shippingFee),
+                  orderId: order.id,
+                  description: `服务费扣款 - ${order.postingNumber || order.platformOrderId}`,
+                },
+              });
+            }
+            if (shippingFee > 0) {
+              await tx.transaction.create({
+                data: {
+                  accountId: acc.id,
+                  type: 'deduct_shipping',
+                  amount: -shippingFee,
+                  balanceAfter: newBalance,
+                  orderId: order.id,
+                  description: `快递费扣款 - ${order.postingNumber || order.platformOrderId}`,
+                },
+              });
+            }
+            feeDeducted = true;
+          } else {
+            // 月结模式：条件原子扣款，确保扣后余额 >= -creditLimit
+            const minRequiredBefore = acc.creditLimit.mul(-1).add(totalFee);
+            const debited = await tx.userAccount.updateMany({
+              where: { id: acc.id, balance: { gte: minRequiredBefore } },
+              data: { balance: { decrement: totalFee } },
+            });
+            if (debited.count === 0) {
+              throw new Error(`超出月结额度。当前余额: ${acc.balance.toString()}元，额度: ${acc.creditLimit.toString()}元`);
+            }
+            const afterAcc = await tx.userAccount.findUnique({ where: { id: acc.id } });
+            const newBalance = afterAcc ? afterAcc.balance : acc.balance.sub(totalFee);
+
+            if (serviceFee > 0) {
+              await tx.transaction.create({
+                data: {
+                  accountId: acc.id,
+                  type: 'deduct_service',
+                  amount: -serviceFee,
+                  balanceAfter: newBalance.add(shippingFee),
+                  orderId: order.id,
+                  description: `[月结]服务费 - ${order.postingNumber || order.platformOrderId}`,
+                },
+              });
+            }
+            if (shippingFee > 0) {
+              await tx.transaction.create({
+                data: {
+                  accountId: acc.id,
+                  type: 'deduct_shipping',
+                  amount: -shippingFee,
+                  balanceAfter: newBalance,
+                  orderId: order.id,
+                  description: `[月结]快递费 - ${order.postingNumber || order.platformOrderId}`,
+                },
+              });
+            }
+            feeDeducted = true;
+          }
+        }
+
+        await tx.warehouseLog.create({
+          data: { orderId: order.id, operationType: 'scan_out', operatorId: actorUserId, trackingNumber },
         });
-
-        feeDeducted = true;
-      } else {
-        // 月结模式：记账但允许负余额（在额度范围内）
-        await prisma.$transaction(async (tx) => {
-          const acc = await tx.userAccount.findUnique({ where: { userId: orderOwnerId } });
-          if (!acc) throw new Error('账户不存在');
-
-          const newBalance = acc.balance.sub(totalFee);
-          const minAllowed = acc.creditLimit.mul(-1);
-
-          if (newBalance.lessThan(minAllowed)) {
-            throw new Error(`超出月结额度。当前余额: ${acc.balance.toString()}元，额度: ${acc.creditLimit.toString()}元`);
-          }
-
-          await tx.userAccount.update({ where: { id: acc.id }, data: { balance: newBalance } });
-
-          if (serviceFee > 0) {
-            await tx.transaction.create({
-              data: {
-                accountId: acc.id,
-                type: 'deduct_service',
-                amount: -serviceFee,
-                balanceAfter: acc.balance.sub(serviceFee),
-                orderId: order.id,
-                description: `[月结]服务费 - ${order.postingNumber || order.platformOrderId}`,
-              },
-            });
-          }
-
-          if (shippingFee > 0) {
-            await tx.transaction.create({
-              data: {
-                accountId: acc.id,
-                type: 'deduct_shipping',
-                amount: -shippingFee,
-                balanceAfter: newBalance,
-                orderId: order.id,
-                description: `[月结]快递费 - ${order.postingNumber || order.platformOrderId}`,
-              },
-            });
-          }
-
-          await tx.order.update({
-            where: { id: order.id },
-            data: { shippingFee: shippingFee, feeDeducted: true },
-          });
-        });
-
-        feeDeducted = true;
+      });
+    } catch (err: any) {
+      if (err?.message === 'ALREADY_SHIPPED') {
+        return reply.status(409).send({ code: 0, msg: '该包裹已出库并完成计费，请勿重复扫码' });
       }
+      return reply.status(400).send({ code: 0, msg: err?.message || '出库扣款失败' });
     }
-
-    await prisma.order.update({
-      where: { id: order.id },
-      data: { internationalStatus: 'shipped', status: 'delivering' },
-    });
-
-    await prisma.warehouseLog.create({
-      data: { orderId: order.id, operationType: 'scan_out', operatorId: actorUserId, trackingNumber },
-    });
 
     const serviceTags = await resolveServiceTags(order.serviceTags as string[] | null);
 
@@ -312,7 +330,7 @@ export async function warehouseRoutes(app: FastifyInstance) {
 
     const { orderId, status, photos, note } = parsed.data;
 
-    const shopIds = await getAccessibleShopIds(userId, role);
+    const shopIds = await getAccessibleShopIds((request as any).user);
 
     const order = await prisma.order.findFirst({
       where: { id: orderId, shopId: { in: shopIds }, inspectionStatus: 'pending' },
@@ -346,7 +364,7 @@ export async function warehouseRoutes(app: FastifyInstance) {
 
   app.get('/inspection-queue', async (request, reply) => {
     const { userId, role } = (request as any).user;
-    const shopIds = await getAccessibleShopIds(userId, role);
+    const shopIds = await getAccessibleShopIds((request as any).user);
 
     const orders = await prisma.order.findMany({
       where: { shopId: { in: shopIds }, inspectionStatus: 'pending' },
@@ -369,7 +387,7 @@ export async function warehouseRoutes(app: FastifyInstance) {
     const offset = parseInt(query.offset || '0', 10);
     const limit = Math.min(parseInt(query.limit || '50', 10), 200);
 
-    const shopIds = await getAccessibleShopIds(userId, role);
+    const shopIds = await getAccessibleShopIds((request as any).user);
 
     const where: any = { order: { shopId: { in: shopIds } } };
     if (query.type) where.operationType = query.type;
@@ -395,7 +413,7 @@ export async function warehouseRoutes(app: FastifyInstance) {
 
   app.get('/dashboard', async (request, reply) => {
     const { userId, role } = (request as any).user;
-    const shopIds = await getAccessibleShopIds(userId, role);
+    const shopIds = await getAccessibleShopIds((request as any).user);
 
     if (shopIds.length === 0) {
       return reply.send({ code: 1, msg: 'ok', data: { todayIn: 0, todayOut: 0, inStock: 0, pendingInspection: 0, recentOps: [] } });
@@ -426,7 +444,7 @@ export async function warehouseRoutes(app: FastifyInstance) {
     const offset = parseInt(query.offset || '0', 10);
     const limit = Math.min(parseInt(query.limit || '20', 10), 100);
 
-    const shopIds = await getAccessibleShopIds(userId, role);
+    const shopIds = await getAccessibleShopIds((request as any).user);
 
     if (shopIds.length === 0) {
       return reply.send({ code: 1, msg: 'ok', data: { total: 0, rows: [] } });

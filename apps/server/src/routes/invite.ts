@@ -4,6 +4,8 @@ import bcrypt from 'bcryptjs';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { generateAccountCode } from '../lib/account-code.js';
+import { getConfig } from '../config/system-config-schema.js';
+import { getLiveMembershipPlans, resolveEffectiveMembership } from '../services/membership.js';
 
 const createInviteSchema = z.object({
   phone: z.string().min(11, '手机号格式不正确').max(11),
@@ -51,7 +53,16 @@ export async function inviteRoutes(app: FastifyInstance) {
 
     const currentUser = await prisma.user.findUnique({
       where: { id: actorUserId },
-      select: { canInvite: true, inviteLimit: true, inviteCount: true, parentId: true },
+      select: {
+        canInvite: true,
+        inviteLimit: true,
+        inviteCount: true,
+        parentId: true,
+        role: true,
+        isSuperAdmin: true,
+        membershipTier: true,
+        membershipExpiresAt: true,
+      },
     });
 
     if (!currentUser) {
@@ -69,6 +80,28 @@ export async function inviteRoutes(app: FastifyInstance) {
 
     if (currentUser.inviteCount >= currentUser.inviteLimit) {
       return reply.status(400).send({ code: 0, msg: `已达裂变上限 (${currentUser.inviteLimit})` });
+    }
+
+    const enforced = await getConfig('feature_membership_enforcement').catch(() => false);
+    if (enforced && currentUser.role !== 'ADMIN' && !currentUser.isSuperAdmin) {
+      const [livePlans, activeSubCount] = await Promise.all([
+        getLiveMembershipPlans(),
+        prisma.user.count({ where: { parentId: actorUserId, status: { not: 'SUSPENDED' } } }),
+      ]);
+      const membership = resolveEffectiveMembership({
+        rawTier: currentUser.membershipTier,
+        expiresAt: currentUser.membershipExpiresAt,
+        role: currentUser.role,
+        isSuperAdmin: currentUser.isSuperAdmin,
+        plans: livePlans,
+      });
+      if (activeSubCount >= membership.limits.maxSubAccounts) {
+        return reply.status(403).send({
+          code: 0,
+          errorCode: 'MEMBERSHIP_SUBACCOUNT_QUOTA_EXCEEDED',
+          msg: `当前「${membership.label}」子账号上限为 ${membership.limits.maxSubAccounts} 个（已用 ${activeSubCount} 个），请升级会员后再创建`,
+        });
+      }
     }
 
     const parsed = createInviteSchema.safeParse(request.body);

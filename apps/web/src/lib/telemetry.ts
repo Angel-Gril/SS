@@ -59,7 +59,7 @@ export function trackTelemetryEvent(event: QueuedEvent): void {
     ...(event.code ? { code: maskSensitive(event.code).slice(0, 48) } : {}),
     ...(event.message ? { message: maskSensitive(event.message) } : {}),
     ...(typeof event.durationMs === 'number' && Number.isFinite(event.durationMs)
-      ? { durationMs: Math.max(0, Math.round(event.durationMs)) }
+      ? { durationMs: Math.min(600_000, Math.max(0, Math.round(event.durationMs))) }
       : {}),
   });
   if (queue.length >= MAX_QUEUE || event.type === 'client_error') {

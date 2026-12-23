@@ -116,12 +116,18 @@ async function syncProductsCore(shopId: string, shop: any): Promise<number> {
   const batchSize = 100;
   const syncStartedAt = new Date();
   const syncedPlatformProductIds = new Set<string>();
+  const seenCursors = new Set<string>();
+  let listComplete = true;
 
   while (true) {
     const list = await client.getProductList({ last_id: lastId || undefined, limit: batchSize });
     if (!list.items.length) break;
 
     const productIds = list.items.map((i) => i.product_id);
+    // 先登记商品列表已确认存在的全部平台商品 ID，防止详情接口偶发部分漏返时误将正常商品标为 MISSING 并清零库存
+    for (const pid of productIds) {
+      syncedPlatformProductIds.add(String(pid));
+    }
     // 冷热分层：已入库且 12h 内已拉过完整属性/重量的 SKU 跳过重型 getProductInfoAttributes，仅拉价格/状态/库存
     const existingRows = await prisma.product.findMany({
       where: { shopId, platformProductId: { in: productIds.map(String) } },
@@ -235,15 +241,24 @@ async function syncProductsCore(shopId: string, shop: any): Promise<number> {
       totalSynced++;
     });
 
-    lastId = list.last_id;
     if (list.items.length < batchSize) break;
+    const nextCursor = String(list.last_id || '').trim();
+    if (!nextCursor || seenCursors.has(nextCursor)) {
+      listComplete = false;
+      console.warn(`[ProductSync] Abnormal pagination cursor for shop ${shopId} (cursor="${nextCursor}"), aborting pagination safely without marking MISSING`);
+      break;
+    }
+    seenCursors.add(nextCursor);
+    lastId = nextCursor;
     await sleep(150);
   }
 
-  const localProducts = await prisma.product.findMany({
-    where: { shopId, platformProductId: { not: null } },
-    select: { platformProductId: true },
-  });
+  const localProducts = listComplete
+    ? await prisma.product.findMany({
+        where: { shopId, platformProductId: { not: null } },
+        select: { platformProductId: true },
+      })
+    : [];
   const missingPlatformProductIds = getMissingPlatformProductIds(
     localProducts.map((p) => p.platformProductId),
     syncedPlatformProductIds,
