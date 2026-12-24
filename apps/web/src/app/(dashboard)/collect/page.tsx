@@ -12,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { summarizeFollowSellerOriginRisk } from 'shared/ozon-seller-origin';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -98,6 +99,7 @@ export default function CollectPage() {
   const [publishMarkup, setPublishMarkup] = useState('');
   const [publishMarkupAmount, setPublishMarkupAmount] = useState('0');
   const [publishMode, setPublishMode] = useState<'follow' | 'clone'>('clone');
+  const [autoFallbackCrossCountryToClone, setAutoFallbackCrossCountryToClone] = useState(false);
   const [publishBrandMode, setPublishBrandMode] = useState<'none' | 'own' | 'source'>('none');
   const [publishCustomBrand, setPublishCustomBrand] = useState('');
   const [copySourceRichMedia, setCopySourceRichMedia] = useState(true);
@@ -159,6 +161,42 @@ export default function CollectPage() {
       }
     });
   }, []);
+
+  const convertCloneAppliedRef = useRef(false);
+
+  useEffect(() => {
+    if (convertCloneAppliedRef.current || !items.length) return;
+    const rawIds = searchParams.get('convertCloneIds');
+    if (!rawIds) return;
+    const ids = rawIds.split(',').map((s) => s.trim()).filter(Boolean);
+    if (!ids.length) return;
+    const existingSet = new Set(items.map((it) => it.id));
+    const matchedIds = ids.filter((id) => existingSet.has(id));
+    convertCloneAppliedRef.current = true;
+    const targetIds = matchedIds.length ? matchedIds : ids;
+    setSelectedIds(new Set(targetIds));
+    setPublishMode('clone');
+    setPublishBrandMode('none');
+    setShowPublishDialog(true);
+    toast({
+      title: `已载入 ${targetIds.length} 件跨国拦截商品`,
+      description: '已自动切换为「复制商品（独立建卡，原产国改中国）」模式，请确认店铺和价格后提交。',
+    });
+  }, [searchParams, items]);
+
+  const dialogAutoSwitchedRef = useRef(false);
+  useEffect(() => {
+    if (!showPublishDialog) {
+      dialogAutoSwitchedRef.current = false;
+      return;
+    }
+    if (dialogAutoSwitchedRef.current) return;
+    dialogAutoSwitchedRef.current = true;
+    const selected = items.filter((it) => selectedIds.has(it.id));
+    if (summarizeFollowSellerOriginRisk(selected).shouldRecommendClone) {
+      setPublishMode('clone');
+    }
+  }, [showPublishDialog, items, selectedIds]);
 
   useEffect(() => {
     if (poolSkusAppliedRef.current) return;
@@ -443,6 +481,7 @@ export default function CollectPage() {
       publishMarkup,
       publishMarkupAmount,
       publishMode,
+      autoFallbackCrossCountryToClone,
       publishBrandMode,
       publishCustomBrand,
       copySourceRichMedia,
@@ -811,10 +850,12 @@ export default function CollectPage() {
                 <CollectBrandRiskCard
                   selectedItems={selectedPublishItems}
                   publishMode={publishMode}
+                  autoFallbackCrossCountryToClone={autoFallbackCrossCountryToClone}
                   publishBrandMode={publishBrandMode}
                   publishCustomBrand={publishCustomBrand}
                   copySourceRichMedia={copySourceRichMedia}
                   onModeChange={setPublishMode}
+                  onAutoFallbackCrossCountryChange={setAutoFallbackCrossCountryToClone}
                   onBrandModeChange={setPublishBrandMode}
                   onCustomBrandChange={setPublishCustomBrand}
                   onCopySourceRichMediaChange={setCopySourceRichMedia}

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatPreviewPrice } from '@/lib/collect-publish-pricing';
+import { summarizeFollowSellerOriginRisk } from 'shared/ozon-seller-origin';
 import type { CollectedItem, OzonCategoryCatalogEntry, PublishPreviewRow, RandomizeConfig } from './collect-types';
 
 export function CollectPublishThumbStrip({
@@ -127,10 +128,12 @@ export function CollectPublishPricingSection({
 interface CollectBrandRiskCardProps {
   selectedItems: CollectedItem[];
   publishMode: 'follow' | 'clone';
+  autoFallbackCrossCountryToClone?: boolean;
   publishBrandMode: 'none' | 'own' | 'source';
   publishCustomBrand: string;
   copySourceRichMedia: boolean;
   onModeChange: (mode: 'follow' | 'clone') => void;
+  onAutoFallbackCrossCountryChange?: (value: boolean) => void;
   onBrandModeChange: (mode: 'none' | 'own' | 'source') => void;
   onCustomBrandChange: (value: string) => void;
   onCopySourceRichMediaChange: (value: boolean) => void;
@@ -139,14 +142,17 @@ interface CollectBrandRiskCardProps {
 export function CollectBrandRiskCard({
   selectedItems,
   publishMode,
+  autoFallbackCrossCountryToClone = false,
   publishBrandMode,
   publishCustomBrand,
   copySourceRichMedia,
   onModeChange,
+  onAutoFallbackCrossCountryChange,
   onBrandModeChange,
   onCustomBrandChange,
   onCopySourceRichMediaChange,
 }: CollectBrandRiskCardProps) {
+  const sellerOriginRisk = summarizeFollowSellerOriginRisk(selectedItems);
   const rawImgCount = selectedItems.filter(
     (i) => !(Array.isArray(i.metadata?.watermarkedImages) && i.metadata.watermarkedImages.length > 0),
   ).length;
@@ -173,18 +179,47 @@ export function CollectBrandRiskCard({
             onClick={() => onModeChange('clone')}
             className={`rounded-md border p-2 text-left transition ${publishMode === 'clone' ? 'border-primary bg-primary/5' : 'border-input hover:bg-background'}`}
           >
-            <div className="text-sm font-medium">复制商品</div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">拉源商品图片/描述/属性，1:1 复刻发布</div>
+            <div className="text-sm font-medium">复制商品（独立建卡）</div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">走 /v3/product/import 建新卡，原产国自动改中国，俄本土款可上</div>
           </button>
           <button
             type="button"
             onClick={() => onModeChange('follow')}
             className={`rounded-md border p-2 text-left transition ${publishMode === 'follow' ? 'border-primary bg-primary/5' : 'border-input hover:bg-background'}`}
           >
-            <div className="text-sm font-medium">普通跟卖</div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">仅发布基础字段，不拉源商品详情</div>
+            <div className="text-sm font-medium">普通跟卖（import-by-sku）</div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">
+              {sellerOriginRisk.russiaLocalCount > 0
+                ? `含 ${sellerOriginRisk.russiaLocalCount} 件俄本土卖家卡，跨境店不可直接跟卖`
+                : '仅限跟卖同国跨境卖家商品卡，不拉源商品详情'}
+            </div>
           </button>
         </div>
+
+        {sellerOriginRisk.russiaLocalCount > 0 && (
+          <div className="rounded border border-amber-300 bg-amber-50/80 px-2.5 py-2 text-[11px] text-amber-900 space-y-1">
+            <div className="font-medium">
+              检测到 {sellerOriginRisk.russiaLocalCount} 件俄罗斯本土卖家源卡（Ozon 禁止中国跨境店跨国复制跟卖）
+            </div>
+            <div>
+              {publishMode === 'clone'
+                ? '当前已选「复制商品（独立建卡）」：将通过 /v3/product/import 新建独立商品卡，并自动将原产国（4389）改为中国（Китай）。'
+                : '请切换为「复制商品（独立建卡）」，或勾选下方自动转独立建卡，否则提交 import-by-sku 会被 Ozon 审核拦截。'}
+            </div>
+          </div>
+        )}
+
+        {publishMode === 'follow' && onAutoFallbackCrossCountryChange && (
+          <label className="flex items-center gap-2 pt-0.5 text-xs cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoFallbackCrossCountryToClone}
+              onChange={(e) => onAutoFallbackCrossCountryChange(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-input"
+            />
+            <span>跟卖遇俄罗斯本土/跨国卖家拦截时，自动转独立建卡（原产国设为中国）</span>
+          </label>
+        )}
       </div>
 
       {publishMode === 'clone' && (

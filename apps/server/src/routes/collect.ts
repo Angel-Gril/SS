@@ -99,6 +99,7 @@ import { transferSourceProductImages } from '../services/source-image-transfer.j
 import { transferSourceProductVideos } from '../services/source-video-transfer.js';
 import { parseCollectWatermarkInput } from '../services/image-processing-input.js';
 import { formatOzonErrorMessage } from 'shared/ozon-error-hints';
+import { inferOzonSourceSellerOrigin } from 'shared/ozon-seller-origin';
 import { sanitizeSourceStandardSizeValues } from 'shared/source-standard-attributes';
 import { buildSourceRichContentPlan } from 'shared/source-rich-content-plan';
 import {
@@ -1256,6 +1257,7 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
       markupAmount?: number;
       currencyRate?: number;
       mode?: 'follow' | 'clone';
+      autoFallbackCrossCountryToClone?: boolean;
       followBrand?: boolean;
       brandMode?: 'none' | 'own' | 'source';
       customBrand?: string;
@@ -1542,12 +1544,35 @@ export async function collectRoutes(app: FastifyInstance, options: CollectRoutes
     }
 
     // 分流：Ozon SKU 跟卖 fallback 只适用于真实 Ozon product_id；源商品上架走 product/import 创建新卡片。
-    const withAttrs = items.filter((it) => shouldUseProductImportForPublishItem(it, body.source));
-    const noAttrs = items.filter((it) => !shouldUseProductImportForPublishItem(it, body.source));
+    const mode = body.mode === 'clone' ? 'clone' : 'follow';
+    const rawWithAttrs = items.filter((it) => shouldUseProductImportForPublishItem(it, body.source));
+    const rawNoAttrs = items.filter((it) => !shouldUseProductImportForPublishItem(it, body.source));
+
+    // 前置识别俄罗斯本土卖家商品卡：中国跨境店调 import-by-sku 必然被 Ozon 跨国规则拦截
+    const crossCountryBlockedInFollow = rawNoAttrs.filter(
+      (it) => inferOzonSourceSellerOrigin(it as any) === 'russia_local',
+    );
+    if (crossCountryBlockedInFollow.length && mode === 'follow' && body.autoFallbackCrossCountryToClone !== true) {
+      const sample = crossCountryBlockedInFollow
+        .slice(0, 3)
+        .map((item) => item.sku || item.title || item.id)
+        .join('、');
+      return reply.status(400).send({
+        code: 0,
+        errorCode: 'OZON_CROSS_COUNTRY_FOLLOW_BLOCKED',
+        msg: `${crossCountryBlockedInFollow.length} 件商品原卡属于俄罗斯本土卖家（${sample}），中国跨境店无法直接跟卖（import-by-sku）。请改用「复制商品（独立建卡 /v3/product/import，原产国自动设为中国）」或开启「遇跨国拦截自动转独立建卡」。`,
+        data: { russiaLocalIds: crossCountryBlockedInFollow.map((i) => i.id) },
+      });
+    }
+    const autoPromotedToClone = (mode === 'clone' || body.autoFallbackCrossCountryToClone === true)
+      ? crossCountryBlockedInFollow
+      : [];
+    const autoPromotedSet = new Set(autoPromotedToClone.map((i) => i.id));
+    const withAttrs = autoPromotedToClone.length ? [...rawWithAttrs, ...autoPromotedToClone] : rawWithAttrs;
+    const noAttrs = autoPromotedToClone.length ? rawNoAttrs.filter((i) => !autoPromotedSet.has(i.id)) : rawNoAttrs;
 
     const markupPct = Number.isFinite(body.markupPct) ? body.markupPct : 0;
     const markupAmount = Number(body.markupAmount) || 0;
-    const mode = body.mode === 'clone' ? 'clone' : 'follow';
     const brandPolicy = resolveBrandPublishPolicy({
       brandMode: body.brandMode,
       customBrand: body.customBrand,
