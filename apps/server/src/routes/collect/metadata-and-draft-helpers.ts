@@ -1,5 +1,6 @@
 import { buildSourceRichContentPlan } from 'shared/source-rich-content-plan';
 import { normalizeSourceStandardAttributes } from 'shared/source-standard-attributes';
+import { inferOzonSourceSellerOrigin } from 'shared/ozon-seller-origin';
 import {
   cleanPublishName,
   containsCjkText,
@@ -424,6 +425,19 @@ export function buildCollectedGoodsMetadata(input: {
   const skuItems = cloneMetadataJson(input.skuItems);
   if (Array.isArray(skuItems) && skuItems.length) metadata.skuItems = skuItems;
   if (input.ozonInsights) metadata.ozonInsights = cloneMetadataJson(input.ozonInsights);
+  const deliveryText = cleanMetadataText(input.deliveryText, 200);
+  if (deliveryText) metadata.deliveryText = deliveryText;
+  const inferredSellerOrigin = inferOzonSourceSellerOrigin({
+    sourcePlatform: metadata.sourcePlatform ?? input.sourcePlatform,
+    salesSchema: input.salesSchema,
+    isCrossborder: input.isCrossborder,
+    sourceSellerOrigin: input.sourceSellerOrigin,
+    deliveryText,
+    metadata,
+  });
+  if (inferredSellerOrigin !== 'unknown') {
+    metadata.sourceSellerOrigin = inferredSellerOrigin;
+  }
   const rawSourceProduct = cloneMetadataJson(input.rawSourceProduct);
   if (rawSourceProduct && typeof rawSourceProduct === 'object') metadata.rawSourceProduct = rawSourceProduct;
   const rejectedAssets = cloneMetadataJson(input.rejectedAssets);

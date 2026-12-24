@@ -43,6 +43,7 @@ export function buildPublishOzonPayload(params: {
   publishMarkup: string;
   publishMarkupAmount: string;
   publishMode: 'follow' | 'clone';
+  autoFallbackCrossCountryToClone?: boolean;
   publishBrandMode: 'none' | 'own' | 'source';
   publishCustomBrand: string;
   copySourceRichMedia?: boolean;
@@ -64,6 +65,7 @@ export function buildPublishOzonPayload(params: {
     publishMarkup,
     publishMarkupAmount,
     publishMode,
+    autoFallbackCrossCountryToClone = false,
     publishBrandMode,
     publishCustomBrand,
     copySourceRichMedia = true,
@@ -109,6 +111,7 @@ export function buildPublishOzonPayload(params: {
     markupPct: parseFiniteNumberOrDefault(publishMarkup, 0),
     markupAmount: parseFiniteNumberOrDefault(publishMarkupAmount, 0),
     mode: publishMode,
+    ...(autoFallbackCrossCountryToClone ? { autoFallbackCrossCountryToClone: true } : {}),
     brandMode: publishBrandMode,
     ...(publishBrandMode === 'own' && publishCustomBrand.trim() ? { customBrand: publishCustomBrand.trim() } : {}),
     followBrand: publishBrandMode === 'source',

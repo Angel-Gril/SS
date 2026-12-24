@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -13,7 +14,7 @@ import {
   parseBrowserOneClickReviewFailure,
   parseBrowserOneClickReviewHandoff,
 } from '@/lib/browser-one-click-review';
-import { explainOzonError, explainOzonErrors, formatOzonErrorMessage, type OzonErrorHint } from 'shared/ozon-error-hints';
+import { explainOzonError, explainOzonErrors, formatOzonErrorMessage, isCrossCountrySellerCopyError, type OzonErrorHint } from 'shared/ozon-error-hints';
 import { isFallbackPictureJob, resolveListingPictureStage, type ListingPictureStageTone } from 'shared/listing-picture-stage';
 import { StatusBadge, modeLabel, type Status, type JobRow } from './listing-job-list';
 
@@ -157,12 +158,42 @@ export function ListingJobDetailDialog({
   onClose,
   onRefreshed,
 }: { jobId: string; onClose: () => void; onRefreshed: () => void }) {
+  const router = useRouter();
   const [data, setData] = useState<DetailData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [convertingToClone, setConvertingToClone] = useState(false);
   const loadRequestVersion = useRef(0);
   const refreshRequestVersion = useRef(0);
+
+  async function handleConvertToClone(offerIds?: string[]) {
+    if (convertingToClone) return;
+    setConvertingToClone(true);
+    try {
+      const res = await api.post<{ supplyGoodsIds: string[]; count: number; redirectUrl: string }>(
+        `/api/listing/tasks/${encodeURIComponent(jobId)}/convert-to-clone`,
+        offerIds?.length ? { offerIds } : {},
+      );
+      if (res.code === 1 && res.data?.redirectUrl) {
+        toast({
+          title: `已将 ${res.data.count} 件商品转为独立建卡草稿`,
+          description: '正在跳转采集库并自动切换为「复制商品（原产国改中国）」模式',
+        });
+        onClose();
+        router.push(res.data.redirectUrl);
+      } else {
+        toast({ title: res.msg || '转换独立建卡失败', variant: 'destructive' });
+      }
+    } catch (error) {
+      toast({
+        title: error instanceof Error ? error.message : '转换独立建卡失败',
+        variant: 'destructive',
+      });
+    } finally {
+      setConvertingToClone(false);
+    }
+  }
 
   async function load(silent = false): Promise<boolean> {
     const requestVersion = ++loadRequestVersion.current;
@@ -596,7 +627,19 @@ export function ListingJobDetailDialog({
               </div>
             )}
 
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2 flex-wrap">
+              {(isCrossCountrySellerCopyError(data.error)
+                || (data.payload?.items || []).some((it) => isCrossCountrySellerCopyError(it.errors || []))) && (
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={() => void handleConvertToClone()}
+                  disabled={convertingToClone}
+                >
+                  {convertingToClone && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
+                  一键转独立建卡（原产国改中国）
+                </Button>
+              )}
               <Button variant="outline" size="sm" onClick={() => refresh(false)} disabled={refreshing || !canManualRefresh}>
                 <RefreshCw className={`h-3.5 w-3.5 mr-1 ${refreshing ? 'animate-spin' : ''}`} />
                 从 OZON 拉取最新状态
@@ -788,6 +831,20 @@ export function ListingJobDetailDialog({
                                 <div className="space-y-0.5 break-words">
                                   {messages.map((message, index) => <div key={index}>{message}</div>)}
                                 </div>
+                                {isCrossCountrySellerCopyError(it.errors || []) && (
+                                  <div className="pt-1">
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-7 text-xs"
+                                      disabled={convertingToClone}
+                                      onClick={() => void handleConvertToClone([it.offer_id])}
+                                    >
+                                      转独立建卡（原产国改中国）
+                                    </Button>
+                                  </div>
+                                )}
                               </div>
                             ) : '—'}
                           </td>

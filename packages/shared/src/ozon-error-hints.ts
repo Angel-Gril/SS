@@ -99,6 +99,22 @@ const OZON_ERROR_RULES: ErrorRule[] = [
     ],
   },
   {
+    code: 'OZON_CROSS_COUNTRY_SELLER_COPY_FORBIDDEN',
+    label: '跨国卖家商品卡不可直接跟卖',
+    message: '原商品卡属于俄罗斯本土或其他国家卖家，中国跨境店无法用 import-by-sku 直接复制跟卖。请点击「转独立建卡」或改用「复制商品 / 精铺通道（/v3/product/import）」新建独立商品卡（系统会自动将原产国设为中国 Китай）。',
+    severity: 'error',
+    patterns: [
+      /无法复制商品.*其他国家的卖家/u,
+      /属于来自其他国家的卖家/u,
+      /确保您复制的是您所在国家卖家的商品卡/u,
+      /(?:невозможно|нельзя)\s+скопировать.*продавц[а-я]*\s+из\s+друг(?:ой|их)\s+стран/i,
+      /карточк[а-я]*\s+принадлежит\s+продавц[а-я]*\s+из\s+друг(?:ой|их)\s+стран/i,
+      /cannot\s+copy.*seller\s+from\s+(?:another|other)\s+countr/i,
+      /belongs\s+to\s+a?\s*seller\s+from\s+(?:another|other)\s+countr/i,
+      /(?:seller_from_another_country|other_country_seller|cross_country_copy)/i,
+    ],
+  },
+  {
     code: 'OZON_CATEGORY_TYPE_MISMATCH',
     label: '类目/类型不匹配',
     message: 'description_category_id 和 type_id 不匹配。请重新从源商品继承分类/类型，或选择同一类目下的正确 type_id。',
@@ -258,4 +274,11 @@ export function explainOzonErrors(errors: unknown): string[] {
   return list
     .map((error) => formatOzonErrorMessage(error))
     .filter((message) => message.trim().length > 0);
+}
+
+export function isCrossCountrySellerCopyError(errorOrErrors: unknown): boolean {
+  if (Array.isArray(errorOrErrors)) {
+    return errorOrErrors.some((entry) => explainOzonError(entry)?.code === 'OZON_CROSS_COUNTRY_SELLER_COPY_FORBIDDEN');
+  }
+  return explainOzonError(errorOrErrors)?.code === 'OZON_CROSS_COUNTRY_SELLER_COPY_FORBIDDEN';
 }

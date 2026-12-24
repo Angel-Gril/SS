@@ -7,6 +7,7 @@ import { prisma } from '../lib/prisma.js';
 import { decrypt } from '../lib/crypto.js';
 import { OzonClient } from '../services/ozon-client.js';
 import { enqueueProductSyncAfterPublish } from '../services/post-publish-sync.js';
+import { isCrossCountrySellerCopyError } from 'shared/ozon-error-hints';
 import { randomOfferIdFrom } from '../lib/randomize.js';
 import {
   assertLegacySourceOzonPublishAllowed,
@@ -1693,6 +1694,107 @@ export async function listingRoutes(app: FastifyInstance, options: ListingRoutes
     const result = await refreshListingProductPushJob(id, userId);
     if (result.statusCode) return reply.status(result.statusCode).send(result);
     return reply.send(result);
+  });
+
+  // POST /api/listing/tasks/:id/convert-to-clone — 将跨国跟卖被拒的商品标记为俄本土卡并一键带入采集页走独立建卡（/v3/product/import）
+  app.post('/tasks/:id/convert-to-clone', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const { id } = request.params as { id: string };
+    const body = (request.body && typeof request.body === 'object' ? request.body : {}) as { offerIds?: unknown };
+    const requestedOfferIds = Array.isArray(body.offerIds)
+      ? body.offerIds.map((v) => String(v || '').trim()).filter(Boolean)
+      : [];
+
+    const job = await prisma.syncJob.findFirst({
+      where: { id, type: 'PRODUCT_PUSH' },
+      include: { shop: { select: { userId: true, name: true, platform: true } } },
+    });
+    if (!job || job.shop.userId !== userId) {
+      return reply.status(404).send({ code: 0, msg: '任务不存在' });
+    }
+
+    const payload = (job.payload && typeof job.payload === 'object' ? job.payload : {}) as Record<string, any>;
+    const pushItems = Array.isArray(payload.items) ? payload.items : [];
+    const targetOffers = requestedOfferIds.length > 0
+      ? pushItems.filter((it: any) => requestedOfferIds.includes(String(it?.offer_id || '').trim()))
+      : pushItems.filter((it: any) => isCrossCountrySellerCopyError(it?.errors || []));
+
+    const candidateSkus = new Set<string>();
+    for (const it of targetOffers) {
+      const offer = String(it?.offer_id || '').trim();
+      const leadDigits = offer.match(/^(\d{6,})/)?.[1];
+      if (leadDigits) candidateSkus.add(leadDigits);
+    }
+
+    const sourceItemIds = Array.isArray(payload.sourceItemIds)
+      ? payload.sourceItemIds.map((v: unknown) => String(v || '').trim()).filter(Boolean)
+      : [];
+    const sourceSkus = Array.isArray(payload.sourceSkus)
+      ? payload.sourceSkus.map((v: unknown) => String(v || '').trim()).filter(Boolean)
+      : [];
+
+    // 若任务报错本身属于跨国限制但 items 尚未细化，回退到任务记录的 sourceItemIds / sourceSkus
+    const fallbackAllSource = candidateSkus.size === 0
+      && requestedOfferIds.length === 0
+      && isCrossCountrySellerCopyError(job.errorMessage || '');
+
+    const lookupOr: any[] = [];
+    if (sourceItemIds.length) lookupOr.push({ id: { in: sourceItemIds } });
+    if (candidateSkus.size) {
+      const skuArr = [...candidateSkus];
+      lookupOr.push({ sku: { in: skuArr } });
+      lookupOr.push({ sourceProductId: { in: skuArr } });
+    } else if (fallbackAllSource && sourceSkus.length) {
+      lookupOr.push({ sku: { in: sourceSkus } });
+      lookupOr.push({ sourceProductId: { in: sourceSkus } });
+    }
+
+    if (!lookupOr.length) {
+      return reply.status(400).send({ code: 0, msg: '该任务中没有识别到跨国限制失败的可转建卡商品' });
+    }
+
+    const allOwned = await prisma.supplyGoods.findMany({
+      where: { userId, OR: lookupOr },
+      select: { id: true, sku: true, sourceProductId: true, metadata: true },
+    });
+
+    const matched = candidateSkus.size > 0
+      ? allOwned.filter((row) =>
+          candidateSkus.has(String(row.sku || '').trim())
+          || candidateSkus.has(String(row.sourceProductId || '').trim()),
+        )
+      : allOwned;
+
+    if (!matched.length) {
+      return reply.status(404).send({ code: 0, msg: '采集库中未找到对应的源商品记录，请重新采集后使用「复制商品」模式建卡' });
+    }
+
+    for (const row of matched) {
+      const prevMeta = row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
+        ? (row.metadata as Record<string, unknown>)
+        : {};
+      await prisma.supplyGoods.update({
+        where: { id: row.id },
+        data: {
+          metadata: {
+            ...prevMeta,
+            sourceSellerOrigin: 'russia_local',
+          } as any,
+        },
+      });
+    }
+
+    const supplyGoodsIds = matched.map((m) => m.id);
+    const redirectUrl = `/collect?convertCloneIds=${encodeURIComponent(supplyGoodsIds.join(','))}`;
+    return reply.send({
+      code: 1,
+      msg: `已标记 ${supplyGoodsIds.length} 件商品为俄本土源卡，即将进入独立建卡流程`,
+      data: {
+        supplyGoodsIds,
+        count: supplyGoodsIds.length,
+        redirectUrl,
+      },
+    });
   });
   app.get('/categories', async (request, reply) => {
     const { userId } = (request as any).user;

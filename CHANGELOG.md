@@ -9,6 +9,14 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.560] - 2026-12-24
+
+### Added & Improved (M61 — Ozon 跨国卖家卡前置识别、错误词典与一键转独立建卡)
+
+- **前置识别中国跨境卡 vs 俄罗斯本土卖家卡**：新增共享模块 `packages/shared/src/ozon-seller-origin.ts`（`inferOzonSourceSellerOrigin` / `summarizeFollowSellerOriginRisk`），采集入库自动落盘 `metadata.sourceSellerOrigin`；`POST /api/collect/publish-ozon` 对含俄本土源卡的 `follow`（`import-by-sku`）前置拦截或按需自动转 `/v3/product/import` 独立建卡（原产国自动设为中国 `Китай`）；采集上架弹窗支持自动切换「复制商品（独立建卡）」并展示风险提示与自动回退开关。
+- **跨国卖家卡错误字典补齐**：`packages/shared/src/ozon-error-hints.ts` 新增高优先级规则 `OZON_CROSS_COUNTRY_SELLER_COPY_FORBIDDEN` 及 `isCrossCountrySellerCopyError`，精准匹配中/俄/英跨国复制报错并给出明确指引。
+- **上架日志一键转独立建卡闭环**：新增 `POST /api/listing/tasks/:id/convert-to-clone` 与 `ListingJobDetailDialog` 顶部/单条失败项「一键转独立建卡（原产国改中国）」按钮，点击自动标记俄本土源卡并跳入 `/collect?convertCloneIds=...` 打开 `clone` 模式确认上架弹窗。
+
 ## [1.0.559] - 2026-12-23
 
 ### Changed & Hardened (M59–M60 — `orders` 拆包唯一键迁移 + 第三批外围模块双引擎审计整改)
