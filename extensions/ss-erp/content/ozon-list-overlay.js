@@ -57,11 +57,13 @@
   const LIST_PREVIEW_MODAL_ID = 'ss-erp-list-preview-modal';
   const selectionRuleFilterState = { mode: 'all', ruleIds: new Set() };
   const selectedSkuSet = new Set();
+  const costingBySku = new Map();
   const listTools = () => globalThis.SS_ERP_OZON_LIST_TOOLS || null;
   const quickFilterState = (listTools() && typeof listTools().createDefaultFilterState === 'function')
     ? listTools().createDefaultFilterState()
     : {
         minPriceRub: null,
+        includeInsufficientData: false,
         maxPriceRub: null,
         minRating: null,
         minReviews: null,
@@ -225,6 +227,8 @@
 
   function invalidatePremiumContext() {
     premiumContextEpoch += 1;
+    costingBySku.clear();
+    document.getElementById(LIST_IMAGE_SEARCH_MODAL_ID)?.remove();
     premiumCache.clear();
     failedPremiumCache.clear();
     inFlightPremium.clear();
@@ -320,6 +324,8 @@
     const pageKey = getListSkuPageKey();
     if (pageKey !== observedListSkuPageKey) {
       observedListSkuSet.clear();
+      costingBySku.clear();
+      document.getElementById(LIST_IMAGE_SEARCH_MODAL_ID)?.remove();
       observedListSkuPageKey = pageKey;
       return true;
     }
@@ -1356,7 +1362,7 @@
     const collected = Boolean(colState && colState.locked && /已采集/u.test(String(colState.label || '')));
     const tools = listTools();
     if (tools && typeof tools.normalizeListItem === 'function') {
-      return tools.normalizeListItem(sku, dom, premium, {
+      return normalizeCostingItem(sku, dom, premium, {
         matchedRuleIds,
         matchedRuleTags,
         inPool: Boolean(poolStatus && poolStatus.inPool),
@@ -1389,9 +1395,23 @@
   }
 
   // T8 + M33：按已配置选品规则 + 顶栏即时条件过滤列表卡片（纯视图态，不改数据、不触发重复采集）。
+  let summaryFrame = 0;
+
   function matchesActiveSelectionRuleFilter(wrap) {
     const tools = listTools();
     const merged = getMergedFilterState();
+    if (tools && typeof tools.evaluateItemFilterStatus === 'function') {
+      const status = tools.evaluateItemFilterStatus(buildNormalizedCardItem(wrap), merged);
+      // 分批返回的销量和跟卖数会改变单张卡片的状态，按帧合并汇总刷新。
+      if (wrap.__ssErpFilterStatus !== status && !summaryFrame) {
+        summaryFrame = requestAnimationFrame(() => {
+          summaryFrame = 0;
+          updateListToolbarSummary();
+        });
+      }
+      wrap.__ssErpFilterStatus = status;
+      return status === 'match' || (status === 'insufficient' && merged.includeInsufficientData);
+    }
     if (tools && typeof tools.matchesQuickFilter === 'function') {
       return tools.matchesQuickFilter(buildNormalizedCardItem(wrap), merged);
     }
@@ -1432,6 +1452,10 @@
     let visibleCount = 0;
     for (const wrap of wraps) {
       if (applySelectionRuleFilterToCard(wrap)) visibleCount += 1;
+    }
+    if (summaryFrame) {
+      cancelAnimationFrame(summaryFrame);
+      summaryFrame = 0;
     }
     updateRuleFilterButton(visibleCount, wraps.length);
     updateListToolbarSummary(visibleCount, wraps.length);
@@ -1883,13 +1907,11 @@
       'overflow:visible',
     ].join(';');
 
-    const domPriceRub = parsePrice(dom && (dom.priceRub || dom.price || dom.cardPrice));
-    const approxCny = domPriceRub && domPriceRub > 0 ? `≈¥${(domPriceRub * 0.08).toFixed(1)}` : '';
     wrap.innerHTML = [
       '<div class="ss-erp-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;padding-bottom:4px;border-bottom:1px solid #f1f5f9;gap:4px">',
       `  <span style="display:inline-flex;align-items:center;gap:4px;min-width:0;overflow:hidden">`,
       `    <input type="checkbox" data-role="card-select-checkbox" data-sku="${escapeHtml(sku)}" ${selectedSkuSet.has(sku) ? 'checked' : ''} title="勾选此商品用于批量导出或批量采入 ERP" style="width:13px;height:13px;margin:0;cursor:pointer;accent-color:${SS_ERP_LIST_THEME.primary};flex-shrink:0" />`,
-      `    <span class="ss-erp-card-quick-sku" data-role="copy-sku" data-sku="${escapeHtml(sku)}" title="点击复制 SKU ${escapeHtml(sku)}" style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:#1e293b;font-size:10.5px;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${SS_ERP_LIST_THEME.primary};flex-shrink:0"></span><span style="font-family:monospace">${escapeHtml(sku)}</span>${approxCny ? `<span style="color:${SS_ERP_LIST_THEME.primary};font-weight:700;margin-left:2px">${approxCny}</span>` : ''}</span>`,
+      `    <span class="ss-erp-card-quick-sku" data-role="copy-sku" data-sku="${escapeHtml(sku)}" title="点击复制 SKU ${escapeHtml(sku)}" style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:#1e293b;font-size:10.5px;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${SS_ERP_LIST_THEME.primary};flex-shrink:0"></span><span style="font-family:monospace">${escapeHtml(sku)}</span><span data-role="card-cny" style="color:${SS_ERP_LIST_THEME.primary};font-weight:700;margin-left:2px"></span></span>`,
       '  </span>',
       '  <span style="display:flex;align-items:center;gap:4px;min-width:0;flex-shrink:0">',
       `    <span data-role="selection-pool-status" data-ss-erp-pool-sku="${escapeHtml(sku)}" style="display:none;align-items:center;border:1px solid #bbf7d0;background:#f0fdf4;color:#15803d;border-radius:999px;padding:1px 6px;font-size:10px;font-weight:700;line-height:1.4;white-space:nowrap;">已入池</span>`,
@@ -2095,6 +2117,7 @@
     const pill = wrap.querySelector('.ss-erp-status-pill');
     wrap.__ssErpDom = dom || {};
     wrap.__ssErpPremium = premium || null;
+    updateCardPrice(wrap);
     const matchedRules = matchProductSelectionRules(buildSelectionMetricRow(sku, dom || {}, premium || {}));
     maybeAutoFavoriteProductPool(sku, dom || {}, premium || {}, matchedRules);
     renderProductSelectionTags(wrap, matchedRules);
@@ -2528,14 +2551,19 @@
 
   function downloadOzonItemsExcel(items, prefixLabel) {
     const tools = listTools();
-    if (!tools || typeof tools.buildOzonListCsv !== 'function') return false;
+    if (!tools || typeof tools.buildOzonListXlsxBytes !== 'function') return false;
     const list = Array.isArray(items) ? items : [];
     if (!list.length) return false;
-    const csv = tools.buildOzonListCsv(list, { sourcePage: location.href });
+    const rows = list.map(item => {
+      const cached = costingBySku.get(String(item.sku));
+      if (!cached || cached.priceRub !== item.priceRub || (item.weightGrams && cached.weightGrams !== item.weightGrams)) return item;
+      return { ...item, weightGrams: cached.weightGrams, costing: cached.costing };
+    });
+    const bytes = tools.buildOzonListXlsxBytes(rows, { rubPerCny: cardRubPerCny() });
     const slug = (typeof tools.extractShopSlug === 'function' && tools.extractShopSlug(location.href)) || 'ozon-list';
     const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const filename = `${prefixLabel || slug}-${list.length}sku-${stamp}.csv`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const filename = `${prefixLabel || slug}-${list.length}sku-${stamp}.xlsx`;
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -2543,7 +2571,7 @@
     document.body.appendChild(link);
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     link.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     return true;
   }
 
@@ -2568,7 +2596,9 @@
         }).length;
     const summaryEl = bar.querySelector('[data-role="toolbar-summary"]');
     if (summaryEl) {
-      summaryEl.textContent = `显示 ${visible} / ${total} SKU · 已勾选 ${selectedSkuSet.size}`;
+      const counts = { match: 0, insufficient: 0, mismatch: 0 };
+      for (const wrap of wraps) counts[wrap.__ssErpFilterStatus || 'match']++;
+      summaryEl.textContent = `命中 ${counts.match} · 数据不足 ${counts.insufficient} · 过滤 ${counts.mismatch} · 已勾选 ${selectedSkuSet.size}`;
     }
     const batchBtn = bar.querySelector('[data-role="batch-collect-erp"]');
     if (batchBtn && !batchCollectRunning) {
@@ -2695,7 +2725,7 @@
       '    <button type="button" data-role="modal-select-all" style="height:28px;padding:0 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1f2937;font-size:12px;font-weight:600;cursor:pointer;">全选当前</button>',
       '    <button type="button" data-role="modal-clear-all" style="height:28px;padding:0 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1f2937;font-size:12px;font-weight:600;cursor:pointer;">清空</button>',
       '    <span style="flex:1;"></span>',
-      `    <button type="button" data-role="modal-export-excel" style="height:28px;padding:0 12px;border:1px solid #16a34a;border-radius:6px;background:#f0fdf4;color:#15803d;font-size:12px;font-weight:700;cursor:pointer;">导出 Excel</button>`,
+      `    <button type="button" data-role="modal-export-excel" style="height:28px;padding:0 12px;border:1px solid #16a34a;border-radius:6px;background:#f0fdf4;color:#15803d;font-size:12px;font-weight:700;cursor:pointer;">导出 Excel (.xlsx)</button>`,
       `    <button type="button" data-role="modal-batch-collect" style="height:28px;padding:0 12px;border:0;border-radius:6px;background:${SS_ERP_LIST_THEME.primary};color:#fff;font-size:12px;font-weight:700;cursor:pointer;">批量采入 ERP（待上架）</button>`,
       '  </div>',
       '  <div data-role="modal-progress" style="display:none;padding:6px 16px;background:#eff6ff;border-bottom:1px solid #bfdbfe;font-size:12px;color:#1d4ed8;font-weight:600;"></div>',
@@ -2781,7 +2811,7 @@
       const list = target.length ? target : visible;
       if (downloadOzonItemsExcel(list, 'ozon-shop-export')) {
         progressEl.style.display = 'block';
-        progressEl.textContent = `已导出 ${list.length} 个商品到 Excel CSV（UTF-8 BOM）`;
+        progressEl.textContent = `已导出 ${list.length} 个商品到 Excel (.xlsx)`;
       }
     });
     modal.querySelector('[data-role="modal-batch-collect"]').addEventListener('click', async () => {
@@ -2844,21 +2874,57 @@
   const LIST_IMAGE_SEARCH_MODAL_ID = 'ss-erp-ozon-image-search-popover';
   let listDrawerOpen = false;
 
-  function estimateQuickNetMargin(ozonPriceRub, costCny) {
-    const rub = Number(ozonPriceRub);
-    const cost = Number(costCny);
-    if (!(rub > 0) || !(cost > 0)) return null;
-    const revenueCny = rub / 12.5; // 参考汇率 1 CNY ≈ 12.5 RUB，佣金 22% + 跨境头尾程约 ¥18
-    const profitCny = Math.round((revenueCny * 0.78 - cost - 18) * 10) / 10;
-    const marginPct = Math.round((profitCny / revenueCny) * 1000) / 10;
-    return { revenueCny: Math.round(revenueCny * 10) / 10, profitCny, marginPct };
+  let listFxSnapshot;
+
+  function cardRubPerCny(dom, premium) {
+    const direct = Number(premium?.rubPerCny || dom?.rubPerCny);
+    if (direct > 0 && Number.isFinite(direct)) return direct;
+    const fx = Number(premium?.fxRate || dom?.fxRate || listFxSnapshot?.cnyPerCurrency?.RUB);
+    return fx > 0 && Number.isFinite(fx) ? 1 / fx : 12.5;
   }
+
+  function normalizeCostingItem(sku, dom, premium, meta) {
+    const item = listTools().normalizeListItem(sku, dom, premium, meta);
+    item.weightGrams = item.weightGrams || Number(pickWeight(premium)) || null;
+    item.rubPerCny = cardRubPerCny(dom, premium);
+    // 卡片显示的当前价优先于历史均价。其他币种需要先换算，缺汇率时不假设为卢布。
+    if (dom?.price > 0 && !dom.priceRub) {
+      const currency = normalizePriceCurrency(dom.priceCurrency, 'RUB');
+      const cnyRate = currency === 'CNY' ? 1 : listFxSnapshot?.cnyPerCurrency?.[currency];
+      item.priceRub = currency === 'RUB' ? Number(dom.price)
+        : cnyRate > 0 ? Math.round(dom.price * cnyRate * item.rubPerCny * 100) / 100
+          : Number(premium?.priceRub) || null;
+    }
+    return item;
+  }
+
+  function updateCardPrice(wrap) {
+    const label = wrap.querySelector('[data-role="card-cny"]');
+    if (!label || !listTools()) return;
+    const item = normalizeCostingItem(wrap.getAttribute('data-ss-erp-sku'), wrap.__ssErpDom, wrap.__ssErpPremium);
+    label.textContent = item.priceRub > 0 ? `≈¥${(item.priceRub / item.rubPerCny).toFixed(1)}` : '';
+  }
+
+  async function refreshListFx() {
+    try {
+      listFxSnapshot = await globalThis.OZON_CALC_CONFIG_STORE?.readFxSnapshot?.();
+    } catch (_) { return; }
+    if (listFxSnapshot && document.querySelectorAll) {
+      document.querySelectorAll(`.${CARD_CLASS}`).forEach(updateCardPrice);
+      applySelectionRuleFilterToCards();
+    }
+  }
+
+  const initialFx = refreshListFx();
+  chrome.storage?.onChanged?.addListener(changes => {
+    if (changes[globalThis.OZON_CALC_CONFIG_STORE?.FX_SNAPSHOT_KEY]) refreshListFx();
+  });
 
   async function showSourceImageSearchPopover(sku, dom, premium) {
     const old = document.getElementById(LIST_IMAGE_SEARCH_MODAL_ID);
     if (old) old.remove();
-    const imageUrl = String((dom && dom.image) || (premium && premium.image) || '').trim();
-    const ozonPriceRub = parsePrice((dom && (dom.priceRub || dom.price)) || (premium && (premium.priceRub || premium.pagePrice)));
+    const pricing = globalThis.SS_ERP_OZON_PRICING_FORMULA;
+    let vatPct = 22;
 
     const panel = document.createElement('aside');
     panel.id = LIST_IMAGE_SEARCH_MODAL_ID;
@@ -2870,8 +2936,11 @@
     ].join(';');
     panel.innerHTML = [
       '<div style="padding:12px 14px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:space-between;background:#fff7ed;">',
-      `  <div style="min-width:0;"><div style="font-size:14px;font-weight:800;color:#9a3412;">1688 同款核价 · SKU ${escapeHtml(sku)}</div><div style="font-size:11px;color:#c2410c;margin-top:2px;">Ozon 售价 ${ozonPriceRub ? `₽${formatNum(ozonPriceRub)} (≈¥${(ozonPriceRub / 12.5).toFixed(1)})` : '--'} · 估算按佣金22%+运费¥18</div></div>`,
+      `  <div style="min-width:0;"><div style="font-size:14px;font-weight:800;color:#9a3412;">1688 同款核价 · SKU ${escapeHtml(sku)}</div><div data-role="costing-price" style="font-size:11px;color:#c2410c;margin-top:3px;"></div></div>`,
       '  <button type="button" data-role="close-img-search" style="width:28px;height:28px;border:1px solid #fed7aa;background:#fff;color:#9a3412;border-radius:999px;cursor:pointer;font-size:16px;">×</button>',
+      '</div>',
+      '<div style="display:flex;align-items:center;gap:6px;padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;font-weight:700;">VAT 税率',
+      ...[0, 5, 22].map(rate => `<button type="button" data-vat-pct="${rate}" style="padding:5px 12px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">${rate}%</button>`),
       '</div>',
       '<div data-role="img-search-body" style="flex:1;overflow:auto;padding:12px 14px;font-size:12px;color:#475569;">正在检索 1688 同款货源（优先命中团队缓存，未命中则本地 MTOP 直连）…</div>',
     ].join('');
@@ -2879,14 +2948,37 @@
     document.body.appendChild(panel);
 
     const body = panel.querySelector('[data-role="img-search-body"]');
+    const buttons = panel.querySelectorAll('[data-vat-pct]');
+    function updateButtons() {
+      for (const button of buttons) {
+        const selected = Number(button.dataset.vatPct) === vatPct;
+        button.setAttribute('aria-pressed', String(selected));
+        button.style.background = selected ? '#c2410c' : '#fff';
+        button.style.color = selected ? '#fff' : '#475569';
+      }
+    }
+    let resp;
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        vatPct = Number(button.dataset.vatPct);
+        updateButtons();
+        if (resp?.ok && resp.items?.length) renderOffers();
+      });
+    }
+    updateButtons();
+    await initialFx;
+    if (!panel.isConnected) return;
+    const { image: imageUrl, title: ozonTitle, priceRub: ozonPriceRub, weightGrams, rubPerCny } = normalizeCostingItem(sku, dom, premium);
     if (!imageUrl) {
       body.innerHTML = '<div style="padding:16px;color:#dc2626;">未识别到当前卡片的商品主图，无法发起以图搜图。</div>';
       return;
     }
 
+    const priceLabel = ozonPriceRub ? `₽${formatNum(ozonPriceRub)} (≈¥${(ozonPriceRub / rubPerCny).toFixed(2)})` : '缺少售价';
+    panel.querySelector('[data-role="costing-price"]').textContent = `Ozon ${priceLabel} · 1 CNY ≈ ${rubPerCny.toFixed(2)} RUB`;
     try {
-      const ozonTitle = String((dom && dom.title) || (premium && (premium.title || premium.name)) || '').trim();
-      const resp = await send({ type: 'ss-erp:ozon-source-image-search', platform: '1688', imageUrl, ozonTitle, ozonPriceRub }, 45000);
+      resp = await send({ type: 'ss-erp:ozon-source-image-search', platform: '1688', imageUrl, ozonTitle, ozonPriceRub }, 45000);
+      if (!panel.isConnected) return;
       if (!resp || !resp.ok || !Array.isArray(resp.items) || !resp.items.length) {
         const errText = (resp && resp.error) || '未匹配到 1688 同款商品';
         const actionUrl = (resp && (resp.actionUrl || resp.fallbackPageUrl)) || 'https://s.1688.com/';
@@ -2896,9 +2988,19 @@
         ].join('');
         return;
       }
+      renderOffers();
+    } catch (err) {
+      body.innerHTML = `<div style="padding:12px;color:#dc2626;">搜同款异常：${escapeHtml(String((err && err.message) || err))}</div>`;
+    }
+
+    function renderOffers() {
+      const params = { ozonTitle, ozonPriceRub, rubPerCny, weightGrams, vatPct, commissionRate: 0.22 };
+      const v = pricing.evaluateSourceMatchVerdict({ ...params, items: resp.items });
+      costingBySku.set(sku, { priceRub: ozonPriceRub, weightGrams, costing: v });
+      const shipping = pricing.estimateCrossborderShippingCny(weightGrams, v.margin?.revenueCny ?? ozonPriceRub / rubPerCny);
+      const weight = shipping.estimated ? '' : `（${weightGrams} g）`;
       const badgeMap = { cache: '团队24h缓存·0风控', cloud_api: '云端商用接口·0风控', local_mtop: '本地MTOP直连·零成本' };
       const providerLabel = badgeMap[resp.provider] || resp.provider || '1688';
-      const v = resp.verdict || null;
       const vStyleMap = {
         RECOMMEND: { bg: '#f0fdf4', border: '#bbf7d0', color: '#15803d' },
         CAUTION: { bg: '#fffbeb', border: '#fde68a', color: '#b45309' },
@@ -2910,17 +3012,21 @@
         : '';
       body.innerHTML = [
         `<div style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;"><span style="padding:2px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:700;">来源：${escapeHtml(providerLabel)}</span><span style="font-size:11px;color:#64748b;">共找到 ${resp.items.length} 个同款</span></div>`,
+        `<div style="line-height:1.8;margin-bottom:8px;">去极值采购价 <strong>${v.reliableCostCny ? formatCny(v.reliableCostCny) : '--'}</strong> · 有效报价 ${v.matchedCount} 条<br>运费档：${shipping.tierLabel}${weight} ${formatCny(shipping.shippingCny)} · 佣金 22%</div>`,
+        v.margin ? `<div style="font-weight:700;margin-bottom:8px;">含税净利 ${formatCny(v.margin.profitAfterVatCny)} · 税后毛利率 ${v.margin.marginAfterVatPct}%</div>` : '',
         verdictBanner,
         ...resp.items.map((it) => {
-          const m = estimateQuickNetMargin(ozonPriceRub, it.priceCny);
+          const m = pricing.estimateOzonQuickMargin({ ...params, costCny: it.priceCny });
+          const risk = pricing.analyzeQuantityAndSpecRisk(ozonTitle, it.title);
           const marginBadge = m
-            ? `<span style="padding:1px 6px;border-radius:4px;background:${m.profitCny > 0 ? '#dcfce7' : '#fee2e2'};color:${m.profitCny > 0 ? '#15803d' : '#b91c1c'};font-weight:700;">预估净利 ¥${m.profitCny} (${m.marginPct}%)</span>`
+            ? `<span style="padding:1px 6px;border-radius:4px;background:${m.profitAfterVatCny > 0 ? '#dcfce7' : '#fee2e2'};color:${m.profitAfterVatCny > 0 ? '#15803d' : '#b91c1c'};font-weight:700;">含税净利 ¥${m.profitAfterVatCny} (${m.marginAfterVatPct}%)</span>`
             : '';
           return [
             '<div style="display:flex;gap:10px;padding:9px;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:8px;background:#fff;">',
             it.imageUrl ? `  <img src="${escapeHtml(it.imageUrl)}" alt="" style="width:62px;height:62px;object-fit:cover;border-radius:8px;border:1px solid #e2e8f0;flex-shrink:0;" />` : '',
             '  <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;">',
             `    <a href="${escapeHtml(it.detailUrl)}" target="_blank" rel="noopener noreferrer" style="color:#111827;font-weight:700;text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escapeHtml(it.title)}</a>`,
+            risk.needsReview ? `<div style="background:#fef3c7;color:#92400e;padding:5px 7px;border-radius:5px;font-size:11px;">多件装 / 规格提醒：${escapeHtml(risk.reason)}</div>` : '',
             `    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;"><span style="color:#ea580c;font-weight:800;font-size:13px;">${it.priceCny != null ? `¥${it.priceCny}` : '价格待看'}</span>${it.minOrderQty ? `<span style="color:#64748b;">${it.minOrderQty}件起批</span>` : ''}${marginBadge}</div>`,
             `    <div style="display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:#64748b;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(it.shopName || '')}</span><a href="${escapeHtml(it.detailUrl)}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;font-weight:700;text-decoration:none;flex-shrink:0;">打开去精铺 →</a></div>`,
             '  </div>',
@@ -2928,8 +3034,6 @@
           ].join('');
         }),
       ].join('');
-    } catch (err) {
-      body.innerHTML = `<div style="padding:12px;color:#dc2626;">搜同款异常：${escapeHtml(String((err && err.message) || err))}</div>`;
     }
   }
 
@@ -3008,7 +3112,7 @@
         '<div style="padding:12px 14px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;background:#f8fafc;">',
         '  <div>',
         `    <div style="display:flex;align-items:center;gap:6px;"><span style="font-size:14px;font-weight:800;color:#111827;">筛选与批量操作台</span><span data-role="toolbar-mode-badge" style="padding:2px 6px;border-radius:4px;background:${isShopPage ? '#dbeafe' : '#f1f5f9'};color:${isShopPage ? '#1d4ed8' : '#475569'};font-size:10.5px;font-weight:700;">${isShopPage ? '店铺全量模式' : '列表选品模式'}</span></div>`,
-        '    <div data-role="toolbar-summary" style="font-size:11.5px;font-weight:700;color:#475569;margin-top:3px;">显示 0 / 0 SKU · 已勾选 0</div>',
+        '    <div data-role="toolbar-summary" style="font-size:11.5px;font-weight:700;color:#475569;margin-top:3px;">命中 0 · 数据不足 0 · 过滤 0 · 已勾选 0</div>',
         '  </div>',
         '  <button type="button" data-role="close-drawer" style="width:28px;height:28px;border:1px solid #d4d4d8;background:#fff;color:#475569;border-radius:999px;cursor:pointer;font-size:16px;">×</button>',
         '</div>',
@@ -3053,6 +3157,7 @@
         '    <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#334155;cursor:pointer;"><input type="checkbox" data-filter="onlyMatchedRules" style="margin:0;" />仅规则命中</label>',
         '    <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#334155;cursor:pointer;"><input type="checkbox" data-filter="hideCollected" style="margin:0;" />隐藏已采</label>',
         '    <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#b91c1c;font-weight:600;cursor:pointer;"><input type="checkbox" data-filter="hideProhibited" style="margin:0;" />隐藏违禁品</label>',
+        '    <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#334155;cursor:pointer;"><input type="checkbox" data-filter="includeInsufficientData" style="margin:0;" />含数据不足项（宽松模式）</label>',
         '  </div>',
         '  <div data-role="toolbar-status" style="font-size:11.5px;color:#475569;min-height:16px;"></div>',
         '</div>',
@@ -3067,7 +3172,7 @@
         `    <button type="button" data-role="crawl-shop-catalog" title="自动分页抓取当前 Ozon 店铺/列表商品，可筛选后导出 Excel 或批量采入 ERP" style="height:30px;padding:0 10px;border:1px solid #2563eb;border-radius:7px;background:${isShopPage ? '#eff6ff' : '#fff'};color:#1d4ed8;font-size:12px;font-weight:700;cursor:pointer;">${isShopPage ? '整店全量采集' : '分页全量抓本页'}</button>`,
         '  </div>',
         '  <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:6px;">',
-        '    <button type="button" data-role="export-list-excel" style="height:32px;padding:0 10px;border:1px solid #16a34a;border-radius:7px;background:#f0fdf4;color:#15803d;font-size:12px;font-weight:700;cursor:pointer;">导出 Excel</button>',
+        '    <button type="button" data-role="export-list-excel" style="height:32px;padding:0 10px;border:1px solid #16a34a;border-radius:7px;background:#f0fdf4;color:#15803d;font-size:12px;font-weight:700;cursor:pointer;">导出 Excel (.xlsx)</button>',
         `    <button type="button" data-role="batch-collect-erp" title="批量采集到 ERP 采集箱（待编辑/精铺上架），绝不自动发布 Ozon" style="height:32px;padding:0 10px;border:0;border-radius:7px;background:${SS_ERP_LIST_THEME.primary};color:#fff;font-size:12px;font-weight:700;cursor:pointer;">批量采入 ERP</button>`,
         '  </div>',
         '</div>',
@@ -3093,6 +3198,7 @@
         quickFilterState.onlyMatchedRules = Boolean(bar.querySelector('[data-filter="onlyMatchedRules"]').checked);
         quickFilterState.hideCollected = Boolean(bar.querySelector('[data-filter="hideCollected"]').checked);
         quickFilterState.hideProhibited = Boolean(bar.querySelector('[data-filter="hideProhibited"]').checked);
+        quickFilterState.includeInsufficientData = bar.querySelector('[data-filter="includeInsufficientData"]').checked;
         applySelectionRuleFilterToCards();
       };
       bar.querySelectorAll('[data-filter]').forEach((el) => {
@@ -3159,8 +3265,8 @@
           setToolbarStatus('当前没有可导出的商品', true);
           return;
         }
-        downloadOzonItemsExcel(target);
-        setToolbarStatus(`已导出 ${target.length} 个 SKU 到 Excel CSV（UTF-8 BOM）`, false);
+        const ok = downloadOzonItemsExcel(target);
+        setToolbarStatus(ok ? `已导出 ${target.length} 个 SKU 到 Excel (.xlsx)` : 'Excel 导出不可用，请刷新页面', !ok);
       });
       bar.querySelector('[data-role="batch-collect-erp"]').addEventListener('click', () => {
         const target = getSelectedOrVisibleItems();

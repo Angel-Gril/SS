@@ -3,11 +3,12 @@
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 
-type WorkflowTab = 'batch' | 'collect' | 'listing' | 'pool';
+type WorkflowTab = 'batch' | 'collect' | 'costing' | 'listing' | 'pool';
 
 const TABS: { key: WorkflowTab; label: string; href: string }[] = [
   { key: 'batch', label: 'SKU 批量采集', href: '/collect/batch' },
   { key: 'collect', label: '已采集商品库', href: '/collect' },
+  { key: 'costing', label: '批量核价工作台', href: '/collect/costing' },
   { key: 'pool', label: '选品候选池', href: '/collect?tab=pool' },
   { key: 'listing', label: 'SKU 改款工作台', href: '/listing' },
 ];

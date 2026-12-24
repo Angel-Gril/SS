@@ -5,6 +5,17 @@ import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { transferSourceProductImages } from '../services/source-image-transfer.js';
+import {
+  queryPluggableCloudImageSearch,
+  readCachedSourceImageSearch,
+  writeCachedSourceImageSearch,
+} from '../services/source-image-search.js';
+import {
+  computeUnifiedOzonCosting,
+  DEFAULT_UNIFIED_COSTING_CONFIG,
+  type UnifiedCostingResult,
+} from 'shared/ozon-costing-engine';
+import { inferOzonSourceSellerOrigin } from 'shared/ozon-seller-origin';
 
 type JsonRecord = Record<string, any>;
 
@@ -19,6 +30,93 @@ const syncSchema = z.object({
   status: z.string().optional(),
   key: z.string().optional(),
 });
+
+const batchCostingConfigSchema = z.object({
+  vatPct: z.coerce.number().min(0).max(50).optional(),
+  targetMarginPct: z.coerce.number().min(0).max(80).optional(),
+  maxMarginPct: z.coerce.number().min(10).max(95).optional(),
+  commissionPct: z.coerce.number().min(0).max(60).optional(),
+  domesticFeeCny: z.coerce.number().min(0).max(500).optional(),
+  otherRatePct: z.coerce.number().min(0).max(30).optional(),
+  cnyToRubRate: z.coerce.number().positive().max(1000).optional(),
+  lookupCachedImageQuotes: z.boolean().optional(),
+  allowCloudImageSearch: z.boolean().optional(),
+});
+
+const batchCostingItemSchema = z.object({
+  rowIndex: z.coerce.number().int().min(1).optional(),
+  ozonSku: z.string().max(64).optional(),
+  ozonUrl: z.string().max(1000).optional(),
+  ozonTitle: z.string().max(500).optional(),
+  ozonImage: z.string().max(1000).optional(),
+  ozonPriceRub: z.coerce.number().nonnegative().nullable().optional(),
+  ozonPriceCny: z.coerce.number().nonnegative().nullable().optional(),
+  weightGrams: z.coerce.number().nonnegative().nullable().optional(),
+  lengthMm: z.coerce.number().nonnegative().nullable().optional(),
+  widthMm: z.coerce.number().nonnegative().nullable().optional(),
+  heightMm: z.coerce.number().nonnegative().nullable().optional(),
+  commissionPct: z.coerce.number().min(0).max(60).nullable().optional(),
+  purchaseCostCny: z.coerce.number().nonnegative().nullable().optional(),
+  supplierQuotePricesCny: z.array(z.coerce.number().positive()).max(30).optional(),
+  sourceUrl: z.string().max(1000).optional(),
+  sourcePlatform: z.string().max(32).optional(),
+  supplierTitle: z.string().max(500).optional(),
+  salesSchema: z.string().max(64).optional(),
+});
+
+const batchCostingSchema = z.object({
+  config: batchCostingConfigSchema.optional(),
+  items: z.array(batchCostingItemSchema).min(1).max(500),
+});
+
+const batchImportToCollectSchema = z.object({
+  config: batchCostingConfigSchema.optional(),
+  allowRejected: z.boolean().optional(),
+  items: z.array(batchCostingItemSchema.refine(
+    (item) => Boolean(
+      String(item.ozonSku || '').trim()
+      || String(item.ozonUrl || '').trim()
+      || String(item.sourceUrl || '').trim()
+      || String(item.ozonTitle || '').trim(),
+    ),
+    '每行商品至少需包含 SKU、链接或标题之一',
+  )).min(1).max(200),
+});
+
+async function resolveLiveCnyToRubRate(explicit?: number): Promise<{ rate: number; source: 'explicit' | 'db' | 'fallback' }> {
+  if (explicit && Number.isFinite(explicit) && explicit > 0) {
+    return { rate: Math.round(explicit * 10000) / 10000, source: 'explicit' };
+  }
+  try {
+    const rateRow = await prisma.exchangeRate.findFirst({
+      where: { fromCurrency: 'RUB', toCurrency: 'CNY' },
+      orderBy: { date: 'desc' },
+      select: { rate: true },
+    });
+    const rubToCny = Number(rateRow?.rate);
+    if (Number.isFinite(rubToCny) && rubToCny > 0) {
+      return { rate: Math.round((1 / rubToCny) * 10000) / 10000, source: 'db' };
+    }
+  } catch {
+    /* fallback below */
+  }
+  return { rate: DEFAULT_UNIFIED_COSTING_CONFIG.cnyToRubRate, source: 'fallback' };
+}
+
+function parseSourceProductIdFromUrl(url: string, platform: string): string {
+  const clean = String(url || '').trim();
+  if (!clean) return '';
+  if (platform === '1688' || /1688\.com/i.test(clean)) {
+    return clean.match(/offer\/(\d{6,})/i)?.[1] || '';
+  }
+  if (/pinduoduo|yangkeduo/i.test(clean)) {
+    return clean.match(/[?&]goods_id=(\d{6,})/i)?.[1] || '';
+  }
+  if (/taobao|tmall/i.test(clean)) {
+    return clean.match(/[?&]id=(\d{6,})/i)?.[1] || '';
+  }
+  return '';
+}
 
 function toText(value: unknown): string {
   return value == null ? '' : String(value);
@@ -385,12 +483,48 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
     const candidateId = randomUUID();
     const quoteId = randomUUID();
     const metadata = normalized.candidate.metadata;
+
+    // 服务端权威重算核价（防客户端篡改利润值，并统一 22% VAT 含税倒算与多件装风控口径）
+    const { rate: cnyToRubRate } = await resolveLiveCnyToRubRate();
+    const rawOzon = normalized.ozon.raw || {};
+    const rawQuote = normalized.quote.payload || {};
+    const ozonWeightG = parseMoney(rawOzon.weightGrams ?? rawOzon.grossWeightGrams ?? rawOzon.weightG ?? normalized.source.grossWeightGrams);
+    const ozonPriceVal = normalized.ozon.priceValue || 0;
+    const ozonIsCny = normalized.ozon.currency === 'CNY';
+    const rawVat = rawQuote.vatPct != null ? Number(rawQuote.vatPct) : DEFAULT_UNIFIED_COSTING_CONFIG.vatPct;
+    const rawComm = rawQuote.commissionPct != null ? Number(rawQuote.commissionPct) : DEFAULT_UNIFIED_COSTING_CONFIG.commissionPct;
+    const serverCosting: UnifiedCostingResult | null = ozonPriceVal > 0 && normalized.quote.costCny > 0
+      ? computeUnifiedOzonCosting({
+          ozonPriceCny: ozonIsCny ? ozonPriceVal : null,
+          ozonPriceRub: ozonIsCny ? null : ozonPriceVal,
+          cnyToRubRate,
+          purchaseCostCny: normalized.quote.costCny,
+          weightGrams: ozonWeightG > 0 ? ozonWeightG : null,
+          lengthMm: normalized.source.lengthMm || null,
+          widthMm: normalized.source.widthMm || null,
+          heightMm: normalized.source.heightMm || null,
+          commissionPct: Number.isFinite(rawComm) ? rawComm : DEFAULT_UNIFIED_COSTING_CONFIG.commissionPct,
+          vatPct: Number.isFinite(rawVat) ? rawVat : DEFAULT_UNIFIED_COSTING_CONFIG.vatPct,
+          ozonTitle: normalized.ozon.title,
+          supplierTitle: normalized.source.title,
+        })
+      : null;
+
+    const authoritativeProfitCny = serverCosting ? serverCosting.profitAfterVatCny : normalized.quote.profitCny;
+    const authoritativeMarginPct = serverCosting ? serverCosting.marginAfterVatPct : normalized.quote.marginPct;
+
     const quotePayload = {
       ...normalized.quote.payload,
+      serverCosting,
+      serverCostingVerified: Boolean(serverCosting),
       normalized: {
         ozon: normalized.ozon,
         source: normalized.source,
-        quote: normalized.quote,
+        quote: {
+          ...normalized.quote,
+          profitCny: authoritativeProfitCny,
+          marginPct: authoritativeMarginPct,
+        },
       },
     };
 
@@ -445,7 +579,7 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
           ${normalized.source.platform}, ${normalized.source.productId || null}, ${normalized.source.sku || null},
           ${normalized.source.url || null}, ${normalized.source.title || null},
           ${normalized.quote.costCny || null}, ${normalized.source.unitPriceCny || null}, ${normalized.source.shippingCny},
-          ${normalized.quote.profitCny}, ${normalized.quote.marginPct}, ${jsonb(quotePayload)}, NOW(), NOW()
+          ${authoritativeProfitCny}, ${authoritativeMarginPct}, ${jsonb(quotePayload)}, NOW(), NOW()
         )
         ON CONFLICT ("user_id", "key") DO UPDATE SET
           "candidate_id" = EXCLUDED."candidate_id",
@@ -477,6 +611,331 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
       data: {
         supplyGoodsId: supplyGoods.id,
         key: normalized.candidate.key,
+        costing: serverCosting,
+      },
+    });
+  });
+
+  // POST /api/source-candidates/batch-costing — 批量 Excel/CSV 核价工作台（统一含税引擎 + L1/L2 报价缓存补齐）
+  app.post('/batch-costing', { bodyLimit: 10 * 1024 * 1024 }, async (request, reply) => {
+    const { userId } = (request as any).user;
+    const parsed = batchCostingSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message || '批量核价参数错误' });
+    }
+
+    const cfg = parsed.data.config || {};
+    const { rate: cnyToRubRate, source: rateSource } = await resolveLiveCnyToRubRate(cfg.cnyToRubRate);
+    const vatPct = cfg.vatPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.vatPct;
+    const targetMarginPct = cfg.targetMarginPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.targetMarginPct;
+    const maxMarginPct = cfg.maxMarginPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.maxMarginPct;
+    const defaultCommissionPct = cfg.commissionPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.commissionPct;
+    const domesticFeeCny = cfg.domesticFeeCny ?? DEFAULT_UNIFIED_COSTING_CONFIG.domesticFeeCny;
+    const otherRatePct = cfg.otherRatePct ?? DEFAULT_UNIFIED_COSTING_CONFIG.otherRatePct;
+    const lookupCache = cfg.lookupCachedImageQuotes !== false;
+    const allowCloudSearch = cfg.allowCloudImageSearch === true;
+
+    let recommendCount = 0;
+    let reviewCount = 0;
+    let rejectCount = 0;
+    let cacheLookupErrors = 0;
+
+    // 并发受限（6）评估每一行，避免数百行图搜缓存串行阻塞
+    const rows = new Array(parsed.data.items.length);
+    let nextIdx = 0;
+    const worker = async () => {
+      while (nextIdx < parsed.data.items.length) {
+        const idx = nextIdx++;
+        const item = parsed.data.items[idx]!;
+        let purchaseCostCny = item.purchaseCostCny ?? null;
+        let quotePrices = Array.isArray(item.supplierQuotePricesCny) ? [...item.supplierQuotePricesCny] : [];
+        let sourceUrl = String(item.sourceUrl || '').trim();
+        let sourcePlatform = String(item.sourcePlatform || '').trim().toLowerCase();
+        let supplierTitle = String(item.supplierTitle || '').trim();
+        let quoteSource: 'input' | 'l1_cache' | 'l2_cloud' | 'none' = purchaseCostCny && purchaseCostCny > 0
+          ? 'input'
+          : quotePrices.length > 0
+            ? 'input'
+            : 'none';
+
+        if (!(purchaseCostCny && purchaseCostCny > 0) && !quotePrices.length && lookupCache && item.ozonImage && /^https?:\/\//i.test(item.ozonImage)) {
+          let matchedOffers: any[] = [];
+          try {
+            const cached = await readCachedSourceImageSearch('1688', item.ozonImage);
+            if (cached.hit && cached.items.length > 0) {
+              matchedOffers = cached.items;
+              quoteSource = 'l1_cache';
+            } else if (allowCloudSearch) {
+              const cloud = await queryPluggableCloudImageSearch({ platform: '1688', imageUrl: item.ozonImage });
+              if (cloud.ok && cloud.items.length > 0) {
+                matchedOffers = cloud.items;
+                quoteSource = 'l2_cloud';
+                await writeCachedSourceImageSearch({
+                  userId,
+                  platform: '1688',
+                  imageUrl: item.ozonImage,
+                  provider: 'cloud_api',
+                  items: cloud.items,
+                }).catch(() => {});
+              }
+            }
+          } catch {
+            cacheLookupErrors += 1;
+          }
+          if (matchedOffers.length > 0) {
+            quotePrices = matchedOffers
+              .map((o: any) => Number(o.priceCny))
+              .filter((n: number) => Number.isFinite(n) && n > 0)
+              .slice(0, 12);
+            const first = matchedOffers[0];
+            if (first) {
+              if (!sourceUrl && first.detailUrl) sourceUrl = String(first.detailUrl);
+              if (!sourcePlatform) sourcePlatform = '1688';
+              if (!supplierTitle && first.title) supplierTitle = String(first.title);
+            }
+          }
+        }
+
+        const effectiveCommissionPct = item.commissionPct ?? defaultCommissionPct;
+        const costing = computeUnifiedOzonCosting({
+          ozonPriceRub: item.ozonPriceRub ?? null,
+          ozonPriceCny: item.ozonPriceCny ?? null,
+          cnyToRubRate,
+          purchaseCostCny,
+          supplierQuotePricesCny: quotePrices,
+          weightGrams: item.weightGrams ?? null,
+          lengthMm: item.lengthMm ?? null,
+          widthMm: item.widthMm ?? null,
+          heightMm: item.heightMm ?? null,
+          commissionPct: effectiveCommissionPct,
+          vatPct,
+          domesticFeeCny,
+          otherRatePct,
+          targetMarginPct,
+          maxMarginPct,
+          ozonTitle: item.ozonTitle ?? null,
+          supplierTitle: supplierTitle || null,
+        });
+
+        if (costing.verdict === 'RECOMMEND') recommendCount += 1;
+        else if (costing.verdict === 'REVIEW') reviewCount += 1;
+        else rejectCount += 1;
+
+        const sellerOrigin = inferOzonSourceSellerOrigin({
+          sourcePlatform: 'ozon',
+          salesSchema: item.salesSchema,
+        });
+
+        rows[idx] = {
+          rowIndex: item.rowIndex ?? idx + 1,
+          ozonSku: item.ozonSku || parseOzonProductId(item.ozonUrl),
+          ozonUrl: item.ozonUrl || '',
+          ozonTitle: item.ozonTitle || '',
+          ozonImage: item.ozonImage || '',
+          weightGrams: item.weightGrams ?? null,
+          lengthMm: item.lengthMm ?? null,
+          widthMm: item.widthMm ?? null,
+          heightMm: item.heightMm ?? null,
+          commissionPct: effectiveCommissionPct,
+          supplierQuotePricesCny: quotePrices,
+          salesSchema: item.salesSchema || '',
+          sellerOrigin,
+          sourceUrl,
+          sourcePlatform: sourcePlatform || (sourceUrl ? '1688' : ''),
+          supplierTitle,
+          quoteSource,
+          costing,
+        };
+      }
+    };
+    const concurrency = Math.min(6, parsed.data.items.length);
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+    return reply.send({
+      code: 1,
+      msg: cacheLookupErrors > 0
+        ? `已完成 ${rows.length} 件商品批量核价（${cacheLookupErrors} 条图搜缓存查询异常已跳过）`
+        : `已完成 ${rows.length} 件商品批量核价`,
+      data: {
+        config: {
+          cnyToRubRate,
+          rateSource,
+          vatPct,
+          targetMarginPct,
+          maxMarginPct,
+          commissionPct: defaultCommissionPct,
+          domesticFeeCny,
+          otherRatePct,
+          cloudImageSearchConfigured: Boolean(process.env.SOURCE_IMAGE_SEARCH_API_URL),
+        },
+        summary: {
+          totalCount: rows.length,
+          recommendCount,
+          reviewCount,
+          rejectCount,
+          cacheLookupErrors,
+        },
+        rows,
+      },
+    });
+  });
+
+  // POST /api/source-candidates/batch-import-to-collect — 将通过批量核价的商品带货源与定价信息一键导入待上架库 (SupplyGoods)
+  app.post('/batch-import-to-collect', { bodyLimit: 10 * 1024 * 1024 }, async (request, reply) => {
+    const { userId } = (request as any).user;
+    const parsed = batchImportToCollectSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message || '导入参数错误' });
+    }
+
+    const cfg = parsed.data.config || {};
+    const allowRejected = parsed.data.allowRejected === true;
+    const { rate: cnyToRubRate } = await resolveLiveCnyToRubRate(cfg.cnyToRubRate);
+    const createdIds: string[] = [];
+    const updatedIds: string[] = [];
+    const skippedRejected: Array<{ ozonSku: string; reason: string }> = [];
+    let domesticPlatformCount = 0;
+    let ozonPlatformCount = 0;
+
+    // 事务内串行按精确业务键落库，避免同 1688 链接下两个不同 Ozon SKU 互相覆盖或重置已上架状态
+    const runImport = async (db: typeof prisma) => {
+      for (const item of parsed.data.items) {
+        const ozonSku = String(item.ozonSku || parseOzonProductId(item.ozonUrl) || '').trim();
+        const sourceUrl = String(item.sourceUrl || '').trim();
+        const platform = String(item.sourcePlatform || '').trim().toLowerCase()
+          || (/1688\.com/i.test(sourceUrl) ? '1688'
+            : /pinduoduo|yangkeduo/i.test(sourceUrl) ? 'pinduoduo'
+              : /taobao|tmall/i.test(sourceUrl) ? 'taobao'
+                : 'ozon');
+        const sourceProductId = parseSourceProductIdFromUrl(sourceUrl, platform) || ozonSku;
+        const costing = computeUnifiedOzonCosting({
+          ozonPriceRub: item.ozonPriceRub ?? null,
+          ozonPriceCny: item.ozonPriceCny ?? null,
+          cnyToRubRate,
+          purchaseCostCny: item.purchaseCostCny ?? null,
+          supplierQuotePricesCny: item.supplierQuotePricesCny,
+          weightGrams: item.weightGrams ?? null,
+          lengthMm: item.lengthMm ?? null,
+          widthMm: item.widthMm ?? null,
+          heightMm: item.heightMm ?? null,
+          commissionPct: item.commissionPct ?? cfg.commissionPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.commissionPct,
+          vatPct: cfg.vatPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.vatPct,
+          domesticFeeCny: cfg.domesticFeeCny ?? DEFAULT_UNIFIED_COSTING_CONFIG.domesticFeeCny,
+          otherRatePct: cfg.otherRatePct ?? DEFAULT_UNIFIED_COSTING_CONFIG.otherRatePct,
+          targetMarginPct: cfg.targetMarginPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.targetMarginPct,
+          maxMarginPct: cfg.maxMarginPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.maxMarginPct,
+          ozonTitle: item.ozonTitle ?? null,
+          supplierTitle: item.supplierTitle ?? null,
+        });
+
+        if (!allowRejected && costing.verdict === 'REJECT') {
+          skippedRejected.push({ ozonSku: ozonSku || item.ozonTitle || 'unknown', reason: costing.reason });
+          continue;
+        }
+
+        const sellerOrigin = inferOzonSourceSellerOrigin({
+          sourcePlatform: 'ozon',
+          salesSchema: item.salesSchema,
+        });
+
+        // 优先按精确 SKU 去重（同一 1688 链接对应不同 Ozon SKU 各自保留独立记录）
+        const targetSku = ozonSku || sourceProductId || null;
+        let existing: { id: string; status: string; metadata: unknown } | null = null;
+        if (targetSku) {
+          existing = await db.supplyGoods.findFirst({
+            where: { userId, sourcePlatform: platform, sku: targetSku },
+            select: { id: true, status: true, metadata: true },
+          });
+        } else if (sourceUrl) {
+          existing = await db.supplyGoods.findFirst({
+            where: { userId, sourcePlatform: platform, sourceUrl },
+            select: { id: true, status: true, metadata: true },
+          });
+        }
+
+        const prevMeta = existing?.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata)
+          ? (existing.metadata as Record<string, unknown>)
+          : {};
+        const nextMeta: Record<string, unknown> = {
+          ...prevMeta,
+          batchCostingImported: true,
+          ...(ozonSku ? { ozonReferenceSku: ozonSku } : {}),
+          ...(item.ozonUrl ? { ozonReferenceUrl: item.ozonUrl } : {}),
+          ...(item.weightGrams ? { weightG: Math.round(item.weightGrams) } : {}),
+          ...(item.lengthMm ? { lengthMm: Math.round(item.lengthMm) } : {}),
+          ...(item.widthMm ? { widthMm: Math.round(item.widthMm) } : {}),
+          ...(item.heightMm ? { heightMm: Math.round(item.heightMm) } : {}),
+          ...(item.salesSchema ? { salesSchema: item.salesSchema } : {}),
+          ...(sellerOrigin !== 'unknown' ? { sourceSellerOrigin: sellerOrigin } : {}),
+          ...(costing.suggestedSellPriceCny ? { suggestedSellPriceCny: costing.suggestedSellPriceCny } : {}),
+          costingSnapshot: costing,
+        };
+
+        const baseData = {
+          title: (item.supplierTitle || item.ozonTitle || (ozonSku ? `Ozon SKU ${ozonSku}` : '批量核价导入商品')).slice(0, 500),
+          sourceUrl: sourceUrl || item.ozonUrl || null,
+          sourcePlatform: platform,
+          sourceProductId: sourceProductId || null,
+          purchasePrice: costing.purchaseCostCny > 0 ? costing.purchaseCostCny : null,
+          currency: 'CNY',
+          sku: targetSku,
+          images: item.ozonImage && /^https?:\/\//i.test(item.ozonImage) ? ([item.ozonImage] as any) : undefined,
+          metadata: nextMeta as any,
+        };
+
+        if (existing) {
+          // 保留原有非 collected 状态（如已上架 listed），绝不误重置
+          await db.supplyGoods.update({ where: { id: existing.id }, data: baseData });
+          updatedIds.push(existing.id);
+        } else {
+          const created = await db.supplyGoods.create({
+            data: { ...baseData, status: 'collected', user: { connect: { id: userId } } },
+            select: { id: true },
+          });
+          createdIds.push(created.id);
+        }
+
+        if (platform === 'ozon') ozonPlatformCount += 1;
+        else domesticPlatformCount += 1;
+      }
+    };
+
+    if (typeof prisma.$transaction === 'function') {
+      await prisma.$transaction(async (tx: any) => {
+        if (typeof tx.$queryRaw === 'function') {
+          await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${userId} FOR UPDATE`;
+        }
+        const txDb = tx?.supplyGoods ? tx : prisma;
+        await runImport(txDb);
+      });
+    } else {
+      await runImport(prisma);
+    }
+
+    const importedCount = createdIds.length + updatedIds.length;
+    if (importedCount === 0 && skippedRejected.length > 0) {
+      return reply.status(400).send({
+        code: 0,
+        msg: `所选 ${skippedRejected.length} 件商品均未通过含税核价（淘汰），已拦截导入`,
+        data: { importedCount: 0, skippedRejectedCount: skippedRejected.length, skippedRejected },
+      });
+    }
+
+    // 国内货源在 /collect/source 展示，纯 Ozon 源在 /collect 展示
+    const redirectUrl = domesticPlatformCount > 0 ? '/collect/source' : '/collect';
+    return reply.send({
+      code: 1,
+      msg: skippedRejected.length > 0
+        ? `已导入 ${importedCount} 件通过核价的商品，已拦截 ${skippedRejected.length} 件淘汰商品`
+        : `已导入 ${importedCount} 件通过核价的商品至待上架库`,
+      data: {
+        importedCount,
+        createdIds,
+        updatedIds,
+        skippedRejectedCount: skippedRejected.length,
+        domesticPlatformCount,
+        ozonPlatformCount,
+        redirectUrl,
       },
     });
   });

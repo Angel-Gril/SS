@@ -113,6 +113,95 @@
     });
   }
 
+  // 货源页 manifest 未加载 pricing-formula.js，独立运行时保持相同的件数和规格判定。
+  function analyzeQuantityAndSpecRisk(ozonText, supplierText) {
+    var left = String(ozonText || '').slice(0, 2048).normalize('NFKC').toLowerCase();
+    var right = String(supplierText || '').slice(0, 2048).normalize('NFKC').toLowerCase();
+    function quantity(text) {
+      var count = text.match(/(?:^|[^\d.,])(\d{1,3})\s*(?:шт(?:ук[аи]?)?(?![а-яё])|个装|件套|套装|片装|件装?|只|枚|包)/u)
+        || text.match(/(?:набор|комплект|套装)\s*(?:из\s*)?(\d{1,3})(?!\d|[.,]\d|\s*(?:(?:к?г|k?g|м?л|m?l|см|cm|мм|mm)(?![a-zа-яё])|克|公斤|升|毫升|厘米|毫米))/u);
+      return Number(count && count[1]) || 1;
+    }
+    function measure(text, pattern, largeUnit, scale) {
+      var match = text.match(pattern);
+      if (!match) return [];
+      var factor = largeUnit.test(match[2]) ? scale : 1;
+      // 长宽高顺序可以不同，先统一单位再逐边比较。
+      return match[1].split(/[×xх*]/u).map(value => Number(value.replace(',', '.')) * factor).sort((a, b) => b - a);
+    }
+    var ozonQuantity = quantity(left);
+    var supplierQuantity = quantity(right);
+    var reasons = [];
+    var set = /(?:набор|комплект)(?![а-яё])|套装/u;
+    if (ozonQuantity !== supplierQuantity) {
+      reasons.push('多件装数量可能不符（Ozon ' + ozonQuantity + ' 件，货源 ' + supplierQuantity + ' 件）');
+    } else if (ozonQuantity === 1 && set.test(left) !== set.test(right)) {
+      reasons.push('疑似多件装，请核对套装件数');
+    }
+    [
+      ['重量', /(\d{1,7}(?:[.,]\d{1,4})?)\s*(kg|кг|千克|公斤|g|г|克)(?![a-zа-яё])/u, /kg|кг|千克|公斤/u, 1000],
+      ['尺寸', /((?:\d{1,7}(?:[.,]\d{1,4})?\s*[×xх*]\s*){0,2}\d{1,7}(?:[.,]\d{1,4})?)\s*(cm|см|厘米|mm|мм|毫米)(?![a-zа-яё])/u, /cm|см|厘米/u, 10],
+      ['容量', /(\d{1,7}(?:[.,]\d{1,4})?)\s*(ml|мл|毫升|l|л|升)(?![a-zа-яё])/u, /^(?:l|л|升)$/u, 1000]
+    ].forEach(function (spec) {
+      var a = measure(left, spec[1], spec[2], spec[3]);
+      var b = measure(right, spec[1], spec[2], spec[3]);
+      if (a.length === b.length && a.some((v, i) => v > 0 && b[i] > 0 && Math.max(v, b[i]) / Math.min(v, b[i]) > 1.3)) {
+        reasons.push(spec[0] + '规格差异明显');
+      }
+    });
+    return {
+      ozonQuantity: ozonQuantity, supplierQuantity: supplierQuantity,
+      needsReview: reasons.length > 0, reason: reasons.join('，')
+    };
+  }
+
+  function supplierText(product) {
+    product = product || {};
+    var sku = product.selectedSku || {};
+    // 同一标题可能列出多个型号，以当前选择的规格为准。
+    return [sku.specText, sku.name, product.sku, product.title].filter(Boolean).join(' ');
+  }
+
+  function analyzeProductRisk(ozon, product) {
+    var pricing = runtimeRoot.SS_ERP_OZON_PRICING_FORMULA || {};
+    var analyze = pricing.analyzeQuantityAndSpecRisk || analyzeQuantityAndSpecRisk;
+    var title = String(ozon && ozon.title || '').trim();
+    var supplier = supplierText(product).trim();
+    return title && supplier ? analyze(title, supplier) : analyze('', '');
+  }
+
+  function compareVat(inputs, best, vatPct) {
+    var pricing = runtimeRoot.SS_ERP_OZON_PRICING_FORMULA || {};
+    var params = {
+      sellPriceCny: Number(inputs.priceRMB),
+      costCny: Number(inputs.cost) + toNumber(best.packingFee, toNumber(inputs.packingFee)) + toNumber(best.customFeeTotal),
+      shippingCny: toNumber(best.shippingCost),
+      commissionPct: toNumber(best.commissionPct, inputs.commissionPct),
+      vatPct: vatPct
+    };
+    if (pricing.calculateVatProfitComparison) return pricing.calculateVatProfitComparison(params);
+
+    var sell = params.sellPriceCny;
+    var fixed = Math.max(0, params.costCny) + Math.max(0, params.shippingCny);
+    var commission = Math.max(0, Math.min(80, params.commissionPct)) / 100;
+    var vatRate = vatPct / 100;
+    var before = sell * (1 - commission) - fixed;
+    var tax = sell * vatRate / (1 + vatRate);
+    var retained = 1 - commission - vatRate / (1 + vatRate);
+    var marginBefore = before / sell * 100;
+    var marginDenom = retained - Math.max(0, marginBefore / 100);
+    function round(value) { return Math.round(value * 100) / 100; }
+    return {
+      profitBeforeVatCny: round(before),
+      marginBeforeVatPct: round(marginBefore),
+      vatAmountCny: round(tax),
+      profitAfterVatCny: round(before - tax),
+      marginAfterVatPct: round((before - tax) / sell * 100),
+      keepProfitAmountSellCny: retained > 0 ? round((fixed + Math.max(0, before)) / retained) : null,
+      keepProfitMarginSellCny: marginDenom > 0 ? round(fixed / marginDenom) : null
+    };
+  }
+
   function computeCosting(options) {
     options = options || {};
     var status = options.status || {};
@@ -166,11 +255,17 @@
       throw error;
     }
 
+    var best = ruleEngine.resolveBestQuote(quotes, userConfig.resolutionMode || 'lowest_cost', selectedServiceIds);
+    var vatPct = Number(inputs.vatPct ?? 22);
+    if (!Number.isFinite(vatPct) || vatPct < 0) vatPct = 22;
     return {
       result: {
-        best: ruleEngine.resolveBestQuote(quotes, userConfig.resolutionMode || 'lowest_cost', selectedServiceIds),
+        best: best,
         quotes: quotes,
-        commissionMatch: commissionMatch
+        commissionMatch: commissionMatch,
+        vatPct: vatPct,
+        vatComparison: compareVat(commissionInput, best, vatPct),
+        quantityRisk: analyzeProductRisk(ozon, options.product)
       },
       unavailable: unavailable
     };
@@ -207,6 +302,8 @@
     readOzonPriceCny: readOzonPriceCny,
     formatOzonPrice: formatOzonPrice,
     resolveCommissionMatch: resolveCommissionMatch,
+    supplierText: supplierText,
+    analyzeProductRisk: analyzeProductRisk,
     computeCosting: computeCosting,
     buildOzonQuoteContext: buildOzonQuoteContext
   };

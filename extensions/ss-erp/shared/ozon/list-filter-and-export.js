@@ -1,4 +1,4 @@
-// Ozon 列表/商品页即时筛选、排序、店铺分页解析与 Excel (UTF-8 BOM CSV) 导出纯逻辑模块
+// Ozon 列表/商品页即时筛选、排序、店铺分页解析与 Excel (XLSX / UTF-8 BOM CSV) 导出纯逻辑模块
 // 兼容浏览器 content script (globalThis.SS_ERP_OZON_LIST_TOOLS)、Service Worker 后台加载与 Node CommonJS 单测。
 (function (root) {
   'use strict';
@@ -95,6 +95,7 @@
       onlyMatchedRules: false,
       hideCollected: false,
       hideProhibited: false,
+      includeInsufficientData: false,
       ruleMode: 'all', // 'all' | 'unmatched' | 'rules'
       ruleIds: new Set(),
       sortBy: 'default',
@@ -129,6 +130,8 @@
       brand: pickFirstText(p.brand, d.brand),
       category: pickFirstText(p.category, p.categoryName, p.category1, d.category),
       salesSchema: pickFirstText(p.salesSchema, d.salesSchema),
+      sellerType: pickFirstText(p.sellerType, d.sellerType),
+      isCrossBorder: p.isCrossBorder ?? d.isCrossBorder,
       weightGrams: pickFirstFinite(p.weightGrams, p.grossWeightGrams, p.weightG, d.weightGrams),
       matchedRuleIds: Array.isArray(m.matchedRuleIds) ? m.matchedRuleIds.map(String).filter(Boolean) : [],
       matchedRuleTags: Array.isArray(m.matchedRuleTags) ? m.matchedRuleTags.map(String).filter(Boolean) : [],
@@ -148,29 +151,41 @@
     return false;
   }
 
-  function matchesQuickFilter(item, state) {
-    if (!item || !state) return true;
+  var QUICK_FILTER_BOUNDS = [
+    ['priceRub', 'minPriceRub', 'maxPriceRub'],
+    ['rating', 'minRating'],
+    ['reviews', 'minReviews'],
+    ['soldCount', 'minSoldCount'],
+    ['sellerCount', null, 'maxSellerCount'],
+  ];
+
+  function evaluateItemFilterStatus(item, state) {
+    if (!state) return 'match';
+    if (!item) return 'insufficient';
     var matchedIds = Array.isArray(item.matchedRuleIds) ? item.matchedRuleIds : [];
 
     // 1. 原「规则筛选」弹窗模式
-    if (state.ruleMode === 'unmatched' && matchedIds.length > 0) return false;
+    if (state.ruleMode === 'unmatched' && matchedIds.length > 0) return 'mismatch';
     if (state.ruleMode === 'rules' && state.ruleIds && state.ruleIds.size > 0) {
       var anyRule = matchedIds.some(function (id) { return state.ruleIds.has(id); });
-      if (!anyRule) return false;
+      if (!anyRule) return 'mismatch';
     }
 
     // 2. 顶栏即时勾选开关
-    if (state.onlyMatchedRules && matchedIds.length === 0) return false;
-    if (state.hideCollected && (item.collected || item.inPool)) return false;
-    if (state.hideProhibited && assessItemRisk(item).level === 'BLOCK') return false;
+    if (state.onlyMatchedRules && matchedIds.length === 0) return 'mismatch';
+    if (state.hideCollected && (item.collected || item.inPool)) return 'mismatch';
+    if (state.hideProhibited && assessItemRisk(item).level === 'BLOCK') return 'mismatch';
 
-    // 3. 数值区间过滤（设了条件但商品缺该指标时，不命中）
-    if (state.minPriceRub != null && (item.priceRub == null || item.priceRub < state.minPriceRub)) return false;
-    if (state.maxPriceRub != null && (item.priceRub == null || item.priceRub > state.maxPriceRub)) return false;
-    if (state.minRating != null && (item.rating == null || item.rating < state.minRating)) return false;
-    if (state.minReviews != null && (item.reviews == null || item.reviews < state.minReviews)) return false;
-    if (state.minSoldCount != null && (item.soldCount == null || item.soldCount < state.minSoldCount)) return false;
-    if (state.maxSellerCount != null && (item.sellerCount == null || item.sellerCount > state.maxSellerCount)) return false;
+    // 3. 先标记缺值，继续检查其他条件。明确不符的商品在宽松模式下仍须过滤。
+    var insufficient = false;
+    for (var [field, minKey, maxKey] of QUICK_FILTER_BOUNDS) {
+      var min = minKey ? state[minKey] : null;
+      var max = maxKey ? state[maxKey] : null;
+      if (min == null && max == null) continue;
+      var value = toFinite(item[field]);
+      if (value == null) insufficient = true;
+      else if ((min != null && value < min) || (max != null && value > max)) return 'mismatch';
+    }
 
     // 4. 关键词包含/排除（匹配标题 + 品牌 + 类目 + SKU）
     var incWords = parseKeywords(state.includeKeyword);
@@ -178,13 +193,18 @@
     if (incWords.length || excWords.length) {
       var haystack = [item.title, item.brand, item.category, item.sku].join(' ').toLowerCase();
       for (var i = 0; i < incWords.length; i += 1) {
-        if (haystack.indexOf(incWords[i]) === -1) return false;
+        if (haystack.indexOf(incWords[i]) === -1) return 'mismatch';
       }
       for (var j = 0; j < excWords.length; j += 1) {
-        if (haystack.indexOf(excWords[j]) !== -1) return false;
+        if (haystack.indexOf(excWords[j]) !== -1) return 'mismatch';
       }
     }
-    return true;
+    return insufficient ? 'insufficient' : 'match';
+  }
+
+  function matchesQuickFilter(item, state) {
+    var status = evaluateItemFilterStatus(item, state);
+    return status === 'match' || (status === 'insufficient' && state.includeInsufficientData === true);
   }
 
   function sortListItems(items, sortBy) {
@@ -279,6 +299,134 @@
       lines.push(row.map(escapeCsvCell).join(','));
     }
     return UTF8_BOM + lines.join('\r\n');
+  }
+
+  function sellerTypeLabel(item) {
+    var type = String(item.sellerType || '').trim();
+    if (/^(跨境|cross[_ -]?border|global)$/i.test(type)) return '跨境';
+    if (/^(俄本土|俄罗斯本土|本土|local|ru[_ -]?local|domestic)$/i.test(type)) return '俄本土';
+    // FBS 等是发货模式，单独出现时不能判定店铺所在地。
+    return item.isCrossBorder === true ? '跨境' : item.isCrossBorder === false ? '俄本土' : '未知';
+  }
+
+  function quantityClue(title) {
+    var text = String(title || '').slice(0, 2048);
+    var count = text.match(/(\d+)\s*(?:штук[аи]?|шт\.?|个装|件套|套装|片装|只|枚|包)/iu);
+    if (count && Number(count[1]) > 1) return count[0];
+    return text.match(/набор|комплект|套装/iu)?.[0] || '';
+  }
+
+  function xlsxItemValues(item, options) {
+    var costing = item.costing || item;
+    var margin = costing.margin || costing;
+    var risk = assessItemRisk(item);
+    var rubPerCny = [item.rubPerCny, options.rubPerCny].map(Number).find(function (v) { return Number.isFinite(v) && v > 0; }) || 12.5;
+    var priceRub = toFinite(item.priceRub);
+    var cny = priceRub == null ? null : Math.round(priceRub / rubPerCny * 100) / 100;
+    var url = item.url || (/^\d+$/.test(item.sku) ? 'https://www.ozon.ru/product/' + item.sku + '/' : '');
+    return [
+      String(item.sku ?? ''), url, item.title, priceRub, margin.revenueCny ?? item.priceCny ?? cny,
+      item.weightGrams, item.soldCount, item.soldSum, item.sellerCount, item.salesSchema, sellerTypeLabel(item),
+      risk.label || risk.level, costing.quantityRisk?.reason || quantityClue(item.title), costing.reliableCostCny,
+      margin.profitAfterVatCny, margin.marginAfterVatPct, costing.label || costing.verdict,
+    ];
+  }
+
+  function xlsxRow(values, row) {
+    var cells = values.map(function (value, index) {
+      if (value == null || value === '') return '';
+      var ref = String.fromCharCode(65 + index) + row;
+      if (Number.isFinite(value)) return '<c r="' + ref + '"><v>' + value + '</v></c>';
+      // 只允许文本节点，避免公式、外链或 XML 元素进入文件。保留以 0 开头的 SKU。
+      var text = String(value).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/gu, '');
+      if (FORMULA_PREFIX.test(text.trimStart())) text = "'" + text;
+      text = text.slice(0, 32767).replace(/_x[0-9a-f]{4}_/gi, '_x005F$&')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + text + '</t></is></c>';
+    });
+    return '<row r="' + row + '">' + cells.join('') + '</row>';
+  }
+
+  function crc32(bytes) {
+    var crc = 0xffffffff;
+    for (var byte of bytes) {
+      crc ^= byte;
+      for (var bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  // 固定的 OOXML 部件使用 ZIP STORE，所有长度、偏移和 CRC 均以 UTF-8 字节计。
+  function zipStore(files) {
+    var encoder = new TextEncoder();
+    var entries = Object.entries(files).map(function ([path, xml]) {
+      var data = encoder.encode(xml);
+      return { name: encoder.encode(path), data: data, crc: crc32(data) };
+    });
+    var size = 22; // EOCD
+    for (var entry of entries) size += 30 + 46 + 2 * entry.name.length + entry.data.length;
+    var result = new Uint8Array(size);
+    var view = new DataView(result.buffer);
+    var pos = 0;
+    function u16(n) { view.setUint16(pos, n, true); pos += 2; }
+    function u32(n) { view.setUint32(pos, n, true); pos += 4; }
+    function append(bytes) { result.set(bytes, pos); pos += bytes.length; }
+    function fileHeader(file) {
+      u16(20); u16(0x0800); u16(0); // version, UTF-8, STORE
+      u16(0); u16(0x0021); // 1980-01-01
+      u32(file.crc); u32(file.data.length); u32(file.data.length);
+      u16(file.name.length); u16(0);
+    }
+    for (var local of entries) {
+      local.offset = pos;
+      u32(0x04034b50); fileHeader(local);
+      append(local.name); append(local.data);
+    }
+    var directoryOffset = pos;
+    for (var file of entries) {
+      u32(0x02014b50); u16(20); fileHeader(file);
+      u16(0); u16(0); u16(0); u32(0); u32(file.offset);
+      append(file.name);
+    }
+    var directorySize = pos - directoryOffset;
+    u32(0x06054b50); u16(0); u16(0); u16(entries.length); u16(entries.length);
+    u32(directorySize); u32(directoryOffset); u16(0);
+    return result;
+  }
+
+  function buildOzonListXlsxBytes(items, options) {
+    var list = Array.isArray(items) ? items : [];
+    if (list.length > 1048575) throw new RangeError('超出 Excel 工作表最大行数');
+    var rows = [xlsxRow([
+      'SKU', '详情页地址', 'Ozon 标题', '售价(RUB)', '估算售价(CNY)', '重量(g)', '月销量', '月销售额(RUB)',
+      '跟卖数', '发货模式', '卖家类型', '风险等级', '多件装线索', '可信采购价(CNY)', '含税净利(CNY)', '毛利率(%)', '核价建议',
+    ], 1)];
+    list.forEach(function (item, index) { rows.push(xlsxRow(xlsxItemValues(item || {}, options || {}), index + 2)); });
+    var sheetNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    var relNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    var pkgNs = 'http://schemas.openxmlformats.org/package/2006';
+    var mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
+    function relationship(type, target) {
+      return '<Relationships xmlns="' + pkgNs + '/relationships"><Relationship Id="rId1" Type="' +
+        relNs + '/' + type + '" Target="' + target + '"/></Relationships>';
+    }
+    return zipStore({
+      '[Content_Types].xml': '<Types xmlns="' + pkgNs + '/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/xl/workbook.xml" ContentType="' + mime + 'sheet.main+xml"/>' +
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="' + mime + 'worksheet+xml"/></Types>',
+      '_rels/.rels': relationship('officeDocument', 'xl/workbook.xml'),
+      'xl/workbook.xml': '<workbook xmlns="' + sheetNs + '" xmlns:r="' + relNs + '">' +
+        '<bookViews><workbookView/></bookViews>' +
+        '<sheets><sheet name="Ozon" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      'xl/_rels/workbook.xml.rels': relationship('worksheet', 'worksheets/sheet1.xml'),
+      'xl/worksheets/sheet1.xml': '<worksheet xmlns="' + sheetNs + '">' +
+        '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+        '<sheetFormatPr defaultColWidth="18" defaultRowHeight="16"/>' +
+        '<cols><col min="2" max="3" width="48" customWidth="1"/><col min="13" max="13" width="32" customWidth="1"/></cols>' +
+        '<sheetData>' + rows.join('') + '</sheetData><autoFilter ref="A1:Q' + rows.length + '"/></worksheet>',
+    });
   }
 
   function extractSkuFromLink(link) {
@@ -401,10 +549,12 @@
     createDefaultFilterState: createDefaultFilterState,
     normalizeListItem: normalizeListItem,
     hasActiveQuickFilter: hasActiveQuickFilter,
+    evaluateItemFilterStatus: evaluateItemFilterStatus,
     matchesQuickFilter: matchesQuickFilter,
     sortListItems: sortListItems,
     escapeCsvCell: escapeCsvCell,
     buildOzonListCsv: buildOzonListCsv,
+    buildOzonListXlsxBytes: buildOzonListXlsxBytes,
     isOzonSellerShopUrl: isOzonSellerShopUrl,
     extractShopSlug: extractShopSlug,
     extractShopTilesFromWidgetStates: extractShopTilesFromWidgetStates,
