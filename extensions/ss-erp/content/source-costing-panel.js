@@ -21,6 +21,7 @@
       hasBattery: false,
       fxRate: 0.08,
       commissionPct: 12,
+      vatPct: 22,
       packingFee: 0,
       customFees: []
     },
@@ -182,6 +183,8 @@
 
     var panel = document.createElement('aside');
     panel.id = PANEL_ID;
+    // 与入口同层，窄屏下后插入的面板覆盖入口，避免遮挡核价明细。
+    panel.style.zIndex = 'var(--ss-z-top, 2147483000)';
     panel.tabIndex = -1;
     panel.setAttribute('role', 'region');
     panel.setAttribute('aria-label', 'SS ERP 货源核价');
@@ -309,7 +312,7 @@
     var panel = document.getElementById(PANEL_ID);
     var inputs = panel && panel.querySelector('[data-role="input-card"]');
     var active = document.activeElement;
-    return Boolean(inputs && active && typeof inputs.contains === 'function'
+    return Boolean(inputs && active && active.tagName === 'INPUT' && typeof inputs.contains === 'function'
       && inputs.contains(active));
   }
 
@@ -461,6 +464,7 @@
         var changed = nextSignature !== state.lastProductSignature;
         state.product = nextProduct;
         state.lastProductSignature = nextSignature;
+        if (changed) state.result = null;
         if (changed || options.force) {
           hydrateInputs();
           renderContent();
@@ -480,7 +484,7 @@
   }
 
   function buildProductSignature(product) {
-    return SourceCosting.buildProductSignature(product);
+    return SourceCosting.buildProductSignature(product) + '|' + SourceCosting.supplierText(product);
   }
 
   function renderContent() {
@@ -515,12 +519,17 @@
       '<div class="ss-erp-source-muted">' + escapeHtml(ozon.title || ozon.url || '') + '</div>'
     ].join('') : '<div class="ss-erp-source-muted">未关联 Ozon 商品（可手动填售价/重量试算，或先在 Ozon 页点“核价找货源”）。</div>';
 
+    var risk = ozon && ozon.title && state.product
+      && (state.result ? state.result.quantityRisk : SourceCosting.analyzeProductRisk(ozon, product));
     sourceCard.innerHTML = [
       '<h3>当前 ' + escapeHtml(platformLabel()) + ' 货源</h3>',
       '<div class="ss-erp-source-row"><span>单价</span><b>¥ ' + formatMoney(product.priceCny || product.price) + '</b></div>',
       '<div class="ss-erp-source-row"><span>运费</span><b>¥ ' + formatMoney(product.shippingCny) + '</b></div>',
       '<div class="ss-erp-source-row"><span>SKU</span><b>' + escapeHtml((product.selectedSku && (product.selectedSku.specText || product.selectedSku.name || product.selectedSku.skuId)) || product.sku || product.productId || '-') + '</b></div>',
-      '<div class="ss-erp-source-muted">' + escapeHtml(product.title || document.title || '') + '</div>'
+      '<div class="ss-erp-source-muted">' + escapeHtml(product.title || document.title || '') + '</div>',
+      risk && risk.needsReview
+        ? '<div role="alert" style="margin-top:6px;padding:7px 9px;border:1px solid #facc15;border-radius:6px;background:#fef9c3;color:#854d0e"><b>请核对件数和规格</b><br>' + escapeHtml(risk.reason) + '</div>'
+        : ''
     ].join('');
     if (costNode) costNode.textContent = cost > 0 ? ('¥ ' + formatMoney(cost)) : '--';
     if (inputCard) inputCard.innerHTML = buildInputCardHtml();
@@ -603,7 +612,14 @@
       buildInput('宽', 'widCm', state.inputs.widCm, 'cm'),
       buildInput('高', 'hgtCm', state.inputs.hgtCm, 'cm'),
       '</div>',
-      '<label class="ss-erp-source-check"><input type="checkbox" data-field="hasBattery"' + (state.inputs.hasBattery ? ' checked' : '') + '> 含电池</label>'
+      '<label class="ss-erp-source-check"><input type="checkbox" data-field="hasBattery"' + (state.inputs.hasBattery ? ' checked' : '') + '> 含电池</label>',
+      '<div role="group" aria-label="VAT 税率" class="ss-erp-source-actions" style="margin-top:6px;grid-template-columns:auto repeat(3,1fr);align-items:center">',
+      '<b>VAT</b>',
+      [0, 5, 22].map(function (pct) {
+        var selected = state.inputs.vatPct === pct;
+        return '<button type="button" data-vat-pct="' + pct + '" aria-pressed="' + selected + '" class="' + (selected ? 'primary' : '') + '"' + (state.busy ? ' disabled' : '') + '>' + pct + '%</button>';
+      }).join(''),
+      '</div>'
     ].join('');
   }
 
@@ -622,6 +638,22 @@
       input.addEventListener('input', function () {
         syncInputsFromDom(inputCard);
         state.result = null;
+      });
+    });
+    inputCard.querySelectorAll('button[data-vat-pct]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var rate = Number(button.getAttribute('data-vat-pct'));
+        if (![0, 5, 22].includes(rate)) return;
+        syncInputsFromDom(inputCard);
+        state.inputs.vatPct = rate;
+        try {
+          computeCosting();
+          setStatus('已按 ' + state.inputs.vatPct + '% VAT 重新计算。', 'ok');
+        } catch (error) {
+          setStatus(error.message, 'fail');
+        }
+        renderContent();
+        inputCard.querySelector('[data-vat-pct="' + state.inputs.vatPct + '"]').focus({ preventScroll: true });
       });
     });
   }
@@ -707,6 +739,7 @@
         status: resolveEffectiveCalculatorStatus(),
         inputs: state.inputs,
         ozon: state.context && state.context.ozon || {},
+        product: state.product,
         sourcePlatform: SOURCE_PLATFORM,
         ruleEngine: window.OZON_CALC_RULE_ENGINE,
         profitEngine: window.OZON_CALC_PROFIT_ENGINE,
@@ -727,16 +760,20 @@
       return '<h3>核价结果</h3><div class="ss-erp-source-muted">填写/确认售价、成本、重量后点击“重新计算”。</div>' + unavailable;
     }
     var best = state.result.best;
-    var tone = Number(best.profit) >= 0 ? 'ok' : 'fail';
+    var vat = state.result.vatComparison;
+    var tone = vat.profitAfterVatCny >= 0 ? 'ok' : 'fail';
     return [
       '<h3>核价结果</h3>',
       '<div class="ss-erp-source-profit ' + tone + '">',
-      '  <span>预估净利润</span><strong>¥ ' + formatMoney(best.profit) + '</strong><em>' + formatMoney(best.marginPct) + '%</em>',
+      '  <span>含税净利（VAT ' + state.result.vatPct + '%）</span><strong>¥ ' + formatMoney(vat.profitAfterVatCny) + '</strong><em>税后毛利率 ' + formatMoney(vat.marginAfterVatPct) + '%</em>',
       '</div>',
+      '<div class="ss-erp-source-row"><span>税前利润</span><b>¥ ' + formatMoney(vat.profitBeforeVatCny) + ' / ' + formatMoney(vat.marginBeforeVatPct) + '%</b></div>',
+      '<div class="ss-erp-source-row"><span>VAT 税额</span><b>¥ ' + formatMoney(vat.vatAmountCny) + '</b></div>',
+      '<div class="ss-erp-source-row"><span>保原利润建议价</span><b>' + (vat.keepProfitAmountSellCny == null ? '--' : '¥ ' + formatMoney(vat.keepProfitAmountSellCny)) + '</b></div>',
       '<div class="ss-erp-source-row"><span>命中物流</span><b>' + escapeHtml(best.displayName || best.serviceId || '-') + '</b></div>',
       '<div class="ss-erp-source-row"><span>物流运费</span><b>¥ ' + formatMoney(best.shippingCost) + '</b></div>',
       '<div class="ss-erp-source-row"><span>平台佣金</span><b>¥ ' + formatMoney(best.commissionFee) + ' / ' + formatMoney(best.commissionPct) + '%</b></div>',
-      '<div class="ss-erp-source-row"><span>总成本</span><b>¥ ' + formatMoney(best.totalCost) + '</b></div>',
+      '<div class="ss-erp-source-row"><span>税前总成本</span><b>¥ ' + formatMoney(best.totalCost) + '</b></div>',
       '<div class="ss-erp-source-muted">' + escapeHtml(best.summary || best.reason || '') + '</div>'
     ].join('');
   }

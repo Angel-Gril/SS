@@ -9,6 +9,21 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.561] - 2026-12-25
+
+### Added & Fixed (M62 — 统一含税多因子核价引擎、列表三态筛选/XLSX 导出与批量核价工作台)
+
+- **统一含税核价引擎与零依赖 `.xlsx` 编解码（`packages/shared`）**：
+  - 新增 `ozon-costing-engine.ts`：统一俄罗斯含税倒算 VAT（默认 22%，支持 0% / 5% / 22%）、GUOO/RETS 分段运费与跨档建议价收敛、去极值多报价采购价池（最多 12 报价去最高最低 + `±40%` 离群过滤 + 3 级兜底）、套装/多件装及重量/容量/尺寸冲突识别、多因子决策状态机（默认目标毛利 20%、>80% 超高毛利错款预警）；
+  - 新增 `xlsx-codec.ts`：零外部依赖标准 OOXML `.xlsx` 读写与智能表头映射，直接兼容各类中英文核价模板及扩展导出清单，内置防公式注入。
+- **扩展端全入口核价升级与 Ozon 列表三态筛选/XLSX 导出（`extensions/ss-erp`）**：
+  - 修复 `ozon-panel.js` 详情页 VAT 卡片错传 `costRMB` 导致漏算成本及写死 5% 文案缺陷，接入 `0% / 5% / 22%` 一键切换与含税倒算；
+  - `source-costing/panel-core.js` & `source-costing-panel.js` 接入含税 VAT 对比与多件装/规格冲突告警；
+  - `list-filter-and-export.js` & `ozon-list-overlay.js` & `mtop-image-search.js` 升级：列表新增三态筛选（命中 / 数据不足 / 过滤）与宽松模式开关、17 列零依赖标准 `.xlsx` 导出，1688 同款核价抽屉接入真实重量运费档、实时汇率、去极值采购价与本地即时 VAT 切换。
+- **ERP 服务端权威重算与 `/collect/costing` 批量核价工作台（`apps/server` & `apps/web`）**：
+  - `source-candidates.ts`：`POST /sync` 服务端权威重算利润；新增 `POST /batch-costing`（实时汇率 + 并发查 L1 团队缓存/L2 商用图搜）与 `POST /batch-import-to-collect`（事务按精确 SKU 去重入库、拦截淘汰商品、国内货源导流 `/collect/source`）；
+  - Web 端新增 `/collect/costing` 批量核价工作台，支持 `.xlsx`/`.csv` 导入与粘贴、多 Sheet 切换、分批核价、导出二次 `.xlsx` 及勾选一键导入待上架库。
+
 ## [1.0.560] - 2026-12-24
 
 ### Added & Improved (M61 — Ozon 跨国卖家卡前置识别、错误词典与一键转独立建卡)

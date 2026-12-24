@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Loader2, TrendingUp, TrendingDown, DollarSign, Percent, Calculator, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -232,6 +233,15 @@ export default function ProfitPage() {
       </Card>
 
       <VatProfitEstimator />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-4 py-2.5 text-xs">
+        <span className="text-muted-foreground">
+          需要批量核对几十至上千条 Ozon 商品清单（支持直接导入 .xlsx / .csv、去极值采购价池、多件装风控与 22% VAT 批量核算）？
+        </span>
+        <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+          <Link href="/collect/costing">进入批量核价工作台 (.xlsx)</Link>
+        </Button>
+      </div>
 
       {summary && (
         <div className="grid gap-4 md:grid-cols-4">

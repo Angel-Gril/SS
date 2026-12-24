@@ -8,6 +8,10 @@
     });
   }
 
+  function formatVatTarget(value) {
+    return Number.isFinite(value) ? '¥' + formatMoney(value) : '无法达到';
+  }
+
   function escapeHtml(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (character) {
       return {
@@ -184,6 +188,7 @@
       autoProductRefreshTimers: [],
       autoProductSpecsHandler: null,
       targetMarginPct: null,
+      vatPct: 22,
       inputs: {
         cost: 0,
         weightG: 0,
@@ -225,7 +230,7 @@
       '<div class="ozon-calc-summary-card ' + tone + '">',
       '  <div class="ozon-calc-summary-top">',
       '    <div>',
-      '      <div class="ozon-calc-summary-title">预估单件净利润</div>',
+      '      <div class="ozon-calc-summary-title">预估单件净利润（税前）</div>',
       '      <div class="ozon-calc-summary-profit">¥ ' + formatMoney(best.profit) + '</div>',
       '    </div>',
       '    <label class="ozon-calc-summary-pill editable">',
@@ -598,19 +603,6 @@
       }).catch(function () {}).finally(function () {
         state.commissionSyncPending = false;
       });
-    }
-    if (!state.hotConfigLoaded) {
-      state.hotConfigLoaded = true;
-      sendRuntimeMessage({ type: 'ss-erp:get-hot-config' }).then(function (response) {
-        var cfg = response && response.ok && response.data ? response.data : null;
-        if (!cfg) return;
-        state.hotConfig = cfg;
-        var defaultVat = Number(cfg.pricing && cfg.pricing.defaultVatPct);
-        if (Number.isFinite(defaultVat) && defaultVat >= 0 && defaultVat <= 30 && state.vatPct == null) {
-          state.vatPct = defaultVat;
-          recomputeAfterMarketDataUpdate(state, onMarketDataUpdated);
-        }
-      }).catch(function () {});
     }
     if (formState.autoFxSync !== false && !state.fxSyncPending && snapshotAgeHours(state.fxSnapshot) > 12) {
       state.fxSyncPending = true;
@@ -1623,21 +1615,29 @@
         return quote.serviceId !== best.serviceId;
       });
 
+      var vatRates = [0, 5, 22];
       var vatCalc = window.SS_ERP_OZON_PRICING_FORMULA && typeof window.SS_ERP_OZON_PRICING_FORMULA.calculateVatProfitComparison === 'function'
         ? window.SS_ERP_OZON_PRICING_FORMULA.calculateVatProfitComparison({
-            sellPriceCny: Number(best && best.sellPriceRMB) || Number(state.inputs && state.inputs.priceRMB) || 0,
-            costCny: Number(state.inputs && state.inputs.costRMB) || 0,
-            shippingCny: Number(best && best.totalLogisticsFeeRMB) || 0,
-            commissionPct: Number(best && best.commissionRatePct) || 18,
-            vatPct: Number(state.vatPct != null ? state.vatPct : 5),
+            sellPriceCny: state.inputs.priceRMB,
+            costCny: Number(state.inputs && state.inputs.cost) || 0,
+            shippingCny: best.shippingCost + best.packingFee + best.customFeeTotal,
+            commissionPct: best.commissionPct,
+            vatPct: state.vatPct,
           })
         : null;
       var vatSummaryHtml = vatCalc
-        ? '<div class="ozon-calc-callout" data-vat-summary>'
-          + '<strong>VAT 税后利润预测（5%）</strong>：税后净利 ¥' + escapeHtml(String(vatCalc.profitAfterVatCny))
-          + '（' + escapeHtml(String(vatCalc.marginAfterVatPct)) + '%） · '
-          + '保原利润额建议价 ¥' + escapeHtml(String(vatCalc.keepProfitAmountSellCny))
-          + ' · 保原利润率建议价 ¥' + escapeHtml(String(vatCalc.keepProfitMarginSellCny))
+        ? '<div class="ozon-calc-fee-block" data-vat-summary style="margin-bottom:10px">'
+          + '<div class="ozon-calc-fee-line"><strong>VAT 税后利润预测（' + Number(state.vatPct) + '%）</strong>'
+          + '<div class="ozon-calc-actions" role="group" aria-label="VAT 税率">'
+          + vatRates.map(function (rate) {
+            var active = state.vatPct === rate;
+            return '<button type="button" class="' + (active ? '' : 'secondary') + '" data-vat-pct="' + rate
+              + '" aria-pressed="' + active + '">' + rate + '%</button>';
+          }).join('') + '</div></div>'
+          + '<div class="ozon-calc-fee-line"><strong>含税净利 ¥' + formatMoney(vatCalc.profitAfterVatCny)
+          + '</strong><span>税后毛利率 ' + formatMoney(vatCalc.marginAfterVatPct) + '%</span></div>'
+          + '<div class="ozon-calc-fee-line"><span>保原利润额建议价 ' + formatVatTarget(vatCalc.keepProfitAmountSellCny)
+          + '</span><span>保原利润率建议价 ' + formatVatTarget(vatCalc.keepProfitMarginSellCny) + '</span></div>'
           + '</div>'
         : '';
       var priceModeToggleHtml = (state.product && (state.product.blackPrice || state.product.actualSellPrice))
@@ -1673,6 +1673,16 @@
         state.actionMessage ? '<div class="ozon-calc-action-note">' + escapeHtml(state.actionMessage) + '</div>' : ''
       ].join('');
 
+      resultCard.querySelectorAll('[data-vat-pct]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          var rate = Number(button.getAttribute('data-vat-pct'));
+          if (!vatRates.includes(rate)) return;
+          state.vatPct = rate;
+          compute();
+          var selected = resultCard.querySelector('[data-vat-pct][aria-pressed="true"]');
+          if (selected) selected.focus({ preventScroll: true });
+        });
+      });
       var useActualBtn = resultCard.querySelector('[data-action="use-actual-price"]');
       if (useActualBtn) {
         useActualBtn.addEventListener('click', function () {
