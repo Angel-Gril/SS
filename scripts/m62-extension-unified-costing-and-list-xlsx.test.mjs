@@ -155,7 +155,8 @@ test('M62 strict and loose filters distinguish missing data from definite exclus
 
 test('M62 Excel export contains a STORE workbook with correct CRC, literal text and costing data', () => {
   const bytes = list.buildOzonListXlsxBytes([{
-    sku: '000123', title: '=1+1<&\u0001', url: 'https://www.ozon.ru/product/123/', priceRub: 1200,
+    sku: '000123', title: '=1+1<&\u0001', url: 'https://www.ozon.ru/product/123/',
+    image: 'https://cdn1.ozone.ru/s3/multimedia-1/67890.jpg', priceRub: 1200,
     weightGrams: 345, soldCount: 12, soldSum: 14400, sellerCount: 3, salesSchema: 'rFBS', isCrossBorder: true,
     costing: { reliableCostCny: 18.52, margin: { profitAfterVatCny: -2.15, marginAfterVatPct: -1.79 },
       label: '需要复核', quantityRisk: { reason: '数量不同' } },
@@ -180,8 +181,8 @@ test('M62 Excel export contains a STORE workbook with correct CRC, literal text 
   const xml = files.get('xl/worksheets/sheet1.xml');
   assert.doesNotMatch(xml, /<f[ >]|\u0001/);
   for (const text of ['SKU', '详情页', '标题', 'RUB', 'CNY', '重量', '月销量', '月销售额', '跟卖', '发货', '卖家类型',
-    '风险等级', '多件装', '采购价', '含税净利', '毛利率', '核价建议', '000123', '=1+1&lt;&amp;', '>120<', '跨境',
-    'rFBS', '18.52', '-2.15', '-1.79', '需要复核', '数量不同']) assert.ok(xml.includes(text), text);
+    '风险等级', '多件装', '采购价', '含税净利', '毛利率', '核价建议', '主图链接', '000123', '=1+1&lt;&amp;', '>120<', '跨境',
+    'rFBS', '18.52', '-2.15', '-1.79', '需要复核', '数量不同', 'https://cdn1.ozone.ru/s3/multimedia-1/67890.jpg', 'A1:R2']) assert.ok(xml.includes(text), text);
 });
 
 test('M62 list UI wires three states, XLSX download and local VAT recalculation', () => {

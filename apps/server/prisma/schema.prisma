@@ -417,6 +417,9 @@ model User {
   supplyGoods                              SupplyGoods[]
   sourceCandidates                         SourceCandidate[]
   sourceQuotes                             SourceQuote[]
+  costingBatches                           CostingBatch[]
+  costingBatchItems                        CostingBatchItem[]
+  verifiedSourceMappings                   VerifiedSourceMapping[]
   account                                  UserAccount?
   rechargeOrders                           RechargeOrder[]                           @relation("RechargeOrderUser")
   reviewedRechargeOrders                   RechargeOrder[]                           @relation("RechargeOrderReviewer")
@@ -1684,6 +1687,113 @@ model SourceQuote {
   @@index([candidateId])
   @@index([supplyGoodsId])
   @@map("source_quotes")
+}
+
+model CostingBatch {
+  id             String             @id @default(cuid())
+  userId         String             @map("user_id")
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  status         String             @default("QUEUED") // QUEUED | RUNNING | PAUSED | COMPLETED | FAILED
+  config         Json
+  totalItems     Int                @default(0) @map("total_items")
+  processedItems Int                @default(0) @map("processed_items")
+  prunedItems    Int                @default(0) @map("pruned_items")
+  matchedItems   Int                @default(0) @map("matched_items")
+  recommendItems Int                @default(0) @map("recommend_items")
+  reviewItems    Int                @default(0) @map("review_items")
+  rejectItems    Int                @default(0) @map("reject_items")
+  failedItems    Int                @default(0) @map("failed_items")
+  approvedItems  Int                @default(0) @map("approved_items")
+  importedItems  Int                @default(0) @map("imported_items")
+  lastError      String?            @map("last_error")
+  startedAt      DateTime?          @map("started_at")
+  finishedAt     DateTime?          @map("finished_at")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+  items          CostingBatchItem[]
+
+  @@unique([id, userId])
+  @@index([userId, createdAt])
+  @@index([status, updatedAt])
+  @@map("costing_batches")
+}
+
+model CostingBatchItem {
+  id                           String       @id @default(cuid())
+  batchId                      String       @map("batch_id")
+  batch                        CostingBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  userId                       String       @map("user_id")
+  user                         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rowIndex                     Int          @map("row_index")
+  ozonSku                      String       @default("") @map("ozon_sku")
+  ozonUrl                      String       @default("") @map("ozon_url")
+  ozonTitle                    String       @default("") @map("ozon_title")
+  ozonImage                    String       @default("") @map("ozon_image")
+  ozonPriceRub                 Float?       @map("ozon_price_rub")
+  ozonPriceCny                 Float?       @map("ozon_price_cny")
+  weightGrams                  Int?         @map("weight_grams")
+  lengthMm                     Int?         @map("length_mm")
+  widthMm                      Int?         @map("width_mm")
+  heightMm                     Int?         @map("height_mm")
+  commissionPct                Float?       @map("commission_pct")
+  salesSchema                  String       @default("") @map("sales_schema")
+  sellerOrigin                 String       @default("unknown") @map("seller_origin")
+  inputPurchaseCostCny         Float?       @map("input_purchase_cost_cny")
+  inputSourceUrl               String       @default("") @map("input_source_url")
+  inputSourcePlatform          String       @default("") @map("input_source_platform")
+  inputSupplierTitle           String       @default("") @map("input_supplier_title")
+  stage                        String       @default("PENDING") // PENDING | PRUNED | SEARCHED | FAILED
+  reviewStatus                 String       @default("UNREVIEWED") // UNREVIEWED | APPROVED | REJECTED | SKIPPED | IMPORTED
+  maxBreakEvenPurchaseCostCny  Float?       @map("max_break_even_purchase_cost_cny")
+  maxAcceptablePurchaseCostCny Float?       @map("max_acceptable_purchase_cost_cny")
+  prunedReason                 String?      @map("pruned_reason")
+  quoteSource                  String       @default("none") @map("quote_source") // input | l0_mapping | l1_cache | l2_cloud | manual | none
+  candidates                   Json?
+  selectedCandidateIndex       Int?         @map("selected_candidate_index")
+  selectedSourceUrl            String       @default("") @map("selected_source_url")
+  selectedSourcePlatform       String       @default("") @map("selected_source_platform")
+  selectedSupplierTitle        String       @default("") @map("selected_supplier_title")
+  selectedPurchaseCostCny      Float?       @map("selected_purchase_cost_cny")
+  verdict                      String       @default("REJECT") // RECOMMEND | REVIEW | REJECT
+  profitAfterVatCny            Float?       @map("profit_after_vat_cny")
+  marginAfterVatPct            Float?       @map("margin_after_vat_pct")
+  costingResult                Json?        @map("costing_result")
+  errorMessage                 String?      @map("error_message")
+  createdAt                    DateTime     @default(now()) @map("created_at")
+  updatedAt                    DateTime     @updatedAt @map("updated_at")
+
+  @@index([batchId, rowIndex])
+  @@index([batchId, stage])
+  @@index([batchId, reviewStatus])
+  @@index([batchId, verdict])
+  @@index([userId, ozonSku])
+  @@map("costing_batch_items")
+}
+
+model VerifiedSourceMapping {
+  id                       String   @id @default(cuid())
+  userId                   String   @map("user_id")
+  user                     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ozonSku                  String   @map("ozon_sku")
+  ozonTitle                String   @default("") @map("ozon_title")
+  ozonImage                String   @default("") @map("ozon_image")
+  sourcePlatform           String   @default("1688") @map("source_platform")
+  sourceOfferId            String   @default("") @map("source_offer_id")
+  sourceUrl                String   @default("") @map("source_url")
+  sourceTitle              String   @default("") @map("source_title")
+  sourceImage              String   @default("") @map("source_image")
+  shopName                 String   @default("") @map("shop_name")
+  confirmedPurchaseCostCny Float    @map("confirmed_purchase_cost_cny")
+  note                     String?
+  hitCount                 Int      @default(0) @map("hit_count")
+  lastUsedAt               DateTime @default(now()) @map("last_used_at")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, ozonSku])
+  @@index([userId, updatedAt])
+  @@map("verified_source_mappings")
 }
 
 model SyncJob {

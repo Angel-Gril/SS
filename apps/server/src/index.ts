@@ -3384,6 +3384,7 @@ if (RUN_WORKERS) {
       { startAiImageTranslationWorker },
       { startAiImageEditWorker },
       { startAiImageSuiteGenerationWorker },
+      { startCostingBatchWorker },
     ] = await Promise.all([
       import('./workers/product-sync.js'),
       import('./workers/order-sync.js'),
@@ -3396,6 +3397,7 @@ if (RUN_WORKERS) {
       import('./workers/ai-image-translation.js'),
       import('./workers/ai-image-edit.js'),
       import('./workers/ai-image-suite-generation.js'),
+      import('./workers/costing-batch.js'),
     ]);
 
     startProductSyncWorker();
@@ -3411,6 +3413,7 @@ if (RUN_WORKERS) {
     startAiImageTranslationWorker();
     startAiImageEditWorker();
     startAiImageSuiteGenerationWorker(aiImageSuiteGenerationCoordinator);
+    startCostingBatchWorker();
   } else {
     console.log('[bootstrap] REDIS_DISABLED=1, skipping BullMQ workers');
   }

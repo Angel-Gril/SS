@@ -28,6 +28,7 @@ import { startAiProviderReconciliationWorker } from './workers/ai-provider-recon
 import { startOzonPublishReconciliationWorker } from './workers/ozon-publish-reconciliation.js';
 import { startExtensionByokUploadCleanupWorker } from './workers/extension-byok-upload-cleanup.js';
 import { startSourceCaptureImageTransferWorker } from './workers/source-capture-image-transfer.js';
+import { startCostingBatchWorker } from './workers/costing-batch.js';
 import { prisma } from './lib/prisma.js';
 import { PrismaAiImageSuiteGenerationCoordinator } from './repositories/ai-image-suite-execution-repository.js';
 import { shutdownAllWorkers } from './lib/worker-registry.js';
@@ -84,6 +85,7 @@ startAiProviderReconciliationWorker();
 startOzonPublishReconciliationWorker();
 startExtensionByokUploadCleanupWorker();
 startSourceCaptureImageTransferWorker();
+startCostingBatchWorker();
 startProductSyncWorker();
 startOrderSyncWorker();
 startShopAutoSyncWorker();
