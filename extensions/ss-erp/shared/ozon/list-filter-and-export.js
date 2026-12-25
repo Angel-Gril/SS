@@ -328,7 +328,7 @@
       String(item.sku ?? ''), url, item.title, priceRub, margin.revenueCny ?? item.priceCny ?? cny,
       item.weightGrams, item.soldCount, item.soldSum, item.sellerCount, item.salesSchema, sellerTypeLabel(item),
       risk.label || risk.level, costing.quantityRisk?.reason || quantityClue(item.title), costing.reliableCostCny,
-      margin.profitAfterVatCny, margin.marginAfterVatPct, costing.label || costing.verdict,
+      margin.profitAfterVatCny, margin.marginAfterVatPct, costing.label || costing.verdict, item.image || '',
     ];
   }
 
@@ -399,7 +399,7 @@
     if (list.length > 1048575) throw new RangeError('超出 Excel 工作表最大行数');
     var rows = [xlsxRow([
       'SKU', '详情页地址', 'Ozon 标题', '售价(RUB)', '估算售价(CNY)', '重量(g)', '月销量', '月销售额(RUB)',
-      '跟卖数', '发货模式', '卖家类型', '风险等级', '多件装线索', '可信采购价(CNY)', '含税净利(CNY)', '毛利率(%)', '核价建议',
+      '跟卖数', '发货模式', '卖家类型', '风险等级', '多件装线索', '可信采购价(CNY)', '含税净利(CNY)', '毛利率(%)', '核价建议', '主图链接',
     ], 1)];
     list.forEach(function (item, index) { rows.push(xlsxRow(xlsxItemValues(item || {}, options || {}), index + 2)); });
     var sheetNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -424,8 +424,8 @@
       'xl/worksheets/sheet1.xml': '<worksheet xmlns="' + sheetNs + '">' +
         '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
         '<sheetFormatPr defaultColWidth="18" defaultRowHeight="16"/>' +
-        '<cols><col min="2" max="3" width="48" customWidth="1"/><col min="13" max="13" width="32" customWidth="1"/></cols>' +
-        '<sheetData>' + rows.join('') + '</sheetData><autoFilter ref="A1:Q' + rows.length + '"/></worksheet>',
+        '<cols><col min="2" max="3" width="48" customWidth="1"/><col min="13" max="13" width="32" customWidth="1"/><col min="18" max="18" width="48" customWidth="1"/></cols>' +
+        '<sheetData>' + rows.join('') + '</sheetData><autoFilter ref="A1:R' + rows.length + '"/></worksheet>',
     });
   }
 

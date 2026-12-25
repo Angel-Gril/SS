@@ -11,11 +11,13 @@ import {
   writeCachedSourceImageSearch,
 } from '../services/source-image-search.js';
 import {
+  computePreSearchPurchaseBudget,
   computeUnifiedOzonCosting,
   DEFAULT_UNIFIED_COSTING_CONFIG,
   type UnifiedCostingResult,
 } from 'shared/ozon-costing-engine';
 import { inferOzonSourceSellerOrigin } from 'shared/ozon-seller-origin';
+import { registerCostingBatchRoutes } from './costing-batches.js';
 
 type JsonRecord = Record<string, any>;
 
@@ -41,6 +43,8 @@ const batchCostingConfigSchema = z.object({
   cnyToRubRate: z.coerce.number().positive().max(1000).optional(),
   lookupCachedImageQuotes: z.boolean().optional(),
   allowCloudImageSearch: z.boolean().optional(),
+  enablePreSearchPrune: z.boolean().optional(),
+  minViablePurchaseCostCny: z.coerce.number().min(0).max(500).optional(),
 });
 
 const batchCostingItemSchema = z.object({
@@ -634,10 +638,13 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
     const otherRatePct = cfg.otherRatePct ?? DEFAULT_UNIFIED_COSTING_CONFIG.otherRatePct;
     const lookupCache = cfg.lookupCachedImageQuotes !== false;
     const allowCloudSearch = cfg.allowCloudImageSearch === true;
+    const enablePreSearchPrune = cfg.enablePreSearchPrune === true;
+    const minViablePurchaseCostCny = cfg.minViablePurchaseCostCny ?? DEFAULT_UNIFIED_COSTING_CONFIG.minViablePurchaseCostCny;
 
     let recommendCount = 0;
     let reviewCount = 0;
     let rejectCount = 0;
+    let prunedCount = 0;
     let cacheLookupErrors = 0;
 
     // 并发受限（6）评估每一行，避免数百行图搜缓存串行阻塞
@@ -657,8 +664,32 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
           : quotePrices.length > 0
             ? 'input'
             : 'none';
+        let preSearchPruned = false;
+        let prunedReason = '';
+        let candidates: any[] = [];
 
-        if (!(purchaseCostCny && purchaseCostCny > 0) && !quotePrices.length && lookupCache && item.ozonImage && /^https?:\/\//i.test(item.ozonImage)) {
+        const effectiveCommissionPct = item.commissionPct ?? defaultCommissionPct;
+        const budget = computePreSearchPurchaseBudget({
+          ozonPriceRub: item.ozonPriceRub ?? null,
+          ozonPriceCny: item.ozonPriceCny ?? null,
+          cnyToRubRate,
+          weightGrams: item.weightGrams ?? null,
+          lengthMm: item.lengthMm ?? null,
+          widthMm: item.widthMm ?? null,
+          heightMm: item.heightMm ?? null,
+          commissionPct: effectiveCommissionPct,
+          vatPct,
+          domesticFeeCny,
+          otherRatePct,
+          targetMarginPct,
+          minViablePurchaseCostCny,
+        });
+
+        if (enablePreSearchPrune && !(purchaseCostCny && purchaseCostCny > 0) && !quotePrices.length && budget.shouldPrune) {
+          preSearchPruned = true;
+          prunedReason = budget.pruneReason;
+          prunedCount += 1;
+        } else if (!(purchaseCostCny && purchaseCostCny > 0) && !quotePrices.length && lookupCache && item.ozonImage && /^https?:\/\//i.test(item.ozonImage)) {
           let matchedOffers: any[] = [];
           try {
             const cached = await readCachedSourceImageSearch('1688', item.ozonImage);
@@ -683,6 +714,7 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
             cacheLookupErrors += 1;
           }
           if (matchedOffers.length > 0) {
+            candidates = matchedOffers.slice(0, 12);
             quotePrices = matchedOffers
               .map((o: any) => Number(o.priceCny))
               .filter((n: number) => Number.isFinite(n) && n > 0)
@@ -696,8 +728,7 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
           }
         }
 
-        const effectiveCommissionPct = item.commissionPct ?? defaultCommissionPct;
-        const costing = computeUnifiedOzonCosting({
+        const rawCosting = computeUnifiedOzonCosting({
           ozonPriceRub: item.ozonPriceRub ?? null,
           ozonPriceCny: item.ozonPriceCny ?? null,
           cnyToRubRate,
@@ -716,6 +747,16 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
           ozonTitle: item.ozonTitle ?? null,
           supplierTitle: supplierTitle || null,
         });
+        const costing = preSearchPruned
+          ? {
+              ...rawCosting,
+              verdict: 'REJECT' as const,
+              verdictLabel: '搜前剪枝淘汰',
+              allowListing: false,
+              riskFlags: Array.from(new Set([...rawCosting.riskFlags, 'pre_search_pruned'])),
+              reason: prunedReason,
+            }
+          : rawCosting;
 
         if (costing.verdict === 'RECOMMEND') recommendCount += 1;
         else if (costing.verdict === 'REVIEW') reviewCount += 1;
@@ -738,6 +779,9 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
           heightMm: item.heightMm ?? null,
           commissionPct: effectiveCommissionPct,
           supplierQuotePricesCny: quotePrices,
+          candidates,
+          preSearchPruned,
+          prunedReason,
           salesSchema: item.salesSchema || '',
           sellerOrigin,
           sourceUrl,
@@ -766,6 +810,8 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
           commissionPct: defaultCommissionPct,
           domesticFeeCny,
           otherRatePct,
+          enablePreSearchPrune,
+          minViablePurchaseCostCny,
           cloudImageSearchConfigured: Boolean(process.env.SOURCE_IMAGE_SEARCH_API_URL),
         },
         summary: {
@@ -773,6 +819,7 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
           recommendCount,
           reviewCount,
           rejectCount,
+          prunedCount,
           cacheLookupErrors,
         },
         rows,
@@ -963,4 +1010,7 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
       },
     };
   });
+
+  // 注册 M63 持久化核价批次中心 & 候选人工快审 & L0 映射库路由
+  await registerCostingBatchRoutes(app);
 }

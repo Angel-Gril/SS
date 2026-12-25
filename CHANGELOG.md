@@ -9,6 +9,20 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.562] - 2026-12-25
+
+### Added & Improved (M63 — 搜前最高采购价剪枝、持久化核价批次中心、候选快审台与 L0 自有映射库)
+
+- **扩展导出 `.xlsx` 补齐主图链接列（`extensions/ss-erp`）**：
+  - `list-filter-and-export.js` 导出标准 `.xlsx` 新增第 18 列「主图链接」（`A1:R` 自动筛选），导出后直接拖入 ERP `/collect/costing` 即可自动携带 Ozon 主图触发 L0/L1/L2 供数链路。
+- **搜前最高可接受采购价反算与智能剪枝（`packages/shared`）**：
+  - `ozon-costing-engine.ts` 新增 `computePreSearchPurchaseBudget`：在图搜前先按 Ozon 售价、真实重量/体积重运费档、含税 VAT（默认 22%）、佣金、杂费和目标毛利率反算「保本采购上限」与「达标最高可接受采购价」，低于阈值直接 0 成本剪枝跳过图搜，并对缺重商品采用理论最低运费（¥3.12）乐观兜底防误杀；修复缺重但含长宽高三维尺寸时按体积重计费。
+- **持久化核价批次中心（PostgreSQL + BullMQ）与 L0 团队映射库（`apps/server`）**：
+  - 新增迁移 `20261225120000_add_costing_batches_and_verified_mappings`：创建 `costing_batches`、`costing_batch_items`（带 `(batch_id, user_id)` 复合租户一致外键）及 `verified_source_mappings`（L0 人工确认 `Ozon SKU ↔ 货源` 映射资产库）；
+  - 新增 BullMQ 后台 Worker `workers/costing-batch.ts`（单批支持 1～2,000 SKU 断点续跑、原子抢占防并发重复、条件更新防覆盖人工审核、按 `batchId` 去重、暂停/恢复/只重试失败、调参 0 搜图秒级重算）及路由 `routes/costing-batches.ts`。
+- **候选池键盘快审工作台（`apps/web`）**：
+  - `/collect/costing` 升级为持久化批次中心，新增左右分栏快审抽屉 `costing-fast-review-drawer.tsx`，支持最多 12 个候选供应商对照与红绿预算标注、键盘快捷键极速审核（`1~6` / `Enter` / `X` / `S` / `J/K` / `Esc`）、确认同款自动沉淀 L0 映射库、导出完整二次 `.xlsx` 与一键批量导入待上架库。
+
 ## [1.0.561] - 2026-12-25
 
 ### Added & Fixed (M62 — 统一含税多因子核价引擎、列表三态筛选/XLSX 导出与批量核价工作台)

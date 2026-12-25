@@ -1,4 +1,4 @@
-export const UNIFIED_COSTING_ENGINE_VERSION = 'm62-unified-costing-v1';
+export const UNIFIED_COSTING_ENGINE_VERSION = 'm63-unified-costing-v2';
 
 export const DEFAULT_UNIFIED_COSTING_CONFIG = Object.freeze({
   vatPct: 22,
@@ -12,7 +12,45 @@ export const DEFAULT_UNIFIED_COSTING_CONFIG = Object.freeze({
   lowerDeviationPct: -45,
   upperDeviationPct: 80,
   maxQuotesInPool: 12,
+  minViablePurchaseCostCny: 3,
 });
+
+export interface PreSearchPurchaseBudgetInput {
+  ozonPriceRub?: number | null;
+  ozonPriceCny?: number | null;
+  cnyToRubRate?: number | null;
+  weightGrams?: number | null;
+  lengthMm?: number | null;
+  widthMm?: number | null;
+  heightMm?: number | null;
+  shippingCnyOverride?: number | null;
+  commissionPct?: number | null;
+  vatPct?: number | null;
+  domesticFeeCny?: number | null;
+  otherRatePct?: number | null;
+  targetMarginPct?: number | null;
+  minViablePurchaseCostCny?: number | null;
+}
+
+export interface PreSearchPurchaseBudgetResult {
+  ozonPriceRub: number;
+  sellPriceCny: number;
+  cnyToRubRate: number;
+  shipping: CrossborderShippingEstimate;
+  commissionPct: number;
+  commissionCny: number;
+  vatPct: number;
+  vatAmountCny: number;
+  domesticFeeCny: number;
+  otherFeeCny: number;
+  targetMarginPct: number;
+  targetProfitCny: number;
+  maxBreakEvenPurchaseCostCny: number;
+  maxAcceptablePurchaseCostCny: number;
+  minViablePurchaseCostCny: number;
+  shouldPrune: boolean;
+  pruneReason: string;
+}
 
 export interface QuotePoolResult {
   finalPriceCny: number | null;
@@ -88,6 +126,8 @@ export interface UnifiedCostingResult {
   profitAfterVatRub: number;
   suggestedSellPriceCny: number | null;
   suggestedSellPriceRub: number | null;
+  maxBreakEvenPurchaseCostCny: number;
+  maxAcceptablePurchaseCostCny: number;
   priceDeviationPct: number | null;
   quantityRisk: QuantitySpecRiskResult;
   verdict: CostingDecisionVerdict;
@@ -334,13 +374,15 @@ export function estimateCrossborderShipping(params: {
   const sellCny = toPositiveNumber(params.sellPriceCny) ?? 0;
 
   let chargeableWeightG = weightG ?? 300;
+  let hasEffectiveWeight = Boolean(weightG);
   const l = toPositiveNumber(params.lengthMm);
   const w = toPositiveNumber(params.widthMm);
   const h = toPositiveNumber(params.heightMm);
   if (l && w && h) {
-    const volWeightG = ((l / 10) * (w / 10) * (h / 10)) / 12000 * 1000;
-    if (weightG && volWeightG > weightG) {
-      chargeableWeightG = Math.round(volWeightG);
+    const volWeightG = Math.round(((l / 10) * (w / 10) * (h / 10)) / 12000 * 1000);
+    if (volWeightG > 0 && (!weightG || volWeightG > weightG)) {
+      chargeableWeightG = volWeightG;
+      hasEffectiveWeight = true;
     }
   }
 
@@ -354,7 +396,7 @@ export function estimateCrossborderShipping(params: {
     };
   }
 
-  if (!weightG) {
+  if (!hasEffectiveWeight) {
     return {
       shippingCny: 18,
       tierKey: 'fallback_default',
@@ -402,6 +444,97 @@ export function estimateCrossborderShipping(params: {
 }
 
 /**
+ * 搜前预算反算与剪枝：在发起图搜之前，仅基于 Ozon 售价、重量/运费、VAT、佣金、杂费和目标毛利率，
+ * 倒算出「保本最高采购价」与「达标最高可接受采购价」。若即使拿货价压到阈值以下仍不达标，
+ * 直接 0 成本剪枝跳过图搜，避免浪费图搜额度与风控预算。
+ */
+export function computePreSearchPurchaseBudget(
+  input: PreSearchPurchaseBudgetInput,
+): PreSearchPurchaseBudgetResult {
+  const cnyToRubRate = toPositiveNumber(input.cnyToRubRate) ?? DEFAULT_UNIFIED_COSTING_CONFIG.cnyToRubRate;
+  const vatPct = Math.min(50, Math.max(0, toNonNegativeNumber(input.vatPct, DEFAULT_UNIFIED_COSTING_CONFIG.vatPct)));
+  const commissionPct = Math.min(60, Math.max(0, toNonNegativeNumber(input.commissionPct, DEFAULT_UNIFIED_COSTING_CONFIG.commissionPct)));
+  const domesticFeeCny = toNonNegativeNumber(input.domesticFeeCny, DEFAULT_UNIFIED_COSTING_CONFIG.domesticFeeCny);
+  const otherRatePct = Math.min(30, Math.max(0, toNonNegativeNumber(input.otherRatePct, DEFAULT_UNIFIED_COSTING_CONFIG.otherRatePct)));
+  const targetMarginPct = Math.min(80, Math.max(0, toNonNegativeNumber(input.targetMarginPct, DEFAULT_UNIFIED_COSTING_CONFIG.targetMarginPct)));
+  const minViablePurchaseCostCny = toNonNegativeNumber(
+    input.minViablePurchaseCostCny,
+    DEFAULT_UNIFIED_COSTING_CONFIG.minViablePurchaseCostCny,
+  );
+
+  const rawRub = toPositiveNumber(input.ozonPriceRub);
+  const rawCny = toPositiveNumber(input.ozonPriceCny);
+  const sellPriceCny = rawRub ? r2(rawRub / cnyToRubRate) : (rawCny ?? 0);
+  const ozonPriceRub = rawRub ?? (rawCny ? r2(rawCny * cnyToRubRate) : 0);
+
+  const shipping = estimateCrossborderShipping({
+    weightGrams: input.weightGrams,
+    lengthMm: input.lengthMm,
+    widthMm: input.widthMm,
+    heightMm: input.heightMm,
+    sellPriceCny,
+    shippingCnyOverride: input.shippingCnyOverride,
+  });
+
+  const commissionCny = r2(sellPriceCny * (commissionPct / 100));
+  const otherFeeCny = r2(sellPriceCny * (otherRatePct / 100));
+  const vatAmountCny = computeInclusiveVatCny(sellPriceCny, vatPct);
+  const targetProfitCny = r2(sellPriceCny * (targetMarginPct / 100));
+
+  const maxBreakEvenPurchaseCostCny = sellPriceCny > 0
+    ? r2(sellPriceCny - shipping.shippingCny - domesticFeeCny - commissionCny - otherFeeCny - vatAmountCny)
+    : 0;
+  const maxAcceptablePurchaseCostCny = sellPriceCny > 0
+    ? r2(maxBreakEvenPurchaseCostCny - targetProfitCny)
+    : 0;
+
+  let shouldPrune = false;
+  let pruneReason = '';
+
+  if (!(sellPriceCny > 0)) {
+    shouldPrune = true;
+    pruneReason = '缺少 Ozon 售价，搜前剪枝跳过图搜';
+  } else if (!shipping.estimated) {
+    if (maxBreakEvenPurchaseCostCny <= 0) {
+      shouldPrune = true;
+      pruneReason = `0 元拿货含 ${vatPct}% VAT 仍亏损（保本采购上限 ¥${maxBreakEvenPurchaseCostCny.toFixed(2)}），搜前剪枝跳过图搜`;
+    } else if (maxAcceptablePurchaseCostCny <= minViablePurchaseCostCny) {
+      shouldPrune = true;
+      pruneReason = `达标最高采购价仅 ¥${maxAcceptablePurchaseCostCny.toFixed(2)}（≤ 剪枝阈值 ¥${minViablePurchaseCostCny.toFixed(2)}），搜前剪枝跳过图搜`;
+    }
+  } else {
+    // 缺重时按理论最低运费档（¥3.12）做乐观兜底，避免误杀轻小件；连最低运费都达不到阈值才剪枝
+    const optimisticMaxAcceptable = r2(
+      sellPriceCny - 3.12 - domesticFeeCny - commissionCny - otherFeeCny - vatAmountCny - targetProfitCny,
+    );
+    if (optimisticMaxAcceptable <= minViablePurchaseCostCny) {
+      shouldPrune = true;
+      pruneReason = `即使按最低轻小件运费(¥3.12)估算，达标最高采购价仅 ¥${optimisticMaxAcceptable.toFixed(2)}（≤ ¥${minViablePurchaseCostCny.toFixed(2)}），搜前剪枝跳过图搜`;
+    }
+  }
+
+  return {
+    ozonPriceRub: r2(ozonPriceRub),
+    sellPriceCny: r2(sellPriceCny),
+    cnyToRubRate,
+    shipping,
+    commissionPct,
+    commissionCny,
+    vatPct,
+    vatAmountCny,
+    domesticFeeCny: r2(domesticFeeCny),
+    otherFeeCny,
+    targetMarginPct,
+    targetProfitCny,
+    maxBreakEvenPurchaseCostCny,
+    maxAcceptablePurchaseCostCny,
+    minViablePurchaseCostCny: r2(minViablePurchaseCostCny),
+    shouldPrune,
+    pruneReason,
+  };
+}
+
+/**
  * 统一含税多因子核价引擎（前后端 + 批量 Excel 清单 + 服务端重算唯一真源）。
  */
 export function computeUnifiedOzonCosting(input: UnifiedCostingInput): UnifiedCostingResult {
@@ -436,6 +569,12 @@ export function computeUnifiedOzonCosting(input: UnifiedCostingInput): UnifiedCo
   const commissionCny = r2(sellPriceCny * (commissionPct / 100));
   const otherFeeCny = r2(sellPriceCny * (otherRatePct / 100));
   const vatAmountCny = computeInclusiveVatCny(sellPriceCny, vatPct);
+  const maxBreakEvenPurchaseCostCny = sellPriceCny > 0
+    ? r2(sellPriceCny - shipping.shippingCny - domesticFeeCny - commissionCny - otherFeeCny - vatAmountCny)
+    : 0;
+  const maxAcceptablePurchaseCostCny = sellPriceCny > 0
+    ? r2(maxBreakEvenPurchaseCostCny - r2(sellPriceCny * (targetMarginPct / 100)))
+    : 0;
 
   const totalCostBeforeVatCny = r2(purchaseCostCny + shipping.shippingCny + domesticFeeCny + commissionCny + otherFeeCny);
   const totalCostAfterVatCny = r2(totalCostBeforeVatCny + vatAmountCny);
@@ -563,6 +702,8 @@ export function computeUnifiedOzonCosting(input: UnifiedCostingInput): UnifiedCo
     profitAfterVatRub,
     suggestedSellPriceCny,
     suggestedSellPriceRub,
+    maxBreakEvenPurchaseCostCny,
+    maxAcceptablePurchaseCostCny,
     priceDeviationPct,
     quantityRisk,
     verdict,
