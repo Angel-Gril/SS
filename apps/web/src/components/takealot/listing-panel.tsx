@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, ClipboardCheck, Download, FileText, Loader2, ShieldCheck, Tag } from 'lucide-react';
 import type { CatalogProduct, PackageMeasurements } from 'shared/catalog-workspace';
 import {
@@ -17,9 +18,10 @@ import { api } from '@/lib/api';
 import { loadDashboardSession } from '@/lib/dashboard-session';
 import { cn } from '@/lib/utils';
 import { takealotCatalogOwner } from './catalog-copy';
+import { listingReadOptions, parseListingSelection, readListingSelection, TAKEALOT_LISTING_PAGE } from './listing-selection';
 
 type Mode = TakealotListingRequest['mode'];
-const checks = { timeoutMs: 10_000, noCache: true, cache: 'no-store', redirect: 'error' } as const;
+const checks = listingReadOptions;
 const endpoint = '/api/takealot/listing-preview';
 
 function englishCandidate(value: string) {
@@ -296,25 +298,66 @@ function ListingEditor({ owner, product, reset, onAccountLost }: {
 }
 
 export function TakealotListingPanel() {
+  const router = useRouter();
+  const query = useSearchParams().toString();
   const [owner, setOwner] = useState<string | null>();
   const [retry, setRetry] = useState(0);
-  const [product, setProduct] = useState<CatalogProduct>();
+  const [selection, setSelection] = useState<{ owner: string; query: string; product: CatalogProduct }>();
+  const [notice, setNotice] = useState('');
   const account = useRef<string | null>(null);
+  const handled = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     let active: AbortController | undefined;
+    const target = parseListingSelection(new URLSearchParams(query));
+    if (!query) handled.current = undefined;
     function check() {
       if (document.visibilityState === 'hidden') return;
       active?.abort();
       const controller = new AbortController();
       active = controller;
-      void loadDashboardSession({ ...checks, signal: controller.signal }).then(result => {
-        if (controller.signal.aborted) return;
-        const id = takealotCatalogOwner(result);
-        if (account.current !== id) setProduct(undefined);
+      const { signal } = controller;
+      const currentPage = () => !signal.aborted && new URLSearchParams(window.location.search).toString() === query;
+      const clearLink = (message: string) => {
+        if (!currentPage()) return;
+        handled.current = query;
+        setSelection(undefined);
+        setNotice(message);
+        if (query) router.replace(TAKEALOT_LISTING_PAGE, { scroll: false });
+      };
+      void (async () => {
+        const id = takealotCatalogOwner(await loadDashboardSession({ ...checks, signal }));
+        if (!currentPage()) return;
+        const previous = account.current;
         account.current = id;
         setOwner(id);
-      });
+        if (previous !== id) setSelection(undefined);
+        if (previous && previous !== id) {
+          clearLink('账号已切换，请重新从商品库选择。');
+          return;
+        }
+        if (target.kind === 'none' || handled.current === query) return;
+        if (!id || target.kind === 'invalid') {
+          clearLink('商品链接无效或当前账号不可带入，请重新从商品库选择。');
+          return;
+        }
+        setNotice('');
+        const result = await readListingSelection(target.target, id, signal, {
+          get: (path, options) => api.get<CatalogProduct>(path, options),
+          account: async signal => takealotCatalogOwner(await loadDashboardSession({ ...checks, signal })),
+        });
+        if (!currentPage() || result.kind === 'cancelled') return;
+        if (result.kind === 'ready') {
+          handled.current = query;
+          setSelection({ owner: id, query, product: result.product });
+        } else if (result.kind === 'account-changed') {
+          account.current = null;
+          setOwner(null);
+          clearLink('账号已切换，请重新从商品库选择。');
+        } else {
+          clearLink('商品链接已失效、版本已变化或当前账号不可查看。请重新从商品库选择。');
+        }
+      })();
     }
     check();
     document.addEventListener('visibilitychange', check);
@@ -326,7 +369,14 @@ export function TakealotListingPanel() {
       window.removeEventListener('focus', check);
       window.removeEventListener('pageshow', check);
     };
-  }, [retry]);
+  }, [query, retry, router]);
+
+  const product = selection && selection.owner === owner && selection.query === query ? selection.product : undefined;
+  const reset = () => {
+    setSelection(undefined);
+    setNotice('');
+    if (query) router.replace(TAKEALOT_LISTING_PAGE, { scroll: false });
+  };
 
   return <div className="min-w-0 space-y-4">
     <Card className="min-w-0 space-y-2 p-4 sm:p-6">
@@ -337,17 +387,28 @@ export function TakealotListingPanel() {
       <p className="text-sm leading-6 text-muted-foreground">从 ERP 商品库选择商品，整理新商品资料或核对已有目录商品的报价。</p>
       <p className="flex items-start gap-2 text-sm leading-6 text-muted-foreground"><ShieldCheck className="mt-1 h-4 w-4 shrink-0" aria-hidden />全程本地检查，无需平台密钥，也不会提交到 Takealot。</p>
     </Card>
-    {owner && product ? <ListingEditor key={owner + ':' + product.id + ':' + product.revision} owner={owner} product={product}
-      reset={() => setProduct(undefined)}
-      onAccountLost={() => { account.current = null; setOwner(null); setProduct(undefined); }} />
+    {notice && <p role="status" className="rounded-lg border bg-card px-4 py-3 text-sm leading-6 text-muted-foreground">{notice}</p>}
+    {owner && product ? <ListingEditor key={owner + ':' + product.id + ':' + product.revision} owner={owner} product={product} reset={reset}
+      onAccountLost={() => {
+        account.current = null;
+        setOwner(null);
+        setSelection(undefined);
+        setNotice('账号已切换，请重新从商品库选择。');
+        if (query) router.replace(TAKEALOT_LISTING_PAGE, { scroll: false });
+      }} />
       : <Card className={cn('min-w-0 space-y-3 p-4 sm:p-6', !owner && 'text-sm leading-6')}>
         {owner === undefined ? <p role="status" className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />核对 ERP 主账号…</p>
           : owner === null ? <>
             <p role="alert">未确认当前 ERP 主账号，或账号已切换。请用主账号登录后重新选择商品。</p>
             <Button type="button" variant="outline" size="sm" onClick={() => { setOwner(undefined); setRetry(n => n + 1); }}>重新检查账号</Button>
-          </> : <>
+          </> : query ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />正在核对商品链接…
+          </p> : <>
             <h3 className="text-base font-semibold">从商品库选择</h3>
-            <CatalogPicker key={owner} owner={owner} choose={setProduct} label="准备刊登" />
+            <CatalogPicker key={owner} owner={owner} choose={product => {
+              setNotice('');
+              setSelection({ owner, query, product });
+            }} label="准备刊登" />
           </>}
       </Card>}
   </div>;

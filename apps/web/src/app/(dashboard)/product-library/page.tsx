@@ -9,6 +9,7 @@ import { CatalogEditor } from '@/components/catalog-workspace/catalog-editor';
 import { CatalogImporter } from '@/components/catalog-workspace/catalog-importer';
 import { CatalogPicker } from '@/components/catalog-workspace/catalog-picker';
 import { Button } from '@/components/ui/button';
+import { listingLink } from '@/components/takealot/listing-selection';
 import { Card } from '@/components/ui/card';
 
 type View = 'list' | 'manual' | 'import' | 'edit';
@@ -33,7 +34,15 @@ export default function ProductLibraryPage() {
     {notice && <div role="status" className="rounded-lg border bg-accent px-4 py-3 text-sm text-accent-foreground">{notice}</div>}
     {view === 'list' && <Card className="min-w-0 space-y-4 p-4 sm:p-6">
       <h2 className="font-semibold">我的商品</h2>
-      <CatalogPicker label="编辑" choose={item => { setProduct(item); open('edit'); }} />
+      <CatalogPicker label="编辑" choose={item => { setProduct(item); open('edit'); }}
+        secondaryAction={item => {
+          const href = listingLink(item);
+          return href && <Button asChild variant="outline" size="sm">
+            <Link href={href} prefetch={false} aria-label={'用于 Takealot 刊登 ' + item.title}>
+              用于 Takealot 刊登<ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            </Link>
+          </Button>;
+        }} />
     </Card>}
     {view === 'import' && <CatalogImporter imported={(value, message) => { setProduct(value); setView('edit'); setNotice(message); }} />}
     {(view === 'manual' || view === 'edit') && <CatalogEditor key={view === 'manual' ? 'manual' : product?.id}
