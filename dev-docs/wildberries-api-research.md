@@ -1,4 +1,7 @@
 # Wildberries 店铺接入与沙箱变更验证
+## ERP 商品库与本机读取
+
+从当前授权查询结果发起「另存商品」，先检查名称及可复用资料。报价和库存保持渠道独立。商品库的来源与权限见 [工作区说明](multi-platform-workspace.md)，本机只读快照见 [配置指南](local-market-read.md)。
 
 2027-01-01（北京时间）在 `platform/wildberries` 分支核对。入口为「店铺管理 → 其他平台（只读预览）→ Wildberries 店铺」及 `/shops/wildberries`。默认中国站沙箱，另可手动选择俄罗斯站或正式店铺。页面可独立测试 Content、Marketplace，查看商品卡和最近 7 天的 FBS 配货单，手动逐页读取。
 

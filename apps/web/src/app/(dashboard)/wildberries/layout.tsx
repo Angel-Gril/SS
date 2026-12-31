@@ -5,6 +5,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     { key: 'products', label: '商品卡', href: '/wildberries/products' },
     { key: 'prices', label: '价格与折扣', href: '/wildberries/prices' },
     { key: 'inventory', label: '仓库与库存', href: '/wildberries/inventory' },
+    { key: 'sync', label: '只读同步', href: '/wildberries/sync' },
     { key: 'orders', label: 'FBS 订单', href: '/wildberries/orders' },
   ]}>{children}</ChannelWorkspace>;
 }

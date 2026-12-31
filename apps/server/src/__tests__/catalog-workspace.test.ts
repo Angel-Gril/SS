@@ -5,8 +5,9 @@ import { catalogWorkspaceRoutes } from '../routes/catalog-workspace.js';
 
 const mocks = vi.hoisted(() => ({
   user: { role: 'USER', userId: 'member', actorUserId: 'member', effectiveUserId: 'member', tokenUse: 'account_session', isSubAccount: false },
-  visible: vi.fn(), supply: vi.fn(), shop: vi.fn(), product: vi.fn(), create: vi.fn(), find: vi.fn(), list: vi.fn(), save: vi.fn(),
+  market: vi.fn(), visible: vi.fn(), supply: vi.fn(), shop: vi.fn(), product: vi.fn(), create: vi.fn(), find: vi.fn(), list: vi.fn(), save: vi.fn(),
 }));
+vi.mock('../services/market-read-sync.js', () => ({ marketRead: mocks.market }));
 vi.mock('../lib/auth.js', () => ({ authenticate: async (req: { user: unknown }) => { req.user = mocks.user; } }));
 vi.mock('../lib/prisma.js', () => ({ prisma: {
   $queryRaw: mocks.visible, supplyGoods: { findFirst: mocks.supply, findMany: mocks.list },
@@ -34,6 +35,31 @@ beforeEach(async () => {
 afterEach(async () => app.close());
 
 describe('ERP 商品库', () => {
+  it('scopes local read to the main account and refuses runtime credential or scope settings', async () => {
+    const url = api + '/market-read';
+    const headers = { 'x-catalog-owner-id': 'member' };
+    for (const bad of [
+      { method: 'POST' as const, url },
+      { method: 'POST' as const, url, headers, payload: { secret: 'private' } },
+      { method: 'POST' as const, url: url + '?source=other', headers },
+      { method: 'GET' as const, url: url + '?owner=other' },
+    ]) expect((await app.inject(bad)).statusCode).toBe(400);
+    expect(mocks.market).not.toHaveBeenCalled();
+    Object.assign(mocks.user, { tokenUse: 'legacy_extension' });
+    expect((await app.inject(url)).statusCode).toBe(403);
+    Object.assign(mocks.user, { tokenUse: 'account_session' });
+    expect((await app.inject({ url, headers: { 'x-catalog-owner-id': 'another' } })).statusCode).toBe(409);
+    expect(mocks.market).not.toHaveBeenCalled();
+    mocks.market.mockRejectedValueOnce(new Error('private provider details'));
+    const unavailable = await app.inject(url);
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.body).not.toContain('private');
+    expect(unavailable.headers['cache-control']).toContain('no-store');
+    expect(mocks.market).toHaveBeenLastCalledWith('member', false);
+    mocks.market.mockResolvedValueOnce({ scope: 'Synthetic scope', runs: [] });
+    expect((await app.inject({ method: 'POST', url, headers })).json().data.scope).toBe('Synthetic scope');
+    expect(mocks.market).toHaveBeenLastCalledWith('member', true);
+  });
   it.each([
     { role: 'STAFF' }, { tokenUse: 'legacy_extension' },
     { isSubAccount: true, actorUserId: 'delegate' }, { effectiveUserId: 'other' },

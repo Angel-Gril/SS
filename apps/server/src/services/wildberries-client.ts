@@ -114,7 +114,7 @@ export function createWildberriesReader(input: WildberriesCredential, sid: strin
       });
       if (!(options.statuses ?? [200]).includes(response.status)) {
         await response.body?.cancel();
-        if (response.status === 429) {
+        if (response.status === 420 || response.status === 429) {
           const value = response.headers.get('X-Ratelimit-Retry');
           const seconds = value && /^\d{1,6}$/u.test(value) ? Math.min(86400, Math.max(1, Number(value))) : 60;
           await reserve(key, seconds * 1000, true);

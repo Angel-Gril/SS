@@ -312,12 +312,12 @@ describe('Wildberries native projections and pagination', () => {
 });
 
 describe('Wildberries transport failures are bounded and sanitized', () => {
-  it.each([[301, 502], [401, 422], [402, 422], [403, 422], [429, 429], [500, 502]])('maps WB HTTP %i to %i without invalidating the ERP session', async (status, expected) => {
+  it.each([[301, 502], [401, 422], [402, 422], [403, 422], [420, 429], [429, 429], [500, 502]])('maps WB HTTP %i to %i without invalidating the ERP session', async (status, expected) => {
     deps.fetch.mockResolvedValueOnce(new Response('private provider response', { status, headers: { 'X-Ratelimit-Retry': '24' } }));
     const response = await post(sandbox());
     expect(response.statusCode).toBe(expected);
     expect(response.body).not.toContain('private');
-    if (status === 429) {
+    if (status === 420 || status === 429) {
       expect(response.body).toContain('24');
       expect(response.headers['retry-after']).toBe('24');
     }

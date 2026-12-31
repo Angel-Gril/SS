@@ -44,6 +44,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/wildberries/products': 'WB · 商品卡',
   '/wildberries/prices': 'WB · 价格与折扣',
   '/wildberries/inventory': 'WB · 仓库与库存',
+  '/wildberries/sync': 'WB · 只读同步',
   '/wildberries/orders': 'WB · FBS 订单',
   '/warehouses': '仓库管理',
   '/inventory': '库存列表',

@@ -2,15 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Box, ClipboardList, Package, Store, Truck, Warehouse } from 'lucide-react';
+import { Box, ClipboardList, Package, RefreshCw, Store, Truck, Warehouse } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export type ChannelLink = {
-  key: 'listings' | 'products' | 'prices' | 'inventory' | 'orders' | 'fulfillment' | 'shops';
+  key: 'listings' | 'products' | 'prices' | 'inventory' | 'orders' | 'fulfillment' | 'shops' | 'sync';
   label: string;
   href: string;
 };
-const icons = { listings: ClipboardList, products: Package, prices: Box, inventory: Warehouse, orders: ClipboardList, fulfillment: Truck, shops: Store };
+const icons = { listings: ClipboardList, products: Package, prices: Box, inventory: Warehouse, orders: ClipboardList, fulfillment: Truck, shops: Store, sync: RefreshCw };
 
 export function ChannelWorkspace({ name, description, links, children }: {
   name: string; description: string; links: ChannelLink[]; children: React.ReactNode;
