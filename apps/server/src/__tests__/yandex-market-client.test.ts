@@ -228,15 +228,59 @@ describe('Yandex Market Partner API client', () => {
     expect(c.fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('uses distinct official price and inventory writers without converting leading-zero SKU IDs', async () => {
-    const c = clientFor({ status: 'OK' });
-    await c.client.updateProductPrices('77', '123', 'CAMPAIGN', [{ offerId: '000-A', price: { value: 12, currencyId: 'RUR' } }]);
-    expect(String(c.fetchImpl.mock.calls[0]![0])).toContain('/v2/campaigns/123/offer-prices/updates');
-    await c.client.updateProductStocks('77', '123', 'WAREHOUSE', [{ offerId: '000-A', count: 7 }], 9);
-    expect(JSON.parse(c.fetchImpl.mock.calls[1]![1].body)).toEqual({ skuItems: [{ sku: '000-A', partnerWarehouseId: 9, count: 7 }] });
-    await c.client.updateProductStocks('77', '123', 'CAMPAIGN', [{ offerId: '000-A', count: 7 }], 9);
-    expect(c.fetchImpl.mock.calls[2]![1].method).toBe('PUT');
-    expect(JSON.parse(c.fetchImpl.mock.calls[2]![1].body)).toEqual({ skus: [{ sku: '000-A', items: [{ count: 7 }] }] });
+  it.each(['BUSINESS', 'CAMPAIGN'] as const)('submits %s pricing only to v3 and preserves the selected scope fields', async scope => {
+    const c = clientFor({ status: 'OK', result: {} });
+    const price = { value: 12, currencyId: 'RUR', ...(scope === 'BUSINESS' ? { minimumForBestseller: 10 } : { vat: 14 as const }) };
+    expect(await c.client.updateProductPrices('77', '123', scope, [{ offerId: '000-A', price }])).toEqual({ acceptedOfferIds: ['000-A'], rejectedOffers: [] });
+    const [url, init] = c.fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe('https://api.partner.market.yandex.ru/v3/businesses/77/offer-prices/update');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ offers: [{ offerId: '000-A', ...(scope === 'CAMPAIGN' ? { campaignId: 123 } : {}), price }] });
+  });
+
+  it.each(['WAREHOUSE', 'CAMPAIGN'] as const)('submits %s inventory to v4 with exactly one scope and preserves zero stock', async model => {
+    const c = clientFor({ status: 'OK', result: {} });
+    await c.client.updateProductStocks('77', '123', model, [{ offerId: '0007', count: 0 }], 9);
+    const [url, init] = c.fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe('https://api.partner.market.yandex.ru/v4/businesses/77/offers/stocks/update');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ offers: [{ offerId: '0007', count: 0, ...(model === 'WAREHOUSE' ? { partnerWarehouseId: 9 } : { campaignId: 123 }) }] });
+  });
+
+  it('projects bounded per-offer rejections and ignores arbitrary upstream descriptions', async () => {
+    const c = clientFor({ status: 'OK', result: { rejectedOffers: [
+      { offerId: '0007', partnerWarehouseId: 9, errors: [{ code: 'GROUPED_WAREHOUSE', message: 'private echo' }, { code: 'UNRECOGNIZED_SECRET' }] },
+    ] } });
+    expect(await c.client.updateProductStocks('77', '123', 'WAREHOUSE', [{ offerId: '0007', count: 0 }, { offerId: '7', count: 7 }], 9))
+      .toEqual({ acceptedOfferIds: ['7'], rejectedOffers: [{ offerId: '0007', codes: ['GROUPED_WAREHOUSE', 'OTHER'] }] });
+  });
+
+  it.each([undefined, { rejectedOffers: [{ offerId: 'unknown', campaignId: 123, errors: [{ code: 'OFFER_NOT_FOUND' }] }] },
+    { rejectedOffers: [{ offerId: '000-A', campaignId: 456, errors: [{ code: 'OFFER_NOT_FOUND' }] }] },
+    { rejectedOffers: [{ offerId: '000-A', campaignId: 123, errors: [] }] }, { operationId: 'unsupported' },
+  ])('treats malformed, wrongly scoped or undocumented acknowledgements as unknown %#', async result => {
+    const c = clientFor({ status: 'OK', result });
+    await expect(c.client.updateProductPrices('77', '123', 'CAMPAIGN', [{ offerId: '000-A', price: { value: 12, currencyId: 'RUR' } }]))
+      .rejects.toMatchObject({ status: 502, dispatched: true });
+    expect(c.fetchImpl).toHaveBeenCalledOnce();
+  });
+
+  it('rejects duplicate SKUs, unsupported scope fields and unsafe numeric campaign IDs before dispatch', async () => {
+    const c = clientFor({ status: 'OK', result: {} });
+    const item = { offerId: '000-A', price: { value: 12, currencyId: 'RUR' } };
+    await expect(c.client.updateProductPrices('77', '123', 'BUSINESS', [{ ...item, price: { ...item.price, vat: 14 } }])).rejects.toThrow();
+    await expect(c.client.updateProductPrices('77', '9007199254740993', 'CAMPAIGN', [item])).rejects.toThrow();
+    await expect(c.client.updateProductPrices('77', '123', 'CAMPAIGN', [item, item])).rejects.toThrow();
+    expect(c.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each(['BUSINESS', 'CAMPAIGN'] as const)('reads back %s prices by exact SKU using the documented v2 read method', async scope => {
+    const offer = { offerId: '000-A', price: { value: 12, currencyId: 'RUR', ...(scope === 'BUSINESS' ? { minimumForBestseller: 9 } : { vat: 14 }) } };
+    const c = clientFor({ status: 'OK', result: { offers: [offer] } });
+    expect(await c.client.getProductPrices('77', '123', scope, ['000-A'])).toEqual([offer]);
+    const [url, init] = c.fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe(`https://api.partner.market.yandex.ru/v2/${scope === 'BUSINESS' ? 'businesses/77' : 'campaigns/123'}/offer-prices`);
+    expect(JSON.parse(init.body)).toEqual({ offerIds: ['000-A'] });
   });
   it('accepts a large official category dictionary within the bounded response byte limit', async () => {
     const values = Array.from({ length: 20001 }, (_, index) => ({ id: index + 1, value: `value-${index}` }));

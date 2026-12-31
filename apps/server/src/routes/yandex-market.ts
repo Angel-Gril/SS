@@ -34,6 +34,14 @@ async function ownedYandexShop(request: FastifyRequest, reply: FastifyReply) {
   return { shop, client: new YandexMarketClient({ apiKey: decrypt(shop.apiKeyEncrypted) }) };
 }
 
+function canManageYandexProducts(request: FastifyRequest, reply: FastifyReply) {
+  reply.header('Cache-Control', 'no-store');
+  const auth = (request as FastifyRequest & { user?: { role: string; userId: string } }).user;
+  if (auth?.userId?.trim() && ['USER', 'ADMIN'].includes(auth.role)) return true;
+  void reply.status(403).send({ code: 0, msg: '请使用具有店铺管理权限的账号' });
+  return false;
+}
+
 export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authenticate);
   const failure = (reply: FastifyReply, error: unknown) => {
@@ -139,6 +147,7 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
     } catch (error) { return failure(reply, error); }
   });
   app.post('/:shopId/product-price-preview', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    if (!canManageYandexProducts(request, reply)) return;
     const context = await ownedYandexShop(request, reply); if (!context) return;
     try {
       const { prepareYandexProductPricePreview } = await import('../services/yandex-product-operations.js');
@@ -185,15 +194,48 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
     const job = await prisma.syncJob.findFirst({ where: { id: jobId, shopId: context.shop.id, type: 'ORDER_PULL' }, select: { id: true, status: true, result: true, errorMessage: true } });
     return job ? reply.send({ code: 1, data: job }) : reply.status(404).send({ code: 0, msg: '订单同步任务不存在' });
   });
+  app.get('/:shopId/product-operations/pending', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
+    if (!canManageYandexProducts(request, reply)) return;
+    const context = await ownedYandexShop(request, reply); if (!context) return;
+    const { listPendingYandexProductOperations } = await import('../services/yandex-product-operations.js');
+    const data = await listPendingYandexProductOperations({ ...context, ownerUserId: String((request as any).user.userId) });
+    return reply.header('Cache-Control', 'no-store').send({ code: 1, data });
+  });
+  app.post('/:shopId/product-operations/:operationId/reconcile', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    if (!canManageYandexProducts(request, reply)) return;
+    const context = await ownedYandexShop(request, reply); if (!context) return;
+    const id = z.string().uuid().safeParse((request.params as { operationId: string }).operationId);
+    if (!id.success || !z.object({}).strict().safeParse(request.body ?? {}).success) return reply.status(400).send({ code: 0, msg: '无效的 Yandex 操作核对请求' });
+    const { reconcileSavedYandexProductOperation } = await import('../services/yandex-product-operations.js');
+    const data = await reconcileSavedYandexProductOperation({ ...context, ownerUserId: String((request as any).user.userId) }, id.data);
+    if (!data) return reply.status(404).send({ code: 0, msg: '未找到该店铺的 Yandex 商品操作' });
+    const msg = data.state === 'SUCCEEDED' ? '已核对 Yandex 平台结果。请同步商品与库存。'
+      : data.state === 'PARTIAL' ? '部分完成。已接收项已读回，请核对拒绝项。'
+      : 'Yandex 结果仍待核对。核对未发送新写操作。';
+    return reply.header('Cache-Control', 'no-store').send({ code: 1, msg, data });
+  });
   app.post('/:shopId/product-operations', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    if (!canManageYandexProducts(request, reply)) return;
     const context = await ownedYandexShop(request, reply); if (!context) return;
     try {
       const { executeYandexProductOperation } = await import('../services/yandex-product-operations.js');
       const result = await executeYandexProductOperation({ shop: context.shop, client: context.client,
         ownerUserId: String((request as any).user.userId), actorUserId: String((request as any).user.actorUserId || (request as any).user.userId), body: request.body });
-      return reply.send({ code: result?.state === 'SUCCEEDED' ? 1 : 0,
-        msg: result?.state === 'SUCCEEDED' ? 'Yandex 已接受操作，请同步读回最新数据' : result?.state === 'REJECTED' ? 'Yandex 拒绝了操作' : '结果尚未确认，请核对原请求', data: result });
-    } catch (error) { return failure(reply, error); }
+      const msg = result.message ?? (result.state === 'PARTIAL' ? 'Yandex 部分完成，已接收项已核对，请查看被拒绝的商品'
+        : result.state === 'SUCCEEDED' ? (result.reconciled ? '已核对 Yandex 平台最新数据' : 'Yandex 已完成操作')
+        : result.state === 'SUBMITTING' ? (result.outcome?.accepted ? 'Yandex 已接收商品变更，等待生效。请稍后核对原请求' : 'Yandex 操作仍在确认，请稍后核对原请求')
+        : result.state === 'REJECTED' ? 'Yandex 拒绝了操作，请核对配置和拒绝项'
+        : result.state === 'NOT_FOUND' ? '未找到原请求记录，核对操作未发送变更。请稍后重新核对'
+        : '结果尚未确认，请核对原请求');
+      return reply.send({ code: ['SUCCEEDED', 'SUBMITTING', 'PARTIAL'].includes(result.state) ? 1 : 0, msg, data: result });
+    } catch (error) {
+      const inputError = error instanceof z.ZodError;
+      const notDispatched = inputError || (error instanceof Error && 'notDispatched' in error && error.notDispatched === true);
+      return reply.status(inputError ? 400 : 409).send({
+        code: 0, ...(notDispatched ? { meta: { notDispatched: true } } : {}),
+        msg: inputError ? 'Yandex 商品操作参数无效' : notDispatched && error instanceof Error ? error.message : '无法确认商品操作，请稍后核对原请求',
+      });
+    }
   });
 
   app.get('/:shopId/settings', async (request, reply) => {

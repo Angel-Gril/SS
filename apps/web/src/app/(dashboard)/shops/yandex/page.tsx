@@ -57,7 +57,7 @@ export default function YandexShopsPage() {
   }
 
   return <div className="space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight">Yandex Market 店铺</h1><p className="mt-1 text-sm text-muted-foreground">管理店铺连接、商品、订单及仓库交接，在原有运营页面按平台处理。</p></div><Button onClick={() => setAddOpen(true)}><Plus className="mr-1 h-4 w-4" />添加店铺</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight">Yandex Market 店铺</h1><p className="mt-1 text-sm text-muted-foreground">管理店铺连接、商品、订单及仓库交接，在原有运营页面按平台处理。</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link href="/yandex/products">商品与库存</Link></Button><Button onClick={() => setAddOpen(true)}><Plus className="mr-1 h-4 w-4" />添加店铺</Button></div></div>
     <Card><CardHeader>
       <CardTitle className="text-base">接入说明</CardTitle>
       <CardDescription>用 Yandex 的 Campaign ID 和 Api-Key 添加店铺，保存后先测试连接。选择「权限诊断」可核对同步所需的权限和店铺状态。诊断只读取信息，不触发同步或发布。</CardDescription>

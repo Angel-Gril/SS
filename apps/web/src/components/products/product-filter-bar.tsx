@@ -82,6 +82,7 @@ export const ProductSearchForm = memo(function ProductSearchForm({
 export interface ProductFilterCardProps {
   shops: Shop[];
   platform: ShopPlatformFilter;
+  lockedPlatform?: boolean;
   shopId: string;
   isOzon: boolean;
   isYandex: boolean;
@@ -138,6 +139,7 @@ export interface ProductFilterCardProps {
 export const ProductFilterCard = memo(function ProductFilterCard({
   shops,
   platform,
+  lockedPlatform,
   shopId,
   isOzon,
   isYandex,
@@ -196,6 +198,7 @@ export const ProductFilterCard = memo(function ProductFilterCard({
           <PlatformShopFilter
             shops={shops}
             platform={platform}
+            lockedPlatform={lockedPlatform}
             shopId={shopId}
             compact
             allowAllShops={false}

@@ -40,6 +40,7 @@ export interface OrderFilterBarProps {
   userColorTags: UserColorTag[];
   savedOrderFilters: SavedOrderFilter[];
   platform: ShopPlatformFilter;
+  lockedPlatform?: boolean;
   shopId: string;
   startDate: string;
   endDate: string;
@@ -87,6 +88,7 @@ export const OrderFilterBar = memo(function OrderFilterBar({
   userColorTags,
   savedOrderFilters,
   platform,
+  lockedPlatform,
   shopId,
   startDate,
   endDate,
@@ -153,6 +155,7 @@ export const OrderFilterBar = memo(function OrderFilterBar({
           <PlatformShopFilter
             shops={shops}
             platform={platform}
+            lockedPlatform={lockedPlatform}
             shopId={shopId}
             onPlatformChange={onPlatformChange}
             onShopChange={onShopChange}

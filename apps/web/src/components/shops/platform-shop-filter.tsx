@@ -31,6 +31,7 @@ export function shopPlatformLabel(platform?: string | null): string {
 interface PlatformShopFilterProps {
   shops: PlatformShopOption[];
   platform: ShopPlatformFilter;
+  lockedPlatform?: boolean;
   shopId: string;
   onPlatformChange: (platform: ShopPlatformFilter) => void;
   onShopChange: (shopId: string) => void;
@@ -44,6 +45,7 @@ interface PlatformShopFilterProps {
 export function PlatformShopFilter({
   shops,
   platform,
+  lockedPlatform = false,
   shopId,
   onPlatformChange,
   onShopChange,
@@ -130,7 +132,8 @@ export function PlatformShopFilter({
         <Store className="h-3.5 w-3.5" aria-hidden="true" />
         <span className="sr-only">平台</span>
       </div>
-      {showPlatformSelect && (
+      {lockedPlatform && <span className="text-xs font-medium">{shopPlatformLabel(platform)}</span>}
+      {!lockedPlatform && showPlatformSelect && (
         <div className="relative">
           <button
             type="button"

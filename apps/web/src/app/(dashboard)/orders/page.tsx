@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileDown, Loader2, RefreshCw } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -84,6 +85,7 @@ function StatMini({ label, value, highlight }: { label: string; value: string; h
 }
 
 export default function OrdersPage() {
+  const yandexWorkspace = usePathname() === '/yandex/orders';
   const [orders, setOrders] = useState<Order[]>([]);
   const [stats, setStats] = useState<OrderStats | null>(null);
   const [shops, setShops] = useState<Shop[]>([]);
@@ -166,7 +168,7 @@ export default function OrdersPage() {
   }, []);
 
   const [status, setStatus] = useState('');
-  const [platform, setPlatform] = useState<ShopPlatformFilter>('');
+  const [platform, setPlatform] = useState<ShopPlatformFilter>(yandexWorkspace ? 'YANDEX' : '');
   const [shopId, setShopId] = useState('');
   const [search, setSearch] = useState('');
   const [searchField, setSearchField] = useState<OrderSearchField>('all');
@@ -237,7 +239,7 @@ export default function OrdersPage() {
 
   useEffect(() => {
     api.get<Shop[]>('/api/shops').then((res) => {
-      if (res.code === 1 && res.data) setShops(res.data);
+      if (res.code === 1 && res.data) setShops(yandexWorkspace ? res.data.filter(shop => shop.platform === 'YANDEX') : res.data);
     });
     api.get<ServiceTag[]>('/api/orders/service-tags').then((res) => {
       if (res.code === 1 && res.data) setServiceTags(res.data);
@@ -547,9 +549,9 @@ export default function OrdersPage() {
   );
 
   const applySavedFilter = useCallback((filter: SavedOrderFilter) => {
-    setPlatform(filter.platform || '');
+    setPlatform(yandexWorkspace ? 'YANDEX' : filter.platform || '');
     setStatus(filter.status || '');
-    setShopId(filter.shopId || '');
+    setShopId(!yandexWorkspace || shops.some(shop => shop.id === filter.shopId) ? filter.shopId || '' : '');
     setSearch(filter.search || '');
     setSearchField(filter.searchField || 'all');
     setServiceTagId(filter.serviceTagId || '');
@@ -564,10 +566,10 @@ export default function OrdersPage() {
     setEndDate(filter.endDate || defaultOrderEndDate());
     setPipelineActive(null);
     setPage(0);
-  }, []);
+  }, [yandexWorkspace, shops]);
 
   const resetOrderFilters = useCallback(() => {
-    setPlatform('');
+    setPlatform(yandexWorkspace ? 'YANDEX' : '');
     setStatus('');
     setShopId('');
     setSearch('');
@@ -584,7 +586,7 @@ export default function OrdersPage() {
     setEndDate(defaultOrderEndDate());
     setPipelineActive(null);
     setPage(0);
-  }, []);
+  }, [yandexWorkspace]);
 
   const handleOpenBatchUserTag = useCallback(() => setBatchUserTagDialogOpen(true), []);
   const handleOpenBatchServiceTag = useCallback(() => setBatchTagDialogOpen(true), []);
@@ -626,14 +628,14 @@ export default function OrdersPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">订单管理</h1>
-          <p className="text-muted-foreground mt-1">查看和处理所有平台订单</p>
+          <p className="text-muted-foreground mt-1">{yandexWorkspace ? '仅查看和处理 Yandex Market 店铺订单' : '查看和处理所有平台订单'}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => handleSync(false)} disabled={!shops.length}>
             <RefreshCw className="h-4 w-4" />
             {selectedShopPlatform === 'YANDEX' ? '同步 Yandex 订单' : '同步订单'}
           </Button>
-          <Button
+          {!yandexWorkspace && <Button
             variant="outline"
             onClick={() => void handleSyncPddOrders()}
             disabled={syncingPddOrders}
@@ -641,7 +643,7 @@ export default function OrdersPage() {
           >
             {syncingPddOrders ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             同步拼多多采购单
-          </Button>
+          </Button>}
           <Button
             variant="outline"
             onClick={() => handleSync(true)}
@@ -701,6 +703,7 @@ export default function OrdersPage() {
         userColorTags={userColorTags}
         savedOrderFilters={savedOrderFilters}
         platform={platform}
+        lockedPlatform={yandexWorkspace}
         shopId={shopId}
         startDate={startDate}
         endDate={endDate}
@@ -735,8 +738,8 @@ export default function OrdersPage() {
         onResetFilters={resetOrderFilters}
         onOpenBatchUserTag={handleOpenBatchUserTag}
         onOpenBatchServiceTag={handleOpenBatchServiceTag}
-        onBatchShip={handleBatchShip}
-        onBatchDownloadLabels={handleBatchDownloadLabels}
+        onBatchShip={yandexWorkspace ? undefined : handleBatchShip}
+        onBatchDownloadLabels={yandexWorkspace ? undefined : handleBatchDownloadLabels}
         batchShipping={batchShipping}
         batchDownloadingLabels={batchDownloadingLabels}
         onClearSelection={handleClearSelection}
@@ -938,7 +941,7 @@ export default function OrdersPage() {
           }}
         />
       )}
-      <OzonSyncActionDialog
+      {!yandexWorkspace && <OzonSyncActionDialog
         open={syncDialogOpen}
         onOpenChange={setSyncDialogOpen}
         defaultShopId={shopId}
@@ -950,7 +953,7 @@ export default function OrdersPage() {
           loadPipeline();
           loadStats();
         }}
-      />
+      />}
       {selectedShopPlatform === 'YANDEX' && (
         <YandexOrderSyncActionDialog
           shopId={shopId}

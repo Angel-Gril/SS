@@ -28,6 +28,8 @@ export interface YandexMarketDiagnostics {
     stockRead: boolean;
     warehouseRead: boolean;
     orderRead: boolean;
+    pricingWrite: boolean;
+    stockWrite: boolean;
   };
   qualification: {
     businessMapping: 'MATCHED' | 'UNVERIFIED';

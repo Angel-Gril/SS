@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   findFirst: vi.fn(), update: vi.fn(), decrypt: vi.fn(() => 'synthetic-key'),
   products: vi.fn(), publishFind: vi.fn(), publishCreate: vi.fn(), publishUpdate: vi.fn(), publishMany: vi.fn(),
   campaigns: vi.fn(), campaign: vi.fn(), tokenInfo: vi.fn(), test: vi.fn(), updateOffers: vi.fn(), settings: vi.fn(), mappings: vi.fn(), cards: vi.fn(), tree: vi.fn(), parameters: vi.fn(),
-  addSync: vi.fn(), addOrder: vi.fn(), syncJob: vi.fn(), businessSettings: vi.fn(), warehouses: vi.fn(), manage: vi.fn(), pricePreview: vi.fn(), orderContext: vi.fn(), orderPending: vi.fn(), orderCommand: vi.fn(), label: vi.fn(), services: vi.fn(), shipments: vi.fn(), shipment: vi.fn(), shipmentPending: vi.fn(), shipmentConfirm: vi.fn(), shipmentDocument: vi.fn(),
+  addSync: vi.fn(), addOrder: vi.fn(), pendingProduct: vi.fn(), reconcileProduct: vi.fn(), syncJob: vi.fn(), businessSettings: vi.fn(), warehouses: vi.fn(), manage: vi.fn(), pricePreview: vi.fn(), orderContext: vi.fn(), orderPending: vi.fn(), orderCommand: vi.fn(), label: vi.fn(), services: vi.fn(), shipments: vi.fn(), shipment: vi.fn(), shipmentPending: vi.fn(), shipmentConfirm: vi.fn(), shipmentDocument: vi.fn(),
 }));
 
 vi.mock('../lib/auth.js', () => ({ authenticate: vi.fn(async (request: any, reply: any) => {
@@ -20,7 +20,7 @@ vi.mock('../lib/auth.js', () => ({ authenticate: vi.fn(async (request: any, repl
 vi.mock('../lib/prisma.js', () => ({ prisma: { shop: { findFirst: mocks.findFirst, update: mocks.update }, syncJob: { findFirst: mocks.syncJob }, product: { findMany: mocks.products }, yandexOfferPublishOperation: { findUnique: mocks.publishFind, create: mocks.publishCreate, update: mocks.publishUpdate, findMany: mocks.publishMany } } }));
 vi.mock('../workers/product-sync.js', () => ({ addProductSyncJob: mocks.addSync }));
 vi.mock('../workers/order-sync.js', () => ({ addOrderSyncJob: mocks.addOrder }));
-vi.mock('../services/yandex-product-operations.js', () => ({ executeYandexProductOperation: mocks.manage, prepareYandexProductPricePreview: mocks.pricePreview }));
+vi.mock('../services/yandex-product-operations.js', () => ({ executeYandexProductOperation: mocks.manage, prepareYandexProductPricePreview: mocks.pricePreview, listPendingYandexProductOperations: mocks.pendingProduct, reconcileSavedYandexProductOperation: mocks.reconcileProduct }));
 vi.mock('../services/yandex-shipment-operations.js', () => ({ readYandexShipments: mocks.shipments, readYandexShipmentContext: mocks.shipment, readYandexPendingShipmentCommand: mocks.shipmentPending, executeYandexShipmentConfirmation: mocks.shipmentConfirm, readYandexShipmentDocument: mocks.shipmentDocument }));
 vi.mock('../services/yandex-order-operations.js', () => ({ readYandexOrderContext: mocks.orderContext, readYandexPendingOrderCommand: mocks.orderPending, executeYandexOrderOperation: mocks.orderCommand }));
 vi.mock('../lib/crypto.js', () => ({ decrypt: mocks.decrypt }));
@@ -74,6 +74,35 @@ describe('Yandex Market route ownership and read-only connection boundary', () =
     mocks.pricePreview.mockResolvedValue({ previewHash: 'a'.repeat(64), targets: [] });
     const r = await call('/api/yandex-market/shop-a/product-price-preview', 'POST', { productIds: ['p'], priceChange: { mode: 'multiply', value: '1.1' } });
     expect(r.json()).toMatchObject({ code: 1, data: { targets: [] } }); expect(mocks.manage).not.toHaveBeenCalled();
+  });
+
+  it('restores and reconciles product journal records through the bound shop without dispatching a write', async () => {
+    const id = 'e29f97f3-ab48-493f-8127-94384603420c';
+    const base = '/api/yandex-market/shop-a/product-operations';
+    mocks.pendingProduct.mockResolvedValue([{ id, action: 'STOCK', state: 'SUBMITTING', productCount: 1 }]);
+    const pending = await call(base + '/pending');
+    expect(pending.headers['cache-control']).toBe('no-store');
+    expect(pending.json()).toMatchObject({ code: 1, data: [{ id, action: 'STOCK' }] });
+    expect(mocks.pendingProduct).toHaveBeenCalledWith(expect.objectContaining({ ownerUserId: 'owner-a', shop: expect.objectContaining({ id: 'shop-a' }) }));
+    expect((await call(base + '/' + id + '/reconcile', 'POST', { stock: 23 })).statusCode).toBe(400);
+    expect((await call(base + '/foreign-uuid/reconcile', 'POST', {})).statusCode).toBe(400);
+    expect(mocks.reconcileProduct).not.toHaveBeenCalled();
+    mocks.reconcileProduct.mockResolvedValueOnce(null).mockResolvedValueOnce({ id, state: 'SUCCEEDED', reconciled: true });
+    expect((await call(base + '/' + id + '/reconcile', 'POST', {})).statusCode).toBe(404);
+    expect((await call(base + '/' + id + '/reconcile', 'POST', {})).json()).toMatchObject({ code: 1, data: { state: 'SUCCEEDED', reconciled: true } });
+    expect(mocks.reconcileProduct).toHaveBeenCalledWith(expect.objectContaining({ ownerUserId: 'owner-a' }), id);
+    expect(mocks.manage).not.toHaveBeenCalled();
+  });
+
+  it('keeps product changes and journal recovery outside the warehouse staff role', async () => {
+    mocks.user = { userId: 'owner-a', actorUserId: 'worker', role: 'STAFF', tokenUse: 'account_session' };
+    const base = '/api/yandex-market/shop-a/product-operations';
+    expect((await call(base, 'POST', {})).statusCode).toBe(403);
+    expect((await call(base + '/pending')).statusCode).toBe(403);
+    expect((await call(base + '/e29f97f3-ab48-493f-8127-94384603420c/reconcile', 'POST', {})).statusCode).toBe(403);
+    expect((await call('/api/yandex-market/shop-a/product-price-preview', 'POST', {})).statusCode).toBe(403);
+    expect(mocks.findFirst).not.toHaveBeenCalled();
+    expect(mocks.manage).not.toHaveBeenCalled();
   });
 
   it('uses only the effective owner and returns campaigns without credentials', async () => {
@@ -165,7 +194,10 @@ describe('Yandex Market route ownership and read-only connection boundary', () =
     mocks.tokenInfo.mockResolvedValueOnce({ authScopes: [scope], unknownScopeCount: 0 });
     const result = (await call('/api/yandex-market/shop-a/diagnostics')).json();
     expect(result).toMatchObject({ code: 1, data: {
-      scopeChecks: { catalogRead: products, stockRead: products, pricingRead: prices, warehouseRead: warehouses, orderRead: orders },
+      scopeChecks: { catalogRead: products, stockRead: products, pricingRead: prices, warehouseRead: warehouses, orderRead: orders,
+        pricingWrite: scope === 'ALL_METHODS' || scope === 'PRICING',
+        stockWrite: scope === 'ALL_METHODS' || scope === 'OFFERS_AND_CARDS_MANAGEMENT',
+      },
       qualification: { productSyncReadReady: products && warehouses, orderSyncReadReady: orders, shipmentReadReady: warehouses },
     } });
   });
@@ -281,6 +313,27 @@ describe('Yandex Market route ownership and read-only connection boundary', () =
     mocks.manage.mockClear(); mocks.user = { userId: 'owner-a', tokenUse: 'extension_device' };
     expect((await call('/api/yandex-market/shop-a/product-operations', 'POST', {})).statusCode).toBe(403);
     expect(mocks.manage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['SUBMITTING', 1, '已接收'],
+    ['PARTIAL', 1, '部分'],
+    ['REJECTED', 0, '拒绝'],
+    ['NOT_FOUND', 0, '未找到'],
+  ] as const)('shows product journal status %s without a false completion message', async (state, code, message) => {
+    mocks.manage.mockResolvedValue({ id: 'operation', state, replayed: true, outcome: { accepted: 1, rejected: [] } });
+    const r = await call('/api/yandex-market/shop-a/product-operations', 'POST', { checkOnly: true });
+    expect(r.json()).toMatchObject({ code, msg: expect.stringContaining(message), data: { state } });
+  });
+
+  it('only reports a pre-dispatch product failure when the owner can prove it', async () => {
+    mocks.manage.mockRejectedValueOnce(new Error('private detail'));
+    const unknown = await call('/api/yandex-market/shop-a/product-operations', 'POST', {});
+    expect(unknown.json().meta).toBeUndefined();
+    expect(unknown.body).not.toContain('private detail');
+    mocks.manage.mockRejectedValueOnce(Object.assign(new Error('请重新确认当前仓库'), { notDispatched: true }));
+    const prevented = await call('/api/yandex-market/shop-a/product-operations', 'POST', {});
+    expect(prevented.json()).toMatchObject({ code: 0, meta: { notDispatched: true } });
   });
 
   it.each(['extension_device', 'legacy_extension', undefined])('rejects non account sessions %s', async tokenUse => {

@@ -3,6 +3,7 @@ import { YANDEX_TOKEN_SCOPES, type YandexTokenInfo, type YandexTokenScope } from
 import { yandexId, yandexCategoryId, yandexCategory, yandexPage, yandexParameter, type YandexPage, type YandexParameterValue } from './yandex-market-contract.js';
 import { yandexShipmentDateRange, yandexShipmentId, yandexShipmentDocumentType, yandexShipmentResponseSchema, yandexShipmentsResponseSchema, type YandexShipmentDocumentType } from './yandex-shipment-contract.js';
 import { yandexOrder, yandexBoxes, type YandexBoxes } from './yandex-order-contract.js';
+import { parseProductMutationReceipt, priceWriteScope, productOfferId, productPrice, productPriceReadResponse, validYandexDiscountBase, yandexProductOfferIds, type PriceWriteScope, type ProductPrice } from './yandex-product-write-contract.js';
 
 export const YANDEX_MARKET_API_BASE_URL = 'https://api.partner.market.yandex.ru';
 
@@ -45,7 +46,6 @@ export class YandexMarketApiError extends Error {
 
 type ClientOptions = { apiKey: string; baseUrl?: string; fetchImpl?: typeof fetch; timeoutMs?: number };
 const offerId = z.string().trim().min(1).max(255);
-const price = z.object({ value: z.number().finite().positive().max(100000000), discountBase: z.number().finite().positive().max(100000000).optional(), currencyId: z.string().regex(/^[A-Z]{3}$/u) }).strict();
 const stockOffer = z.object({ offerId, stocks: z.array(z.object({ type: z.string().max(50), count: z.number().int().min(0).max(2000000000) })).max(20), updatedAt: z.string().optional() });
 const paging = z.object({ nextPageToken: z.string().max(1000).nullish() }).nullish();
 const warehouseModel = z.enum(['CAMPAIGN', 'WAREHOUSE']);
@@ -377,30 +377,58 @@ export class YandexMarketClient {
   }
 
   async getStocks(businessId: string, campaignId: string, model: 'CAMPAIGN' | 'WAREHOUSE', offerIds: string[], warehouseId?: number): Promise<YandexWarehouseStock[]> {
-    yandexId.parse(businessId); yandexId.parse(campaignId); z.array(offerId).min(1).max(100).parse(offerIds);
+    yandexId.parse(businessId); yandexId.parse(campaignId); yandexProductOfferIds.parse(offerIds);
     if (model === 'WAREHOUSE') {
       yandexCategoryId.parse(warehouseId);
-      const r = z.object({ status: z.literal('OK'), result: z.object({ partnerWarehouseId: yandexCategoryId, offers: z.array(stockOffer).max(100) }) }).parse(
+      const r = z.object({ status: z.literal('OK'), result: z.object({ partnerWarehouseId: yandexCategoryId, offers: z.array(stockOffer).max(100), paging }) }).parse(
         await this.request(`/v3/businesses/${businessId}/offers/stocks`, { method: 'POST', body: { partnerWarehouseId: warehouseId, offerIds } })).result;
-      if (r.partnerWarehouseId !== warehouseId) throw new YandexMarketApiError(502, 'Yandex 库存仓库不匹配');
+      if (r.partnerWarehouseId !== warehouseId || r.paging?.nextPageToken) throw new YandexMarketApiError(502, 'Yandex 库存仓库不匹配或分页未完成');
       return [{ warehouseId: r.partnerWarehouseId, offers: r.offers }];
     }
-    return z.object({ status: z.literal('OK'), result: z.object({ warehouses: z.array(z.object({ warehouseId: yandexCategoryId, offers: z.array(stockOffer).max(100) })).max(100) }) }).parse(
-      await this.request(`/v2/campaigns/${campaignId}/offers/stocks`, { method: 'POST', body: { offerIds } })).result.warehouses;
+    const result = z.object({ status: z.literal('OK'), result: z.object({ warehouses: z.array(z.object({ warehouseId: yandexCategoryId, offers: z.array(stockOffer).max(100) })).max(100), paging }) }).parse(
+      await this.request(`/v2/campaigns/${campaignId}/offers/stocks`, { method: 'POST', body: { offerIds } })).result;
+    if (result.paging?.nextPageToken) throw new YandexMarketApiError(502, 'Yandex 库存分页未完成');
+    return result.warehouses;
   }
 
-  async updateProductPrices(businessId: string, campaignId: string, scope: 'BUSINESS' | 'CAMPAIGN', offers: { offerId: string; price: z.infer<typeof price> }[]) {
+  async getProductPrices(businessId: string, campaignId: string, scope: PriceWriteScope, offerIds: string[]) {
     yandexId.parse(businessId); yandexId.parse(campaignId);
-    z.array(z.object({ offerId, price }).strict()).min(1).max(100).parse(offers);
-    return this.request(scope === 'BUSINESS' ? `/v2/businesses/${businessId}/offer-prices/updates` : `/v2/campaigns/${campaignId}/offer-prices/updates`, { method: 'POST', body: { offers } });
+    const path = priceWriteScope.parse(scope) === 'BUSINESS' ? `/v2/businesses/${businessId}/offer-prices` : `/v2/campaigns/${campaignId}/offer-prices`;
+    const ids = yandexProductOfferIds.parse(offerIds), received = new Set<string>();
+    const parsed = productPriceReadResponse.safeParse(await this.request(path, { method: 'POST', body: { offerIds: ids } }));
+    if (!parsed.success || parsed.data.result.paging?.nextPageToken || parsed.data.result.offers.some(offer => {
+      if (!ids.includes(offer.offerId) || received.has(offer.offerId)) return true;
+      received.add(offer.offerId); return false;
+    })) throw new YandexMarketApiError(502, 'Yandex 未返回完整可核对的指定范围价格');
+    return parsed.data.result.offers;
+  }
+
+  async updateProductPrices(businessId: string, campaignId: string, scope: PriceWriteScope, offers: { offerId: string; price: ProductPrice }[]) {
+    yandexId.parse(businessId); yandexId.parse(campaignId);
+    const target = priceWriteScope.parse(scope) === 'CAMPAIGN' ? { campaignId: yandexCategoryId.parse(Number(campaignId)) } : {};
+    const rows = z.array(z.object({ offerId: productOfferId, price: productPrice }).strict()).min(1).max(100).parse(offers);
+    const ids = yandexProductOfferIds.parse(rows.map(row => row.offerId));
+    if (rows.some(row => scope === 'CAMPAIGN' ? row.price.minimumForBestseller !== undefined : row.price.vat !== undefined)) {
+      throw new YandexMarketApiError(400, '价格字段与 Yandex 调价范围不匹配', false);
+    }
+    if (rows.some(row => row.price.discountBase !== undefined && !validYandexDiscountBase(row.price.value, row.price.discountBase))) {
+      throw new YandexMarketApiError(400, 'Yandex 划线价应为整数，折扣范围为 5% 至 99%', false);
+    }
+    const response = await this.request(`/v3/businesses/${businessId}/offer-prices/update`, { method: 'POST', body: { offers: rows.map(row => ({ ...row, ...target })) } });
+    const receipt = parseProductMutationReceipt(response, ids, target);
+    if (!receipt) throw new YandexMarketApiError(502, '无法确认 Yandex 调价回执');
+    return receipt;
   }
 
   async updateProductStocks(businessId: string, campaignId: string, model: 'CAMPAIGN' | 'WAREHOUSE', rows: { offerId: string; count: number }[], warehouseId: number) {
     yandexId.parse(businessId); yandexId.parse(campaignId); yandexCategoryId.parse(warehouseId);
-    z.array(z.object({ offerId, count: z.number().int().min(0).max(2000000000) }).strict()).min(1).max(100).parse(rows);
-    return model === 'WAREHOUSE'
-      ? this.request(`/v3/businesses/${businessId}/offers/stocks/update`, { method: 'POST', body: { skuItems: rows.map(row => ({ sku: row.offerId, partnerWarehouseId: warehouseId, count: row.count })) } })
-      : this.request(`/v2/campaigns/${campaignId}/offers/stocks`, { method: 'PUT', body: { skus: rows.map(row => ({ sku: row.offerId, items: [{ count: row.count }] })) } });
+    const target = warehouseModel.parse(model) === 'WAREHOUSE' ? { partnerWarehouseId: warehouseId } : { campaignId: yandexCategoryId.parse(Number(campaignId)) };
+    const offers = z.array(z.object({ offerId: productOfferId, count: z.number().int().min(0).max(2000000000) }).strict()).min(1).max(100).parse(rows);
+    const ids = yandexProductOfferIds.parse(offers.map(offer => offer.offerId));
+    const response = await this.request(`/v4/businesses/${businessId}/offers/stocks/update`, { method: 'POST', body: { offers: offers.map(offer => ({ ...offer, ...target })) } });
+    const receipt = parseProductMutationReceipt(response, ids, target);
+    if (!receipt) throw new YandexMarketApiError(502, '无法确认 Yandex 库存回执');
+    return receipt;
   }
 
   async setProductHidden(campaignId: string, offerIds: string[], hidden: boolean) {

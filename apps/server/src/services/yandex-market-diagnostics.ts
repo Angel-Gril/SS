@@ -44,7 +44,8 @@ export async function readYandexDiagnostics(
   }
   const token = await client.getTokenInfo();
   const scopes = new Set(token.authScopes);
-  const readAll = scopes.has('ALL_METHODS') || scopes.has('ALL_METHODS_READ_ONLY');
+  const writeAll = scopes.has('ALL_METHODS');
+  const readAll = writeAll || scopes.has('ALL_METHODS_READ_ONLY');
   const catalogRead = readAll || scopes.has('OFFERS_AND_CARDS_MANAGEMENT') || scopes.has('OFFERS_AND_CARDS_MANAGEMENT_READ_ONLY');
   const warehouseRead = readAll || scopes.has('INVENTORY_AND_ORDER_PROCESSING') || scopes.has('INVENTORY_AND_ORDER_PROCESSING_READ_ONLY');
   const orderRead = warehouseRead || scopes.has('FINANCE_AND_ACCOUNTING');
@@ -61,7 +62,11 @@ export async function readYandexDiagnostics(
     campaign: { id: id.data, businessId: business.data, placementType, apiAvailability },
     token,
     // Both stock endpoints require catalog access. The warehouse list has a different scope.
-    scopeChecks: { catalogRead, stockRead: catalogRead, warehouseRead, pricingRead, orderRead },
+    scopeChecks: {
+      catalogRead, stockRead: catalogRead, warehouseRead, pricingRead, orderRead,
+      pricingWrite: writeAll || scopes.has('PRICING'),
+      stockWrite: writeAll || scopes.has('OFFERS_AND_CARDS_MANAGEMENT'),
+    },
     qualification: {
       businessMapping: matched ? 'MATCHED' : 'UNVERIFIED', shopActive, warehouseModelSupported, shipmentModelSupported,
       // collectYandexProducts reads prices from getCampaignOffers, not the dedicated pricing API.

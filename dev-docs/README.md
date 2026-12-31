@@ -1,6 +1,6 @@
 ## 2027-01-01 Yandex Market 独立开发分支
 
-增加店铺读取权限诊断，按商家设置分流仓库组和独立仓库查询，独立仓数据不完整时保留未知库存。详见 [Yandex Market 接入与验收](yandex-market-api-research.md)。仅在 `platform/yandex` 开发，未合并或部署。
+增加店铺读取权限诊断，按商家设置分流仓库组和独立仓库查询，独立仓数据不完整时保留未知库存。 商品改价迁移到 v3，库存写入迁移到 v4，支持逐项回执、只读核对及跨会话恢复。详见 [Yandex Market 接入与验收](yandex-market-api-research.md)。仅在 `platform/yandex` 开发，未合并或部署。
 
 ## 2026-12-01 精铺上架通道
 

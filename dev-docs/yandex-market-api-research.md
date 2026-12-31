@@ -1,3 +1,34 @@
+## 2027-01-01 商品价格与库存写接口迁移（本地，未部署）
+
+[Yandex 官方 OpenAPI](https://github.com/yandex-market/yandex-market-partner-api/tree/b6e57009459209463f939b7a1fc92cdeec9c51e7/openapi) 与卖家接口文档确认，旧价格与库存写方法从 **2027-05-02** 起可能不稳定，**2027-06-02** 停用。此分支已把 ERP 单件和批量操作切到新方法。原 ERP 路径和幂等记录保留，未加入旧接口回退或双写。
+
+| 操作 | 写入范围 | 平台读回 |
+| --- | --- | --- |
+| [v3 调价](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/updateOfferPrices.md) | `POST /v3/businesses/{businessId}/offer-prices/update`。商家通用价不传 `campaignId`，需确认全商家店铺影响。店铺独立价只传当前绑定的 `campaignId`。 | 商家 [getDefaultPrices](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/getDefaultPrices.md) 或店铺 [getPricesByOfferIds](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/getPricesByOfferIds.md)。核对指定 SKU、币种、售价、划线价及携带的税率或促销底价。 |
+| [v4 库存](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/updateOfferStocks.md) | `POST /v4/businesses/{businessId}/offers/stocks/update`。独立仓传 `partnerWarehouseId`。共享组传指定店铺 `campaignId`，并明确确认影响范围。SKU 保留前导零。库存是可售绝对数量，允许明确设置 0。 | 独立仓 [getStocksOnPartnerWarehouses](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/getStocksOnPartnerWarehouses.md)，共享组 [getStocks](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/getStocks.md)。要求明确匹配仓库、SKU 和 `AVAILABLE` 数量。 |
+
+商家仓库模式用于选择仓库列表，实际目标按所选仓的 `groupInfo` 决定。即使同个商家已有共享组，也可能存在独立仓。组 ID 变化、仓库缺少归属或店铺映射有歧义时阻止提交。待核对的库存操作继续针对原仓，并重新确认当前仓库映射未变化。切换仓库会清空填写的目标数量，避免将跨仓汇总数量误填到单仓。
+
+价格预览先核对平台现价。已有店铺独立税率或可读取的商家促销底价原样携带。若平台隐藏促销底价或税率无法原样携带，需在卖家后台核对后再操作。用户清空划线价会移除旧划线价。填写划线价时按官方要求验证整数与 5% 至 99% 的折扣范围。没有店铺独立售价时，调价计算可使用商家通用现价，随后仍核对独立售价是否生效。
+
+### 提交状态和恢复
+
+- 复用 `yandex-product-operations.ts`、`yandexOfferPublishOperation`、按商家串行防重锁和原 ERP 操作入口，最多 100 件。确认后再次校验商品、币种、价格预览、本地店铺和凭据归属。Redis 延续所有商家请求共享的频率限制与 420/429 冷却。通用价读回额外限制任意 60 秒内最多 50 请求，每次最多 100 个 SKU，控制在官方最低档每分钟 5000 件的额度内。请求超时、限流或格式异常不会自动重发业务写入。
+- 官方 HTTP 200 只证明接收请求。逐项拒绝在 `result.rejectedOffers`，最多可能全部拒绝。确认拒绝后才可另行提交；包含接收商品时保持「等待生效」，按原范围读回全部接收项后再标记完成。部分接收时保留被拒绝的 SKU 和错误代码。没有供该接口使用的异步 `operationId`，不得用订单状态接口替代商品读回。上游消息原文不送往浏览器。
+- 请求断开、超时或回执无法保存时保留原记录与防重复锁。核对只读请求使用 `checkOnly`，仅在本地找不到原记录并再次显式确认时，允许用同一幂等键重新发起，仍须通过现价及范围核验。
+- 用户关闭标签页或换浏览器，可以在商品页「恢复待核对的商品操作」查找当前店铺最多 20 条待核对记录。接口 `GET /:shopId/product-operations/pending` 只列操作数量、状态和可见结果。 `POST /:shopId/product-operations/:operationId/reconcile` 只接受操作 ID，并按服务端原请求核对。没有返回写入参数、幂等键或凭据。核对后不直接改 ERP 商品数据，按原流程同步更新快照。
+- 店铺权限诊断增加改价 `PRICING` 和库存写入 `OFFERS_AND_CARDS_MANAGEMENT` 两项。绑定和读取所需权限仍单独核对，接口权限声明不能证明操作已经生效。服务端价格预览、商品变更与恢复支持卖家和管理员账号，仓库员工不能调用。保留原有上架、隐藏恢复、订单、面单和交接接口。
+
+### 本机验证和上线前提
+
+T2 迁移首轮 27 项针对新合同的测试在原实现失败，另有 113 项原测试通过。服务端恢复新增 3 项先失败再通过，覆盖归属、原目标读回和不重发。隔离 PostgreSQL 16 回放 167 次迁移，16 项 Yandex 与自动同步集成回归通过，验证并发写、同键重放、价格目标持久化及恢复跨店保护。使用真实 Next 界面、隔离 Chrome 和合成响应，在 1440×900、390×844、320×740 验证改价预览、部分拒绝、共享仓清零确认、独立仓拒绝、断网恢复和权限诊断。窄屏确认按钮放在滚动区外，遵循减少动画设置。隔离 Redis 7 验证同一商家换令牌也共享通用价读回额度，普通店铺价和其他商家的读取不受该额度影响。
+
+本轮没有访问真实店铺，没有发送平台写请求，没有改 Prisma 结构或生产配置。发布时应同时更新 Web 与 API，旧 Web 客户端可按原路径读回已有幂等记录，但无法展示新版「部分完成」和「恢复待核对」操作。上线前仍需在获授权的店铺中逐项验证共享价、独立价、税率、促销底价、共享组与独立仓的读回时延，确认延期未决记录及人工处理流程。平台读回只证明核对时目标状态相符，未能区分平台后台或其他系统同时设置同一值的情况。
+
+## 同域平台工作区
+
+`/yandex/products`、`/yandex/orders` 和 `/yandex/shops` 使用现有登录、店铺归属和操作组件。原 `/products`、`/orders`、`/shops/yandex` 保留。Yandex 商品页仅接受 Yandex 店铺作为初始选择，禁用旧跨平台页面恢复值。订单查询、流水线、统计和导出固定为 Yandex。应用收藏及重置后仍保持平台范围，隐藏 Ozon 批量备货和批量面单动作。店铺授权及写操作仍由服务端检查。真实 Next 使用合成两平台店铺验证异平台书签、列表、收藏及重置不扩围。
+
 ## 2027-01-01 Yandex 店铺权限诊断（本地，未部署）
 
 原有「测试连接」从店铺列表查找 Campaign 并更新 ERP 绑定，无法说明某个读取方法需要的权限。现在可在「店铺管理 → Yandex 店铺 → 权限诊断」按需检查一个店铺。页面列出店铺准入、商家 ID、履约模式、商品及订单同步和交接批次查询的前置条件。诊断不会保存权限、更新店铺状态、执行同步、调用业务写接口或改变现有权限模型。原连接测试、商品、订单及物流入口保持原有行为。
@@ -40,7 +71,7 @@ T2 新增 28 项在缺少 `getTokenInfo` 和诊断路由时失败，原 53 项�
 
 第二轮 T2 先复现 12 项失败、91 项通过，接线后三组 103 项全部通过。再增加从实际适配器、商家设置到商品收集及库存请求的合成数据回归，最终 13 个 Yandex 文件 180 项 Vitest、4 项 Web 合同、变更 ESLint 和 `git diff --check` 通过。未使用真实凭据，下一步需在获授权的只读环境分别验证有组与无组商家的真实数据、缺失归属与多店场景。
 
-另需在 **2027-05-02** 前规划旧写接口迁移，官方标记该日开始不稳定、**2027-06-02** 停用。[商家价格](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/updateBusinessPrices.md)及[店铺价格](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/updatePrices.md)迁往 [v3 updateOfferPrices](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/updateOfferPrices.md)，[店铺库存](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/updateStocks.md)及[商家仓库存](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/updateStocksOnPartnerWarehouses.md)迁往 [v4 updateOfferStocks](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/updateOfferStocks.md)。本轮保留原写接口，未调用或迁移。
+另需在 **2027-05-02** 前规划旧写接口迁移，官方标记该日开始不稳定、**2027-06-02** 停用。[商家价格](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/updateBusinessPrices.md)及[店铺价格](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/updatePrices.md)迁往 [v3 updateOfferPrices](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/updateOfferPrices.md)，[店铺库存](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/updateStocks.md)及[商家仓库存](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/updateStocksOnPartnerWarehouses.md)迁往 [v4 updateOfferStocks](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/updateOfferStocks.md)。该段记录首阶段的只读方案。后续迁移见本文顶部。
 
 ### 分支最终本机验证
 

@@ -24,6 +24,15 @@ describe('Yandex shared request budget', () => {
       await acquireYandexApiPermit('fixture', path); expect(m.eval.mock.calls.at(-1)).toContain(limit);
     }
   });
+  it('limits merchant price readback to at most 5000 offers per minute in addition to the shared request limit', async () => {
+    await acquireYandexApiPermit('key-one', '/v2/businesses/77/offer-prices', '77');
+    await acquireYandexApiPermit('key-two', '/v2/businesses/77/offer-prices', '77');
+    const [first, second] = m.eval.mock.calls;
+    expect(first?.[1]).toBe(5);
+    expect(first?.[6]).toBe(second?.[6]);
+    expect(first?.[6]).toMatch(/:minute:default-prices$/u);
+    expect(first?.at(-1)).toBe(50);
+  });
   it('bounds a provider Retry-After cooldown without automatically sending another request', async () => {
     await recordYandexApiCooldown('fixture', '7200'); expect(m.set.mock.calls[0]!.slice(-2)).toEqual(['EX', 3600]);
   });

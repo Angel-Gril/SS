@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { Check, Loader2, Package, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -55,10 +55,11 @@ import {
 
 function ProductsPageInner() {
   const searchParams = useSearchParams();
+  const yandexWorkspace = usePathname() === '/yandex/products';
   const initialShopId = searchParams.get('shopId') || '';
 
   const [shops, setShops] = useState<Shop[]>([]);
-  const [platform, setPlatform] = useState<ShopPlatformFilter>('');
+  const [platform, setPlatform] = useState<ShopPlatformFilter>(yandexWorkspace ? 'YANDEX' : '');
   const [shopId, setShopId] = useState(initialShopId);
   const selectedShop = useMemo(() => shops.find((shop) => shop.id === shopId), [shops, shopId]);
   const selectedPlatform = selectedShop?.platform;
@@ -105,6 +106,7 @@ function ProductsPageInner() {
   const priceFilterMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (yandexWorkspace) { setFiltersRestored(true); return; }
     const stored = readStoredProductFilters();
     if (!initialShopId && stored.shopId) setShopId(stored.shopId);
     if (stored.warehouseId) setSelectedWarehouseId(stored.warehouseId);
@@ -125,15 +127,16 @@ function ProductsPageInner() {
   useEffect(() => {
     api.get<Shop[]>('/api/shops').then((res) => {
       if (res.code === 1 && res.data) {
-        setShops(res.data);
-        const requestedShopId = initialShopId || readStoredProductFilters().shopId || '';
-        const currentShop = res.data.find((shop) => shop.id === requestedShopId);
+        const scopedShops = yandexWorkspace ? res.data.filter(shop => shop.platform === 'YANDEX') : res.data;
+        setShops(scopedShops);
+        const requestedShopId = initialShopId || (yandexWorkspace ? '' : readStoredProductFilters().shopId) || '';
+        const currentShop = scopedShops.find((shop) => shop.id === requestedShopId);
         if (currentShop) {
           setShopId(currentShop.id);
           setPlatform(currentShop.platform as ShopPlatformFilter);
-        } else if (!requestedShopId && res.data.length > 0) {
-          setShopId(res.data[0]!.id);
-          setPlatform(res.data[0]!.platform as ShopPlatformFilter);
+        } else if (!requestedShopId && scopedShops.length > 0) {
+          setShopId(scopedShops[0]!.id);
+          setPlatform(scopedShops[0]!.platform as ShopPlatformFilter);
         } else {
           setShopId('');
         }
@@ -183,7 +186,7 @@ function ProductsPageInner() {
   }, [shopId, isYandex, isOzon]);
 
   useEffect(() => {
-    if (!filtersRestored || typeof window === 'undefined') return;
+    if (yandexWorkspace || !filtersRestored || typeof window === 'undefined') return;
     window.localStorage.setItem(
       PRODUCT_FILTERS_STORAGE_KEY,
       JSON.stringify({
@@ -203,6 +206,7 @@ function ProductsPageInner() {
       }),
     );
   }, [
+    yandexWorkspace,
     filtersRestored,
     shopId,
     selectedWarehouseId,
@@ -268,6 +272,7 @@ function ProductsPageInner() {
     }
     setLoading(false);
   }, [
+    yandexWorkspace,
     filtersRestored,
     shopId,
     selectedPlatform,
@@ -554,6 +559,7 @@ function ProductsPageInner() {
       <ProductFilterCard
         shops={shops}
         platform={platform}
+        lockedPlatform={yandexWorkspace}
         shopId={shopId}
         isOzon={isOzon}
         isYandex={isYandex}

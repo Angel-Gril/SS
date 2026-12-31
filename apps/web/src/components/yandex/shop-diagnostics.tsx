@@ -29,6 +29,8 @@ function Results({ data }: { data: YandexMarketDiagnostics }) {
     ['仓库与交接批次', scopeChecks.warehouseRead, '查看订单信息'],
     ['订单', scopeChecks.orderRead, '查看订单信息或查看财务信息和报告'],
     ['独立价格查询', scopeChecks.pricingRead, '查看价格'],
+    ['改价接口', scopeChecks.pricingWrite, '价格管理'],
+    ['库存写入接口', scopeChecks.stockWrite, '商品和卡片管理'],
   ] as const;
   const checkedAt = new Date(data.checkedAt);
   return <div className="min-w-0 space-y-4 text-sm">
@@ -61,7 +63,7 @@ function Results({ data }: { data: YandexMarketDiagnostics }) {
       </p>
     </section>
     <section className="space-y-2">
-      <h3 className="font-semibold">令牌读取权限</h3>
+      <h3 className="font-semibold">令牌权限</h3>
       <ul className="divide-y">
         {permissions.map(([label, granted, required]) => <li key={label} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
           <span>{label}</span>
@@ -78,7 +80,7 @@ function Results({ data }: { data: YandexMarketDiagnostics }) {
         </ul>
       </details>
     </section>
-    <p className="text-xs leading-5 text-muted-foreground">请在 Yandex 卖家后台按需调整权限，变更可能需要 10 分钟生效。诊断仅核对声明和店铺信息，实际结果以同步时的平台响应为准。</p>
+    <p className="text-xs leading-5 text-muted-foreground">请在 Yandex 卖家后台按需调整权限，变更可能需要 10 分钟生效。诊断仅核对声明和店铺信息。改价还需读取商品，库存修改还需读取仓库，实际结果以平台响应为准。</p>
   </div>;
 }
 
