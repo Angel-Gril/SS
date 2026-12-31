@@ -40,6 +40,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/shops/ozon': 'OZON 店铺',
   '/shops/takealot': 'Takealot 店铺',
   '/takealot/products': 'Takealot · 商品同步',
+  '/takealot/listings': 'Takealot · 刊登准备',
   '/takealot/inventory': 'Takealot · 仓库与库存',
   '/takealot/sync': 'Takealot · 只读同步',
   '/takealot/orders': 'Takealot · 销售明细',

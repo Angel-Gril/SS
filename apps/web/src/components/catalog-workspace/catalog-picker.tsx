@@ -12,8 +12,8 @@ import { api } from '@/lib/api';
 export const catalogOriginLabel = (product: CatalogProduct) => product.origin.type === 'manual'
   ? '手工创建' : [product.origin.type === 'capture' ? '采集与供货' : '店铺同步', product.origin.label].filter(Boolean).join(' · ');
 
-export function CatalogPicker({ choose, label = '选择', refresh = 0, disabled = false, selected }: {
-  choose: (product: CatalogProduct) => void; label?: string; refresh?: number; disabled?: boolean; selected?: string[];
+export function CatalogPicker({ choose, label = '选择', refresh = 0, disabled = false, selected, owner }: {
+  choose: (product: CatalogProduct) => void; label?: string; refresh?: number; disabled?: boolean; selected?: string[]; owner?: string;
 }) {
   const [typed, setTyped] = useState('');
   const [query, setQuery] = useState('');
@@ -30,14 +30,14 @@ export function CatalogPicker({ choose, label = '选择', refresh = 0, disabled 
     if (query) params.set('search', query);
     if (cursor) params.set('after', cursor);
     setResult(null); setError('');
-    void api.get<CatalogPage<CatalogProduct>>('/api/catalog-workspace' + (params.size ? '?' + params : ''), { signal: controller.signal, noCache: true })
+    void api.get<CatalogPage<CatalogProduct>>('/api/catalog-workspace' + (params.size ? '?' + params : ''), { signal: controller.signal, noCache: true, headers: owner ? { 'x-catalog-owner-id': owner } : undefined })
       .then(res => {
         if (controller.signal.aborted || generation !== latest.current) return;
         if (res.code === 1 && res.data) setResult(res.data);
         else setError(res.msg || '读取商品库失败');
       }).catch(() => { if (!controller.signal.aborted) setError('读取商品库失败，请重试'); });
     return () => controller.abort();
-  }, [query, cursor, refresh, reload]);
+  }, [query, cursor, refresh, reload, owner]);
   return <div className="min-w-0 space-y-3">
     <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); setHistory([]); setQuery(typed.trim()); setReload(v => v + 1); }}>
       <Input className="w-full sm:max-w-xs" aria-label="搜索商品库" placeholder="商品名称、内部 SKU" maxLength={120} value={typed} onChange={e => setTyped(e.target.value)} />

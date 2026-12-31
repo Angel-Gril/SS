@@ -2,11 +2,13 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { authenticate, extractToken, requireRole, type AuthContext } from '../lib/auth.js';
 import { requireFeatureEntitlement } from '../lib/entitlement.js';
 import { previewTakealot, takealotInput, TakealotError } from '../services/takealot.js';
+import { takealotListingPreviewRoutes } from './takealot-listing-preview.js';
 
 const requireBatchExport = requireFeatureEntitlement('batch_export');
 
 export async function takealotRoutes(app: FastifyInstance) {
   app.addHook('onRequest', async (_, reply) => { reply.header('Cache-Control', 'no-store'); });
+  await app.register(takealotListingPreviewRoutes);
   app.post('/preview', {
     bodyLimit: 8_192,
     config: { rateLimit: { max: 12, timeWindow: '1 minute' } },
