@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Loader2, PlugZap } from 'lucide-react';
-import { noonRead, type NoonMode, type NoonRead, type NoonResults } from 'shared/noon';
+import { noonRead, type NoonMode, type NoonResults } from 'shared/noon';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -60,7 +60,7 @@ export function NoonMarketplaceReads({ mode, initialAction = 'offer', allowedAct
     if (category) setFields(previous => ({ ...previous, category }));
   }
 
-  async function query(selected: NoonRead['action'], cursor?: string) {
+  async function query(selected: Action | 'test', cursor?: string) {
     const values = selected === 'test' ? {} : Object.fromEntries(actionFields[selected].map(key => [key, fields[key]]));
     const parsed = noonRead.safeParse({ action: selected, mode, ...values, ...(cursor ? { cursor } : {}) });
     if (!parsed.success) { setError('请检查查询条件。类目使用完整代码，SKU 不能包含路径分隔符。'); return; }

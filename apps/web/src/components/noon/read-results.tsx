@@ -90,6 +90,8 @@ export function ReadResults({ result, chooseCategory }: { result: QueryResult; c
       </>;
     case 'categories':
       return <Categories codes={result.data.categories} select={chooseCategory} />;
+    case 'attributeSchema':
+      return null;
     case 'requirements':
       return <>
         <p>{result.data.total} 项属性，{result.data.required.length} 项必填</p>

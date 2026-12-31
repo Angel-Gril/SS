@@ -156,6 +156,25 @@ describe('Noon content and category diagnostics', () => {
       [sandbox + '/content/v1/product/content/get', 'POST', { sku_parent: 'PARENT' }],
     ]);
   });
+  it('projects optional and required official attribute fields without exposing executable patterns to the browser', async () => {
+    const category = 'home-lighting-lamps';
+    const shared = { attribute_type: 'ATTRIBUTE_TYPE_SELECT', is_mandatory: false, is_localizable: false,
+      is_multivalued: false, attribute_options: ['Warm', 'Cold'], attribute_metric_units: [] };
+    const { client, send } = fixture(login(), Response.json({ attributes: [
+      { ...shared, attribute_code: 'colour_temperature', additional_validation_regex: '^(Warm|Cold)$', internal_notes: 'private' },
+      { ...shared, attribute_code: 'bulb_type', is_mandatory: true },
+    ] }));
+    const result = await client.categorySchema(category);
+    expect(result.category).toBe(category);
+    expect(result.attributes).toMatchObject([
+      { attribute_code: 'colour_temperature', is_mandatory: false, hasAdditionalFormat: true, attribute_options: ['Warm', 'Cold'] },
+      { attribute_code: 'bulb_type', is_mandatory: true, hasAdditionalFormat: false },
+    ]);
+    expect(JSON.stringify(result)).not.toMatch(/internal_notes|additional_validation_regex|\^\(Warm/);
+    expect(send.mock.calls[1]?.[0]).toBe(sandbox + '/content/v1/categories/attributes/list');
+    expect(JSON.parse(String(send.mock.calls[1]?.[1]?.body))).toEqual({ category_code: category });
+  });
+
   it('rejects unrelated parent IDs and duplicate category codes', async () => {
     const { client } = fixture(login(), Response.json({ sku_parent: 'OTHER', statuses: [], images: [] }),
       login(), Response.json({ categories: ['cat', 'cat'] }));

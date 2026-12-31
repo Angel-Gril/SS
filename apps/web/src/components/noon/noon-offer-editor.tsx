@@ -126,8 +126,12 @@ export function NoonOfferEditor({ initial, mode, back }: { initial: NoonListingR
           {section === 'copy' && <>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field title="品牌"><Input maxLength={200} value={input.brand} onChange={e => patch({ brand: e.target.value })}/></Field>
-              <Field title="Noon 类目编码" help="完整编码示例 apparel-shoes-sneakers。"><Input maxLength={250} value={input.category} onChange={e => patch({ category: e.target.value })}/></Field>
+              <Field title="Noon 类目编码" help={input.attributes.length ? '已设置属性，手动更换类目前请先清除旧映射。' : '完整编码示例 apparel-shoes-sneakers。'}>
+                <Input maxLength={250} value={input.category} readOnly={input.attributes.length > 0} onChange={e => patch({ category: e.target.value })}/>
+              </Field>
             </div>
+            {input.attributes.length > 0 && <Button type="button" variant="outline" size="sm"
+              onClick={() => { if (window.confirm('清除当前类目的属性映射？')) patch({ attributes: [] }); }}>清除旧属性映射</Button>}
             {mode !== 'off' && <NoonCategoryPicker mode={mode} choose={category => {
               if (category !== input.category && input.attributes.length &&
                 !window.confirm('切换类目后需重新映射已有属性，清除这些属性并继续？')) return false;
@@ -157,7 +161,7 @@ export function NoonOfferEditor({ initial, mode, back }: { initial: NoonListingR
                 </Field>
               </div>)}
             </div>
-            <NoonAttributeEditor key={input.category} category={input.category} mode={mode} values={input.attributes} change={attributes => patch({ attributes })} />
+            <NoonAttributeEditor key={mode + ':' + input.category} category={input.category} mode={mode} values={input.attributes} change={attributes => patch({ attributes })} />
           </>}
           {section === 'variants' && <>
             <p className="text-sm leading-6 text-muted-foreground">一个父商品可有多个尺码。卖家 SKU 需在 Noon 项目内唯一。每个变体的包裹实测数据单独确认。</p>

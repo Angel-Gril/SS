@@ -5,7 +5,7 @@ import { z } from 'zod';
 import {
   noonOffer, noonSku, noonCategories, noonCategoryCode, noonAttributes, noonContent,
   noonWarehouseCode, noonWarehouses, noonStock, noonOrders, noonCursor, noonMode, noonTransferPrice,
-  type NoonMode, type NoonRead, type NoonResults,
+  type NoonMode, type NoonRead, type NoonResults, type NoonAttributeSchema,
 } from 'shared/noon';
 
 import {
@@ -268,6 +268,16 @@ export class NoonClient {
     return attributes;
   }
 
+  async categorySchema(category: string): Promise<NoonAttributeSchema> {
+    const attributes = await this.listCategoryAttributes(category);
+    return {
+      category: noonCategoryCode.parse(category),
+      attributes: attributes.map(({ additional_validation_regex, ...row }) => ({
+        ...row, hasAdditionalFormat: Boolean(additional_validation_regex),
+      })),
+    };
+  }
+
   async categoryRequirements(category: string) {
     const attributes = await this.listCategoryAttributes(category);
     return { required: attributes.filter(a => a.is_mandatory), total: attributes.length };
@@ -303,6 +313,7 @@ export function runNoonRead(client: NoonClient, input: NoonRead): Promise<NoonRe
     case 'content': return client.contentStatus(input.parent);
     case 'categories': return client.listCategories();
     case 'requirements': return client.categoryRequirements(input.category);
+    case 'attributeSchema': return client.categorySchema(input.category);
     case 'warehouses': return client.listWarehouses(input.cursor);
     case 'stock': return client.getStock(input.warehouse, input.sku);
     case 'orders': return client.listOrders(input.warehouse, input.cursor);

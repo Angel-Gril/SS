@@ -40,8 +40,7 @@ export const noonCategoryCode = z.string().trim().min(1).max(250).regex(/^[a-z0-
 export const noonCategories = z.object({
   categories: z.array(noonCategoryCode).max(50_000).refine(rows => new Set(rows).size === rows.length),
 });
-export const noonAttributes = z.object({
-  attributes: z.array(z.object({
+export const noonAttribute = z.object({
     attribute_code: code, attribute_type: code, is_mandatory: z.boolean(),
     is_localizable: z.boolean(), is_multivalued: z.boolean(),
     min_characters: z.number().int().nonnegative().nullish(), max_characters: z.number().int().nonnegative().nullish(),
@@ -50,8 +49,14 @@ export const noonAttributes = z.object({
     is_negative_allowed: z.boolean().nullish(), additional_validation_regex: z.string().max(1000).nullish(),
     date_min: z.string().datetime({ offset: true }).nullish(), date_max: z.string().datetime({ offset: true }).nullish(),
     attribute_options: z.array(label).max(10_000), attribute_metric_units: z.array(label).max(500),
-  })).max(2000).refine(rows => new Set(rows.map(row => row.attribute_code)).size === rows.length),
 });
+const distinctRules = (rows: Array<{ attribute_code: string }>) => new Set(rows.map(row => row.attribute_code)).size === rows.length;
+export const noonAttributes = z.object({ attributes: z.array(noonAttribute).max(2000).refine(distinctRules) });
+export const noonAttributeSchema = z.object({
+  category: noonCategoryCode,
+  attributes: z.array(noonAttribute.omit({ additional_validation_regex: true }).extend({ hasAdditionalFormat: z.boolean() })).max(2000).refine(distinctRules),
+});
+export type NoonAttributeSchema = z.infer<typeof noonAttributeSchema>;
 export type NoonContent = z.infer<typeof noonContent>;
 export type NoonRequirements = { required: z.infer<typeof noonAttributes>['attributes']; total: number };
 
@@ -92,6 +97,7 @@ export const noonRead = z.discriminatedUnion('action', [
   query.extend({ action: z.literal('content'), parent: noonSku }),
   query.extend({ action: z.literal('categories') }),
   query.extend({ action: z.literal('requirements'), category: noonCategoryCode }),
+  query.extend({ action: z.literal('attributeSchema'), category: noonCategoryCode }),
   query.extend({ action: z.literal('warehouses'), cursor: noonCursor.optional() }),
   query.extend({ action: z.literal('stock'), warehouse: noonWarehouseCode, sku: noonSku }),
   query.extend({ action: z.literal('orders'), warehouse: noonWarehouseCode, cursor: noonCursor.optional() }),
@@ -104,6 +110,7 @@ export interface NoonResults {
   content: NoonContent;
   categories: z.infer<typeof noonCategories>;
   requirements: NoonRequirements;
+  attributeSchema: NoonAttributeSchema;
   warehouses: NoonWarehouses;
   stock: NoonStock;
   orders: NoonOrders;
