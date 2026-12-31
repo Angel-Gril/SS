@@ -18,6 +18,7 @@ import { Field, MeasureFields, selectInput, textArea } from '@/components/catalo
 import { api } from '@/lib/api';
 import { NoonPlanResult } from './noon-plan-result';
 import { NoonCostingCalculator } from './noon-costing-calculator';
+import { NoonCategoryMapping } from './noon-category-mapping';
 import { NoonAttributeEditor } from './noon-attribute-editor';
 import { NoonCopyAssistant } from './noon-copy-assistant';
 import { NoonImagePreparation } from './noon-image-preparation';
@@ -138,6 +139,11 @@ export function NoonOfferEditor({ initial, mode, back }: { initial: NoonListingR
               patch({ category, attributes: input.category === category ? input.attributes : [] });
               return true;
             }}/>}
+            {mode === 'live-readonly' && <NoonCategoryMapping key={record.id + ':' + record.revision + ':' + dirty}
+              draftId={record.id} revision={record.revision} category={input.category} dirty={dirty} choose={category => {
+                if (input.attributes.length && !window.confirm('采用候选将清除当前旧类目的属性映射，是否继续？')) return;
+                patch({ category, attributes: [] });
+              }}/>}
             <NoonCopyAssistant draftId={record.id} revision={record.revision} disabled={dirty || Boolean(busy)} onApply={(language, copy) => {
               patch({ content: { ...input.content, [language]: copy } });
               setKeywordText(current => ({ ...current, [language]: copy.keywords.join('\n') }));

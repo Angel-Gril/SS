@@ -70,6 +70,11 @@ export type NoonListingBatchReceipt = {
   operationId: string; market: NoonMarket; businessModel: NoonListingInput['businessModel'];
   expectedCount: number; availableDraftIds: string[]; createdAt: string;
 };
+export const rememberNoonCategory = z.object({ revision: catalogRevision, confirmed: z.literal(true) }).strict();
+export type NoonCategoryMappingSuggestion = { category: string; checkedAt: string };
+export type NoonCategoryMappingView = {
+  sourcePath: string[]; eligible: boolean; suggestion: NoonCategoryMappingSuggestion | null;
+};
 export const updateNoonListing = z.object({ revision: catalogRevision, input: noonListingInput }).strict();
 export const requestNoonPlan = z.object({ revision: catalogRevision, checkOfficial: z.boolean().default(false) }).strict();
 export type NoonPlanIssue = { field: string; message: string };

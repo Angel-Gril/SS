@@ -4,7 +4,7 @@ import { noonBatchLookup } from 'shared/noon-batch-reads';
 import { noonStockAdjustmentInput } from 'shared/noon-stock-adjustment';
 import { previewNoonStockAdjustment } from '../services/noon-stock-adjustment.js';
 import { catalogListQuery } from 'shared/catalog-workspace';
-import { createNoonListing, createNoonListingBatch, requestNoonPlan, updateNoonListing } from 'shared/noon-listing';
+import { createNoonListing, createNoonListingBatch, rememberNoonCategory, requestNoonPlan, updateNoonListing } from 'shared/noon-listing';
 import { CatalogError } from '../services/catalog-workspace.js';
 import { readCatalogId, isCatalogOwner } from './catalog-workspace.js';
 import { editNoonListing, getNoonListing, insertNoonListing, listNoonListings, previewStoredNoonListing } from '../services/noon-listing-store.js';
@@ -12,6 +12,7 @@ import { authenticate, type AuthContext } from '../lib/auth.js';
 import { localNoonClient, noonStatus } from '../services/noon-config.js';
 import { NoonError, runNoonRead } from '../services/noon-client.js';
 import { previewNoonDrafts } from '../services/noon-drafts.js';
+import { getNoonMapping, rememberNoonMapping } from '../services/noon-category-mapping.js';
 import { createNoonDraftsBatch, listNoonListingBatches } from '../services/noon-listing-batch.js';
 
 function owner(request: FastifyRequest) {
@@ -67,6 +68,16 @@ export async function noonRoutes(app: FastifyInstance) {
     const parsed = updateNoonListing.safeParse(request.body);
     if (!parsed.success) throw new CatalogError(400, '请检查刊登资料的格式和长度');
     return { code: 1, data: await editNoonListing(owner(request).userId, readCatalogId(request), parsed.data.revision, parsed.data.input) };
+  });
+  app.get('/listings/:id/category-mapping', listingOptions, async request => ({
+    code: 1, data: await getNoonMapping(owner(request).userId, readCatalogId(request)),
+  }));
+  app.post('/listings/:id/category-mapping', {
+    bodyLimit: 1024, config: { rateLimit: { max: 6, timeWindow: '1 minute' } },
+  }, async request => {
+    const parsed = rememberNoonCategory.safeParse(request.body);
+    if (!parsed.success) throw new CatalogError(400, '请在保存草稿后确认类目映射');
+    return { code: 1, data: await rememberNoonMapping(owner(request).userId, readCatalogId(request), parsed.data.revision) };
   });
   app.post('/listings/:id/plan', {
     bodyLimit: 1024, config: { rateLimit: { max: 10, timeWindow: '1 minute' } },

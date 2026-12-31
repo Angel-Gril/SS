@@ -413,6 +413,7 @@ model User {
 
   catalogWorkspaceProducts                CatalogWorkspaceProduct[]
   noonListingBatches                      NoonListingBatch[]
+  noonCategoryMappings                    NoonCategoryMapping[]
   shops                                    Shop[]
   balanceLogs                              BalanceLog[]
   sessions                                 Session[]
@@ -5139,4 +5140,15 @@ model NoonListingBatch {
   @@id([ownerUserId, operationId])
   @@index([ownerUserId, createdAt, operationId])
   @@map("noon_listing_batches")
+}
+
+model NoonCategoryMapping {
+  ownerUserId String   @map("owner_user_id")
+  owner       User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  scopeKey    String   @map("scope_key") @db.Char(64)
+  category    String
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@id([ownerUserId, scopeKey])
+  @@map("noon_category_mappings")
 }
