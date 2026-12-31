@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import { toast } from '@/components/ui/use-toast';
+import { YandexCatalogLibraryPreview } from '@/components/yandex/catalog-library-preview';
 import { YandexProductTransfer } from '@/components/yandex/product-transfer';
 import { YandexLogisticsWorkbench } from '@/components/yandex/logistics-workbench';
 import { YandexShopDiagnostics } from '@/components/yandex/shop-diagnostics';
@@ -84,6 +85,7 @@ export default function YandexShopsPage() {
           </TableCell>
           <TableCell className="max-lg:col-span-2 max-lg:p-0 max-lg:pt-1">
             <div className="flex flex-wrap items-center gap-1 lg:justify-end">
+              <YandexCatalogLibraryPreview key={shop.id + ':' + shop.status} shop={shop} />
               <YandexShopDiagnostics shop={shop} disabled={!!busy[shop.id]} />
               <Button size="sm" variant="outline" asChild><Link href={`/products?shopId=${encodeURIComponent(shop.id)}`}>商品</Link></Button>
               <Button size="sm" variant="outline" asChild><Link href={`/orders?shopId=${encodeURIComponent(shop.id)}`}>订单</Link></Button>

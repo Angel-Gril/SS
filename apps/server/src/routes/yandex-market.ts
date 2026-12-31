@@ -2,6 +2,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { authenticate } from '../lib/auth.js';
+import { catalogId } from 'shared/catalog-workspace';
+import { yandexLibraryPreviewRequest } from 'shared/yandex-catalog-preview';
+import { catalogActor, isCatalogOwner } from './catalog-workspace.js';
+import { CatalogError } from '../services/catalog-workspace.js';
+import { previewYandexLibraryProduct } from '../services/yandex-catalog-preview.js';
 import { decrypt } from '../lib/crypto.js';
 import { prisma } from '../lib/prisma.js';
 import { YandexMarketApiError, YandexMarketClient, type YandexMarketCampaign } from '../services/yandex-market-client.js';
@@ -354,6 +359,29 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
       : await prisma.$transaction(saveCampaign);
     if (!saved) return reply.status(404).send({ code: 0, msg: 'Yandex Market 店铺不存在' });
     return reply.send({ code: 1, msg: 'Yandex Market 连接成功', data: campaign });
+  });
+
+  app.post('/:shopId/library/preview', {
+    bodyLimit: 128 * 1024, config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    if (!isCatalogOwner(request)) return reply.status(403).send({ code: 0, msg: '请用 ERP 网页主账号预检商品库资料' });
+    const id = catalogId.safeParse((request.params as { shopId?: string }).shopId);
+    const input = yandexLibraryPreviewRequest.safeParse(request.body);
+    if (!id.success || !input.success || Object.keys(request.query ?? {}).length) {
+      return reply.status(400).send({ code: 0, msg: '请检查来源版本和目标字段，图片请用不带签名参数的公开 HTTPS 地址' });
+    }
+    try {
+      const data = await previewYandexLibraryProduct(catalogActor(request).userId, id.data, input.data);
+      return reply.send({ code: 1, data });
+    } catch (error) {
+      if (error instanceof CatalogError) return reply.status(error.status).send({ code: 0, msg: error.message });
+      if (error instanceof YandexMarketApiError) {
+        const { status, msg } = yandexDiagnosticFailure(error);
+        return reply.status(status).send({ code: 0, msg });
+      }
+      return reply.status(502).send({ code: 0, msg: '本次目录预检未完成，请重新检查商品库和店铺设置' });
+    }
   });
 
   app.post('/:shopId/drafts/preview', async (request, reply) => {
