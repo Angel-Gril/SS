@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ClipboardCheck, Download, Package, Search, ShieldCheck, Tag } from 'lucide-react';
 import type { CatalogProduct } from 'shared/catalog-workspace';
 import { checkWildberriesToken } from 'shared/wildberries-preview';
@@ -17,6 +18,7 @@ import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
 import { loadDashboardSession } from '@/lib/dashboard-session';
 import { currentWbOwner } from './catalog-copy';
+import { matchingWbListingSource, parseWbListingSource, type WbListingSource } from './listing-handoff';
 
 type Connection = Pick<WbListingRequest, 'region' | 'environment' | 'token'>;
 type DiscardConnection<T> = T extends Connection ? Omit<T, keyof Connection> : never;
@@ -104,6 +106,9 @@ function ResultPanel({ result }: { result: Preflight }) {
 }
 
 export function WbListingPage() {
+  const raw = useSearchParams();
+  const source = useMemo(() => parseWbListingSource(raw), [raw]);
+  const sourceKey = source.kind === 'product' ? source.productId + ':' + source.revision : source.kind;
   const [owner, setOwner] = useState<string | null>();
   const [checking, setChecking] = useState(true);
   const controller = useRef<AbortController | null>(null);
@@ -149,17 +154,59 @@ export function WbListingPage() {
       <p role="alert" className="text-sm text-muted-foreground">请用 ERP 主账号登录，或重新检查会话。</p>
       <Button type="button" variant="outline" size="sm" onClick={() => void verify()}>重新检查</Button>
     </Card>}
-    {owner && <div hidden={checking}><WbListingForm key={owner} owner={owner} recheckAccount={verify} /></div>}
+    {owner && <div hidden={checking}><WbListingEntry key={owner + ':' + sourceKey} owner={owner}
+      recheckAccount={verify} source={source} /></div>}
   </div>;
 }
 
-function WbListingForm({ owner, recheckAccount }: { owner: string; recheckAccount: () => Promise<void> }) {
+function WbListingEntry({ owner, recheckAccount, source }: {
+  owner: string; recheckAccount: () => Promise<void>; source: WbListingSource;
+}) {
+  const [loaded, setLoaded] = useState<CatalogProduct | null>();
+  useEffect(() => {
+    if (source.kind !== 'product') return;
+    const cancel = new AbortController();
+    const options = { ...requestOptions, signal: cancel.signal };
+    void (async () => {
+      try {
+        const res = await api.get<CatalogProduct>('/api/catalog-workspace/' + source.productId, {
+          ...options, headers: { 'x-catalog-owner-id': owner },
+        });
+        if (cancel.signal.aborted) return;
+        if (currentWbOwner(await loadDashboardSession(options)) !== owner) {
+          if (!cancel.signal.aborted) {
+            setLoaded(null);
+            void recheckAccount();
+          }
+          return;
+        }
+        if (!cancel.signal.aborted) setLoaded(res.code === 1 ? matchingWbListingSource(res.data, source) : null);
+      } catch {
+        if (!cancel.signal.aborted) setLoaded(null);
+      }
+    })();
+    return () => cancel.abort();
+  }, [source, owner, recheckAccount]);
+  if (source.kind === 'product' && loaded === undefined) {
+    return <Card className="p-4 text-sm text-muted-foreground" role="status">正在核对当前账号的商品和版本…</Card>;
+  }
+  const issue = source.kind === 'invalid' ? '商品链接无效，请从商品库手动选择。' : source.kind === 'product' && !loaded
+    ? '链接对应的商品或版本不可用，请从当前商品库手动选择。' : '';
+  return <div className="min-w-0 space-y-4">
+    {issue && <p role="status" className="rounded-md border bg-card px-4 py-3 text-sm text-muted-foreground">{issue}</p>}
+    <WbListingForm owner={owner} recheckAccount={recheckAccount} initialProduct={loaded ?? null} />
+  </div>;
+}
+
+function WbListingForm({ owner, recheckAccount, initialProduct }: {
+  owner: string; recheckAccount: () => Promise<void>; initialProduct: CatalogProduct | null;
+}) {
   const [region, setRegion] = useState<Connection['region']>('cn');
   const [environment, setEnvironment] = useState<Connection['environment']>('sandbox');
   const [tokenReady, setTokenReady] = useState(false);
-  const [product, setProduct] = useState<CatalogProduct | null>(null);
+  const [product, setProduct] = useState<CatalogProduct | null>(initialProduct);
   const [variantKey, setVariantKey] = useState<string | null>(null);
-  const [selecting, setSelecting] = useState(true);
+  const [selecting, setSelecting] = useState(!initialProduct);
   const [editor, setEditor] = useState<State>(baseDraft);
   const [values, setValues] = useState<Record<number, string>>({});
   const [parents, setParents] = useState<WbParent[] | null>(null);

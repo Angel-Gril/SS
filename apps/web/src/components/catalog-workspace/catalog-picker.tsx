@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Loader2, Search } from 'lucide-react';
 import type { CatalogPage, CatalogProduct } from 'shared/catalog-workspace';
 import { Button } from '@/components/ui/button';
@@ -12,8 +12,8 @@ import { api } from '@/lib/api';
 export const catalogOriginLabel = (product: CatalogProduct) => product.origin.type === 'manual'
   ? '手工创建' : [product.origin.type === 'capture' ? '采集与供货' : '店铺同步', product.origin.label].filter(Boolean).join(' · ');
 
-export function CatalogPicker({ choose, label = '选择', refresh = 0, disabled = false, selected }: {
-  choose: (product: CatalogProduct) => void; label?: string; refresh?: number; disabled?: boolean; selected?: string[];
+export function CatalogPicker({ choose, label = '选择', refresh = 0, disabled = false, selected, renderAction }: {
+  choose: (product: CatalogProduct) => void; label?: string; refresh?: number; disabled?: boolean; selected?: string[]; renderAction?: (product: CatalogProduct) => ReactNode;
 }) {
   const [typed, setTyped] = useState('');
   const [query, setQuery] = useState('');
@@ -55,9 +55,12 @@ export function CatalogPicker({ choose, label = '选择', refresh = 0, disabled 
             </div>
             <p className="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{[product.internalSku, product.brand, '版本 ' + product.revision].filter(Boolean).join(' · ')}</p>
           </div>
-          <Button variant={selected?.includes(product.id) ? 'secondary' : 'outline'} size="sm" aria-label={label + ' ' + product.title}
-            aria-pressed={selected ? selected.includes(product.id) : undefined} disabled={disabled} className="w-fit"
-            onClick={() => choose(product)}>{selected?.includes(product.id) ? '已选择' : label}</Button>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Button variant={selected?.includes(product.id) ? 'secondary' : 'outline'} size="sm" aria-label={label + ' ' + product.title}
+              aria-pressed={selected ? selected.includes(product.id) : undefined} disabled={disabled} className="w-fit"
+              onClick={() => choose(product)}>{selected?.includes(product.id) ? '已选择' : label}</Button>
+            {renderAction?.(product)}
+          </div>
         </li>)}
       </ul> : <p className="rounded-lg border border-dashed p-5 text-sm text-muted-foreground">
         {query ? '没有匹配的商品。' : '商品库暂无资料。可以从采集或店铺记录导入，也可以手工创建。'}
