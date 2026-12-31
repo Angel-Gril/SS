@@ -25,7 +25,7 @@ for (const param of ['priceMin', 'priceMax', 'weightMin', 'weightMax', 'stockMin
 }
 
 assert.match(source, /limit:\s*String\(pageSize\)/, 'products page should use selected page size as API limit');
-assert.match(source, /onPageSizeChange\(Number\(e\.target\.value\)\)|setPageSize\(Number\(e\.target\.value\)\)/, 'products page should let users change rows per page');
+assert.match(source, /ariaLabel="每页显示条数"[\s\S]{0,260}value=\{String\(pageSize\)\}[\s\S]{0,100}onChange=\{\(val\) => onPageSizeChange\(Number\(val\)\)\}/, 'products page should pass the selected page size to the pagination handler');
 
 assert.match(
   source,
@@ -35,7 +35,7 @@ assert.match(
 
 assert.match(
   source,
-  /value="out_of_stock"/,
+  /ariaLabel="仓库库存筛选"[\s\S]{0,280}onWarehouseStockModeChange\(val as WarehouseStockMode\)[\s\S]{0,300}value:\s*'out_of_stock'/,
   'products page should support filtering products with no stock in the selected warehouse',
 );
 

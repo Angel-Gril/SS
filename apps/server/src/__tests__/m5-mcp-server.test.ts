@@ -11,6 +11,8 @@ vi.mock('../lib/prisma.js', () => ({
   prisma: {
     systemConfig: { findUnique: mockConfigFind, upsert: mockConfigUpsert },
     shop: { findMany: mockShopFind },
+    user: { findUnique: vi.fn(async ({ where }) => where.id === 'user-1'
+      ? { status: 'ACTIVE', role: 'USER', isSuperAdmin: false, membershipTier: 'FREE', membershipExpiresAt: null } : null) },
   },
 }));
 
@@ -23,7 +25,7 @@ import { hashMcpToken, mcpRoutes } from '../routes/mcp.js';
 describe('Stage M5 Streamable HTTP MCP Server', () => {
   it('rejects missing bearer token and responds to initialize + tools/list with valid hashed token', async () => {
     const rawToken = 'ss_mcp_0123456789abcdef0123456789abcdef0123456789abcdef';
-    mockConfigFind.mockResolvedValue({
+    const keyList = {
       key: 'mcp_api_keys_v1',
       value: JSON.stringify([{
         id: 'key-1',
@@ -39,7 +41,8 @@ describe('Stage M5 Streamable HTTP MCP Server', () => {
         requestCount: 0,
         lastUsedAt: null,
       }]),
-    });
+    };
+    mockConfigFind.mockImplementation(async ({ where }) => where.key === keyList.key ? keyList : null);
     mockConfigUpsert.mockResolvedValue({});
 
     const app = Fastify();
