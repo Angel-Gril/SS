@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { CheckCircle2 } from 'lucide-react';
-import type { TakealotOffer, TakealotPreview, TakealotSale } from 'shared/takealot';
+import { CheckCircle2, Download } from 'lucide-react';
+import type { TakealotCatalogOffer, TakealotOffer, TakealotPreview, TakealotSale } from 'shared/takealot';
+import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -17,14 +18,14 @@ export const offerStatusOptions = [
   ...Object.entries(offerStatuses).map(([value, label]) => ({ value, label })),
 ];
 
-const southAfricaDate = new Intl.DateTimeFormat('zh-CN', {
+export const southAfricaDate = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Johannesburg',
 });
 const rand = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 });
 
-type Column<T> = { label: string; render: (row: T) => ReactNode };
+export type TakealotColumn<T> = { label: string; render: (row: T) => ReactNode };
 
-const offerColumns: Column<TakealotOffer>[] = [
+const offerColumns: TakealotColumn<TakealotOffer>[] = [
   { label: '商品 / SKU', render: row => <>
     <div className="font-medium">{row.title || '—'}</div>
     <div className="mt-1 font-mono text-xs text-muted-foreground">{row.sku || '—'}</div>
@@ -48,7 +49,15 @@ const offerColumns: Column<TakealotOffer>[] = [
     : '—' },
 ];
 
-const saleColumns: Column<TakealotSale>[] = [
+const catalogColumns: TakealotColumn<TakealotCatalogOffer>[] = [
+  ...offerColumns,
+  { label: '条码 / 更新时间', render: row => <>
+    <div className="font-mono text-xs">{row.barcode || '—'}</div>
+    <div className="text-xs text-muted-foreground">{row.updated_at ? southAfricaDate.format(new Date(row.updated_at)) : '—'}</div>
+  </> },
+];
+
+const saleColumns: TakealotColumn<TakealotSale>[] = [
   { label: '订单 / 明细 ID', render: row => <>
     <div className="font-medium">{row.order_id}</div>
     <div className="text-xs text-muted-foreground">{row.order_item_id}</div>
@@ -64,7 +73,7 @@ const saleColumns: Column<TakealotSale>[] = [
   { label: '发货区域', render: row => row.stock_source_region || '—' },
 ];
 
-function Rows<T>({ items, columns, rowKey }: { items: T[]; columns: Column<T>[]; rowKey: (row: T) => string | number }) {
+export function TakealotRows<T>({ items, columns, rowKey }: { items: T[]; columns: TakealotColumn<T>[]; rowKey: (row: T) => string | number }) {
   return (
     <Table className="block lg:table lg:table-fixed">
       <TableHeader className="hidden lg:table-header-group">
@@ -86,35 +95,65 @@ function Rows<T>({ items, columns, rowKey }: { items: T[]; columns: Column<T>[];
   );
 }
 
-export function TakealotResults({ data }: { data: TakealotPreview }) {
-  const { seller } = data;
+export function TakealotSellerSummary({ seller }: Pick<TakealotPreview, 'seller'>) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 p-4 sm:px-6">
+      <span role="status" className="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+        <CheckCircle2 className="h-4 w-4" />连接成功
+      </span>
+      <h2 className="font-semibold [overflow-wrap:anywhere]">{seller.display_name || 'Takealot 卖家'}</h2>
+      <span className="text-sm text-muted-foreground">卖家 ID {seller.seller_id}</span>
+      <Badge variant="outline">{seller.account_verified == null ? '认证状态未知' : seller.account_verified ? '已认证' : '未认证'}</Badge>
+      <Badge variant={seller.on_vacation ? 'warning' : 'outline'}>
+        {seller.on_vacation == null ? '休假状态未知' : seller.on_vacation ? '休假中' : '未休假'}
+      </Badge>
+    </div>
+  );
+}
+
+function downloadCatalogue(csv: string, sellerId: number) {
+  const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `takealot-${sellerId}-catalogue-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
+
+type BasicResult = Extract<TakealotPreview, { action: 'seller' | 'offers' | 'sales' | 'catalog' }>;
+
+export function TakealotResults({ data }: { data: BasicResult }) {
   return (
     <Card className="overflow-hidden">
       <CardContent className="p-0">
-        <div className="flex flex-wrap items-center gap-3 p-4 sm:px-6">
-          <span role="status" className="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-400">
-            <CheckCircle2 className="h-4 w-4" />连接成功
-          </span>
-          <h2 className="font-semibold [overflow-wrap:anywhere]">{seller.display_name || 'Takealot 卖家'}</h2>
-          <span className="text-sm text-muted-foreground">卖家 ID {seller.seller_id}</span>
-          <Badge variant="outline">{seller.account_verified == null ? '认证状态未知' : seller.account_verified ? '已认证' : '未认证'}</Badge>
-          <Badge variant={seller.on_vacation ? 'warning' : 'outline'}>
-            {seller.on_vacation == null ? '休假状态未知' : seller.on_vacation ? '休假中' : '未休假'}
-          </Badge>
-        </div>
+        <TakealotSellerSummary seller={data.seller} />
         {data.action !== 'seller' && <>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 sm:px-6">
-            <h2 className="text-sm font-semibold">{data.action === 'offers' ? '商品报价' : '销售明细'}</h2>
+            <h2 className="text-sm font-semibold">{data.action === 'offers' ? '商品报价' : data.action === 'catalog' ? '商品同步预览' : '销售明细'}</h2>
             <span className="text-xs text-muted-foreground">
-              本页 {data.items.length} 条{data.count != null && ` / 共 ${data.count} 条`} · 南非兰特（ZAR）
+              {data.action === 'catalog' ? `本批 ${data.pagesRead} 页 · ` : '本页 '}{data.items.length} 条
+              {data.count != null && ` / 平台匹配 ${data.count} 条`} · 南非兰特（ZAR）
             </span>
           </div>
+          {data.action === 'catalog' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 sm:px-6">
+              <p className="text-xs text-muted-foreground">
+                {data.nextCursor ? '平台还有更多报价，可继续读取下一批。' : '已读到当前筛选范围末尾。'} 本批数据未保存到 ERP。
+              </p>
+              {data.csv && data.items.length > 0 && <Button size="sm" variant="outline" type="button"
+                onClick={() => downloadCatalogue(data.csv!, data.seller.seller_id)}>
+                <Download className="h-4 w-4" />下载本批 CSV
+              </Button>}
+            </div>
+          )}
           {!data.items.length ? (
-            <p className="border-t px-4 py-10 text-center text-sm text-muted-foreground">没有符合条件的{data.action === 'offers' ? '报价' : '销售明细'}</p>
+            <p className="border-t px-4 py-10 text-center text-sm text-muted-foreground">没有符合条件的{data.action === 'sales' ? '销售明细' : '报价'}</p>
+          ) : data.action === 'catalog' ? (
+            <TakealotRows items={data.items} columns={catalogColumns} rowKey={row => row.offer_id} />
           ) : data.action === 'offers' ? (
-            <Rows items={data.items} columns={offerColumns} rowKey={row => row.offer_id} />
+            <TakealotRows items={data.items} columns={offerColumns} rowKey={row => row.offer_id} />
           ) : (
-            <Rows items={data.items} columns={saleColumns} rowKey={row => `${row.order_id}/${row.order_item_id}`} />
+            <TakealotRows items={data.items} columns={saleColumns} rowKey={row => `${row.order_id}/${row.order_item_id}`} />
           )}
         </>}
       </CardContent>

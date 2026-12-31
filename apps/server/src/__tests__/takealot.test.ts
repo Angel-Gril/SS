@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { request as httpRequest } from 'node:http';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -8,9 +9,10 @@ import { takealotRoutes } from '../routes/takealot.js';
 const storage = vi.hoisted(() => ({
   session: vi.fn(),
   account: vi.fn(),
+  config: vi.fn(),
 }));
 vi.mock('../lib/redis.js', () => ({ redis: { exists: storage.session } }));
-vi.mock('../lib/prisma.js', () => ({ prisma: { user: { findUnique: storage.account } } }));
+vi.mock('../lib/prisma.js', () => ({ prisma: { user: { findUnique: storage.account }, systemConfig: { findUnique: storage.config } } }));
 
 const account = { id: 'operator', parentId: 'tenant-a', parent: { status: 'ACTIVE' }, role: 'USER', authVersion: 0 };
 const key = 'synthetic-credential';
@@ -29,6 +31,7 @@ beforeEach(async () => {
   session = signToken({ userId: account.id, role: 'USER' });
   storage.session.mockResolvedValue(1);
   storage.account.mockResolvedValue(account);
+  storage.config.mockResolvedValue(null);
   app = Fastify();
   await app.register(cookie);
   await app.register(rateLimit);
@@ -266,4 +269,222 @@ it('rejects an invalid sales timezone before the browser formats the date', asyn
     items: [{ order_id: 12, order_item_id: 123, order_date: '2026-12-29T01:00:00+99:90' }],
   }));
   expect((await preview(sales)).statusCode).toBe(502);
+});
+
+const catalogue = { apiKey: key, action: 'catalog', status: 'buyable' };
+it('collects a bounded catalogue batch by following official cursors without persisting credentials or rows', async () => {
+  fetcher.mockResolvedValueOnce(Response.json(seller));
+  for (let i = 0; i < 5; i++) {
+    fetcher.mockResolvedValueOnce(Response.json({
+      items: [{ ...offer, offer_id: 778 + i, updated_at: '2026-12-30T10:00:00+02:00' }],
+      count: 9, continuation_token: 'native-' + (i + 1),
+    }));
+  }
+  const result = await preview(catalogue);
+  expect(result.statusCode).toBe(200);
+  expect(result.json().data).toMatchObject({ action: 'catalog', seller, count: 9, pagesRead: 5, nextCursor: expect.any(String) });
+  expect(result.json().data.items.map((row: typeof offer) => row.offer_id)).toEqual([778, 779, 780, 781, 782]);
+  expect(result.body).not.toContain('native-5');
+  expect(fetcher).toHaveBeenCalledTimes(6);
+  const lists = fetcher.mock.calls.slice(1).map(([address]) => new URL(String(address)));
+  expect(lists.map(url => url.pathname)).toEqual(Array(5).fill('/v1/offers'));
+  expect(lists.map(url => url.searchParams.get('continuation_token'))).toEqual([null, 'native-1', 'native-2', 'native-3', 'native-4']);
+  expect(lists[0]!.searchParams.get('order_by')).toBe('offer_id');
+  expect(lists[0]!.searchParams.getAll('fields')).toContain('updated_at');
+  expect(lists[0]!.searchParams.get('status')).toBe('buyable');
+  expect(lists[1]!.searchParams.has('include_count')).toBe(false);
+});
+
+it('reads seller warehouses and reconciles exact offer stock without returning addresses or treating unknown quantities as zero', async () => {
+  fetcher.mockResolvedValueOnce(Response.json({
+    ...seller, leadtime_enabled: true, warehouses: [
+      { seller_warehouse_id: 11, name: 'Cape Depot', region: 'CPT', address_line_1: 'private' },
+      { seller_warehouse_id: 12, name: 'North Depot', region: 'JHB', city: 'private' },
+    ],
+  })).mockResolvedValueOnce(Response.json({
+    ...offer, takealot_warehouse_stock: [{ region: 'CPT', quantity_available: 7, stock_on_way: 4, stock_in_receiving: 0 }],
+    replenishment_blocks: [{ region: 'CPT', status: 'Limited', replenishment_limit: 5, explanation: 'not returned' }],
+  }));
+  const result = await preview({ apiKey: key, action: 'warehouse', offerId: 778 });
+  expect(result.statusCode).toBe(200);
+  expect(result.json().data).toMatchObject({
+    action: 'warehouse', seller, leadtimeEnabled: true, offer: { offer_id: 778, takealot_warehouse_stock: [{ stock_on_way: 4, stock_in_receiving: 0 }] },
+    warehouses: [
+      { seller_warehouse_id: 11, name: 'Cape Depot', region: 'CPT', quantity: 0 },
+      { seller_warehouse_id: 12, name: 'North Depot', region: 'JHB', quantity: null },
+    ],
+    unlistedStockWarehouseIds: [],
+  });
+  expect(result.body).not.toMatch(/private|not returned/);
+  const [identity, detail] = fetcher.mock.calls.map(([addr]) => new URL(String(addr)));
+  expect(identity?.searchParams.get('expands')).toBe('warehouses');
+  expect(detail?.pathname).toBe('/v1/offers/778');
+  expect(detail?.searchParams.getAll('expands')).toEqual(['seller_warehouse_stock','takealot_warehouse_stock','replenishment_blocks']);
+});
+
+const stockCheck = { apiKey: key, action: 'stock-check', sellerId: 123, offerId: 778, warehouseId: 11, expected: 0, target: 25 };
+const sellerWarehouse = { ...seller, leadtime_enabled: true, warehouses: [{ seller_warehouse_id: 11, name: 'Cape Depot', region: 'CPT' }] };
+
+it('preflights a seller warehouse update with the official PATCH shape using only GET', async () => {
+  fetcher.mockResolvedValueOnce(Response.json(sellerWarehouse)).mockResolvedValueOnce(Response.json(offer));
+  const response = await preview(stockCheck);
+  expect(response.statusCode).toBe(200);
+  expect(response.json().data).toMatchObject({
+    action: 'stock-check', seller, offerId: 778, warehouseId: 11, current: 0, target: 25, difference: 25,
+    request: { method: 'PATCH', path: '/v1/offers/778', body: { seller_warehouse_stock: [
+      { seller_warehouse_id: 11, quantity_available: 25 },
+    ] } }, dispatched: false,
+  });
+  expect(response.body).not.toContain(key);
+  expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'GET']);
+});
+
+it('rejects list drift before returning a catalogue export, and stops on a platform limit without retries', async () => {
+  fetcher.mockResolvedValueOnce(Response.json(seller))
+    .mockResolvedValueOnce(Response.json({ items: [offer], continuation_token: 'next-1' }))
+    .mockResolvedValueOnce(Response.json({ items: [offer], continuation_token: 'next-2' }));
+  const drift = await preview(catalogue);
+  expect(drift.statusCode).toBe(502);
+  expect(drift.json().data).toBeUndefined();
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  fetcher.mockResolvedValueOnce(Response.json(seller))
+    .mockResolvedValueOnce(Response.json({ items: [offer], continuation_token: 'next-1' }))
+    .mockResolvedValueOnce(Response.json({ message: key }, { status: 429 }));
+  const limited = await preview(catalogue);
+  expect(limited.statusCode).toBe(429);
+  expect(limited.json().data).toBeUndefined();
+  expect(limited.body).not.toContain(key);
+  expect(fetcher).toHaveBeenCalledTimes(6);
+});
+
+it('returns an official fulfilment task page with documented type and sent/cancelled filters', async () => {
+  const shipment = {
+    shipment_id: 71, reference: 'PO-88', purchase_order_number: 88, shipment_type: 'customer_order',
+    shipped: false, cancelled: false, destination_region: 'CPT', destination_facility_id: 4, due_date: '2027-01-12',
+  };
+  fetcher.mockResolvedValueOnce(Response.json(seller)).mockResolvedValueOnce(Response.json({ items: [shipment], count: 20, continuation_token: 'ship-page' }));
+  const response = await preview({ action: 'shipments', apiKey: key, shipmentType: 'customer_order', state: 'pending' });
+  expect(response.statusCode).toBe(200);
+  expect(response.json().data).toEqual({ action: 'shipments', seller, items: [shipment], count: 20, nextCursor: expect.any(String) });
+  const address = new URL(String(fetcher.mock.calls[1]![0]));
+  expect(address.pathname).toBe('/v1/shipments');
+  expect(address.searchParams.get('shipment_type__in')).toBe('customer_order');
+  expect(address.searchParams.get('shipped')).toBe('false');
+  expect(address.searchParams.get('cancelled')).toBe('false');
+  expect(address.searchParams.has('expands')).toBe(false);
+});
+
+it('looks up a fulfilment task by ID with a fresh expected seller, booking and PO item quantities only', async () => {
+  const input = { action: 'shipment-detail', apiKey: key, sellerId: 123, shipmentId: 71 };
+  const item = { shipment_item_id: 20, offer_id: 778, shipment_item_type: 'replenishment', cancelled: false,
+    quantity_required: 10, quantity_sending: 9, purchase_order_quantity_received: 7, purchase_order_quantity_damaged: 2 };
+  const booking = { booking_id: 22, booking_start_date: '2026-12-30T14:00:00+02:00', booking_status: 'created' };
+  fetcher.mockResolvedValueOnce(Response.json({ ...seller, seller_id: 124 }));
+  expect((await preview(input)).statusCode).toBe(409);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fetcher.mockResolvedValueOnce(Response.json(seller)).mockResolvedValueOnce(Response.json({
+    shipment_id: 71, shipment_type: 'mixed', booking: { ...booking, buyer: 'private' }, shipment_items: [{ ...item, tracking_note: 'private' }],
+  }));
+  const response = await preview(input);
+  expect(response.statusCode).toBe(200);
+  expect(response.json().data).toEqual({ action: 'shipment-detail', seller, shipment: { shipment_id: 71, shipment_type: 'mixed', booking, shipment_items: [item] } });
+  expect(response.body).not.toContain('private');
+  const address = new URL(String(fetcher.mock.calls[2]![0]));
+  expect(address.pathname).toBe('/v1/shipments/71');
+  expect(address.searchParams.getAll('expands')).toEqual(['shipment_items','booking']);
+  expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
+});
+
+it('filters sales by official order ID and source region without turning it into a shipment lookup', async () => {
+  fetcher.mockResolvedValueOnce(Response.json(seller)).mockResolvedValueOnce(Response.json({ items: [] }));
+  const response = await preview({ ...sales, orderId: 107, stockSourceRegion: 'DBN' });
+  expect(response.statusCode).toBe(200);
+  const address = new URL(String(fetcher.mock.calls[1]![0]));
+  expect(address.pathname).toBe('/v1/sales');
+  expect(address.searchParams.get('order_id')).toBe('107');
+  expect(address.searchParams.get('stock_source_region')).toBe('DBN');
+});
+
+it('checks batch export entitlement before querying Takealot and neutralizes spreadsheet cells', async () => {
+  storage.config.mockRejectedValueOnce(new Error('config unavailable'));
+  const body = { ...catalogue, exportCsv: true };
+  expect((await preview(body)).statusCode).toBe(503);
+  expect(fetcher).not.toHaveBeenCalled();
+  fetcher.mockResolvedValueOnce(Response.json(seller))
+    .mockResolvedValueOnce(Response.json({ items: [{ ...offer, sku: '00124', title: '   =SUM("X",2)' }], continuation_token: 'next' }))
+    .mockResolvedValueOnce(Response.json({ items: [{ ...offer, offer_id: 780, sku: '@injected', title: 'Cable, "A"' }] }));
+  const response = await preview(body);
+  expect(response.statusCode).toBe(200);
+  const data = response.json().data;
+  expect(data.csv).toContain('"seller_id","offer_id"');
+  expect(data.csv).toContain('"123","778"');
+  expect(data.csv).toContain("'00124");
+  expect(data.csv).toContain("'   =SUM");
+  expect(data.csv).toContain("'@injected");
+  expect(data.csv).toContain('"Cable, ""A"""');
+  expect(data.csv).not.toContain(key);
+  expect(data.csv.split('\r\n')).toHaveLength(3);
+  expect(data.pagesRead).toBe(2);
+});
+
+it.each([
+  [{ ...sellerWarehouse, seller_id: 7 }, offer, 409, 'TAKEALOT_SELLER_MISMATCH', 1],
+  [sellerWarehouse, { ...offer, offer_id: 87 }, 502, 'TAKEALOT_INVALID_RESPONSE', 2],
+  [sellerWarehouse, { ...offer, seller_warehouse_stock: [{ seller_warehouse_id: 11, quantity_available: 1 }] }, 409, 'TAKEALOT_STOCK_CHANGED', 2],
+  [sellerWarehouse, { ...offer, seller_warehouse_stock: [{ seller_warehouse_id: 11, quantity_available: null }] }, 422, 'TAKEALOT_STOCK_UNAVAILABLE', 2],
+  [{ ...sellerWarehouse, warehouses: [] }, offer, 422, 'TAKEALOT_STOCK_UNAVAILABLE', 2],
+  [{ ...sellerWarehouse, leadtime_enabled: false }, offer, 422, 'TAKEALOT_STOCK_UNAVAILABLE', 2],
+  [{ ...sellerWarehouse, on_vacation: true }, offer, 422, 'TAKEALOT_STOCK_UNAVAILABLE', 2],
+  [sellerWarehouse, { ...offer, status: 'disabled_by_takealot' }, 422, 'TAKEALOT_STOCK_UNAVAILABLE', 2],
+] as const)('rejects a stale or ineligible stock adjustment %# with no generated patch', async (identity, item, status, errorCode, calls) => {
+  fetcher.mockResolvedValueOnce(Response.json(identity)).mockResolvedValueOnce(Response.json(item));
+  const response = await preview(stockCheck);
+  expect(response.statusCode).toBe(status);
+  expect(response.json()).toMatchObject({ code: 0, errorCode });
+  expect(response.json().data).toBeUndefined();
+  expect(fetcher).toHaveBeenCalledTimes(calls);
+  expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
+});
+
+it('does not generate a request for a no-op or accept prohibited stock input', async () => {
+  for (const payload of [
+    { ...stockCheck, target: -1 }, { ...stockCheck, target: 1.5 }, { ...stockCheck, target: 2_147_483_648 },
+    { ...stockCheck, origin: 'https://elsewhere.invalid' }, { ...stockCheck, action: 'update-stock' },
+    { ...stockCheck, takealot_warehouse_stock: [{ region: 'CPT', quantity_available: 4 }] },
+  ]) {
+    expect((await preview(payload)).statusCode).toBe(400);
+  }
+  expect(fetcher).not.toHaveBeenCalled();
+  fetcher.mockResolvedValueOnce(Response.json(sellerWarehouse)).mockResolvedValueOnce(Response.json(offer));
+  expect((await preview({ ...stockCheck, target: 0 })).json().data).toMatchObject({ request: null, difference: 0, dispatched: false });
+});
+
+it('stops a multi-page read when the browser closes its HTTP request', async () => {
+  let notifyStarted!: () => void;
+  const started = new Promise<void>(resolve => { notifyStarted = resolve; });
+  let upstreamSignal: AbortSignal | null | undefined;
+  fetcher.mockResolvedValueOnce(Response.json(seller));
+  fetcher.mockImplementationOnce(async (_, options) => {
+    upstreamSignal = options?.signal;
+    notifyStarted();
+    await new Promise(resolve => setTimeout(resolve, 70));
+    return Response.json({ items: [offer], continuation_token: 'extra-page' });
+  });
+  const base = await app.listen({ host: '127.0.0.1', port: 0 });
+  const payload = JSON.stringify(catalogue);
+  const request = httpRequest(new URL(url, base), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload), cookie: `sserp_token=${session}` },
+  });
+  request.on('error', () => {});
+  request.end(payload);
+  try {
+    await started;
+    request.destroy();
+    await vi.waitFor(() => { expect(upstreamSignal?.aborted).toBe(true); });
+    await new Promise(resolve => setTimeout(resolve, 80));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally {
+    request.destroy();
+  }
 });

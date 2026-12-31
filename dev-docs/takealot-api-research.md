@@ -1,12 +1,49 @@
 # Takealot 卖家接入与只读验收
 
-## 当前范围
+## 平台工作区
+
+侧栏「Takealot 工作区」优先进入 `/takealot/products`。仓库对账、销售、发货任务与连接分别使用 `/takealot/inventory`、`/takealot/orders`、`/takealot/fulfillment`、`/takealot/shops`。原 `/shops/takealot?tab=…` 兼容，报价精确查询仍可从商品页进入。两组路由共用同一操作组件和服务端合同，切换页面不携带 API Key。新路由已用 Next 生产构建在 1440/320px 核对，旧入口完整流程使用本机模拟上游验证。
+
+## 阶段二：多页商品、仓库对账与履约读取
+
+2027-01-01（北京时间）在原独立分支扩展 `/shops/takealot`。支持深链接 `?tab=seller`、`offers`、`catalog`、`warehouse`、`sales`、`shipments`。本阶段账号、数据库和平台均无业务写入。密钥仍仅供本次请求，切换标签会清空结果和密钥。
+
+### 商品同步与导出
+
+- [List Offers](https://marketplace-api.takealot.com/v1/docs#tag/Offers) 指定 `order_by=offer_id`。ERP 每批最多 5 页、每页 20 条，读取官方 `continuation_token` 直至结束或达到批次上限。首个请求可读平台匹配总数，后续页跳过计数请求。支持同筛选条件继续下一批，没有跨页或后台商品持久化。
+- 每批按升序检查 Offer ID，处理重复游标、乱序或重复报价；下一批绑定前一批最后 Offer ID、原店铺凭据、账号、会话及筛选条件。平台拒绝或任何一页格式无效时不返回该批部分结果，也不自动重试。
+- 同步预览比单页报价增加条码和平台更新时间，时间由官方给出，可能未覆盖最近全部变更。公开 v1 没有按更新时间增量报价查询的合同。页面不承诺全量一致快照或时间增量。
+- 勾选生成 CSV 后，沿用现有 `batch_export` 权益检查。仅导出已完成的本批次，包含卖家 ID、报价、条码、SKU、价格、更新时间和仓库库存信息。下载前保留数字标识的前导零，对公式起始文本和引号安全转义。CSV 无凭据或官方游标。
+
+### 仓库对账与库存预检
+
+| 操作 | 官方证据 | ERP 行为 |
+| --- | --- | --- |
+| 读卖家仓列表 | [Seller](https://marketplace-api.takealot.com/v1/docs#tag/Seller) 的 `GET /seller` 支持 `expands=warehouses` 与 `leadtime_enabled` | 返回 ID、名称和区域，省略仓库地址。清单缺失与空清单分别提示 |
+| 读指定报价库存 | [Offers](https://marketplace-api.takealot.com/v1/docs#tag/Offers) 的 `GET /offers/{offer_id}` 明确支持 `seller_warehouse_stock`、`takealot_warehouse_stock`、`replenishment_blocks` 三种展开 | 按卖家仓 ID 对账，保留 0，缺失记未知，提示报价中出现的清单外仓；同时显示平台分区可用、在途、收货中和补货上限 |
+| 卖家仓库存本地预检 | [Update offer by ID](https://marketplace-api.takealot.com/v1/docs#tag/Offers) 的 `PATCH /offers/{offer_id}` 声明 `seller_warehouse_stock[{seller_warehouse_id,quantity_available}]` | 服务器只发 GET。复核卖家、Leadtime、非休假、可识别报价及仓库、原库存与目标整数。变化时生成未发送的单仓报文示例，相同数量不生成请求 |
+
+平台仓库存无法通过此 PATCH 字段修改。官方未说明单仓数组是否覆盖其他卖家仓条目，未发现平台预检或沙箱端点。只生成格式示例，不将本地校验通过解释为平台接受或已提交。正式库存写入须另行验证数组语义、授权店铺、竞争更新检测及回读对账。
+
+### 销售与发货任务
+
+- [Sales](https://marketplace-api.takealot.com/v1/docs#tag/Sales) 读取客户销售明细，补充订单 ID、库存来源区域筛选。保留南非时间范围和平台状态，不从销售行推断卖家发货、到仓、履约或结算状态。
+- [Shipments](https://marketplace-api.takealot.com/v1/docs#tag/Shipments) 的 `GET /shipments` 和 `GET /shipments/{shipment_id}` 读取发往 Takealot 设施的任务。列表区分客户订单、补货、混合任务，并按发出和取消标记筛选。详情重新校验卖家身份，显式展开 `booking` 与 `shipment_items`，展示任务/PO、目的地、预约、应发、实发、实收和损坏数量。
+- 当前 Marketplace v1 只有发货任务列表和详情读取，未公开确认发货、预约创建、打印标签等写入或取件合同。这些操作仍由卖家后台完成。
+
+### 实现与阶段二验收
+
+- [服务](../apps/server/src/services/takealot.ts)、[导出](../apps/server/src/services/takealot-catalog-export.ts)、[共享 DTO](../packages/shared/src/takealot.ts) 和 [库存及发货信息](../apps/web/src/components/shops/takealot-operations.tsx) 分别负责平台调用、CSV 格式、边界字段和视图。沿用当前 Fastify 路由。支持的新增动作是 `catalog`、`warehouse`、`stock-check`、`shipments`、`shipment-detail`。官方调用全部固定为 GET，沿用请求体 8 KiB、路由每 IP 每分钟 12 次限制、每次官方响应 512 KiB、行动共用 12 秒总时限与关闭连接取消。
+- T2 在既有 Vitest 24 项通过后，按能力先观察红测再实现。42 项 Takealot 业务与权限用例、1 项遥测用例和相邻平台回归合计 5 文件 110 项通过。变更范围 ESLint 无告警或错误，定向 TypeScript 无诊断。HTTP 层实测断开连接可终止后续分页。
+- T3 在隔离 Chrome 1440×900、390×844、320×740 下运行真实 Next 页面并调用本地 Fastify 路由，身份、存储和平台出站使用合成数据。已完成深链接、5 页批次、实际 CSV 下载回读、跨店游标拒绝、续批、仓库零值与未知值、库存变化拒绝和正常预检、发货任务和预约、销售筛选、后退状态隔离及取消。全流程无页面横向溢出，官方模拟请求均为 GET，未发送真实请求。实际卖家端使用权限、库存字段差异、分页和订货流程仍需已授权店铺验证。
+
+## 阶段一：原有只读预览范围
 
 2027-01-01（北京时间）在独立分支完成本地接线。ERP「店铺管理 → Takealot 店铺」对应 `/shops/takealot`。每次粘贴卖家后台生成的 API Key，可单独测试连接、按状态查看报价和仓库库存、按南非日期查看销售明细。查询返回后可重新输入同店密钥翻页。未使用真实卖家授权，未验证线上店铺返回。
 
 当前 Prisma `Platform` 仅有 OZON、YANDEX、KASPI、WILDBERRIES。这里不调用 `/api/shops`，不创建或复用其他平台店铺，不保存密钥、商品、订单或库存快照，不触发定时同步。未修改 schema、权限模型、扩展或部署配置。
 
-## 官方证据与接口选择
+## 阶段一官方证据与接口选择
 
 - [Seller Portal → API Integrations → Seller API](https://sellers.takealot.com/api/seller-api) 的公开说明与 [Marketplace API 文档](https://marketplace-api.takealot.com/v1/docs) 一致。认证头为 `X-API-Key`，正式地址为 `https://marketplace-api.takealot.com/v1`。店铺通过密钥识别。门户说明密钥仅生成时可见，并提示使用第三方集成商时填写其联系资料。店铺管理操作需要卖家权限，本次只查阅公开内容。
 - 核对时间为 2026-12-31 至 2027-01-01（北京时间）。文档页内嵌 `__redoc_definition` 的 OpenAPI 为 3.1.1，`info.version` 为 1.0.0，共 18 个路径。对提取的对象执行 `JSON.stringify` 后，UTF-8 内容的 SHA-256 为 `64659800dc96931dfcb9d25d64f796fee25b8f129e34c80b85ac3f6a6ce24178`。版本号仅指文档自报值。
@@ -21,21 +58,21 @@
 
 `fields` 和 `expands` 采用 OpenAPI 的 query 数组默认序列化方式，即同名参数重复出现。售价和建议零售价原值为南非兰特整数。报价状态限定为 `buyable`、`not_buyable`、`disabled_by_seller`、`disabled_by_takealot`。两个列表均使用 `limit=20`、`include_count=true`，从 `items` 读取记录，`count` 可缺省，只有 `continuation_token` 能指示下一页。未把 Ozon SKU、卢布、库存汇总或履约状态套用到 Takealot。
 
-## 调用方向与隔离
+## 阶段一调用方向与隔离
 
 1. [页面](../apps/web/src/app/%28dashboard%29/shops/takealot/page.tsx) 复用 ERP 的 `api.post` 和现有 UI，[预览组件](../apps/web/src/components/shops/takealot-preview.tsx) 只渲染精简字段。密钥通过密码框输入，提交后立即清空，切换、离开或取消时丢弃旧请求结果。业务数据和翻页信息仅在当前页面内存中保留。
 2. [Fastify 路由](../apps/server/src/routes/takealot.ts) 由 [index.ts](../apps/server/src/index.ts) 注册为 `POST /api/takealot/preview`。用 JSON 请求体传递 `apiKey` 和 `action`，允许 `seller`、`offers`、`sales` 三种操作。报价可带 `status`，销售必须带 `from`、`to`，列表翻页可附加 `cursor`。拒绝额外字段和查询参数。请求体上限 8 KiB，路由按 IP 每分钟上限 12 次。仅允许有效的 `account_session`、当前 USER 或 ADMIN 角色、有效操作人与归属账号。管理员没有跨店读取入口。
 3. [服务](../apps/server/src/services/takealot.ts) 按 [共享字段合同](../packages/shared/src/takealot.ts) 投影响应。官方只发 GET，不转发 ERP 会话、Cookie 或自定义地址。先读取卖家身份，列表最多再读一页。两次请求共用 12 秒期限，禁止跟随重定向，响应按声明长度与实际流量分别限制为每次 512 KiB。校验 JSON 类型、数量、字段和回显密钥。平台 401/403 映射为 ERP 422，避免把平台拒绝误判为 ERP 退出。错误正文、底层异常和明文凭据不进入界面或日志。
 4. 复用现有加密工具将官方游标、卖家 ID、有效期和上下文摘要封装为 10 分钟有效的 ERP 翻页信息。摘要绑定归属账号、操作人、ERP 会话、密钥、操作和筛选条件。翻页重新校验卖家，拒绝重复游标、跨账号、换密钥、换条件及过期请求。
 
-## 本地验证与后续
+## 阶段一本地验证与后续
 
 - T2 使用 [Takealot Vitest](../apps/server/src/__tests__/takealot.test.ts) 先观察缺失或错误行为，再逐项实现。覆盖实际 Fastify 与 ERP 会话逻辑，使用合成 Redis、Prisma 和 HTTP 边界。24 项通过。连同 Ozon 店铺诊断、Yandex 路由和客户端回归共 4 文件 91 项通过。定向 TypeScript 无诊断，变更范围 ESLint 无错误，`index.ts` 有两条既有未使用导入提醒。
 - T3 在隔离 Chrome 中运行 Next 开发页，将浏览器预览请求转交本地 Fastify 注入。使用合成用户、数据库及平台响应。1440×900、1024×768、390×844、360×800 从店铺管理侧栏进入，验证测试连接、拒绝访问后 ERP 仍可用、报价筛选与翻页、空结果、日期校验、销售明细和切换取消。检查未在浏览器存储及地址栏发现合成密钥，页面主体无横向溢出。320×740 下全局顶栏的扩展按钮会遮挡导航点击区域，在既有 Kaspi 页同样复现，直接进入本页后主流程通过。
 - 实际卖家网络、密钥资格、平台响应字段缺省、数组序列化、限流响应头与真实分页仍需独立授权验证。未执行平台业务写入、生产部署或持久化接入。
 - 下一步可在取得真实只读授权后核对卖家、报价和销售首尾页，匹配卖家后台同日数据。长期接入需要另外确认第三方集成商资料、枚举与租户店铺模型、加密凭证轮换、配额、Webhook 与幂等同步。商品创建、报价及库存变更、退货、结算、交运各自需单独设计和验收。
 
-## 分支最终本机验证
+## 阶段一分支最终本机验证
 
 已复现 320 像素顶栏遮挡菜单，调整窄屏间距后通过 320×740 菜单点击复测。实际 Next 生产构建、Fastify、隔离 PostgreSQL 16 与 Redis 7 通过网页账号会话测试，核验拒绝权限、卖家、报价、下一页和销售明细。卖家平台仅模拟出站 HTTP。已在 Sentry 采集前排除该模块请求体和平台请求跟踪。
 
