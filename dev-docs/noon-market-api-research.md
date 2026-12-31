@@ -1,4 +1,11 @@
 # Noon 接入、上架预检与实店验收
+## 第二阶段 · ERP 商品库与站点刊登
+
+主入口为 /noon/listings。使用 [统一商品库](multi-platform-workspace.md) 的手工、采集、供货或已授权店铺资料。可批量建草稿，每次最多 20 件，独立配置 AE、SA、EG、Local 或 Global、英阿双语内容及搜索词、叶类目和属性、每规格尺码及实测包裹、候选图与定价。配置与权限符合时可申请本机文案候选、校验静态沙箱最小 UpsertProduct 结构。两项默认关闭。正式店铺保持只读。新增 PostgreSQL 草稿记录及商品库记录。只读同步可在 [本机配置指南](local-market-read.md) 验收。
+
+## 第一阶段记录
+
+以下为早期兼容入口及官方接口说明。早期「没有数据库结构、没有定时任务」仅描述当时的范围。
 
 2027-01-01（北京时间）在 `platform/noon` 独立开发，入口为店铺管理下的 [Noon 店铺](../apps/web/src/app/%28dashboard%29/shops/noon/page.tsx)。本次只读，尚未部署。没有修改数据库结构、扩展、权限模型或 Ozon/Yandex 的同步计划。
 

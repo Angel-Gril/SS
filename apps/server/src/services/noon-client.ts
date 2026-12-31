@@ -19,13 +19,13 @@ const userAgent = 'SS-ERP/1.0 (noon)';
 type Credentials = { key_id: string; project_code: string; private_key: string };
 
 export class NoonError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly reason?: 'unauthorized' | 'invalid-response') {
     super(message);
   }
 }
 
 function invalidResponse(): never {
-  throw new NoonError(502, 'Noon 响应格式或数据范围异常，请检查接口版本');
+  throw new NoonError(502, 'Noon 响应格式或数据范围异常，请检查接口版本', 'invalid-response');
 }
 
 async function readJson(response: Response, limit = 2 * 1024 * 1024): Promise<unknown> {
@@ -33,7 +33,7 @@ async function readJson(response: Response, limit = 2 * 1024 * 1024): Promise<un
     await response.body?.cancel();
     if (response.status === 429) throw new NoonError(429, 'Noon 项目请求已达上限，请稍后重试');
     if (response.status === 404) throw new NoonError(404, 'Noon 账户下没有找到该记录');
-    if ([401, 403].includes(response.status)) throw new NoonError(502, 'Noon 授权失败，请检查项目、角色和服务账号有效期');
+    if ([401, 403].includes(response.status)) throw new NoonError(502, 'Noon 授权失败，请检查项目、角色和服务账号有效期', 'unauthorized');
     if (response.status === 400) throw new NoonError(400, 'Noon 未接受查询参数，请核对后重试');
     throw new NoonError(502, 'Noon 服务暂时不可用或返回数据过大');
   }
@@ -50,7 +50,9 @@ async function readJson(response: Response, limit = 2 * 1024 * 1024): Promise<un
       chunks.push(part.value);
     }
   } finally { reader.releaseLock(); }
-  const data: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  let data: unknown;
+  try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { return invalidResponse(); }
   if (!data || typeof data !== 'object' || Array.isArray(data) || 'status_id' in data || 'status_code' in data) return invalidResponse();
   return data;
 }
@@ -95,7 +97,7 @@ export class NoonClient {
     const parts = login.headers.getSetCookie().map(entry => entry.split(';', 1)[0]!.trim());
     const cookie = parts.join('; ');
     if (!cookie || cookie.length > 8192 || parts.some(v => !/^[\w.-]+=[^\s;,]+$/u.test(v))) {
-      throw new NoonError(502, 'Noon 登录未返回有效会话');
+      throw new NoonError(502, 'Noon 登录未返回有效会话', 'unauthorized');
     }
     return { headers, cookie, token, parts };
   }

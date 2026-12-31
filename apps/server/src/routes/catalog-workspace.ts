@@ -45,6 +45,21 @@ export async function catalogWorkspaceRoutes(app: FastifyInstance) {
     if (!query.success) throw new CatalogError(400, '请检查搜索或分页参数');
     return { code: 1, data: await listCatalogProducts(catalogActor(request).userId, query.data) };
   });
+  for (const method of ['get', 'post'] as const) {
+    app[method]('/market-read', options, async (request, reply) => {
+      const ownerId = catalogActor(request).userId;
+      if (Object.keys(request.query ?? {}).length || request.body !== undefined ||
+          (method === 'post' && request.headers['x-catalog-owner-id'] !== ownerId)) {
+        return reply.status(400).send({ code: 0, msg: '请核对主账号，刷新请求无需提交参数' });
+      }
+      try {
+        const { marketRead } = await import('../services/market-read-sync.js');
+        const data = await marketRead(ownerId, method === 'post');
+        if (data) return { code: 1, data };
+      } catch { /* Never log the local profile or transport error. */ }
+      return reply.status(503).send({ code: 0, msg: '本机只读连接未启用或暂时不可用' });
+    });
+  }
   app.get('/source-shops', options, async request => {
     if (Object.keys(request.query ?? {}).length) throw new CatalogError(400, '不接受额外查询参数');
     return { code: 1, data: await listCatalogSourceShops(catalogActor(request).userId) };

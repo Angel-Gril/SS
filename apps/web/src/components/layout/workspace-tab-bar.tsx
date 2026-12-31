@@ -20,6 +20,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/noon/listings': 'Noon · 刊登草稿',
   '/noon/products': 'Noon · 商品与报价',
   '/noon/inventory': 'Noon · 仓库与库存',
+  '/noon/sync': 'Noon · 只读同步',
   '/noon/orders': 'Noon · FBPI 订单',
   '/': '工作台',
   '/collect': 'Ozon 采集上架',
