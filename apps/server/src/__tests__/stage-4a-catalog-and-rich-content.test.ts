@@ -7,6 +7,7 @@ const mockPrisma = vi.hoisted(() => ({
     update: vi.fn(),
   },
   catalogDistributionListing: {
+    findUnique: vi.fn().mockResolvedValue(null),
     findMany: vi.fn(),
     upsert: vi.fn(),
     update: vi.fn(),
@@ -222,6 +223,7 @@ describe('Stage 4A: P0-1 catalog stock cooldown retry, multi-shop hero rotation,
       payload: { shopIds: ['shop-a', 'shop-b'] },
     });
     expect(res.statusCode).toBe(200);
+    expect(mockPrisma.catalogDistributionListing.findUnique).toHaveBeenCalledTimes(2);
     expect(mockOzon.importProducts).toHaveBeenCalledTimes(2);
     const firstShopImages = mockOzon.importProducts.mock.calls[0]?.[0]?.[0]?.images;
     const secondShopImages = mockOzon.importProducts.mock.calls[1]?.[0]?.[0]?.images;
