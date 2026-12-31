@@ -1,6 +1,6 @@
 ## 2027-01-01 Wildberries 独立开发分支
 
-接入中国站与俄罗斯站的 Test 沙箱和只读 Base，提供分类连接测试、商品卡、FBS 配货单及状态预览。详见 [Wildberries 接入与验收](wildberries-api-research.md)。仅在 `platform/wildberries` 开发，未合并或部署。
+接入中俄站点的 Test 沙箱和只读 Base，提供商品、价格、卖家仓、库存和 FBS 订单 / 面单读取。价格、库存差异预览及本地沙箱单件确认可分别验收，正式店铺只读。详见 [Wildberries 接入与验收](wildberries-api-research.md)。仅在 `platform/wildberries` 开发，未合并或部署。
 
 ## 2026-12-01 精铺上架通道
 

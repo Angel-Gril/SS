@@ -30,7 +30,7 @@ export function initSentry() {
         ignoreIncomingRequestBody: url => /\/api\/wildberries\//i.test(url),
       }),
       Sentry.nativeNodeFetchIntegration({
-        ignoreOutgoingRequests: url => /^https:\/\/(?:content|marketplace)-api(?:-sandbox)?\.wildberries\.(?:cn|ru)\//i.test(url),
+        ignoreOutgoingRequests: url => /^https:\/\/(?:content|marketplace|discounts-prices)-api(?:-sandbox)?\.wildberries\.(?:cn|ru)\//i.test(url),
       }),
     ],
     beforeSend(event) {

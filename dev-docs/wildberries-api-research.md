@@ -1,8 +1,39 @@
-# Wildberries 店铺只读接入
+# Wildberries 店铺接入与沙箱变更验证
 
 2027-01-01（北京时间）在 `platform/wildberries` 分支核对。入口为「店铺管理 → 其他平台（只读预览）→ Wildberries 店铺」及 `/shops/wildberries`。默认中国站沙箱，另可手动选择俄罗斯站或正式店铺。页面可独立测试 Content、Marketplace，查看商品卡和最近 7 天的 FBS 配货单，手动逐页读取。
 
-## 实现与操作范围
+## 第二阶段 · 价格、卖家仓与 FBS 面单
+
+平台入口为 `/wildberries/products`、`/wildberries/prices`、`/wildberries/inventory` 和 `/wildberries/orders`。旧 `/shops/wildberries` 及其 `?tab=cards|prices|inventory|orders` 链接继续有效。旧页内商品卡可带入 WB 商品编号或至多 20 个尺码 ID。新路径跳转会清除令牌，经营数据不写入 URL，商品和尺码编号需在目标页填写。浏览和差异预览不会向正式店铺写数据，也不会修改 ERP 商品、订单或库存表。
+
+以 [商品、价格及库存 OpenAPI](https://dev.wildberries.cn/docs/openapi/item-management)、[FBS OpenAPI](https://dev.wildberries.cn/docs/openapi/orders-fbs) 和 [沙箱规范](https://dev.wildberries.cn/sandbox) 为准。中国站官方 OpenAPI 的 `x-readonly-method` 标记了下表的查询语义，含以 POST 提交查询条件的接口。俄罗斯站沿用相应 `.ru` 正式或沙箱域名。任何区域均无自动跨站访问。
+
+| ERP 功能 | WB 官方合同 | 目前边界 |
+| --- | --- | --- |
+| 价格与折扣 | `GET /api/v2/list/goods/filter`，正式或沙箱的 `discounts-prices-api` | 每页 20 项，或按 `filterNmID` 精确读取。显示 WB 原币、尺码价格、折扣价和 Club 折扣。正式只读 Base 最多 4 次/小时、至少隔 15 分钟。 |
+| 卖家仓与库存 | `GET /api/v3/warehouses`、`POST /api/v3/stocks/{warehouseId}`，`marketplace-api` | 库存使用 `chrtIds`，不同于商品的 `nmID`。平台遗漏的记录显示未知。明确返回 0 才显示零库存。 |
+| 普通 FBS 面单 | `POST /api/v3/orders/stickers?type=png&width=58&height=40` | 用当前令牌重读订单页、核对 ID、原生类型及 `confirm`/`complete` 再读取一张。PNG 以 580×400 像素和 512 KiB 为上限，解码后重编码才进入页面与下载。 |
+| 跨境 FBS 面单 | `POST /api/v3/orders/stickers/cross-border` | 正式只读 Base 查询可返回待运单或可下载的 PDF。单文件不超过 1 MiB，验证 PDF 文件边界，浏览器不嵌入 PDF。官方沙箱不提供可用跨境 PDF。 |
+| 价格改动预览 | `POST /api/v2/list/goods/filter` 按 `nmList` 读取单商品，生成未发送的 `POST /api/v2/upload/task` | 只放行统一商品价或统一折扣。正式价预览可复用同租户、同操作者、同区域、同令牌及商品最近 10 分钟的报价。界面说明预览取数方式。 |
+| 库存改动预览 | 读取实际仓库及尺码当前值，生成未发送的 `PUT /api/v3/stocks/{warehouseId}` | 仅当前卖家可用的 FBS 仓及已知库存数量。单次改一个已核验的尺码，输入绝对数量 0–100000。缺记录、状态变化和无差异均拦截。 |
+
+### 沙箱确认与回执
+
+正式或云端无库存、价格写入入口。仅同时满足 `RUNTIME_MODE=local`、非 `NODE_ENV=production`、Redis 可用、显式设置 `WB_ENABLE_SANDBOX_WRITES=1` 且使用 Test 令牌，才生成有效五分钟的单件确认票。默认关闭。源配置见 [.env.example](../.env.example)。同一确认绑定 ERP 租户、操作者、区域、卖家和令牌摘要。原始令牌仅出现在单个请求中，Redis、浏览器存储和遥测均不保存原始令牌。
+
+1. 先检查差异并核对仓库 / 商品和目标数量。填写确认勾选后发起一次沙箱提交。
+2. Redis 先为确认编号建立尝试，再为对应卖家和仓库尺码 / 商品获得互斥权，最后从 WB 重新核对库存或价格。重复编号返回已有结果。跨租户、操作者、区域或令牌读取不到该记录。每个卖家最多每 15 秒一次确认。通过所有检查后才发送。平台响应不明时保留目标锁，避免误重发。
+3. 库存调用的 HTTP 204 仅表示请求已接收，仍要重新读库存。改价回执先为待处理，按 `uploadID` 查询 `GET /api/v2/history/tasks`，确认商品数及成功数后重新读价格与折扣。没有读回一致结果时保持未知。只有预发送拒绝或有明确最终结果才释放目标锁。Redis 记录有时限，适用于本地沙箱验证。
+4. 关闭弹窗自动展开原业务页的「复查已提交的沙箱操作」。刷新后，用原 ERP 账号、站点、Test 令牌和确认编号手工填入复查。回执最多保留 24 小时。复查只读取，不提交变更。未知时保留编号，勿重新提交。拿到回执后清除可能过时的列表，重新读取可见最新数据。
+
+### 第二阶段验证及后续
+
+- 43 项已有定向用例复用检查，并新增两项 T2 回归。先复现两个并发确认可在目标锁外读回、ERP 在发出请求之前限流误报未知，修正后全部通过。
+- 隔离本机 Redis 7 的沙箱回执集成测试，以模拟 HTTP 验证了读回前响应丢失、重放不重写、归属校验、TTL、复查后结果持久化及保存内容无原始令牌。在专用 Redis 上执行 `$env:WB_VERIFY_REDIS_URL='redis://127.0.0.1:55617'` 和 `pnpm --filter server exec vitest run src/__tests__/wildberries-redis.integration.test.ts`。测试禁止默认端口或非 loopback 地址。
+- 实际 Chrome 的 1440×920、390×844、360×800 页面以合成数据走通价格翻页、卖家仓与库存、普通 PNG 和跨境 PDF，并在 1440×920 旧入口及 390×844、320×800 新工作区复测路径跳转、沙箱回执丢失、关闭后复查、刷新后凭编号找回及无令牌留存。未访问业务平台。
+- 本阶段还未使用真实或官方 Test 令牌，不承诺官方返回时间、平台费率或生产写入可用性。上架、托管授权、自动同步、正式改价/改库存、拣配和发货均待单独验收。没有数据库迁移、生产部署或分支合并。
+
+## 第一阶段 · 商品和订单预览
 
 - 原有 `WILDBERRIES` 枚举、店铺筛选及占位页已经存在。通用 `/api/shops` 会保存凭据，其连接测试仍为 Ozon 专用。本流程沿用 ERP 登录会话、导航、页面组件和 API 客户端，独立调用 `POST /api/wildberries/preview`，不创建店铺，不接受 `shopId`、`userId` 或外部地址，不调用 Ozon 或 Yandex 客户端。
 - `packages/shared/src/wildberries-preview.ts` 维护输入、返回字段和拒绝不适用令牌的预检。浏览器提交前先检查，服务端独立重复检查。解码只用于排除错误类型、到期和缺少分类权限，WB 每次请求实际验证令牌。输入仅保留在当前页的密码框里供手动翻页，切换站点或环境、清空、离页均清除。更换令牌、切换数据类型、清空和离页会中止待处理的浏览器请求；过期结果不能覆盖新页面。
@@ -23,7 +54,7 @@
 
 令牌由卖家账号所有者在 [中国站](https://seller.wildberries.cn/api-integrations)或[俄罗斯站](https://seller.wildberries.ru/api-integrations)创建。官方标示有效期 180 天，同时以 `exp` 和 WB 实际验证为准。未加入目录的服务须遵守 Base 限制。若要以注册服务、目录服务或付费方法上线，还需核实适用市场的协议、主体资格、注册状态、服务密钥、约定的 User-Agent、费用与数据保护要求。本轮未验收上述商业准入。
 
-## 只读接口与字段
+## 第一阶段接口与字段
 
 官方规格见 [CN 通用](https://dev.wildberries.cn/docs/openapi/api-information#tag/connectionCheck/operation/getPing)、[CN 商品卡](https://dev.wildberries.cn/docs/openapi/item-management#tag/listings/operation/postV2GetCardsList)、[CN FBS 配货单](https://dev.wildberries.cn/docs/openapi/orders-fbs#tag/fbsAssemblyOrders/operation/getV3Orders)、[CN FBS 状态](https://dev.wildberries.cn/docs/openapi/orders-fbs#tag/fbsAssemblyOrders/operation/postV3OrdersStatus)、[CN 沙箱](https://dev.wildberries.cn/sandbox)、[RU 通用](https://dev.wildberries.ru/en/docs/openapi/api-information)、[RU 商品](https://dev.wildberries.ru/en/docs/openapi/item-management)、[RU FBS](https://dev.wildberries.ru/en/docs/openapi/orders-fbs)。同时核对 [分页知识库](https://dev.wildberries.cn/knowledge-base/articles/01a22a41-4764-7ac6-be19-ecc37cf862ec/pagination-and-working-with-large-datasets-in-wb-api)、[限流知识库](https://dev.wildberries.cn/knowledge-base/articles/01a2b05b-d280-796a-8d66-78b799438738/wb-api-rate-limits)及[更新日志](https://dev.wildberries.cn/release-notes)。
 
@@ -38,13 +69,13 @@
 
 WB 的 `int64` 可能超过 JavaScript 安全整数范围，本轮遇到此类 ID 会拒绝整页，防止舍入后查错订单。商品不含回收站。FBS 仅预览配货单，未提供跨仓合并、发货、面单或自动同步。
 
-## 本机验收与下一步
+## 第一阶段本机验收
 
 - T2 首轮 23 个用例在目标模块缺失时失败。后续增加短页继续读取及微秒级游标倒退，先观察到下一页为空和倒退仍返回 200，再修复。最终 WB 26 项通过，连同 Ozon 店铺诊断和 Yandex 路由共 67 项通过。命令为 `pnpm --filter server test src/__tests__/wildberries-preview.test.ts src/__tests__/ozon-api-capabilities-routes.test.ts src/__tests__/yandex-market-routes.test.ts`。
 - T3 在隔离 Chrome 中打开真实 Next 页面，使用合成 ERP 会话及模拟 API。改动前为占位页。改动后在 1440×920、1024×768、390×844、360×800 共 28 次预览请求，覆盖个人令牌本地拦截、分类测试、商品翻页与空页、订单状态缺失、站点环境切换、正式模式失败与重试、请求中清空、换令牌清结果、离页和浏览器无持久化。窄屏按字段分行，实测主内容和表格无横向溢出。导航合同 `scripts/ui2-nav-dedup-and-logs.test.mjs` 的 UI-2a 单项通过。
 - 未使用真实凭据、未请求 WB 业务接口、未确认沙箱或实店响应、未部署。下一步取得明确授权后，先以 Test 核实两站点、分类与分页，再选择正式只读 Base 小样本核实权限位、真实 ID 范围及状态。启用持久化店铺前需单独设计卖家身份核验、租户归属、密钥轮换和额度策略。官方 Seller Info 对无服务密钥的 Base 每 24 小时仅 1 次，不能将其作为高频连接测试。
 
-## 分支最终本机验证
+## 第一阶段代码的回归基线
 
 真实登录与菜单、Content 连接、商品卡、FBS 状态和清空已用本地 Next 生产构建、Fastify、隔离 PostgreSQL 16 和 Redis 7 复测。WB 端仅模拟出站 HTTP。拒绝额外查询参数，并在 Sentry 采集前排除 WB 请求体和平台请求跟踪。窄屏顶栏的菜单点击区域已修正。
 

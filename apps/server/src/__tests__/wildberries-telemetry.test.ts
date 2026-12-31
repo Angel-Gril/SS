@@ -20,7 +20,7 @@ it('excludes wildberries preview payloads and provider URLs from automatic traci
   expect(incoming('/api/wildberries/preview')).toBe(true);
   expect(incoming('https://erp.example/api/wildberries/preview?view=offers')).toBe(true);
   expect(incoming('/api/dashboard')).toBe(false);
-  for (const host of ["content-api.wildberries.cn","marketplace-api-sandbox.wildberries.ru"]) {
+  for (const host of ['content-api.wildberries.cn', 'marketplace-api-sandbox.wildberries.ru', 'discounts-prices-api-sandbox.wildberries.cn']) {
     expect(outgoing('https://' + host + '/example?cursor=sample')).toBe(true);
     expect(outgoing('https://' + host + '.example.org/')).toBe(false);
   }

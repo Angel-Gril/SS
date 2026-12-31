@@ -23,11 +23,15 @@ export async function wildberriesRoutes(app: FastifyInstance): Promise<void> {
     }
     const body = request.body;
     request.body = undefined;
+    const type = request.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase();
+    if (type !== 'application/json') {
+      return reply.status(415).send({ code: 0, msg: 'WB 预览仅接受 JSON 请求。' });
+    }
     if (Object.keys(request.query ?? {}).length) {
       return reply.status(400).send({ code: 0, msg: 'WB 预览不接受额外查询参数。' });
     }
     try {
-      const data = await previewWildberries(body);
+      const data = await previewWildberries(body, { tenant: user.effectiveUserId, actor: user.actorUserId || user.userId });
       return reply.send({ code: 1, msg: 'ok', data });
     } catch (error) {
       if (!(error instanceof WildberriesError)) return reply.status(502).send({ code: 0, msg: 'WB 预览暂不可用。' });

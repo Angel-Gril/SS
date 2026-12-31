@@ -25,11 +25,11 @@ function loadTs(rel, injected = {}) {
   return Object.keys(sandbox.module.exports).length ? sandbox.module.exports : sandbox.exports;
 }
 
-test('UI-2a: sidebar folds unenabled Yandex/Kaspi/Wildberries menus and adds /download entry', () => {
+test('UI-2a: Wildberries opens its workspace and unenabled platforms remain grouped', () => {
   const sidebar = read('apps/web/src/components/layout/sidebar.tsx');
   assert.match(sidebar, /href:\s*'\/shops\/yandex'[^}]*collapsibleGroup:/u);
   assert.match(sidebar, /href:\s*'\/shops\/kaspi'[^}]*collapsibleGroup:/u);
-  assert.match(sidebar, /href:\s*'\/shops\/wildberries'[^}]*collapsibleGroup:/u);
+  assert.match(sidebar, /href:\s*'\/wildberries\/products'[^}]*extraPaths:[^}]*'\/shops\/wildberries'/u);
   assert.match(sidebar, /href:\s*'\/download'/u);
 });
 
