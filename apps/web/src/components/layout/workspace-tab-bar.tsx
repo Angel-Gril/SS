@@ -41,6 +41,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/shops/ozon/analytics': '店铺分析',
   '/shops/ozon/sync-center': 'OZON 同步中心',
   '/shops/wildberries': 'Wildberries 店铺',
+  '/wildberries/listings': 'WB · 刊登预检',
   '/wildberries/products': 'WB · 商品卡',
   '/wildberries/prices': 'WB · 价格与折扣',
   '/wildberries/inventory': 'WB · 仓库与库存',

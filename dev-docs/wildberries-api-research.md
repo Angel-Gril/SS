@@ -5,6 +5,16 @@
 
 2027-01-01（北京时间）在 `platform/wildberries` 分支核对。入口为「店铺管理 → 其他平台（只读预览）→ Wildberries 店铺」及 `/shops/wildberries`。默认中国站沙箱，另可手动选择俄罗斯站或正式店铺。页面可独立测试 Content、Marketplace，查看商品卡和最近 7 天的 FBS 配货单，手动逐页读取。
 
+## 俄语刊登预检
+
+入口为 `/wildberries/listings`。先从 ERP 商品库选择一件商品和一个明确规格，再选择 WB 中国或俄罗斯连接、Test 或正式只读 Base。读取父类目、搜索并明确选择叶类目，填写俄语标题、描述、WB 卖家货号、实际条码和尺码。包装从当前商品库版本读取，由运营确认实测后换算为整厘米和公斤，页面同时保留原始单位。预检重读选中页及官方属性，检查已知必填规则、数量和类型。预检后的页面草稿可继续编辑，下载生成仅供审查的离线 JSON。刷新或离开页面不会保存草稿，出口不会发送正式刊登请求。
+
+出站只允许 [父类目](https://dev.wildberries.cn/docs/openapi/item-management#tag/categoriesSubcategoriesAndCharacteristics/operation/getV2ObjectParentAll)、[叶类目](https://dev.wildberries.cn/docs/openapi/item-management#tag/categoriesSubcategoriesAndCharacteristics/operation/getV2ObjectAll)、[叶类目属性](https://dev.wildberries.cn/docs/openapi/item-management#tag/categoriesSubcategoriesAndCharacteristics/operation/getV2ObjectCharcsSubjectId) 三类 GET。正式读取固定俄语，沙箱不传语言参数。沿用 Content 的请求预算、重定向拦截和响应字节上限。请求要求 ERP 主账号和当前商品版本。站点、环境、商品规格或类目变化后重新核对。账号切换不复用旧资料。
+
+`charcType=1` 填文本列表，`4` 填数值，`0` 不使用。`existNamedField=true` 或无法判断归属的必填字段需在卖家后台核对。图片候选只显示地址，不读取文件，许可证、KIZ、品牌使用权及全店货号和条码唯一性均须人工核对。按 [卖家手册](https://seller.wildberries.cn/instructions/ru/ru/material/how-to-create-card)，避免把 SEO 查询串写进描述。API 图片标准为至少 700×900、最多 32 MB，卖家后台手册为至少 700×933、最多 10 MB。预检未判定图片文件或许可合格，也不会创建商品卡、获取新条码或上传媒体。
+
+以隔离 PostgreSQL、Redis、Fastify 和生产 Web 构建对模拟 WB Content 验证。Chrome 视口为 1440、390、320，核对同名叶类目、单规格、错误后保留文案、完整字段检查、下载及连接切换。未使用真实凭据或联调店铺。
+
 ## 第二阶段 · 价格、卖家仓与 FBS 面单
 
 平台入口为 `/wildberries/products`、`/wildberries/prices`、`/wildberries/inventory` 和 `/wildberries/orders`。旧 `/shops/wildberries` 及其 `?tab=cards|prices|inventory|orders` 链接继续有效。旧页内商品卡可带入 WB 商品编号或至多 20 个尺码 ID。新路径跳转会清除令牌，经营数据不写入 URL，商品和尺码编号需在目标页填写。浏览和差异预览不会向正式店铺写数据，也不会修改 ERP 商品、订单或库存表。

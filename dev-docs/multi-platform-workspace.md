@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 商品库 | /product-library | 手工、采集、供货和已授权店铺资料，按内部 SKU 维护规格、尺寸、重量和候选图片 |
 | Noon | /noon/listings | 最多 20 件混合来源草稿，AE、SA、EG 站点，英阿文案、关键词、类目属性、图片、分规格包裹、报价试算及预检 |
-| Wildberries | /wildberries/products | 商品卡审核入库，最多 20 个明确尺码。价格、分仓库存、FBS 订单和面单单独处理 |
+| Wildberries | /wildberries/listings | 从商品库选择一件商品和一个规格，核对俄语文案、官方叶类目、属性、包装及主图候选并下载离线清单。商品卡、价格、分仓库存、FBS 订单和面单仍有独立入口 |
 | Yandex | /yandex/shops | 选择商品库规格，预检俄语、条码、图片、叶类目及官方属性。价格 v3、库存 v4，逐项检查回执与读回 |
 | Takealot | /takealot/products | 分页目录、审核标题入库、CSV 对账、销售与履约任务 |
 
