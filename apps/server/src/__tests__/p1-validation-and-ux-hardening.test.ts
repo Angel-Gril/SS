@@ -15,6 +15,7 @@ const mockPrisma = vi.hoisted(() => ({
     update: vi.fn(),
   },
   catalogDistributionListing: {
+    findUnique: vi.fn().mockResolvedValue(null),
     upsert: vi.fn(),
   },
 }));
@@ -147,6 +148,9 @@ describe('P1 validation & UX hardening', () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.data.succeeded).toBe(1);
+    expect(mockPrisma.catalogDistributionListing.findUnique).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: { shopId_offerId: { shopId: 'shop-active', offerId: 'CAT-01-4016' } },
+    }));
     expect(body.data.total).toBe(2);
     expect(body.data.skipped).toBe(1);
     const disabledResult = body.data.results.find((r: any) => r.shopId === 'shop-disabled');

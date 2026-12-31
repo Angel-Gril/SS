@@ -7,7 +7,7 @@ import { issueRoutes } from '../routes/issue.js';
 import { returnRoutes } from '../routes/return.js';
 
 const mocks = vi.hoisted(() => ({
-  shops: vi.fn(), orders: vi.fn(), count: vi.fn(), aggregate: vi.fn(), supply: vi.fn(),
+  shops: vi.fn(), orders: vi.fn(), count: vi.fn(), aggregate: vi.fn(), supply: vi.fn(), config: vi.fn(),
   returns: vi.fn(), issues: vi.fn(), returnCount: vi.fn(), issueCount: vi.fn(), groups: vi.fn(),
 }));
 vi.mock('../lib/auth.js', () => ({ authenticate: async (request: any) => {
@@ -15,7 +15,7 @@ vi.mock('../lib/auth.js', () => ({ authenticate: async (request: any) => {
 } }));
 vi.mock('../lib/prisma.js', () => ({ prisma: {
   shop: { findMany: mocks.shops }, order: { findMany: mocks.orders, count: mocks.count, aggregate: mocks.aggregate },
-  supplyGoods: { findMany: mocks.supply },
+  supplyGoods: { findMany: mocks.supply }, systemConfig: { findUnique: mocks.config },
   return: { findMany: mocks.returns, count: mocks.returnCount, groupBy: mocks.groups },
   expressIssue: { findMany: mocks.issues, count: mocks.issueCount, groupBy: mocks.groups },
 } }));
@@ -38,6 +38,7 @@ async function appFor() {
   return app;
 }
 beforeEach(() => {
+  mocks.config.mockResolvedValue(null);
   mocks.shops.mockImplementation(async ({ where }: any) => shops.filter(shop =>
     (!where.userId || shop.userId === where.userId)
     && (!where.platform || shop.platform === where.platform)
@@ -51,6 +52,14 @@ beforeEach(() => {
 afterEach(async () => { await Promise.all(apps.splice(0).map(app => app.close())); vi.resetAllMocks(); });
 
 describe('operational platform and shop scope', () => {
+  it('does not query orders if the export entitlement policy cannot be read', async () => {
+    mocks.config.mockRejectedValueOnce(new Error('test settings unavailable'));
+    const app = await appFor();
+    const response = await app.inject({ url: '/api/export/orders?platform=YANDEX' });
+    expect(response.statusCode).toBe(503);
+    expect(mocks.config).toHaveBeenCalledWith(expect.objectContaining({ where: { key: 'feature_membership_enforcement' } }));
+    expect(mocks.orders).not.toHaveBeenCalled();
+  });
   it.each(['USER', 'ADMIN'])('keeps platform and retired-shop predicates in %s order exports', async role => {
     const app = await appFor();
     const response = await app.inject({ url: '/api/export/orders?platform=YANDEX', headers: { 'x-role': role } });
