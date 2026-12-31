@@ -41,6 +41,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/shops/takealot': 'Takealot 店铺',
   '/takealot/products': 'Takealot · 商品同步',
   '/takealot/inventory': 'Takealot · 仓库与库存',
+  '/takealot/sync': 'Takealot · 只读同步',
   '/takealot/orders': 'Takealot · 销售明细',
   '/takealot/fulfillment': 'Takealot · 发货任务',
   '/takealot/shops': 'Takealot · 店铺连接',

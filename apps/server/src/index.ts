@@ -3312,6 +3312,10 @@ await seedSystemConfig();
 const RUN_WORKERS = process.env.RUN_WORKERS !== '0' && process.env.RUN_WORKERS !== 'false';
 
 if (RUN_WORKERS) {
+  if (process.env.MARKET_READ_SYNC_AUTOMATIC === '1') {
+    const { startMarketReadSyncWorker } = await import('./workers/market-read-sync.js');
+    startMarketReadSyncWorker();
+  }
   const [
     { startWarehouseCommandPollWorker },
     { startNotificationCleanupWorker },

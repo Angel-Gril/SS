@@ -107,7 +107,11 @@ async function readJson(response: Response): Promise<unknown> {
   } finally {
     reader.releaseLock();
   }
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)));
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)));
+  } catch {
+    throw new TakealotError('TAKEALOT_INVALID_RESPONSE');
+  }
 }
 
 const ENDPOINT = 'https://marketplace-api.takealot.com/v1/';
@@ -145,13 +149,16 @@ async function readWarehouseOffer(offerId: number, key: string, signal: AbortSig
   for (const field of [...Object.keys(takealotStock.shape), 'replenishment_blocks']) detail.searchParams.append('expands', field);
   const offer = await readTakealot(detail, key, signal, takealotWarehouseOffer);
   const stocks = offer.seller_warehouse_stock;
-  if (offer.offer_id !== offerId || (stocks && new Set(stocks.map(row => row.seller_warehouse_id)).size !== stocks.length)) {
+  const regions = offer.takealot_warehouse_stock;
+  if (offer.offer_id !== offerId
+      || (stocks && new Set(stocks.map(row => row.seller_warehouse_id)).size !== stocks.length)
+      || (regions && new Set(regions.map(row => row.region)).size !== regions.length)) {
     throw new TakealotError('TAKEALOT_INVALID_RESPONSE');
   }
   return offer;
 }
 
-export async function previewTakealot(input: Input, access: Access, cancelled: AbortSignal): Promise<TakealotPreview> {
+export async function previewTakealot(input: Input, access: Access, cancelled: AbortSignal, expectedSeller?: number): Promise<TakealotPreview> {
   // Keep the platform token opaque. Only a digest of the account, session and request is encrypted with it.
   const scope = createHash('sha256').update(JSON.stringify(['takealot-v1', access, { ...input, cursor: undefined, exportCsv: undefined }])).digest('hex');
   const previous = 'cursor' in input && input.cursor ? readCursor(input.cursor, scope) : undefined;
@@ -163,6 +170,7 @@ export async function previewTakealot(input: Input, access: Access, cancelled: A
     identity.searchParams.set('expands', 'warehouses');
     const identityData = await readTakealot(identity, input.apiKey, signal, takealotWarehouseSeller);
     const { warehouses, leadtime_enabled, ...seller } = identityData;
+    if (expectedSeller !== undefined && expectedSeller !== seller.seller_id) throw new TakealotError('TAKEALOT_SELLER_MISMATCH');
     if (input.action === 'stock-check' && input.sellerId !== seller.seller_id) throw new TakealotError('TAKEALOT_SELLER_MISMATCH');
     const offer = input.offerId === undefined ? null : await readWarehouseOffer(input.offerId, input.apiKey, signal);
     const indexed = new Map((offer?.seller_warehouse_stock ?? []).map(row => [row.seller_warehouse_id, row.quantity_available]));
@@ -192,6 +200,7 @@ export async function previewTakealot(input: Input, access: Access, cancelled: A
     };
   }
   const seller = await readTakealot(identity, input.apiKey, signal, takealotSeller);
+  if (expectedSeller !== undefined && expectedSeller !== seller.seller_id) throw new TakealotError('TAKEALOT_SELLER_MISMATCH');
   if (input.action === 'seller') return { action: input.action, seller };
   if (input.action === 'shipment-detail') {
     if (input.sellerId !== seller.seller_id) throw new TakealotError('TAKEALOT_SELLER_MISMATCH');
