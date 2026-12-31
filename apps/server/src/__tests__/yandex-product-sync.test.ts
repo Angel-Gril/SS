@@ -12,6 +12,52 @@ function fixture() {
 }
 
 describe('Yandex campaign product snapshot', () => {
+  it('uses the live model for warehouse selection and leaves absent independent stock unknown', async () => {
+    const c = fixture();
+    c.getShopWarehouses.mockResolvedValueOnce([]);
+    const [row] = await collectYandexProducts(c as any, '77', '123');
+    expect(c.getShopWarehouses).toHaveBeenCalledWith('77', '123', 'WAREHOUSE');
+    expect(c.getStocks).not.toHaveBeenCalled();
+    expect(row).toMatchObject({ stock: undefined, variants: { yandexMarket: { stockKnown: false } } });
+  });
+
+  it('counts one shared group once and rejects differing quantities under CAMPAIGN', async () => {
+    const c = fixture();
+    c.getBusinessSettings.mockResolvedValue({ warehouseModel: 'CAMPAIGN', currency: 'RUR', onlyDefaultPrice: false });
+    c.getShopWarehouses.mockResolvedValue([9, 10].map(id => ({ id, name: 'warehouse', campaignId: 123, groupInfo: { id: 8, name: 'shared' } })));
+    const stockRow = (warehouseId: number, count: number) => ({ warehouseId, offers: [{ offerId: '000-A', stocks: [{ type: 'AVAILABLE', count }] }] });
+    c.getStocks.mockResolvedValueOnce([stockRow(9, 5), stockRow(10, 5)]);
+    expect((await collectYandexProducts(c as any, '77', '123'))[0]?.stock).toBe(5);
+    expect(c.getShopWarehouses).toHaveBeenCalledWith('77', '123', 'CAMPAIGN');
+    expect(c.getStocks).toHaveBeenCalledWith('77', '123', 'CAMPAIGN', ['000-A']);
+    c.getStocks.mockResolvedValueOnce([stockRow(9, 5), stockRow(10, 1)]);
+    await expect(collectYandexProducts(c as any, '77', '123')).rejects.toThrow('同一仓库组');
+  });
+
+  it('reads all matched independent warehouses within the existing four-request business budget', async () => {
+    const c = fixture();
+    c.getShopWarehouses.mockResolvedValue(Array.from({ length: 7 }, (_, index) => ({ id: index + 1, name: 'warehouse', campaignId: 123 })));
+    let active = 0, high = 0;
+    c.getStocks.mockImplementation(async (_business, _campaign, _model, _ids, warehouseId) => {
+      high = Math.max(high, ++active);
+      await Promise.resolve();
+      active -= 1;
+      return [{ warehouseId, offers: [{ offerId: '000-A', stocks: [{ type: 'AVAILABLE', count: 2 }] }] }];
+    });
+    const [row] = await collectYandexProducts(c as any, '77', '123');
+    expect(c.getStocks).toHaveBeenCalledTimes(7);
+    expect(high).toBeLessThanOrEqual(4);
+    expect(row?.stock).toBe(14);
+  });
+
+  it('does not treat a missing independent warehouse quantity as zero in a multi-warehouse total', async () => {
+    const c = fixture();
+    c.getShopWarehouses.mockResolvedValue([9, 10].map(id => ({ id, name: 'warehouse', campaignId: 123 })));
+    c.getStocks.mockResolvedValueOnce([{ warehouseId: 9, offers: [{ offerId: '000-A', stocks: [{ type: 'AVAILABLE', count: 3 }] }] }])
+      .mockResolvedValueOnce([{ warehouseId: 10, offers: [] }]);
+    expect((await collectYandexProducts(c as any, '77', '123'))[0]).toMatchObject({ stock: undefined, variants: { yandexMarket: { stockKnown: false } } });
+  });
+
   it('imports the actual category from the official mapping when the source offer omits it', async () => {
     const c = fixture();
     c.getOfferMappings.mockResolvedValue({ offerMappings: [{ offer: { offerId: '000-A', name: 'Товар' }, mapping: { marketCategoryId: 61516298, marketCategoryName: 'Листовые чаи' } }], nextPageToken: null });

@@ -1,3 +1,7 @@
+## 2027-01-01 Yandex Market 独立开发分支
+
+增加店铺读取权限诊断，按商家设置分流仓库组和独立仓库查询，独立仓数据不完整时保留未知库存。详见 [Yandex Market 接入与验收](yandex-market-api-research.md)。仅在 `platform/yandex` 开发，未合并或部署。
+
 ## 2026-12-01 精铺上架通道
 
 1688 商品页新增「精铺上架」入口，打开 `extensions/ss-erp/lanes/jingpu/` 下的新上架流程页面（目前是空页面）。目录边界、入口、流程骨架与验证见[精铺上架通道](jingpu-lane.md)；旧工作台不变。

@@ -1,3 +1,56 @@
+## 2027-01-01 Yandex 店铺权限诊断（本地，未部署）
+
+原有「测试连接」从店铺列表查找 Campaign 并更新 ERP 绑定，无法说明某个读取方法需要的权限。现在可在「店铺管理 → Yandex 店铺 → 权限诊断」按需检查一个店铺。页面列出店铺准入、商家 ID、履约模式、商品及订单同步和交接批次查询的前置条件。诊断不会保存权限、更新店铺状态、执行同步、调用业务写接口或改变现有权限模型。原连接测试、商品、订单及物流入口保持原有行为。
+
+### 调用与隔离
+
+- `GET /api/yandex-market/:shopId/diagnostics` 复用 `apps/server/src/routes/yandex-market.ts` 的 `authenticate` 和 `ownedYandexShop`。只允许网页账号会话，按有效归属用户、ERP 店铺 ID、平台和未停用状态取已有加密凭据。拒绝额外查询参数。完成后按归属、平台、Campaign、凭据、店铺状态及更新时间再次核对，期间配置变更时丢弃结果。路由限每分钟 5 次，响应为 `Cache-Control: no-store`。
+- `apps/server/src/services/yandex-market-diagnostics.ts` 先读取指定 Campaign，核对返回 ID 和已保存的 Campaign/商家映射。冲突或缺少平台商家 ID 时终止，不查询令牌。尚未保存完整绑定、ERP 状态异常或平台未明确返回 `AVAILABLE` 时不将读取条件标为满足。已有同步与履约仍执行各自的校验。
+- `yandex-market-client.ts` 仅向固定的 `https://api.partner.market.yandex.ru` 发送 `Api-Key`，禁止重定向，单次默认超时 12 秒，沿用共享 Redis 额度与 420/429 冷却。店铺详情沿用 8,000,000 字节上限，令牌响应最多 64 KiB、64 项唯一声明。仅将已知声明和未识别项数量交给页面，丢弃令牌名称、未知值及额外响应字段。平台 401/403/404 转为 ERP 409，避免误清网页会话。错误不回传上游正文或内部异常。
+- 跨端字段见 `packages/shared/src/yandex-market-diagnostics.ts`。页面组件 `apps/web/src/components/yandex/shop-diagnostics.tsx` 仅在打开和重新诊断时读取，关闭时取消未完成请求并清除结果。窄屏按店铺分组，长结果在弹窗中滚动。
+
+### 官方合同与当前读取范围
+
+复核 [官方授权方式](https://yandex.ru/dev/market/partner-api/doc/zh/concepts/authorization.md)、[Api-Key 管理](https://yandex.ru/dev/market/partner-api/doc/zh/concepts/api-key.md)、[方法组](https://yandex.ru/dev/market/partner-api/doc/zh/concepts/access.md)（文档修订 `r22935751`）及 [Yandex Market 官方 OpenAPI 的 ApiKeyScopeType](https://github.com/yandex-market/yandex-market-partner-api/blob/b6e57009459209463f939b7a1fc92cdeec9c51e7/openapi/components/schemas/ApiKeyScopeType.yaml)。OAuth 已过时。卖家修改令牌权限后最多约 10 分钟生效。OpenAPI 方法组为小写连字符形式，响应是大写枚举。下表使用响应枚举。所有列出的读取均接受 `ALL_METHODS` 或 `ALL_METHODS_READ_ONLY`，各专用权限同时接受对应管理和只读枚举。
+
+| 检查范围 | 对应官方接口及判断 |
+| --- | --- |
+| 本次实际调用的两个方法 | [GET /v2/campaigns/{campaignId}](https://yandex.ru/dev/market/partner-api/doc/zh/reference/campaigns/getCampaign.md) 读取 `campaign.id/business.id/apiAvailability/placementType`，每小时 5,000 次。[POST /v2/auth/token](https://yandex.ru/dev/market/partner-api/doc/zh/reference/auth/getAuthTokenInfo.md) 无请求体，读取 `result.apiKey.authScopes`，每小时 100 次。两者均无分页。原[店铺列表](https://yandex.ru/dev/market/partner-api/doc/zh/reference/campaigns/getCampaigns.md)使用 `pageToken`、`limit` 1–100。 |
+| 商品与库存 | [店铺商品](https://yandex.ru/dev/market/partner-api/doc/zh/reference/offers/getCampaignOffers.md)、[商家目录](https://yandex.ru/dev/market/partner-api/doc/zh/reference/business-offer-mappings/getOfferMappings.md)、[店铺库存](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/getStocks.md)和[商家仓库存](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/getStocksOnPartnerWarehouses.md)均使用 `OFFERS_AND_CARDS_MANAGEMENT_READ_ONLY`。店铺商品、商家目录每页上限分别为 200、100，现有收集器每页取 100。 |
+| 仓库与交接 | [仓库组列表](https://yandex.ru/dev/market/partner-api/doc/zh/reference/warehouses/getPagedWarehouses.md)、[独立仓库列表](https://yandex.ru/dev/market/partner-api/doc/zh/reference/warehouses/getPartnerWarehouses.md)和[交接批次](https://yandex.ru/dev/market/partner-api/doc/zh/reference/shipments/searchShipments.md)均需 `INVENTORY_AND_ORDER_PROCESSING_READ_ONLY`，每页上限 30。仓库支持 FBS、Express、DBS。交接批次仅标注 FBS，而 `getCampaign` 用 FBS 同时表示 FBS 与 Express，页面保留条件提示。现有商品同步还会读仓库，因此诊断同时检查商品和仓库两组权限。 |
+| 订单 | [商家订单](https://yandex.ru/dev/market/partner-api/doc/zh/reference/orders/getBusinessOrders.md)每页最多 50 条，接受订单处理或 `FINANCE_AND_ACCOUNTING`。财务权限单独不能满足仓库及交接查询。 |
+| 价格和设置 | [独立价格查询](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/getPricesByOfferIds.md)接受 `PRICING_READ_ONLY`。当前商品同步直接使用店铺商品的 `campaignPrice/basicPrice`。[商家设置](https://yandex.ru/dev/market/partner-api/doc/zh/reference/businesses/getBusinessSettings.md)接受任一已知权限组，读取设置无需单独授予设置管理权限。 |
+
+### 验收与后续
+
+T2 新增 28 项在缺少 `getTokenInfo` 和诊断路由时失败，原 53 项通过。实现后两组 81 项通过。扩展回归覆盖 13 个非 PostgreSQL 的 Yandex Vitest 文件，共 166 项通过，`node --test scripts/web-yandex-operations.test.mjs` 4 项通过。T3 使用本地 Next.js 页面与隔离 Chrome，先确认原入口没有诊断按钮，随后在 1440×900、1024×768、390×844、360×740 走通权限充足、部分缺失、未知权限、停用、FBY、429、网络失败、重试、取消及切店迟到结果。浏览器使用模拟 ERP 会话与店铺数据，诊断响应由真实适配器和服务处理合成上游数据生成。未使用真实凭据，未访问生产或执行真实业务写入，未验证线上同步结果或数据库集成。
+
+### 2027-01-01 仓库列表只读适配
+
+原商品收集器已经分流 v2/v3 库存接口，仓库列表仍固定用 v2。现由 `yandex-market-catalog.ts` 的 `readYandexWarehouses` 先读取 [商家设置](https://yandex.ru/dev/market/partner-api/doc/zh/reference/businesses/getBusinessSettings.md)，再按 [BusinessWarehouseModelType](https://github.com/yandex-market/yandex-market-partner-api/blob/b6e57009459209463f939b7a1fc92cdeec9c51e7/openapi/components/schemas/BusinessWarehouseModelType.yaml) 和 [官方仓库流程](https://yandex.ru/dev/market/partner-api/doc/zh/step-by-step/warehouses.md) 选择列表。商品同步、`GET /:shopId/logistics`、`GET /:shopId/product-context` 共用这一读取路径。物流页使用同一次通过映射校验的 Campaign，减少一次店铺详情请求。
+
+| `warehouseModel` | 仓库列表与归属规则 |
+| --- | --- |
+| `CAMPAIGN` | `POST /v2/businesses/{businessId}/warehouses` 按 `campaignIds: [已绑定店铺 ID]` 请求，逐仓严格核对顶层 `campaignId`，保留 `groupInfo`，同组可售库存只计一次且数值冲突时失败。 |
+| `WAREHOUSE` | `POST /v3/businesses/{businessId}/warehouses` 用空对象请求整个商家的独立仓。官方 [PartnerWarehouseModelDTO](https://github.com/yandex-market/yandex-market-partner-api/blob/b6e57009459209463f939b7a1fc92cdeec9c51e7/openapi/components/schemas/PartnerWarehouseModelDTO.yaml) 只在归属明确时返回 `campaignId`。仅当 `models[]` 中同一项匹配当前店铺且 `apiAvailability=AVAILABLE` 时返回仓库的 ID、名称及店铺 ID。多模式命中只计一次，缺少明确归属、其他店铺和已停用的模式不参与。无需读取地址，意外返回仓库组时拒绝处理。 |
+
+两种列表均使用订单处理或其只读权限，每小时上限 100 次，沿用更低的 Redis 共享上限。按 `limit=30` 和 `result.paging.nextPageToken` 最多读 20 页，空匹配页继续翻页。重复仓库、停滞游标、超限、设置读取失败或无效响应均不返回部分列表或跨版本重试。现有单次商品同步最多 20 个匹配仓库。独立仓的 `partnerWarehouseId` 库存按最多 4 仓一批读取，任何匹配仓缺少某个 SKU 的数量时该 SKU 的总库存保持未知。零库存须由明确数量证明。
+
+本轮不更改写操作。`getShopWarehouses` 保持原来双参数调用的 v2 行为，库存写入仍需原有归属校验、仓库组影响确认和歧义拒绝。只读列表出现独立仓不授予写权限。权限诊断本身不请求仓库、商品或订单。
+
+第二轮 T2 先复现 12 项失败、91 项通过，接线后三组 103 项全部通过。再增加从实际适配器、商家设置到商品收集及库存请求的合成数据回归，最终 13 个 Yandex 文件 180 项 Vitest、4 项 Web 合同、变更 ESLint 和 `git diff --check` 通过。未使用真实凭据，下一步需在获授权的只读环境分别验证有组与无组商家的真实数据、缺失归属与多店场景。
+
+另需在 **2027-05-02** 前规划旧写接口迁移，官方标记该日开始不稳定、**2027-06-02** 停用。[商家价格](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/updateBusinessPrices.md)及[店铺价格](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/updatePrices.md)迁往 [v3 updateOfferPrices](https://yandex.ru/dev/market/partner-api/doc/zh/reference/prices/updateOfferPrices.md)，[店铺库存](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/updateStocks.md)及[商家仓库存](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/updateStocksOnPartnerWarehouses.md)迁往 [v4 updateOfferStocks](https://yandex.ru/dev/market/partner-api/doc/zh/reference/stocks/updateOfferStocks.md)。本轮保留原写接口，未调用或迁移。
+
+### 分支最终本机验证
+
+诊断入口增加店铺管理角色校验，仓库人员无法读取。使用独立 PostgreSQL 16 和 Redis 7，回放 167 次迁移并通过现有 Yandex / 自动同步数据库回归 16 项。真实 ERP 登录后通过生产构建检查权限诊断、重新诊断和 v3 商品上下文，跨店仓库未返回。上游仅模拟 HTTP，不代表实店通过。已将导航从待启用移动到已接入分组，补齐工作区标签并修正窄屏菜单。
+
+- 本平台 181 项后端定向测试通过。加上 Ozon、同步预留、自动同步和商品状态回归共 248 项通过。导航、布局及 Yandex 操作相关 Web 检查 7 项通过。已核对 1440、1024、390、360、320 像素视口。
+- shared、server、web 类型检查，Server 与 Next.js 构建、变更 ESLint 均无错误。Next.js 提示未发现 ESLint 插件。
+- 全量 Vitest 为 7825 项通过、416 项跳过、5 项失败。在原始 `26f3285e` 单独检出复跑相同 5 个测试文件，失败用例逐项一致。3 个 Ozon 货盘测试缺少重复货号查询模拟，MCP 与订单导出测试缺少当前会员配置或账号模拟。临时副本中只补模拟后这 5 项可通过，未将无关测试调整混入此分支。
+- `prisma validate` 通过。四树与基线 schema 同一 Git blob。原始 `prisma format --check` 未通过，临时格式化副本只涉及 User 模型的空格。没有修改 schema、迁移、主干或发布配置。
+
 ## 2026-10-29 Yandex 商品/订单/物流对齐已双区部署
 
 提交 b601f8ef8e44427c53ed798e092e1ada3d90566 已推送并完成 COM/CN 标准部署。COM 使用 1.0.478 Cloud/Local .com origins 签名候选并通过 hosted-pilot contract；CN 使用同版本 .cn origins 独立签名候选并保持 AI/BYOK/Ozon dark。两区均通过目标提交备份恢复认证、161 migrations 无待执行、AI media 数据库 guard、Server/Web 构建、Cloud/Local 629 项扩展校验、三服务重启及 /ready。

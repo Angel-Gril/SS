@@ -149,8 +149,8 @@ export function Topbar({ user, onToggle }: TopbarProps) {
   }
 
   return (
-    <header className="h-16 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 flex items-center justify-between gap-3 px-4 shrink-0 sticky top-0 z-30">
-      <div className="flex items-center gap-3 min-w-0 flex-1 max-w-md">
+    <header className="h-16 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 flex items-center justify-between gap-1 px-2 min-[420px]:gap-3 min-[420px]:px-4 shrink-0 sticky top-0 z-30">
+      <div className="flex items-center gap-1 min-[420px]:gap-3 min-w-0 flex-1 max-w-md">
         <Button variant="ghost" size="icon" className="shrink-0" onClick={onToggle} aria-label="切换导航菜单">
           <Menu className="h-5 w-5" />
         </Button>
@@ -159,7 +159,7 @@ export function Topbar({ user, onToggle }: TopbarProps) {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+      <div className="flex items-center gap-0 min-[420px]:gap-2 shrink-0 whitespace-nowrap">
         <ExtensionDeviceAutoConnect />
 
         {(user as any).role === 'USER' && (user as any).isTransitProvider && (
@@ -261,9 +261,9 @@ export function Topbar({ user, onToggle }: TopbarProps) {
           )}
         </div>
 
-        <div className="flex items-center gap-2 ml-2 pl-2 border-l shrink-0">
+        <div className="flex items-center gap-0 min-[420px]:gap-2 min-[420px]:ml-2 min-[420px]:pl-2 min-[420px]:border-l shrink-0">
           <AccentThemeSwitcher />
-          <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+          <div className="h-8 w-8 rounded-full bg-primary/10 hidden min-[420px]:flex items-center justify-center shrink-0">
             <User className="h-4 w-4 text-primary" />
           </div>
           <div className="hidden lg:flex flex-col leading-tight min-w-0 max-w-[170px]">
@@ -315,10 +315,11 @@ function PortalSwitcher({ activePortal }: { activePortal: string }) {
       size="sm"
       onClick={toggle}
       disabled={switching}
-      className={`text-xs gap-1.5 ${portal === 'warehouse' ? 'bg-primary/10 border-primary/30 text-primary' : ''}`}
+      aria-label={portal === 'warehouse' ? '切换到用户端' : '切换到仓库端'}
+      className={`text-xs gap-1.5 max-[450px]:px-2 ${portal === 'warehouse' ? 'bg-primary/10 border-primary/30 text-primary' : ''}`}
     >
       <ArrowLeftRight className="h-3.5 w-3.5" />
-      {portal === 'user' ? '用户端' : '仓库端'}
+      <span className="max-[450px]:sr-only">{portal === 'user' ? '用户端' : '仓库端'}</span>
     </Button>
   );
 }

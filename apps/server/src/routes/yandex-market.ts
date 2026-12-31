@@ -5,9 +5,10 @@ import { authenticate } from '../lib/auth.js';
 import { decrypt } from '../lib/crypto.js';
 import { prisma } from '../lib/prisma.js';
 import { YandexMarketApiError, YandexMarketClient, type YandexMarketCampaign } from '../services/yandex-market-client.js';
-import { prepareYandexDrafts, readYandexBusiness, yandexDraftTarget, yandexUpdateAccepted } from '../services/yandex-market-catalog.js';
+import { prepareYandexDrafts, readYandexBusiness, readYandexShopContext, readYandexWarehouses, yandexDraftTarget, yandexUpdateAccepted } from '../services/yandex-market-catalog.js';
 import { yandexPage, yandexLeafCategories } from '../services/yandex-market-contract.js';
 import { yandexOrderCommand } from '../services/yandex-order-contract.js';
+import { readYandexDiagnostics, yandexDiagnosticFailure } from '../services/yandex-market-diagnostics.js';
 
 const shopIdSchema = z.string().min(1).max(100);
 const draftPreviewSchema = z.object({ sourceShopId: z.string().min(1).max(100), productIds: z.array(z.string().min(1).max(100)).min(1).max(50).refine(ids => new Set(ids).size === ids.length), targets: z.array(yandexDraftTarget).max(50).default([]) }).strict();
@@ -82,8 +83,8 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
   app.get('/:shopId/logistics', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request, reply) => {
     const context = await ownedYandexShop(request, reply); if (!context) return;
     try {
-      const businessId = await readYandexBusiness(context.shop, context.client);
-      const [warehouses, settings, campaign] = await Promise.all([context.client.getShopWarehouses(businessId, context.shop.clientId!), context.client.getBusinessSettings(businessId), context.client.getCampaign(context.shop.clientId!)]);
+      const { businessId, campaign } = await readYandexShopContext(context.shop, context.client);
+      const { settings, warehouses } = await readYandexWarehouses(context.client, businessId, campaign.id);
       let services: { id: number; name: string }[] = []; let servicesUnavailable = false;
       try { services = await context.client.getDeliveryServices(); } catch { servicesUnavailable = true; }
       return reply.send({ code: 1, data: { warehouses, settings, services, servicesUnavailable, placementType: campaign.placementType, apiAvailability: campaign.apiAvailability } });
@@ -164,7 +165,7 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
     const context = await ownedYandexShop(request, reply); if (!context) return;
     try {
       const businessId = await readYandexBusiness(context.shop, context.client);
-      const [settings, warehouses] = await Promise.all([context.client.getBusinessSettings(businessId), context.client.getShopWarehouses(businessId, context.shop.clientId!)]);
+      const { settings, warehouses } = await readYandexWarehouses(context.client, businessId, context.shop.clientId!);
       return reply.send({ code: 1, data: { businessId, ...settings, warehouses } });
     } catch (error) { return failure(reply, error); }
   });
@@ -223,6 +224,28 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
       return reply.send({ code: 1, data: await context.client.getCategoryParameters(categoryId, businessId) });
     } catch (error) { return failure(reply, error); }
   });
+  app.get('/:shopId/diagnostics', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const auth = (request as FastifyRequest & { user?: { role: string; userId: string } }).user;
+    if (!auth?.userId?.trim() || !['USER', 'ADMIN'].includes(auth.role)) {
+      return reply.status(403).send({ code: 0, msg: '请使用具有店铺管理权限的账号' });
+    }
+    if (!z.object({}).strict().safeParse(request.query).success) return reply.status(400).send({ code: 0, msg: '店铺诊断不接受额外参数' });
+    try {
+      const context = await ownedYandexShop(request, reply); if (!context) return;
+      const data = await readYandexDiagnostics(context.shop, context.client);
+      const { id, userId, clientId, apiKeyEncrypted, status, updatedAt } = context.shop;
+      const current = await prisma.shop.findFirst({
+        where: { id, userId, platform: 'YANDEX', clientId, apiKeyEncrypted, status, updatedAt }, select: { id: true },
+      });
+      if (!current) return reply.status(409).send({ code: 0, msg: '诊断期间店铺配置已变化，请刷新页面后重试。' });
+      return reply.send({ code: 1, data });
+    } catch (error) {
+      const { status, msg } = yandexDiagnosticFailure(error);
+      return reply.status(status).send({ code: 0, msg });
+    }
+  });
+
   app.get('/:shopId/campaigns', async (request, reply) => {
     const context = await ownedYandexShop(request, reply); if (!context) return;
     try {

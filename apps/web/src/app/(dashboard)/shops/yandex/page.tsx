@@ -13,6 +13,7 @@ import { api } from '@/lib/api';
 import { toast } from '@/components/ui/use-toast';
 import { YandexProductTransfer } from '@/components/yandex/product-transfer';
 import { YandexLogisticsWorkbench } from '@/components/yandex/logistics-workbench';
+import { YandexShopDiagnostics } from '@/components/yandex/shop-diagnostics';
 import Link from 'next/link';
 
 type Shop = { id: string; name: string; platform: string; clientId: string | null; status: string; errorMessage: string | null; createdAt: string; productCount: number; orderCount: number };
@@ -57,10 +58,50 @@ export default function YandexShopsPage() {
 
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight">Yandex Market 店铺</h1><p className="mt-1 text-sm text-muted-foreground">管理店铺连接、商品、订单及仓库交接，在原有运营页面按平台处理。</p></div><Button onClick={() => setAddOpen(true)}><Plus className="mr-1 h-4 w-4" />添加店铺</Button></div>
-    <Card><CardHeader><CardTitle className="text-base">接入说明</CardTitle><CardDescription>Yandex 使用 Api-Key；店铺 Client ID 字段保存 campaign ID，不是 Ozon Client ID。保存凭据后先测试连接。商品和订单可分别同步；平台写入均需明确操作，不会因绑定店铺自动发布商品。</CardDescription></CardHeader></Card>
-    <Card><CardContent className="p-0"><Table><TableHeader><TableRow><TableHead>店铺</TableHead><TableHead>Campaign ID</TableHead><TableHead>状态</TableHead><TableHead>最近读取</TableHead><TableHead className="text-right">操作</TableHead></TableRow></TableHeader><TableBody>
-      {loading ? <TableRow><TableCell colSpan={5} className="h-40 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></TableCell></TableRow> : !shops.length ? <TableRow><TableCell colSpan={5} className="h-40 text-center text-muted-foreground"><Globe className="mx-auto mb-2 h-7 w-7" />还没有添加 Yandex Market 店铺</TableCell></TableRow> : shops.map(shop => <TableRow key={shop.id}><TableCell className="font-medium">{shop.name}</TableCell><TableCell className="font-mono text-xs text-muted-foreground">{shop.clientId || '—'}</TableCell><TableCell>{shop.status === 'ACTIVE' ? <Badge variant="success">正常</Badge> : <Badge variant="destructive" title={shop.errorMessage || ''}>{shop.status === 'ERROR' ? '异常' : '已停用'}</Badge>}</TableCell><TableCell className="text-sm text-muted-foreground">{campaigns[shop.id]?.length ? `已读取 ${campaigns[shop.id]?.length ?? 0} 个店铺` : '尚未读取'}</TableCell><TableCell><div className="flex flex-wrap justify-end gap-1"><Button size="sm" variant="outline" asChild><Link href={`/products?shopId=${encodeURIComponent(shop.id)}`}>商品</Link></Button><Button size="sm" variant="outline" asChild><Link href={`/orders?shopId=${encodeURIComponent(shop.id)}`}>订单</Link></Button><Button size="sm" variant="outline" disabled={shop.status !== 'ACTIVE'} onClick={() => setLogisticsShop(shop)}>仓库与物流</Button><Button size="sm" variant="ghost" title="编辑凭据" onClick={() => setEditShop(shop)}><Pencil className="h-3.5 w-3.5" /></Button><Button size="sm" variant="ghost" title="测试连接" disabled={!!busy[shop.id]} onClick={() => void test(shop)}>{busy[shop.id] === 'test' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <TestTube2 className="h-3.5 w-3.5" />}</Button><Button size="sm" variant="ghost" title="读取店铺" disabled={!!busy[shop.id]} onClick={() => void readCampaigns(shop)}>{busy[shop.id] === 'read' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}</Button></div></TableCell></TableRow>)}
-    </TableBody></Table></CardContent></Card>
+    <Card><CardHeader>
+      <CardTitle className="text-base">接入说明</CardTitle>
+      <CardDescription>用 Yandex 的 Campaign ID 和 Api-Key 添加店铺，保存后先测试连接。选择「权限诊断」可核对同步所需的权限和店铺状态。诊断只读取信息，不触发同步或发布。</CardDescription>
+    </CardHeader></Card>
+    <Card><CardContent className="p-0"><Table className="max-lg:block">
+      <TableHeader className="max-lg:sr-only"><TableRow>
+        <TableHead>店铺</TableHead><TableHead>Campaign ID</TableHead><TableHead>状态</TableHead><TableHead>最近读取</TableHead><TableHead className="text-right">操作</TableHead>
+      </TableRow></TableHeader>
+      <TableBody className="max-lg:block">
+        {loading || !shops.length ? <TableRow className="max-lg:table max-lg:w-full">
+          <TableCell colSpan={5} className="h-40 text-center text-muted-foreground">
+            {loading ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : <><Globe className="mx-auto mb-2 h-7 w-7" />还没有添加 Yandex Market 店铺</>}
+          </TableCell>
+        </TableRow> : shops.map(shop => <TableRow key={shop.id} className="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-center max-lg:gap-2 max-lg:p-4">
+          <TableCell className="break-words font-medium max-lg:p-0 lg:max-w-44">{shop.name}</TableCell>
+          <TableCell className="font-mono text-xs text-muted-foreground max-lg:row-start-2 max-lg:p-0">
+            <span className="font-sans lg:hidden">Campaign ID </span>{shop.clientId || '—'}
+          </TableCell>
+          <TableCell className="whitespace-nowrap max-lg:col-start-2 max-lg:row-start-1 max-lg:p-0 max-lg:text-right">
+            {shop.status === 'ACTIVE' ? <Badge variant="success">正常</Badge> : <Badge variant="destructive" title={shop.errorMessage || ''}>{shop.status === 'ERROR' ? '异常' : '已停用'}</Badge>}
+          </TableCell>
+          <TableCell className="whitespace-nowrap text-xs text-muted-foreground max-lg:col-start-2 max-lg:row-start-2 max-lg:p-0 max-lg:text-right">
+            {campaigns[shop.id]?.length ? `已读取 ${campaigns[shop.id]?.length} 个店铺` : '尚未读取'}
+          </TableCell>
+          <TableCell className="max-lg:col-span-2 max-lg:p-0 max-lg:pt-1">
+            <div className="flex flex-wrap items-center gap-1 lg:justify-end">
+              <YandexShopDiagnostics shop={shop} disabled={!!busy[shop.id]} />
+              <Button size="sm" variant="outline" asChild><Link href={`/products?shopId=${encodeURIComponent(shop.id)}`}>商品</Link></Button>
+              <Button size="sm" variant="outline" asChild><Link href={`/orders?shopId=${encodeURIComponent(shop.id)}`}>订单</Link></Button>
+              <Button size="sm" variant="outline" disabled={shop.status !== 'ACTIVE'} onClick={() => setLogisticsShop(shop)}>仓库与物流</Button>
+              <Button size="sm" variant="ghost" title="编辑凭据" onClick={() => setEditShop(shop)}><Pencil className="h-3.5 w-3.5" /><span className="lg:hidden">编辑凭据</span></Button>
+              <Button size="sm" variant="ghost" title="测试连接" disabled={!!busy[shop.id]} onClick={() => void test(shop)}>
+                {busy[shop.id] === 'test' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <TestTube2 className="h-3.5 w-3.5" />}
+                <span className="lg:hidden">测试连接</span>
+              </Button>
+              <Button size="sm" variant="ghost" title="读取店铺" disabled={!!busy[shop.id]} onClick={() => void readCampaigns(shop)}>
+                {busy[shop.id] === 'read' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                <span className="lg:hidden">读取店铺</span>
+              </Button>
+            </div>
+          </TableCell>
+        </TableRow>)}
+      </TableBody>
+    </Table></CardContent></Card>
     {Object.entries(campaigns).map(([shopId, rows]) => <Card key={shopId}><CardHeader><CardTitle className="text-base">已读取的 Yandex 店铺</CardTitle><CardDescription>连接只读结果；实际可用操作以当前店铺模式和平台权限为准。</CardDescription></CardHeader><CardContent><div className="grid gap-2 md:grid-cols-2">{rows.map(campaign => <div key={campaign.id} className="rounded-md border p-3 text-sm"><div className="flex items-center justify-between"><span className="font-medium">Campaign {campaign.id}</span><Badge variant={campaign.apiAvailability === 'AVAILABLE' ? 'success' : 'secondary'}>{campaign.apiAvailability || '未知'}</Badge></div><p className="mt-1 text-muted-foreground">{campaign.business?.name || '未返回商家名'} · {campaign.placementType || '未返回履约模式'}{campaign.domain ? ` · ${campaign.domain}` : ''}</p></div>)}</div></CardContent></Card>)}
     <Card><CardHeader><CardTitle className="text-base">Ozon → Yandex 商品搬运</CardTitle><CardDescription>选择来源商品，确认 Yandex 类目和商品内容后预览；目录、价格、库存和物流分别处理。</CardDescription></CardHeader><CardContent><YandexProductTransfer shops={[...shops, ...ozonShops]} /></CardContent></Card>
     <YandexLogisticsWorkbench shop={logisticsShop} onClose={() => setLogisticsShop(null)} />

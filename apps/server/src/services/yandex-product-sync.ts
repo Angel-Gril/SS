@@ -1,4 +1,5 @@
-import type { YandexMarketClient } from './yandex-market-client.js';
+import type { YandexMarketClient, YandexWarehouseStock } from './yandex-market-client.js';
+import { readYandexBusiness, readYandexWarehouses } from './yandex-market-catalog.js';
 import { z } from 'zod';
 
 const detail = z.object({ offerId: z.string(), name: z.string().min(1).max(500), description: z.string().max(100000).nullish(),
@@ -17,8 +18,7 @@ export function projectYandexProduct(row: Record<string, any>) {
 
 /** Build the full bounded campaign snapshot before any database writes. */
 export async function collectYandexProducts(client: YandexMarketClient, businessId: string, campaignId: string) {
-  const settings = await client.getBusinessSettings(businessId);
-  const warehouses = await client.getShopWarehouses(businessId, campaignId);
+  const { settings, warehouses } = await readYandexWarehouses(client, businessId, campaignId);
   if (warehouses.length > 20) throw new Error('Yandex 本轮最多同步20个仓库');
   const rows: Array<{
     platformProductId: string; offerId: string; sku: string; title: string; description: string | null; categoryId: string | null;
@@ -36,9 +36,17 @@ export async function collectYandexProducts(client: YandexMarketClient, business
       const mappings = await client.getOfferMappings(businessId, { offerIds: ids });
       const details = mappings.offerMappings.map(value => ({ ...detail.parse(value.offer), mapping: categoryMapping.parse(value.mapping) }));
       if (details.length !== ids.length || details.some(value => !ids.includes(value.offerId)) || new Set(details.map(d => d.offerId)).size !== ids.length) throw new Error('Yandex 商品详情与店铺列表不匹配');
-      const stockPages = settings.warehouseModel === 'CAMPAIGN'
-        ? await client.getStocks(businessId, campaignId, 'CAMPAIGN', ids)
-        : (await Promise.all(warehouses.map(warehouse => client.getStocks(businessId, campaignId, 'WAREHOUSE', ids, warehouse.id)))).flat();
+      const stockPages: YandexWarehouseStock[] = [];
+      if (settings.warehouseModel === 'CAMPAIGN') {
+        stockPages.push(...await client.getStocks(businessId, campaignId, 'CAMPAIGN', ids));
+      } else {
+        // The shared per-business permit only allows four concurrent Yandex requests.
+        for (let offset = 0; offset < warehouses.length; offset += 4) {
+          const batch = warehouses.slice(offset, offset + 4);
+          const stocks = await Promise.all(batch.map(warehouse => client.getStocks(businessId, campaignId, 'WAREHOUSE', ids, warehouse.id)));
+          stockPages.push(...stocks.flat());
+        }
+      }
       for (const offer of listing.offers) {
         const d = details.find(value => value.offerId === offer.offerId)!;
         const categoryId = d.mapping?.marketCategoryId ?? d.marketCategoryId ?? null;
@@ -57,7 +65,8 @@ export async function collectYandexProducts(client: YandexMarketClient, business
           if (counted.has(key) && counted.get(key) !== count) throw new Error('Yandex 同一仓库组返回不同库存');
           counted.set(key, count);
         }
-        const stockKnown = stockRows.length > 0 && [...counted.values()].every(count => count !== undefined);
+        const stockKnown = stockRows.length > 0 && (settings.warehouseModel !== 'WAREHOUSE' || counted.size === warehouses.length)
+          && [...counted.values()].every(count => count !== undefined);
         const stock = stockKnown ? [...counted.values()].reduce<number>((sum, count) => sum + count!, 0) : undefined;
         if (stock !== undefined && stock > 2000000000) throw new Error('Yandex 总库存超过限制');
         const p = offer.campaignPrice ?? offer.basicPrice;
@@ -82,7 +91,6 @@ export async function syncYandexProducts(shop: { id: string; userId: string; cli
   const { prisma } = await import('../lib/prisma.js');
   const { decrypt } = await import('../lib/crypto.js');
   const { YandexMarketClient } = await import('./yandex-market-client.js');
-  const { readYandexBusiness } = await import('./yandex-market-catalog.js');
   const client = new YandexMarketClient({ apiKey: decrypt(shop.apiKeyEncrypted) });
   const businessId = await readYandexBusiness(shop, client);
   const rows = await collectYandexProducts(client, businessId, shop.clientId!);

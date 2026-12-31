@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { YANDEX_TOKEN_SCOPES, type YandexTokenInfo, type YandexTokenScope } from 'shared/yandex-market-diagnostics';
 import { yandexId, yandexCategoryId, yandexCategory, yandexPage, yandexParameter, type YandexPage, type YandexParameterValue } from './yandex-market-contract.js';
 import { yandexShipmentDateRange, yandexShipmentId, yandexShipmentDocumentType, yandexShipmentResponseSchema, yandexShipmentsResponseSchema, type YandexShipmentDocumentType } from './yandex-shipment-contract.js';
 import { yandexOrder, yandexBoxes, type YandexBoxes } from './yandex-order-contract.js';
@@ -6,18 +7,16 @@ import { yandexOrder, yandexBoxes, type YandexBoxes } from './yandex-order-contr
 export const YANDEX_MARKET_API_BASE_URL = 'https://api.partner.market.yandex.ru';
 
 const id = z.union([z.string().regex(/^\d+$/u), z.number().int().positive()]).transform(String);
+const apiAvailability = z.enum([
+  'AVAILABLE', 'DISABLED_BY_INACTIVITY', 'DISABLED_BY_NO_ACTIVE_CONTRACT',
+  'MANUALLY_DISABLED', 'DISABLED_BY_NO_PLACEMENT_TYPE',
+]);
 const campaignSchema = z.object({
   id,
   domain: z.string().max(200).optional().nullable(),
   clientId: z.union([z.string(), z.number().int()]).optional().nullable(),
   placementType: z.enum(['FBS', 'FBY', 'DBS', 'LAAS']).optional().nullable(),
-  apiAvailability: z.enum([
-    'AVAILABLE',
-    'DISABLED_BY_INACTIVITY',
-    'DISABLED_BY_NO_ACTIVE_CONTRACT',
-    'MANUALLY_DISABLED',
-    'DISABLED_BY_NO_PLACEMENT_TYPE',
-  ]).optional().nullable(),
+  apiAvailability: apiAvailability.nullish(),
   business: z.object({ id, name: z.string().max(300).optional().nullable() }).optional().nullable(),
 }).passthrough();
 
@@ -26,6 +25,14 @@ const campaignsResponseSchema = z.object({
   paging: z.object({ nextPageToken: z.string().max(1000).optional().nullable() }).optional().nullable(),
 }).passthrough();
 const campaignResponseSchema = z.object({ campaign: campaignSchema }).passthrough();
+const tokenResponseSchema = z.object({
+  status: z.literal('OK'),
+  result: z.object({ apiKey: z.object({
+    name: z.string().min(1).max(100),
+    authScopes: z.array(z.string().min(1).max(100)).max(64).refine(scopes => new Set(scopes).size === scopes.length),
+  }) }),
+});
+const knownScopes = new Set<string>(YANDEX_TOKEN_SCOPES);
 
 export type YandexMarketCampaign = z.infer<typeof campaignSchema>;
 
@@ -41,6 +48,19 @@ const offerId = z.string().trim().min(1).max(255);
 const price = z.object({ value: z.number().finite().positive().max(100000000), discountBase: z.number().finite().positive().max(100000000).optional(), currencyId: z.string().regex(/^[A-Z]{3}$/u) }).strict();
 const stockOffer = z.object({ offerId, stocks: z.array(z.object({ type: z.string().max(50), count: z.number().int().min(0).max(2000000000) })).max(20), updatedAt: z.string().optional() });
 const paging = z.object({ nextPageToken: z.string().max(1000).nullish() }).nullish();
+const warehouseModel = z.enum(['CAMPAIGN', 'WAREHOUSE']);
+const warehouse = z.object({ id: yandexCategoryId, name: z.string().max(500) });
+const campaignWarehouse = warehouse.extend({ campaignId: yandexCategoryId, groupInfo: warehouse.nullish() });
+const partnerWarehouse = warehouse.extend({
+  groupInfo: z.never().nullish(),
+  models: z.array(z.object({
+    placementType: z.enum(['FBS', 'DBS', 'EXPRESS']), campaignId: yandexCategoryId.nullish(), apiAvailability,
+  })).max(30),
+});
+const warehouseResponse = z.object({
+  status: z.literal('OK'), result: z.object({ warehouses: z.array(z.unknown()).max(30), paging }),
+});
+type ShopWarehouse = z.infer<typeof campaignWarehouse>;
 export type YandexWarehouseStock = { warehouseId: number; offers: z.infer<typeof stockOffer>[] };
 export type YandexOfferMappingPayload = {
   offer: {
@@ -76,7 +96,7 @@ export class YandexMarketClient {
     this.timeoutMs = Math.min(30_000, Math.max(1_000, options.timeoutMs ?? 12_000));
   }
 
-  private async request(path: string, options: { query?: Record<string, string | undefined>; method?: 'GET' | 'POST' | 'PUT'; body?: unknown; pdf?: boolean; excel?: boolean } = {}): Promise<unknown> {
+  private async request(path: string, options: { query?: Record<string, string | undefined>; method?: 'GET' | 'POST' | 'PUT'; body?: unknown; pdf?: boolean; excel?: boolean; maxResponseBytes?: number } = {}): Promise<unknown> {
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
     if (bodyText && Buffer.byteLength(bodyText, 'utf8') > 512 * 1024) throw new YandexMarketApiError(413, 'Yandex 请求体超过512KB限制，请减少本批数量', false);
     const { acquireYandexApiPermit, recordYandexApiCooldown } = await import('./yandex-api-budget.js');
@@ -102,7 +122,7 @@ export class YandexMarketClient {
         while (true) {
           const result = await reader.read(); if (result.done) break;
           size += result.value.byteLength;
-          if (size > 8_000_000) { await reader.cancel(); throw new YandexMarketApiError(502, 'Yandex Market 响应超过大小限制'); }
+          if (size > (options.maxResponseBytes ?? 8_000_000)) { await reader.cancel(); throw new YandexMarketApiError(502, 'Yandex Market 响应超过大小限制'); }
           chunks.push(result.value);
         }
       } finally { reader.releaseLock(); }
@@ -133,6 +153,14 @@ export class YandexMarketClient {
       if ((error as { name?: string })?.name === 'AbortError') throw new YandexMarketApiError(504, 'Yandex Market 请求超时');
       throw new YandexMarketApiError(502, '暂时无法连接 Yandex Market');
     } finally { clearTimeout(timer); await release?.().catch(() => undefined); }
+  }
+
+  async getTokenInfo(): Promise<YandexTokenInfo> {
+    const payload = tokenResponseSchema.safeParse(await this.request('/v2/auth/token', { method: 'POST', maxResponseBytes: 64 * 1024 }));
+    if (!payload.success) throw new YandexMarketApiError(502, 'Yandex Market 权限声明格式无效');
+    const received = payload.data.result.apiKey.authScopes;
+    const authScopes = received.filter((scope): scope is YandexTokenScope => knownScopes.has(scope));
+    return { authScopes, unknownScopeCount: received.length - authScopes.length };
   }
 
   async getCampaigns(pageToken?: string): Promise<{ campaigns: YandexMarketCampaign[]; nextPageToken: string | null }> {
@@ -211,7 +239,7 @@ export class YandexMarketClient {
   async getBusinessSettings(businessId: string) {
     yandexId.parse(businessId);
     return z.object({ status: z.literal('OK'), result: z.object({ settings: z.object({
-      warehouseModel: z.enum(['CAMPAIGN', 'WAREHOUSE']), onlyDefaultPrice: z.boolean(), currency: z.string().regex(/^[A-Z]{3}$/u),
+      warehouseModel, onlyDefaultPrice: z.boolean(), currency: z.string().regex(/^[A-Z]{3}$/u),
     }) }) }).parse(await this.request(`/v2/businesses/${businessId}/settings`, { method: 'POST' })).result.settings;
   }
   async getBusinessOrders(businessId: string, campaignId: string, dates: { from: string; to: string }, pageToken?: string) {
@@ -311,22 +339,39 @@ export class YandexMarketClient {
     return { offers: result.offers, nextPageToken: result.paging?.nextPageToken ?? null };
   }
 
-  async getShopWarehouses(businessId: string, campaignId: string) {
+  // The original two-argument caller retains the scoped v2 lookup and its warehouse-group checks.
+  async getShopWarehouses(businessId: string, campaignId: string, model: z.infer<typeof warehouseModel> = 'CAMPAIGN') {
     yandexId.parse(businessId); yandexId.parse(campaignId);
-    const result: { id: number; name: string; campaignId: number; groupInfo?: { id: number; name: string } | null }[] = [];
-    let pageToken: string | undefined; const seen = new Set<string>();
+    const campaign = yandexCategoryId.parse(Number(campaignId));
+    const independent = warehouseModel.parse(model) === 'WAREHOUSE';
+    const result: ShopWarehouse[] = [];
+    const seenIds = new Set<number>(), seenTokens = new Set<string>();
+    let pageToken: string | undefined;
     for (let page = 0; page < 20; page++) {
-      const data = z.object({ status: z.literal('OK'), result: z.object({ warehouses: z.array(z.object({
-        id: yandexCategoryId, name: z.string().max(500), campaignId: yandexCategoryId,
-        groupInfo: z.object({ id: yandexCategoryId, name: z.string().max(500) }).nullish(),
-      })).max(100), paging }) }).parse(await this.request(`/v2/businesses/${businessId}/warehouses`, {
-        method: 'POST', query: { limit: '30', pageToken }, body: { campaignIds: [Number(campaignId)] },
-      })).result;
-      if (data.warehouses.some(w => String(w.campaignId) !== campaignId)) throw new YandexMarketApiError(502, 'Yandex 仓库归属不匹配');
-      result.push(...data.warehouses);
+      const response = warehouseResponse.safeParse(await this.request(`/${independent ? 'v3' : 'v2'}/businesses/${businessId}/warehouses`, {
+        method: 'POST', query: { limit: '30', pageToken }, body: independent ? {} : { campaignIds: [campaign] },
+      }));
+      if (!response.success) throw new YandexMarketApiError(502, 'Yandex 仓库列表格式无效');
+      const data = response.data.result;
+      for (const raw of data.warehouses) {
+        const parsed = (independent ? partnerWarehouse : campaignWarehouse).safeParse(raw);
+        if (!parsed.success) throw new YandexMarketApiError(502, 'Yandex 仓库资料格式无效');
+        const item = parsed.data;
+        if (seenIds.has(item.id)) throw new YandexMarketApiError(502, 'Yandex 仓库列表包含重复记录');
+        seenIds.add(item.id);
+        if ('models' in item) {
+          // v3 returns the entire business. Only the model itself can establish campaign ownership.
+          if (item.models.some(m => m.campaignId === campaign && m.apiAvailability === 'AVAILABLE')) {
+            result.push({ id: item.id, name: item.name, campaignId: campaign });
+          }
+        } else {
+          if (item.campaignId !== campaign) throw new YandexMarketApiError(502, 'Yandex 仓库归属不匹配');
+          result.push(item);
+        }
+      }
       if (!data.paging?.nextPageToken) return result;
-      if (seen.has(data.paging.nextPageToken)) break;
-      seen.add(data.paging.nextPageToken); pageToken = data.paging.nextPageToken;
+      if (seenTokens.has(data.paging.nextPageToken)) break;
+      seenTokens.add(data.paging.nextPageToken); pageToken = data.paging.nextPageToken;
     }
     throw new YandexMarketApiError(502, 'Yandex 仓库分页未完成');
   }

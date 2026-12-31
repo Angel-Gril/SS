@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   shop: { id: 'shop-a', userId: 'owner-a', platform: 'YANDEX', status: 'ACTIVE', clientId: '123', apiKeyEncrypted: 'encrypted-key', config: null } as Record<string, unknown>,
   findFirst: vi.fn(), update: vi.fn(), decrypt: vi.fn(() => 'synthetic-key'),
   products: vi.fn(), publishFind: vi.fn(), publishCreate: vi.fn(), publishUpdate: vi.fn(), publishMany: vi.fn(),
-  campaigns: vi.fn(), campaign: vi.fn(), test: vi.fn(), updateOffers: vi.fn(), settings: vi.fn(), mappings: vi.fn(), cards: vi.fn(), tree: vi.fn(), parameters: vi.fn(),
+  campaigns: vi.fn(), campaign: vi.fn(), tokenInfo: vi.fn(), test: vi.fn(), updateOffers: vi.fn(), settings: vi.fn(), mappings: vi.fn(), cards: vi.fn(), tree: vi.fn(), parameters: vi.fn(),
   addSync: vi.fn(), addOrder: vi.fn(), syncJob: vi.fn(), businessSettings: vi.fn(), warehouses: vi.fn(), manage: vi.fn(), pricePreview: vi.fn(), orderContext: vi.fn(), orderPending: vi.fn(), orderCommand: vi.fn(), label: vi.fn(), services: vi.fn(), shipments: vi.fn(), shipment: vi.fn(), shipmentPending: vi.fn(), shipmentConfirm: vi.fn(), shipmentDocument: vi.fn(),
 }));
 
@@ -26,14 +26,15 @@ vi.mock('../services/yandex-order-operations.js', () => ({ readYandexOrderContex
 vi.mock('../lib/crypto.js', () => ({ decrypt: mocks.decrypt }));
 vi.mock('../services/yandex-market-client.js', async (original) => ({
   ...await original<typeof import('../services/yandex-market-client.js')>(),
-  YandexMarketClient: class { getCampaigns = mocks.campaigns; getCampaign = mocks.campaign; test = mocks.test; updateOfferMappings = mocks.updateOffers; getCampaignSettings = mocks.settings; getOfferMappings = mocks.mappings; getOfferCards = mocks.cards; getCategoryTree = mocks.tree; getCategoryParameters = mocks.parameters; getBusinessSettings = mocks.businessSettings; getShopWarehouses = mocks.warehouses; getOrderLabel = mocks.label; getDeliveryServices = mocks.services; },
+  YandexMarketClient: class { getCampaigns = mocks.campaigns; getCampaign = mocks.campaign; getTokenInfo = mocks.tokenInfo; test = mocks.test; updateOfferMappings = mocks.updateOffers; getCampaignSettings = mocks.settings; getOfferMappings = mocks.mappings; getOfferCards = mocks.cards; getCategoryTree = mocks.tree; getCategoryParameters = mocks.parameters; getBusinessSettings = mocks.businessSettings; getShopWarehouses = mocks.warehouses; getOrderLabel = mocks.label; getDeliveryServices = mocks.services; },
 }));
 
 describe('Yandex Market route ownership and read-only connection boundary', () => {
   const apps: ReturnType<typeof Fastify>[] = [];
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.user = { userId: 'owner-a', tokenUse: 'account_session' };
+    for (const mock of [mocks.campaign, mocks.findFirst, mocks.tokenInfo, mocks.decrypt]) mock.mockReset();
+    mocks.user = { userId: 'owner-a', role: 'USER', tokenUse: 'account_session' };
     mocks.shop = { id: 'shop-a', userId: 'owner-a', platform: 'YANDEX', status: 'ACTIVE', clientId: '123', apiKeyEncrypted: 'encrypted-key', config: null };
     mocks.findFirst.mockResolvedValue(mocks.shop); mocks.update.mockResolvedValue(mocks.shop);
     mocks.products.mockResolvedValue([]); mocks.publishFind.mockResolvedValue(null); mocks.publishCreate.mockImplementation(async ({ data }: any) => ({ ...data, id: 'publish-operation' }));
@@ -41,6 +42,7 @@ describe('Yandex Market route ownership and read-only connection boundary', () =
     mocks.publishMany.mockResolvedValue([]);
     mocks.campaigns.mockResolvedValue({ campaigns: [{ id: '123', placementType: 'FBS', apiAvailability: 'AVAILABLE' }], nextPageToken: null });
     mocks.campaign.mockResolvedValue({ id: '123', business: { id: '77' }, placementType: 'FBS', apiAvailability: 'AVAILABLE' });
+    mocks.tokenInfo.mockResolvedValue({ authScopes: ['OFFERS_AND_CARDS_MANAGEMENT_READ_ONLY', 'PRICING_READ_ONLY', 'INVENTORY_AND_ORDER_PROCESSING_READ_ONLY'], unknownScopeCount: 0 });
     mocks.settings.mockResolvedValue({}); mocks.mappings.mockResolvedValue({ offerMappings: [], nextPageToken: null }); mocks.cards.mockResolvedValue({ offerCards: [], nextPageToken: null });
     mocks.tree.mockResolvedValue({ id: 0, name: 'root', children: [{ id: 10, name: 'Товары' }] });
     mocks.parameters.mockResolvedValue({ categoryId: 10, parameters: [] });
@@ -79,6 +81,167 @@ describe('Yandex Market route ownership and read-only connection boundary', () =
     expect(response.statusCode).toBe(200); expect(response.json()).toMatchObject({ code: 1, data: { campaigns: [{ id: '123' }] } });
     expect(mocks.findFirst).toHaveBeenCalledWith({ where: { id: 'shop-a', userId: 'owner-a', platform: 'YANDEX', status: { not: 'DISABLED' } } });
     expect(response.body).not.toContain('synthetic-key'); expect(mocks.decrypt).toHaveBeenCalledWith('encrypted-key');
+  });
+
+  it.each(['logistics', 'product-context'])('reads %s warehouses with the live business model and the bound campaign', async endpoint => {
+    for (const warehouseModel of ['WAREHOUSE', 'CAMPAIGN']) {
+      mocks.businessSettings.mockResolvedValueOnce({ warehouseModel, currency: 'RUR', onlyDefaultPrice: true });
+      const result = await call(`/api/yandex-market/shop-a/${endpoint}`);
+      expect(result.statusCode).toBe(200);
+      expect(result.json().data.warehouses).toEqual([{ id: 9, name: 'warehouse', campaignId: 123 }]);
+      expect(mocks.warehouses).toHaveBeenLastCalledWith('77', '123', warehouseModel);
+    }
+    expect(mocks.campaign).toHaveBeenCalledTimes(2);
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.manage).not.toHaveBeenCalled();
+  });
+
+  it.each(['logistics', 'product-context'])('does not guess a warehouse version on %s settings failure', async endpoint => {
+    mocks.businessSettings.mockRejectedValueOnce(new YandexMarketApiError(429, '请求过于频繁'));
+    const result = await call(`/api/yandex-market/shop-a/${endpoint}`);
+    expect(result.statusCode).toBe(429);
+    expect(mocks.warehouses).not.toHaveBeenCalled();
+    expect(mocks.services).not.toHaveBeenCalled();
+  });
+
+  it('prevents warehouse-only staff from querying the shop credential diagnostic', async () => {
+    mocks.user = { userId: 'owner-a', role: 'STAFF', tokenUse: 'account_session' };
+    expect((await call('/api/yandex-market/shop-a/diagnostics')).statusCode).toBe(403);
+    expect(mocks.findFirst).not.toHaveBeenCalled();
+    expect(mocks.decrypt).not.toHaveBeenCalled();
+  });
+
+  it('returns a read-only permission and business qualification diagnosis without credentials', async () => {
+    mocks.shop.config = { yandexMarket: { campaignId: '123', businessId: '77' } };
+    mocks.campaign.mockResolvedValueOnce({ id: '123', business: { id: '77', name: 'private label' }, placementType: 'FBS', apiAvailability: 'AVAILABLE', extra: 'private value' });
+    const response = await call('/api/yandex-market/shop-a/diagnostics');
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.json()).toMatchObject({
+      code: 1,
+      data: {
+        token: { authScopes: expect.arrayContaining(['PRICING_READ_ONLY']) },
+        campaign: { id: '123', businessId: '77', apiAvailability: 'AVAILABLE', placementType: 'FBS' },
+        scopeChecks: { catalogRead: true, pricingRead: true, stockRead: true, warehouseRead: true, orderRead: true },
+        qualification: { businessMapping: 'MATCHED', productSyncReadReady: true, orderSyncReadReady: true, shipmentReadReady: true },
+      },
+    });
+    expect(response.body).not.toMatch(/synthetic-key|encrypted-key|private/);
+    expect(mocks.findFirst).toHaveBeenCalledWith({ where: { id: 'shop-a', userId: 'owner-a', platform: 'YANDEX', status: { not: 'DISABLED' } } });
+    expect(mocks.campaign).toHaveBeenCalledWith('123');
+    expect(mocks.tokenInfo).toHaveBeenCalledOnce();
+    for (const write of [mocks.update, mocks.updateOffers, mocks.addSync, mocks.addOrder, mocks.manage, mocks.orderCommand, mocks.shipmentConfirm]) expect(write).not.toHaveBeenCalled();
+  });
+
+  it('rejects diagnostic scope overrides, non-web sessions, another tenant and missing credentials before provider access', async () => {
+    const path = '/api/yandex-market/shop-a/diagnostics';
+    expect((await call(path + '?campaignId=789')).statusCode).toBe(400);
+    mocks.user = { userId: 'owner-a', tokenUse: 'extension_device' };
+    expect((await call(path)).statusCode).toBe(403);
+    mocks.user = null;
+    expect((await call(path)).statusCode).toBe(401);
+    mocks.user = { userId: 'owner-b', role: 'USER', tokenUse: 'account_session' };
+    mocks.findFirst.mockResolvedValueOnce(null);
+    expect((await call(path)).statusCode).toBe(404);
+    mocks.findFirst.mockResolvedValueOnce({ ...mocks.shop, apiKeyEncrypted: null });
+    expect((await call(path)).statusCode).toBe(400);
+    expect(mocks.decrypt).not.toHaveBeenCalled();
+    expect(mocks.campaign).not.toHaveBeenCalled();
+    expect(mocks.tokenInfo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ALL_METHODS', true, true, true, true],
+    ['ALL_METHODS_READ_ONLY', true, true, true, true],
+    ['INVENTORY_AND_ORDER_PROCESSING_READ_ONLY', false, true, true, false],
+    ['INVENTORY_AND_ORDER_PROCESSING', false, true, true, false],
+    ['OFFERS_AND_CARDS_MANAGEMENT_READ_ONLY', true, false, false, false],
+    ['OFFERS_AND_CARDS_MANAGEMENT', true, false, false, false],
+    ['FINANCE_AND_ACCOUNTING', false, false, true, false],
+    ['PRICING', false, false, false, true],
+    ['SETTINGS_MANAGEMENT', false, false, false, false],
+  ] as const)('checks read requirements per method for %s', async (scope, products, warehouses, orders, prices) => {
+    mocks.shop.config = { yandexMarket: { campaignId: '123', businessId: '77' } };
+    mocks.tokenInfo.mockResolvedValueOnce({ authScopes: [scope], unknownScopeCount: 0 });
+    const result = (await call('/api/yandex-market/shop-a/diagnostics')).json();
+    expect(result).toMatchObject({ code: 1, data: {
+      scopeChecks: { catalogRead: products, stockRead: products, pricingRead: prices, warehouseRead: warehouses, orderRead: orders },
+      qualification: { productSyncReadReady: products && warehouses, orderSyncReadReady: orders, shipmentReadReady: warehouses },
+    } });
+  });
+
+  it.each(['FBY', 'DBS', 'LAAS', null])('distinguishes %s warehouse and first-mile support from order access', async placementType => {
+    mocks.shop.config = { yandexMarket: { campaignId: '123', businessId: '77' } };
+    mocks.campaign.mockResolvedValueOnce({ id: '123', business: { id: '77' }, placementType, apiAvailability: 'AVAILABLE' });
+    mocks.tokenInfo.mockResolvedValueOnce({ authScopes: ['OFFERS_AND_CARDS_MANAGEMENT', 'INVENTORY_AND_ORDER_PROCESSING_READ_ONLY'], unknownScopeCount: 0 });
+    const result = (await call('/api/yandex-market/shop-a/diagnostics')).json();
+    expect(result.data.qualification).toMatchObject({ productSyncReadReady: placementType === 'DBS', orderSyncReadReady: true, shipmentReadReady: false });
+    expect(result.data.scopeChecks.pricingRead).toBe(false);
+  });
+
+  it('keeps missing bindings, untested shops and absent or disabled API status distinct from scope grants', async () => {
+    const path = '/api/yandex-market/shop-a/diagnostics';
+    const blocked = { productSyncReadReady: false, orderSyncReadReady: false, shipmentReadReady: false };
+    expect((await call(path)).json().data.qualification).toMatchObject({ ...blocked, businessMapping: 'UNVERIFIED' });
+    mocks.shop.config = { yandexMarket: { campaignId: '123', businessId: '77' } };
+    mocks.shop.status = 'ERROR';
+    expect((await call(path)).json().data.qualification).toMatchObject({ ...blocked, shopActive: false });
+    mocks.shop.status = 'ACTIVE';
+    for (const apiAvailability of [null, 'DISABLED_BY_NO_ACTIVE_CONTRACT', 'MANUALLY_DISABLED']) {
+      mocks.campaign.mockResolvedValueOnce({ id: '123', business: { id: '77' }, placementType: 'FBS', apiAvailability });
+      expect((await call(path)).json().data).toMatchObject({ campaign: { apiAvailability }, qualification: blocked });
+    }
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it('discards an in-flight result if the shop owner, credential, campaign or status changed', async () => {
+    mocks.findFirst.mockResolvedValueOnce(mocks.shop).mockResolvedValueOnce(null);
+    const result = await call('/api/yandex-market/shop-a/diagnostics');
+    expect(result.statusCode).toBe(409);
+    expect(mocks.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 'shop-a', userId: 'owner-a', platform: 'YANDEX', clientId: '123', status: 'ACTIVE', apiKeyEncrypted: 'encrypted-key' }),
+    }));
+    expect(result.body).not.toContain('PRICING');
+  });
+
+  it('does not disclose token information before validating the saved and returned IDs', async () => {
+    const path = '/api/yandex-market/shop-a/diagnostics';
+    mocks.shop.clientId = '123/other';
+    expect((await call(path)).statusCode).toBe(400);
+    expect(mocks.campaign).not.toHaveBeenCalled();
+    mocks.shop.clientId = '123';
+    mocks.campaign.mockResolvedValueOnce({ id: '123', business: null, apiAvailability: 'AVAILABLE' });
+    expect((await call(path)).statusCode).toBe(409);
+    expect(mocks.tokenInfo).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stale binding, a different campaign or a changed business without disclosing token scopes', async () => {
+    const path = '/api/yandex-market/shop-a/diagnostics';
+    mocks.shop.config = { yandexMarket: { campaignId: '456', businessId: '77' } };
+    expect((await call(path)).statusCode).toBe(409);
+    expect(mocks.campaign).not.toHaveBeenCalled();
+    mocks.shop.config = { yandexMarket: { campaignId: '123', businessId: '77' } };
+    mocks.campaign.mockResolvedValueOnce({ id: '456', business: { id: '77' } });
+    expect((await call(path)).statusCode).toBe(409);
+    mocks.campaign.mockResolvedValueOnce({ id: '123', business: { id: '89' } });
+    expect((await call(path)).statusCode).toBe(409);
+    expect(mocks.tokenInfo).not.toHaveBeenCalled();
+  });
+
+  it('keeps ERP login active on provider credential rejection and sanitizes all errors', async () => {
+    const path = '/api/yandex-market/shop-a/diagnostics';
+    mocks.campaign.mockRejectedValueOnce(new YandexMarketApiError(401, 'private value'));
+    const denied = await call(path);
+    expect(denied.statusCode).toBe(409);
+    expect(denied.body).toContain('Api-Key');
+    mocks.tokenInfo.mockRejectedValueOnce(new YandexMarketApiError(420, 'private rejection'));
+    const limited = await call(path);
+    expect(limited.statusCode).toBe(429);
+    mocks.decrypt.mockImplementationOnce(() => { throw new Error('private decrypt details'); });
+    const failure = await call(path);
+    expect(failure.statusCode).toBe(502);
+    for (const response of [denied, limited, failure]) expect(response.body).not.toContain('private');
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it('queues an owned Yandex sync and only exposes that shop task status', async () => {

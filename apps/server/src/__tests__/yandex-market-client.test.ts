@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { YandexMarketApiError, YandexMarketClient } from '../services/yandex-market-client.js';
+import { collectYandexProducts } from '../services/yandex-product-sync.js';
 vi.mock('../services/yandex-api-budget.js', () => ({ acquireYandexApiPermit: vi.fn().mockResolvedValue(undefined), recordYandexApiCooldown: vi.fn().mockResolvedValue(undefined) }));
 
 const campaign = { id: 123, domain: 'market.example', business: { id: 77, name: '测试商家' }, placementType: 'FBS', apiAvailability: 'AVAILABLE' };
@@ -10,6 +11,35 @@ function clientFor(body: unknown, status = 200) {
 }
 
 describe('Yandex Market Partner API client', () => {
+  it('reads the official Api-Key scope declaration without exposing the key', async () => {
+    const c = clientFor({ status: 'OK', result: { apiKey: {
+      name: 'private label', value: 'do not forward', authScopes: ['OFFERS_AND_CARDS_MANAGEMENT_READ_ONLY', 'PRICING_READ_ONLY', 'NEW_SCOPE'],
+    } } });
+    await expect(c.client.getTokenInfo()).resolves.toEqual({
+      authScopes: ['OFFERS_AND_CARDS_MANAGEMENT_READ_ONLY', 'PRICING_READ_ONLY'], unknownScopeCount: 1,
+    });
+    const [url, init] = c.fetchImpl.mock.calls[0] as [URL, RequestInit];
+    expect(String(url)).toBe('https://api.partner.market.yandex.ru/v2/auth/token');
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error', credentials: 'omit', headers: { 'Api-Key': 'synthetic-yandex-key' } });
+    expect(init.body).toBeUndefined();
+    expect(c.fetchImpl).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { authScopes: undefined }, { authScopes: null }, { authScopes: {} },
+    { authScopes: ['ALL_METHODS', 'ALL_METHODS'] }, { authScopes: [''] },
+    { authScopes: Array.from({ length: 65 }, (_, index) => `FUTURE_${index}`) },
+  ])('rejects malformed token declarations %#', async ({ authScopes }) => {
+    const c = clientFor({ status: 'OK', result: { apiKey: { name: 'read', authScopes } } });
+    await expect(c.client.getTokenInfo()).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('limits the small token response before decoding and sanitizes upstream rejection', async () => {
+    const c = clientFor({ status: 'OK', result: { apiKey: { name: 'read', authScopes: ['ALL_METHODS'] } }, padding: 'x'.repeat(64 * 1024) });
+    await expect(c.client.getTokenInfo()).rejects.toThrow('大小限制');
+    const denied = clientFor({ errors: [{ message: 'private echo' }] }, 401);
+    await expect(denied.client.getTokenInfo()).rejects.toMatchObject({ status: 401, message: expect.not.stringContaining('private echo') });
+  });
   it('reads the current delivery directory envelope and marking validation result', async () => {
     const c = clientFor({ result: { deliveryService: [{ id: 9, name: 'carrier' }] } });
     expect(await c.client.getDeliveryServices()).toEqual([{ id: 9, name: 'carrier' }]);
@@ -94,6 +124,108 @@ describe('Yandex Market Partner API client', () => {
     expect(result[0]).toMatchObject({ warehouseId: 9, offers: [{ offerId: '000-A', stocks: [{ type: 'AVAILABLE', count: 3 }, { type: 'FREEZE', count: 2 }] }] });
     expect(String(c.fetchImpl.mock.calls[0]![0])).toBe('https://api.partner.market.yandex.ru/v3/businesses/77/offers/stocks');
     expect(JSON.parse(c.fetchImpl.mock.calls[0]![1].body)).toEqual({ partnerWarehouseId: 9, offerIds: ['000-A'] });
+  });
+
+  it('reads all v3 pages and projects only accessible warehouse models explicitly bound to this campaign', async () => {
+    const model = { placementType: 'FBS', campaignId: 123, apiAvailability: 'AVAILABLE' };
+    const other = { ...model, campaignId: 456 };
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(Response.json({ status: 'OK', result: { warehouses: [
+        { id: 1, name: 'another shop', models: [other] },
+        { id: 2, name: 'unknown shop', campaignId: 123, models: [{ placementType: 'DBS', apiAvailability: 'AVAILABLE' }] },
+        { id: 3, name: 'disabled', models: [{ ...model, apiAvailability: 'MANUALLY_DISABLED' }, other] },
+      ], paging: { nextPageToken: 'next+page' } } }))
+      .mockResolvedValueOnce(Response.json({ status: 'OK', result: { warehouses: [
+        { id: 4, name: 'current', address: { city: 'private' }, models: [other, model, { ...model, placementType: 'EXPRESS' }] },
+        { id: 5, name: 'DBS', models: [{ ...model, placementType: 'DBS' }] },
+      ] } }));
+    const client = new YandexMarketClient({ apiKey: 'fixture', fetchImpl });
+    expect(await client.getShopWarehouses('77', '123', 'WAREHOUSE')).toEqual([
+      { id: 4, name: 'current', campaignId: 123 }, { id: 5, name: 'DBS', campaignId: 123 },
+    ]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    for (const [index, [url, init]] of fetchImpl.mock.calls.entries()) {
+      expect(url.origin + url.pathname).toBe('https://api.partner.market.yandex.ru/v3/businesses/77/warehouses');
+      expect(url.searchParams.get('limit')).toBe('30');
+      expect(url.searchParams.get('pageToken')).toBe(index ? 'next+page' : null);
+      expect(init).toMatchObject({ method: 'POST', redirect: 'error', credentials: 'omit' });
+      expect(JSON.parse(init.body)).toEqual({});
+    }
+  });
+
+  it('keeps the v2 scoped warehouse and group projection for CAMPAIGN and the two-argument caller', async () => {
+    const warehouse = { id: 9, name: 'grouped', campaignId: 123, groupInfo: { id: 7, name: 'shared' } };
+    for (const model of [undefined, 'CAMPAIGN'] as const) {
+      const c = clientFor({ status: 'OK', result: { warehouses: [warehouse] } });
+      expect(await c.client.getShopWarehouses('77', '123', model)).toEqual([warehouse]);
+      const [url, init] = c.fetchImpl.mock.calls[0]!;
+      expect(String(url)).toBe('https://api.partner.market.yandex.ru/v2/businesses/77/warehouses?limit=30');
+      expect(JSON.parse(init.body)).toEqual({ campaignIds: [123] });
+    }
+    const foreign = clientFor({ status: 'OK', result: { warehouses: [{ ...warehouse, campaignId: 456 }] } });
+    await expect(foreign.client.getShopWarehouses('77', '123', 'CAMPAIGN')).rejects.toThrow('归属');
+  });
+
+  it('runs the product collector through settings, the owned v3 model and only its matching stock endpoint', async () => {
+    const other = { placementType: 'FBS', campaignId: 456, apiAvailability: 'AVAILABLE' };
+    const item = { offerId: '000-A' };
+    const responses = new Map<string, object>([
+      ['/v2/businesses/77/settings', { settings: { warehouseModel: 'WAREHOUSE', currency: 'RUR', onlyDefaultPrice: false } }],
+      ['/v3/businesses/77/warehouses', { warehouses: [
+        { id: 9, name: 'shop', models: [{ ...other, campaignId: 123 }] },
+        { id: 10, name: 'other', models: [other] },
+      ] }],
+      ['/v2/campaigns/123/offers', { offers: [{ ...item, status: 'PUBLISHED' }] }],
+      ['/v2/businesses/77/offer-mappings', { offerMappings: [{ offer: { ...item, name: 'Товар' } }] }],
+      ['/v3/businesses/77/offers/stocks', { partnerWarehouseId: 9, offers: [{ ...item, stocks: [{ type: 'AVAILABLE', count: 4 }] }] }],
+    ]);
+    const fetchImpl = vi.fn(async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const result = responses.get((url as URL).pathname);
+      if (!result || init?.method !== 'POST') throw new Error('unexpected provider request');
+      return Response.json({ status: 'OK', result });
+    });
+    const client = new YandexMarketClient({ apiKey: 'fixture', fetchImpl });
+    const [row] = await collectYandexProducts(client, '77', '123');
+    expect(row).toMatchObject({ stock: 4, variants: { yandexMarket: { stockKnown: true, stockMode: 'WAREHOUSE' } } });
+    expect(fetchImpl.mock.calls.map(([url]) => (url as URL).pathname)).toEqual([...responses.keys()]);
+    expect(JSON.parse(String(fetchImpl.mock.calls.at(-1)?.[1]?.body))).toEqual({ partnerWarehouseId: 9, offerIds: ['000-A'] });
+  });
+
+  it('rejects malformed or unexpectedly grouped v3 records without exposing their raw values or falling back to v2', async () => {
+    const model = { placementType: 'FBS', campaignId: 123, apiAvailability: 'AVAILABLE' };
+    for (const extra of [
+      { models: [{ ...model, apiAvailability: 'private echo' }] },
+      { models: [model], groupInfo: { id: 8, name: 'shared' } },
+      { campaignId: 123 }, { models: [{ ...model, campaignId: Number.MAX_SAFE_INTEGER + 1 }] },
+    ]) {
+      const c = clientFor({ status: 'OK', result: { warehouses: [{ id: 9, name: 'private echo', ...extra }] } });
+      await expect(c.client.getShopWarehouses('77', '123', 'WAREHOUSE')).rejects.toMatchObject({ status: 502, message: expect.not.stringContaining('private echo') });
+      expect(c.fetchImpl).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('never publishes a partial v3 list with duplicate IDs, repeated cursors or an exhausted page budget', async () => {
+    const warehouse = { id: 9, name: 'warehouse', models: [{ placementType: 'FBS', campaignId: 123, apiAvailability: 'AVAILABLE' }] };
+    for (const condition of ['duplicate', 'stuck', 'budget']) {
+      let page = 0;
+      const fetchImpl = vi.fn(async () => {
+        page += 1;
+        return Response.json({ status: 'OK', result: {
+          warehouses: [{ ...warehouse, id: condition === 'duplicate' ? 9 : page }],
+          paging: { nextPageToken: condition === 'stuck' ? 'same' : String(page) },
+        } });
+      });
+      const client = new YandexMarketClient({ apiKey: 'fixture', fetchImpl });
+      await expect(client.getShopWarehouses('77', '123', 'WAREHOUSE')).rejects.toMatchObject({ status: 502 });
+      expect(fetchImpl).toHaveBeenCalledTimes(condition === 'budget' ? 20 : 2);
+    }
+  });
+
+  it('rejects an unsafe or unsupported warehouse selector before dispatch', async () => {
+    const c = clientFor({ status: 'OK', result: { warehouses: [] } });
+    await expect(c.client.getShopWarehouses('77', '9007199254740993', 'CAMPAIGN')).rejects.toThrow();
+    await expect(c.client.getShopWarehouses('77', '123', 'OTHER' as never)).rejects.toThrow();
+    expect(c.fetchImpl).not.toHaveBeenCalled();
   });
 
   it('uses distinct official price and inventory writers without converting leading-zero SKU IDs', async () => {

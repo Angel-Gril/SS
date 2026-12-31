@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { buildYandexOfferDraft, type YandexOfferDraftInput } from './yandex-market-offer-draft.js';
+import type { YandexMarketClient } from './yandex-market-client.js';
 import { yandexCategoryId, yandexId, yandexParameterValue, yandexLeafCategories, validateYandexParameters, type YandexCategory, type YandexParameter } from './yandex-market-contract.js';
 
 export const yandexDraftTarget = z.object({
@@ -12,7 +13,10 @@ export const yandexDraftTarget = z.object({
 export type YandexDraftTarget = z.infer<typeof yandexDraftTarget>;
 type CatalogReader = { getCategoryTree(): Promise<YandexCategory>; getCategoryParameters(id: number, businessId: string): Promise<{ categoryId: number; parameters: YandexParameter[] }> };
 
-export async function readYandexBusiness(shop: { clientId: string | null; status: string; config: unknown }, client: { getCampaign(id: string): Promise<{ id: string; business?: { id: string } | null; apiAvailability?: string | null }> }) {
+type BoundShop = { clientId: string | null; status: string; config: unknown };
+type CampaignBinding = { id: string; business?: { id: string } | null; apiAvailability?: string | null };
+
+export async function readYandexShopContext<T extends CampaignBinding>(shop: BoundShop, client: { getCampaign(id: string): Promise<T> }) {
   const campaignId = yandexId.safeParse(shop.clientId);
   if (!campaignId.success || shop.status !== 'ACTIVE') throw new Error('请先成功测试 Yandex 店铺连接');
   const config = shop.config && typeof shop.config === 'object' ? (shop.config as { yandexMarket?: { campaignId?: string; businessId?: string } }).yandexMarket : null;
@@ -20,7 +24,17 @@ export async function readYandexBusiness(shop: { clientId: string | null; status
   const campaign = await client.getCampaign(campaignId.data);
   if (campaign.id !== campaignId.data || !campaign.business?.id || (campaign.apiAvailability && campaign.apiAvailability !== 'AVAILABLE')
     || (config?.businessId && config.businessId !== campaign.business.id)) throw new Error('Yandex 店铺映射或准入已变化，请重新测试连接');
-  return yandexId.parse(campaign.business.id);
+  return { campaign, businessId: yandexId.parse(campaign.business.id) };
+}
+
+export async function readYandexBusiness(shop: BoundShop, client: { getCampaign(id: string): Promise<CampaignBinding> }) {
+  return (await readYandexShopContext(shop, client)).businessId;
+}
+
+export async function readYandexWarehouses(client: Pick<YandexMarketClient, 'getBusinessSettings' | 'getShopWarehouses'>, businessId: string, campaignId: string) {
+  const settings = await client.getBusinessSettings(businessId);
+  const warehouses = await client.getShopWarehouses(businessId, campaignId, settings.warehouseModel);
+  return { settings, warehouses };
 }
 
 export function yandexUpdateAccepted(raw: unknown): boolean {
