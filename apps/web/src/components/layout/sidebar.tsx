@@ -73,6 +73,7 @@ const navigation: NavItem[] = [
     icon: Upload,
     roles: ['ADMIN', 'USER'],
     children: [
+      { label: '商品库', href: '/product-library' },
       { label: 'Ozon 采集上架', href: '/collect', extraPaths: ['/collect/batch', '/listing'] },
       { label: '1688商品采集', href: '/collect/source' },
       { label: '精选货盘', href: '/catalog' },

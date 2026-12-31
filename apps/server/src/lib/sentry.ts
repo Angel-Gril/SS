@@ -27,7 +27,7 @@ export function initSentry() {
     // Drop read credentials and provider cursors before the SDK captures bodies or fetch spans.
     integrations: [
       Sentry.httpIntegration({
-        ignoreIncomingRequestBody: url => /\/api\/takealot\//i.test(url),
+        ignoreIncomingRequestBody: url => /\/api\/(?:takealot|catalog-workspace)(?:\/|\?|$)/i.test(url),
       }),
       Sentry.nativeNodeFetchIntegration({
         ignoreOutgoingRequests: url => /^https:\/\/marketplace-api\.takealot\.com\//i.test(url),

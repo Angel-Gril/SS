@@ -14,6 +14,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SelectMenu, type SelectMenuOption } from '@/components/ui/select-menu';
 import { api } from '@/lib/api';
+import { loadDashboardSession } from '@/lib/dashboard-session';
+import { takealotCatalogOwner } from './catalog-copy';
 
 const tabs = [
   { action: 'seller', title: '店铺信息', submit: '测试连接', icon: Store },
@@ -98,6 +100,7 @@ function TakealotQuery({ tab }: { tab: Tab }) {
   const [shipmentType, setShipmentType] = useState('');
   const [shipmentState, setShipmentState] = useState('');
   const [wantCsv, setWantCsv] = useState(false);
+  const [catalogOwner, setCatalogOwner] = useState<string | null>(null);
   const [result, setResult] = useState<List | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [selection, setSelection] = useState<DetailTarget | null>(null);
@@ -119,6 +122,7 @@ function TakealotQuery({ tab }: { tab: Tab }) {
       clear();
       setBusy(false);
       setResult(null);
+      setCatalogOwner(null);
       setSelection(null);
       setDetail(null);
       setTarget('');
@@ -140,6 +144,7 @@ function TakealotQuery({ tab }: { tab: Tab }) {
 
   function clearResults() {
     setResult(null);
+    setCatalogOwner(null);
     clearDetail();
   }
 
@@ -217,6 +222,9 @@ function TakealotQuery({ tab }: { tab: Tab }) {
     pending.current = request;
     setBusy(true);
     try {
+      const actor = action === 'catalog' ? loadDashboardSession({
+        signal: request.signal, noCache: true, cache: 'no-store', timeoutMs: 10_000, redirect: 'error',
+      }).then(takealotCatalogOwner) : null;
       const response = await api.post<TakealotPreview>('/api/takealot/preview', body, {
         signal: request.signal, timeoutMs: 16_000, cache: 'no-store', redirect: 'error',
       });
@@ -226,7 +234,12 @@ function TakealotQuery({ tab }: { tab: Tab }) {
         return;
       }
       if (response.data.action === 'stock-check' || response.data.action === 'shipment-detail') setDetail(response.data);
-      else setResult(response.data);
+      else {
+        const owner = await actor;
+        if (request.signal.aborted) return;
+        setCatalogOwner(owner);
+        setResult(response.data);
+      }
     } catch {
       if (!request.signal.aborted) setError('暂时无法读取 Takealot 数据，请检查网络后重试。');
     } finally {
@@ -335,7 +348,7 @@ function TakealotQuery({ tab }: { tab: Tab }) {
       {detail?.action === 'shipment-detail' && <TakealotShipmentDetails data={detail} />}
       {result?.action === 'warehouse' && <TakealotWarehouseResults data={result} select={selectWarehouse} busy={busy} />}
       {result?.action === 'shipments' && <TakealotShipmentsResults data={result} select={selectShipment} busy={busy} />}
-      {result && result.action !== 'warehouse' && result.action !== 'shipments' && <TakealotResults data={result} />}
+      {result && result.action !== 'warehouse' && result.action !== 'shipments' && <TakealotResults data={result} busy={busy} catalogOwner={catalogOwner} />}
     </>
   );
 }

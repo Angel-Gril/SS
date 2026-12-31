@@ -16,6 +16,7 @@ const HOME_TAB: WorkspaceTab = { path: '/dashboard', label: '工作台' };
 
 const ROUTE_LABELS: Record<string, string> = {
   '/dashboard': '工作台',
+  '/product-library': '商品库',
   '/': '工作台',
   '/collect': 'Ozon 采集上架',
   '/collect/batch': 'SKU 批量采集',

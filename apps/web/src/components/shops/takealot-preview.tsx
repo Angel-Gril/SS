@@ -1,4 +1,8 @@
-import type { ReactNode } from 'react';
+'use client';
+
+import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { TakealotCatalogCopyDialog } from '@/components/takealot/catalog-copy-dialog';
 import { CheckCircle2, Download } from 'lucide-react';
 import type { TakealotCatalogOffer, TakealotOffer, TakealotPreview, TakealotSale } from 'shared/takealot';
 import { Button } from '@/components/ui/button';
@@ -122,7 +126,28 @@ function downloadCatalogue(csv: string, sellerId: number) {
 
 type BasicResult = Extract<TakealotPreview, { action: 'seller' | 'offers' | 'sales' | 'catalog' }>;
 
-export function TakealotResults({ data }: { data: BasicResult }) {
+function CatalogRows({ items, owner, disabled }: { items: TakealotCatalogOffer[]; owner: string | null; disabled: boolean }) {
+  const [selected, setSelected] = useState<Pick<TakealotCatalogOffer, 'title' | 'offer_id'> | null>(null);
+  const [copies, setCopies] = useState<Record<number, 'saved' | 'unconfirmed'>>({});
+  const columns: TakealotColumn<TakealotCatalogOffer>[] = [...catalogColumns, {
+    label: 'ERP 商品库', render: row => copies[row.offer_id]
+      ? <Link className="text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring" href="/product-library" prefetch={false}>
+          {copies[row.offer_id] === 'saved' ? '已保存 · 查看' : '待核对'}
+        </Link>
+      : <Button type="button" className="h-auto max-w-full whitespace-normal px-2 text-xs" size="sm" variant="outline"
+          disabled={disabled} onClick={() => setSelected({ title: row.title, offer_id: row.offer_id })}>另存商品</Button>,
+  }];
+  return <>
+    <TakealotRows items={items} columns={owner ? columns : catalogColumns} rowKey={row => row.offer_id} />
+    {owner && selected && <TakealotCatalogCopyDialog owner={owner} initialTitle={selected.title ?? ''}
+      close={() => setSelected(null)}
+      onComplete={state => setCopies(previous => ({ ...previous, [selected.offer_id]: state }))} />}
+  </>;
+}
+
+export function TakealotResults({ data, catalogOwner = null, busy = false }: {
+  data: BasicResult; catalogOwner?: string | null; busy?: boolean;
+}) {
   return (
     <Card className="overflow-hidden">
       <CardContent className="p-0">
@@ -138,7 +163,7 @@ export function TakealotResults({ data }: { data: BasicResult }) {
           {data.action === 'catalog' && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 sm:px-6">
               <p className="text-xs text-muted-foreground">
-                {data.nextCursor ? '平台还有更多报价，可继续读取下一批。' : '已读到当前筛选范围末尾。'} 本批数据未保存到 ERP。
+                {data.nextCursor ? '平台还有更多报价，可继续读取下一批。' : '已读到当前筛选范围末尾。'} 读取不会自动入库。{catalogOwner ? '可逐件核对名称并另存为手工商品。' : '另存商品需要 ERP 主账号，请登录后重新读取。'}
               </p>
               {data.csv && data.items.length > 0 && <Button size="sm" variant="outline" type="button"
                 onClick={() => downloadCatalogue(data.csv!, data.seller.seller_id)}>
@@ -149,7 +174,7 @@ export function TakealotResults({ data }: { data: BasicResult }) {
           {!data.items.length ? (
             <p className="border-t px-4 py-10 text-center text-sm text-muted-foreground">没有符合条件的{data.action === 'sales' ? '销售明细' : '报价'}</p>
           ) : data.action === 'catalog' ? (
-            <TakealotRows items={data.items} columns={catalogColumns} rowKey={row => row.offer_id} />
+            <CatalogRows key={data.seller.seller_id} items={data.items} owner={catalogOwner} disabled={busy} />
           ) : data.action === 'offers' ? (
             <TakealotRows items={data.items} columns={offerColumns} rowKey={row => row.offer_id} />
           ) : (
