@@ -138,7 +138,7 @@ const navigation: NavItem[] = [
       { label: '库存列表', href: '/inventory' },
       { label: 'Yandex 店铺', href: '/shops/yandex', collapsibleGroup: '其他平台（待启用）' },
       { label: 'Kaspi 店铺', href: '/shops/kaspi', collapsibleGroup: '其他平台（待启用）' },
-      { label: 'Wildberries 店铺', href: '/shops/wildberries', collapsibleGroup: '其他平台（待启用）' },
+      { label: 'Wildberries 店铺', href: '/shops/wildberries', collapsibleGroup: '其他平台（只读预览）' },
     ],
   },
   {

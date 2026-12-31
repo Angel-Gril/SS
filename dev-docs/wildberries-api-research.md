@@ -1,0 +1,54 @@
+# Wildberries 店铺只读接入
+
+2027-01-01（北京时间）在 `platform/wildberries` 分支核对。入口为「店铺管理 → 其他平台（只读预览）→ Wildberries 店铺」及 `/shops/wildberries`。默认中国站沙箱，另可手动选择俄罗斯站或正式店铺。页面可独立测试 Content、Marketplace，查看商品卡和最近 7 天的 FBS 配货单，手动逐页读取。
+
+## 实现与操作范围
+
+- 原有 `WILDBERRIES` 枚举、店铺筛选及占位页已经存在。通用 `/api/shops` 会保存凭据，其连接测试仍为 Ozon 专用。本流程沿用 ERP 登录会话、导航、页面组件和 API 客户端，独立调用 `POST /api/wildberries/preview`，不创建店铺，不接受 `shopId`、`userId` 或外部地址，不调用 Ozon 或 Yandex 客户端。
+- `packages/shared/src/wildberries-preview.ts` 维护输入、返回字段和拒绝不适用令牌的预检。浏览器提交前先检查，服务端独立重复检查。解码只用于排除错误类型、到期和缺少分类权限，WB 每次请求实际验证令牌。输入仅保留在当前页的密码框里供手动翻页，切换站点或环境、清空、离页均清除。更换令牌、切换数据类型、清空和离页会中止待处理的浏览器请求；过期结果不能覆盖新页面。
+- `apps/server/src/index.ts` 装配 `routes/wildberries.ts`。通过 `authenticate` 校验已有网页登录会话、有效租户和店铺页角色 USER 或 ADMIN。无跨用户读取、平台数据缓存、后台同步、凭据存储、队列及业务写入。此处不改变旧通用店铺接口的行为。
+- `services/wildberries-client.ts` 只使用固定 HTTPS 目标及原始 `Authorization` 头。禁止重定向及自动重试。ERP 请求体最多 16 KiB，令牌最多 8192 字符，每个 WB 请求超时 10 秒，解压后响应最多 4 MiB，单次预览最多两次 WB 请求。响应设为 `private, no-store`。只投影白名单字段，去除地址、备注、文件、媒体、金额及原始响应，不把 WB 401 当作 ERP 登出。无效请求体及平台错误使用固定提示。
+- 限流沿用 ERP 每 IP 每分钟 12 次的路由限制，按卖家 ID 摘要、环境、分类和连接测试或列表区分 WB 间隔，跨站点保守共用。Redis 仅写短期节流标记，云端或生产环境在额度服务失效时拒绝请求。本地开发禁用 Redis 时使用有上限的临时计时表。429 读取 `X-Ratelimit-Retry`，按秒提示和冷却，无自动重发。
+
+## WB 认证与第三方服务
+
+依据 [WB 中国站令牌规范](https://dev.wildberries.cn/docs/openapi/api-information#tag/authorization/About-the-token)、[授权系统](https://dev.wildberries.cn/knowledge-base/articles/01a22a3f-a84d-74e8-918d-d0f23e2ca523/wb-api-authorization-system)、[卖家数据安全](https://dev.wildberries.cn/knowledge-base/articles/01a22a3f-e480-7f09-a4bc-a37fbb8d56b6/seller-data-security-when-working-with-wb-api)、[沙箱令牌](https://dev.wildberries.cn/knowledge-base/articles/01a2bae5-25d0-7b34-84a1-0387a0d6197d/test-token-and-the-wb-api-sandbox)及 [WB API 平台协议](https://legal.wildberries.ru/soglashenie-o-razmeschenii-avtorizovannykh-servisov-na-platforme-wb-api/country/ru/lang/ru/)第 2.2、4.2.8、6.2、9、11 节。协议为俄文版，俄罗斯站页面及协议通过公开文本转读核对。中国站文档直接读取。
+
+| 令牌 | 官方标识 | 当前处理 |
+| --- | --- | --- |
+| Test | `acc=2`、`t=true`，无 `for` | 仅沙箱。测试令牌可访问沙箱开放的分类，不要求卖家另配分类。 |
+| Base | `acc=1`、`t=false`，无 `for` | 仅手动选择正式环境。要求 `s` 第 30 位只读，商品取第 1 位 Content，订单取第 4 位 Marketplace。按不附服务密钥的有限权限处理。 |
+| Personal | `acc=3`、`for=self` | 禁止第三方云服务使用。本入口连同本地版本统一拒绝，不引导上传。 |
+| Service | `acc=4`、`for=asid:{服务 ID}` | 仅供对应目录服务。本分支没有服务身份、约定的 User-Agent 或服务密钥，拒绝使用。 |
+
+令牌由卖家账号所有者在 [中国站](https://seller.wildberries.cn/api-integrations)或[俄罗斯站](https://seller.wildberries.ru/api-integrations)创建。官方标示有效期 180 天，同时以 `exp` 和 WB 实际验证为准。未加入目录的服务须遵守 Base 限制。若要以注册服务、目录服务或付费方法上线，还需核实适用市场的协议、主体资格、注册状态、服务密钥、约定的 User-Agent、费用与数据保护要求。本轮未验收上述商业准入。
+
+## 只读接口与字段
+
+官方规格见 [CN 通用](https://dev.wildberries.cn/docs/openapi/api-information#tag/connectionCheck/operation/getPing)、[CN 商品卡](https://dev.wildberries.cn/docs/openapi/item-management#tag/listings/operation/postV2GetCardsList)、[CN FBS 配货单](https://dev.wildberries.cn/docs/openapi/orders-fbs#tag/fbsAssemblyOrders/operation/getV3Orders)、[CN FBS 状态](https://dev.wildberries.cn/docs/openapi/orders-fbs#tag/fbsAssemblyOrders/operation/postV3OrdersStatus)、[CN 沙箱](https://dev.wildberries.cn/sandbox)、[RU 通用](https://dev.wildberries.ru/en/docs/openapi/api-information)、[RU 商品](https://dev.wildberries.ru/en/docs/openapi/item-management)、[RU FBS](https://dev.wildberries.ru/en/docs/openapi/orders-fbs)。同时核对 [分页知识库](https://dev.wildberries.cn/knowledge-base/articles/01a22a41-4764-7ac6-be19-ecc37cf862ec/pagination-and-working-with-large-datasets-in-wb-api)、[限流知识库](https://dev.wildberries.cn/knowledge-base/articles/01a2b05b-d280-796a-8d66-78b799438738/wb-api-rate-limits)及[更新日志](https://dev.wildberries.cn/release-notes)。
+
+各站点分别使用文档列出的 `content-api` 和 `marketplace-api` 域名，沙箱对应 `content-api-sandbox` 和 `marketplace-api-sandbox`。中国站后缀 `.wildberries.cn`，俄罗斯站后缀 `.wildberries.ru`。代码逐个列出全部八个目标，无跨站兜底。
+
+| 操作 | WB 接口 | 读取与限制 |
+| --- | --- | --- |
+| 测试连接 | `GET /ping` | 按选中分类请求对应域名，检查 `Status=OK` 和 `TS`。每个主机官方 30 秒 3 次，ERP 间隔 10 秒。结果只证明该分类当次授权与连接。 |
+| 商品卡 | `POST /content/v2/get/cards/list` | Content。升序、`withPhoto=-1`，正式环境带 `locale=zh`，沙箱不传语言。返回 `nmID`、标题、商家货号、品牌、类目、更新时间。官方每页上限 100，ERP 取 20，`cursor.total < limit` 结束，否则原样携带 `updatedAt + nmID`，校验游标推进并保留微秒。官方每分钟 100 次、间隔 600 毫秒。 |
+| FBS 配货单 | `GET /api/v3/orders` | Marketplace。按 UTC Unix 秒指定 `dateFrom/dateTo`，官方仅近三个月、一次最多 30 天，ERP 固定首屏前 7 天，后续页保持同一结束时间，游标超过 24 小时重新查询。官方每页 1–1000，ERP 取 20，首个 `next=0`，后续取 WB 的 `next`，直到返回 0 或空数组。短页也可能有下页。展示原生 `id`、`article`、`nmId`、`warehouseId`、`deliveryType` 和创建时间。每条配货单代表一件商品。 |
+| FBS 状态 | `POST /api/v3/orders/status` | 只查本次 WB 返回的配货单 ID，官方每次 1–1000 个。按 ID 匹配 `supplierStatus` 与 `wbStatus`，不映射为 Ozon 状态。状态缺失、限流或异常时保留列表并单独提示。Marketplace 类别按方法页每分钟 300 次，4XX 记 10 次，Base 按更保守的 400 毫秒间隔。沙箱每个方法组每秒 1 次。 |
+
+WB 的 `int64` 可能超过 JavaScript 安全整数范围，本轮遇到此类 ID 会拒绝整页，防止舍入后查错订单。商品不含回收站。FBS 仅预览配货单，未提供跨仓合并、发货、面单或自动同步。
+
+## 本机验收与下一步
+
+- T2 首轮 23 个用例在目标模块缺失时失败。后续增加短页继续读取及微秒级游标倒退，先观察到下一页为空和倒退仍返回 200，再修复。最终 WB 26 项通过，连同 Ozon 店铺诊断和 Yandex 路由共 67 项通过。命令为 `pnpm --filter server test src/__tests__/wildberries-preview.test.ts src/__tests__/ozon-api-capabilities-routes.test.ts src/__tests__/yandex-market-routes.test.ts`。
+- T3 在隔离 Chrome 中打开真实 Next 页面，使用合成 ERP 会话及模拟 API。改动前为占位页。改动后在 1440×920、1024×768、390×844、360×800 共 28 次预览请求，覆盖个人令牌本地拦截、分类测试、商品翻页与空页、订单状态缺失、站点环境切换、正式模式失败与重试、请求中清空、换令牌清结果、离页和浏览器无持久化。窄屏按字段分行，实测主内容和表格无横向溢出。导航合同 `scripts/ui2-nav-dedup-and-logs.test.mjs` 的 UI-2a 单项通过。
+- 未使用真实凭据、未请求 WB 业务接口、未确认沙箱或实店响应、未部署。下一步取得明确授权后，先以 Test 核实两站点、分类与分页，再选择正式只读 Base 小样本核实权限位、真实 ID 范围及状态。启用持久化店铺前需单独设计卖家身份核验、租户归属、密钥轮换和额度策略。官方 Seller Info 对无服务密钥的 Base 每 24 小时仅 1 次，不能将其作为高频连接测试。
+
+## 分支最终本机验证
+
+真实登录与菜单、Content 连接、商品卡、FBS 状态和清空已用本地 Next 生产构建、Fastify、隔离 PostgreSQL 16 和 Redis 7 复测。WB 端仅模拟出站 HTTP。拒绝额外查询参数，并在 Sentry 采集前排除 WB 请求体和平台请求跟踪。窄屏顶栏的菜单点击区域已修正。
+
+- 本平台 28 项后端定向测试通过。加上 Ozon、同步预留、自动同步和商品状态回归共 95 项通过。导航、布局及 Yandex 操作相关 Web 检查 7 项通过。已核对 1440、1024、390、360、320 像素视口。
+- shared、server、web 类型检查，Server 与 Next.js 构建、变更 ESLint 均无错误。Server 入口保留两条既有未用导入警告。Next.js 提示未发现 ESLint 插件。
+- 全量 Vitest 为 7810 项通过、416 项跳过、5 项失败。在原始 `26f3285e` 单独检出复跑相同 5 个测试文件，失败用例逐项一致。3 个 Ozon 货盘测试缺少重复货号查询模拟，MCP 与订单导出测试缺少当前会员配置或账号模拟。临时副本中只补模拟后这 5 项可通过，未将无关测试调整混入此分支。
+- `prisma validate` 通过。四树与基线 schema 同一 Git blob。原始 `prisma format --check` 未通过，临时格式化副本只涉及 User 模型的空格。没有修改 schema、迁移、主干或发布配置。

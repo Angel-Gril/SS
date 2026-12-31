@@ -39,6 +39,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/shops/ozon': 'OZON 店铺',
   '/shops/ozon/analytics': '店铺分析',
   '/shops/ozon/sync-center': 'OZON 同步中心',
+  '/shops/wildberries': 'Wildberries 店铺',
   '/warehouses': '仓库管理',
   '/inventory': '库存列表',
   '/finance/profit': '利润分析',

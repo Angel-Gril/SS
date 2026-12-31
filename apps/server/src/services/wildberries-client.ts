@@ -1,0 +1,208 @@
+import { createHash } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
+import { z } from 'zod';
+import {
+  checkWildberriesToken, wildberriesCard, wildberriesCategory, wildberriesId, wildberriesOrder, wildberriesPageSize,
+  wildberriesRequest, wildberriesStatus, wildberriesTime, type WildberriesPreview, type WildberriesRequest,
+} from 'shared/wildberries-preview';
+import { redis, redisDisabled } from '../lib/redis.js';
+
+const origins = {
+  cn: {
+    sandbox: { Content: 'https://content-api-sandbox.wildberries.cn', Marketplace: 'https://marketplace-api-sandbox.wildberries.cn' },
+    live: { Content: 'https://content-api.wildberries.cn', Marketplace: 'https://marketplace-api.wildberries.cn' },
+  },
+  ru: {
+    sandbox: { Content: 'https://content-api-sandbox.wildberries.ru', Marketplace: 'https://marketplace-api-sandbox.wildberries.ru' },
+    live: { Content: 'https://content-api.wildberries.ru', Marketplace: 'https://marketplace-api.wildberries.ru' },
+  },
+} as const;
+
+export class WildberriesError extends Error {
+  constructor(readonly status: number, message: string, readonly retryAfter?: number) {
+    super(message);
+  }
+}
+
+function invalidResponse() {
+  return new WildberriesError(502, 'WB 返回的数据格式或分页信息异常，请稍后重试。');
+}
+
+const localBudget = new Map<string, number>();
+// WB shares a limit between all tokens of the same type for one seller and category.
+async function reserve(key: string, intervalMs: number, cooldown = false) {
+  const busy = new WildberriesError(429, 'WB 请求过于频繁，请稍后重试。');
+  const unavailable = new WildberriesError(503, '暂时无法确认 WB 请求额度，请稍后重试。');
+  if (redisDisabled) {
+    if (process.env.RUNTIME_MODE === 'cloud' || process.env.NODE_ENV === 'production') throw unavailable;
+    const now = Date.now();
+    for (const [id, expires] of localBudget) if (expires <= now) localBudget.delete(id);
+    if (!cooldown && (localBudget.has(key) || localBudget.size >= 2048)) throw busy;
+    localBudget.set(key, now + intervalMs);
+    return;
+  }
+  let result: unknown;
+  try {
+    result = cooldown ? await redis.set(key, '1', 'PX', intervalMs) : await redis.set(key, '1', 'PX', intervalMs, 'NX');
+  } catch {
+    throw unavailable;
+  }
+  if (result !== 'OK') throw busy;
+}
+
+const maxResponseBytes = 4 * 1024 * 1024;
+
+async function parseBounded(response: Response, token: string): Promise<unknown> {
+  if (!response.body || Number(response.headers.get('content-length')) > maxResponseBytes) {
+    await response.body?.cancel();
+    throw invalidResponse();
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > maxResponseBytes) {
+        await reader.cancel();
+        throw invalidResponse();
+      }
+      chunks.push(chunk.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  try {
+    const text = Buffer.concat(chunks).toString('utf8');
+    if (text.includes(token)) throw invalidResponse();
+    return JSON.parse(text);
+  } catch {
+    throw invalidResponse();
+  }
+}
+
+function createReader(input: WildberriesRequest, sid: string) {
+  const category = wildberriesCategory(input.operation);
+  const origin = origins[input.region][input.environment][category];
+  const ping = input.operation.startsWith('check-');
+  const intervalMs = ping ? 10_000 : input.environment === 'sandbox' ? 1000 : category === 'Content' ? 600 : 400;
+  const seller = createHash('sha256').update(sid.toLowerCase()).digest('hex');
+  const key = ['wb-preview', seller, input.environment, category, ping ? 'ping' : 'list'].join(':');
+
+  async function read<T>(path: string, schema: z.ZodType<T>, body?: unknown) {
+    await reserve(key, intervalMs);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const response = await fetch(origin + path, {
+        method: body ? 'POST' : 'GET',
+        headers: { Accept: 'application/json', Authorization: input.token, 'Cache-Control': 'no-store', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        redirect: 'error', credentials: 'omit', signal: controller.signal,
+      });
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        if (response.status === 429) {
+          const value = response.headers.get('X-Ratelimit-Retry');
+          const seconds = value && /^\d{1,6}$/u.test(value) ? Math.min(86400, Math.max(1, Number(value))) : 60;
+          await reserve(key, seconds * 1000, true);
+          throw new WildberriesError(429, 'WB 限流，请在 ' + seconds + ' 秒后重试。', seconds);
+        }
+        if (response.status === 401) throw new WildberriesError(422, 'WB 未接受令牌，请核对站点、有效期和令牌状态。');
+        if (response.status === 402) throw new WildberriesError(422, 'WB 要求检查服务余额，已停止读取。');
+        if (response.status === 403) throw new WildberriesError(422, 'WB 拒绝访问，请核对令牌类型和 ' + category + ' 权限。');
+        throw new WildberriesError(502, 'WB 请求未成功，请稍后重试。');
+      }
+      const parsed = schema.safeParse(await parseBounded(response, input.token));
+      if (!parsed.success || JSON.stringify(parsed.data).includes(input.token)) throw invalidResponse();
+      return parsed.data;
+    } catch (error) {
+      if (error instanceof WildberriesError) throw error;
+      if (controller.signal.aborted) throw new WildberriesError(504, '读取 WB 超时，请稍后重试。');
+      throw new WildberriesError(502, '无法连接 WB，请稍后重试。');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { category, read, intervalMs };
+}
+
+// WB timestamps can contain fractions finer than JS milliseconds. Keep all digits for ordering.
+function compareCardTimes(left: string, right: string) {
+  const fraction = (value: string) => (/\.(\d+)/u.exec(value)?.[1] ?? '').padEnd(45, '0');
+  const difference = Date.parse(left) - Date.parse(right);
+  return difference || fraction(left).localeCompare(fraction(right));
+}
+
+const pingResponse = z.object({ Status: z.literal('OK'), TS: wildberriesTime });
+const cardResponse = z.object({
+  cards: z.array(wildberriesCard).max(wildberriesPageSize),
+  cursor: z.object({ total: z.number().int().min(0).max(wildberriesPageSize), updatedAt: z.string().optional(), nmID: z.number().optional() }),
+});
+const orderResponse = z.object({
+  orders: z.array(wildberriesOrder).max(wildberriesPageSize),
+  next: z.number().int().nonnegative().safe(),
+});
+const statusResponse = z.object({ orders: z.array(wildberriesStatus).max(wildberriesPageSize) });
+
+export async function previewWildberries(raw: unknown): Promise<WildberriesPreview> {
+  const parsed = wildberriesRequest.safeParse(raw);
+  if (!parsed.success) throw new WildberriesError(400, '请检查 WB 站点、环境、令牌及分页参数。');
+  const input = parsed.data;
+  const token = checkWildberriesToken(input.token, input.environment, input.operation);
+  if (!token.ok) throw new WildberriesError(400, token.message);
+  const { read, category, intervalMs } = createReader(input, token.sid);
+  const limit = wildberriesPageSize;
+
+  if (input.operation === 'check-content' || input.operation === 'check-marketplace') {
+    const result = await read('/ping', pingResponse);
+    return { kind: 'check', category, checkedAt: result.TS, expiresAt: token.expiresAt };
+  }
+
+  if (input.operation === 'cards') {
+    const path = '/content/v2/get/cards/list' + (input.environment === 'live' ? '?locale=zh' : '');
+    const { cards, cursor } = await read(path, cardResponse, {
+      settings: { sort: { ascending: true }, filter: { withPhoto: -1 }, cursor: { limit, ...input.cursor } },
+    });
+    if (new Set(cards.map(row => row.nmID)).size !== cards.length || cursor.total !== cards.length) throw invalidResponse();
+    if (cursor.total < limit) return { kind: 'cards', rows: cards, next: null };
+    const next = z.object({ updatedAt: wildberriesTime, nmID: wildberriesId }).safeParse(cursor);
+    if (!next.success) throw invalidResponse();
+    if (input.cursor) {
+      const advance = compareCardTimes(next.data.updatedAt, input.cursor.updatedAt);
+      if (advance < 0 || (!advance && next.data.nmID <= input.cursor.nmID)) throw invalidResponse();
+    }
+    return { kind: 'cards', rows: cards, next: next.data };
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const { next, until } = input.cursor ?? { next: 0, until: now };
+  if (until > now || until < now - 86400) throw new WildberriesError(400, '订单预览已过期，请重新读取首页。');
+  const query = new URLSearchParams({
+    limit: String(limit), next: String(next), dateFrom: String(until - 7 * 86400), dateTo: String(until),
+  });
+  const page = await read('/api/v3/orders?' + query, orderResponse);
+  const ids = page.orders.map(row => row.id);
+  const unique = new Set(ids);
+  if (unique.size !== ids.length || (ids.length && page.next !== 0 && page.next <= next)) throw invalidResponse();
+  const result: Extract<WildberriesPreview, { kind: 'orders' }> = {
+    kind: 'orders', rows: page.orders, next: ids.length && page.next ? { next: page.next, until } : null,
+    statusNotice: null,
+  };
+  if (!ids.length) return result;
+
+  // The list endpoint omits status. Only ask for IDs returned by this same upstream request.
+  await wait(intervalMs + 20);
+  try {
+    const status = await read('/api/v3/orders/status', statusResponse, { orders: ids });
+    const statuses = new Map(status.orders.map(row => [row.id, row]));
+    if (statuses.size !== status.orders.length || status.orders.some(row => !unique.has(row.id))) throw invalidResponse();
+    result.rows = page.orders.map(row => ({ ...row, ...statuses.get(row.id) }));
+    if (statuses.size < ids.length) result.statusNotice = 'WB 未返回部分订单的状态。';
+  } catch (error) {
+    result.statusNotice = '已读取订单，状态暂不可用。' + (error instanceof WildberriesError ? error.message : '');
+  }
+  return result;
+}
