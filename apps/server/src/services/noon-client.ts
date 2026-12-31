@@ -1,11 +1,17 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
+import { noonBatchLookup, type NoonBatchLookup, type NoonBatchResult } from 'shared/noon-batch-reads';
 import { z } from 'zod';
 import {
   noonOffer, noonSku, noonCategories, noonCategoryCode, noonAttributes, noonContent,
   noonWarehouseCode, noonWarehouses, noonStock, noonOrders, noonCursor, noonMode, noonTransferPrice,
   type NoonMode, type NoonRead, type NoonResults,
 } from 'shared/noon';
+
+import {
+  noonSandboxContentEndpoint, noonSandboxContentRequest,
+  type NoonSandboxContentBody, type NoonSandboxOutcome,
+} from 'shared/noon-sandbox-listing';
 
 const gateway = 'https://noon-api-gateway.noon.partners';
 const sandbox = 'https://noon-sandbox-api-gateway.noon.partners';
@@ -59,6 +65,15 @@ function confirmed(status: z.infer<typeof itemStatus>, mode: NoonMode) {
   return status.status_id === 0 || status.status_code === 'OK' || (mode === 'sandbox' && status.code === 0);
 }
 
+const sandboxIdentifier = z.string().min(1).max(256);
+const sandboxListingReply = z.object({
+  sku_parent: sandboxIdentifier,
+  variants: z.array(z.object({
+    sku: sandboxIdentifier, partner_sku: sandboxIdentifier, psku_code: sandboxIdentifier,
+  })).max(20),
+  status: itemStatus,
+});
+
 // A client is scoped to one ERP request. Never put a project cookie in a global jar.
 export class NoonClient {
   constructor(
@@ -67,24 +82,82 @@ export class NoonClient {
     private readonly send: typeof fetch = fetch,
   ) {}
 
+  private async startSession(common: Pick<RequestInit, 'signal' | 'credentials' | 'redirect'>, inspected?: (status: number) => void) {
+    const headers = { Accept: 'application/json', 'User-Agent': userAgent, 'Content-Type': 'application/json' };
+    const token = jwt.sign({ sub: this.keys.key_id, jti: randomUUID() }, this.keys.private_key, { algorithm: 'RS256' });
+    // Noon has no separate identity service for its static sandbox.
+    const login = await this.send(gateway + '/identity/public/v1/api/login', {
+      ...common, method: 'POST', headers,
+      body: JSON.stringify({ token, default_project_code: this.keys.project_code }),
+    });
+    inspected?.(login.status);
+    await readJson(login, 64 * 1024);
+    const parts = login.headers.getSetCookie().map(entry => entry.split(';', 1)[0]!.trim());
+    const cookie = parts.join('; ');
+    if (!cookie || cookie.length > 8192 || parts.some(v => !/^[\w.-]+=[^\s;,]+$/u.test(v))) {
+      throw new NoonError(502, 'Noon 登录未返回有效会话');
+    }
+    return { headers, cookie, token, parts };
+  }
+
+  sandboxListingBinding(): string {
+    return createHash('sha256').update(JSON.stringify([this.keys.project_code, this.keys.key_id, this.keys.private_key])).digest('hex');
+  }
+
+  private sandboxListingEnabled(): boolean {
+    return this.mode === 'sandbox' && process.env.RUNTIME_MODE === 'local'
+      && process.env.NOON_API_MODE === 'sandbox' && process.env.NOON_SANDBOX_LISTING_ENABLED === '1'
+      && process.env.REDIS_DISABLED !== '1' && process.env.REDIS_DISABLED !== 'true';
+  }
+
+  async checkSandboxListingContent(body: NoonSandboxContentBody, binding: string): Promise<NoonSandboxOutcome> {
+    if (!this.sandboxListingEnabled() || binding !== this.sandboxListingBinding()) {
+      throw new NoonError(403, '只允许已绑定的本机 Noon 静态沙箱内容校验');
+    }
+    const parsed = noonSandboxContentRequest.safeParse(body);
+    if (!parsed.success) throw new NoonError(400, '沙箱商品内容报文不完整或包含其他操作');
+    const data = JSON.stringify(parsed.data);
+    if (Buffer.byteLength(data, 'utf8') > 96 * 1024) throw new NoonError(400, '沙箱商品内容报文过长');
+    const signal = AbortSignal.timeout(15_000);
+    const common = { signal, credentials: 'omit', redirect: 'error' } as const;
+    let loginStatus = 0;
+    let session: Awaited<ReturnType<NoonClient['startSession']>>;
+    try { session = await this.startSession(common, status => { loginStatus = status; }); }
+    catch {
+      return { state: 'not_sent', reason: loginStatus === 429 ? 'limit' : [400, 401, 403].includes(loginStatus) ? 'auth' : 'unavailable' };
+    }
+    if (!this.sandboxListingEnabled() || signal.aborted) return { state: 'not_sent', reason: 'unavailable' };
+
+    try {
+      // Keep the origin literal and distinct from the production identity exchange.
+      const response = await this.send(sandbox + noonSandboxContentEndpoint, {
+        ...common, method: 'POST', body: data,
+        headers: { ...session.headers, Cookie: session.cookie, 'X-Project': this.keys.project_code },
+      });
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        if (response.status === 400) return { state: 'rejected', reason: 'schema' };
+        if ([401, 403].includes(response.status)) return { state: 'rejected', reason: 'auth' };
+        if (response.status === 429) return { state: 'rejected', reason: 'limit' };
+        return { state: 'unknown' };
+      }
+      const receipt = sandboxListingReply.safeParse(await readJson(response, 64 * 1024));
+      if (!receipt.success) return { state: 'unknown' };
+      const { status, variants } = receipt.data;
+      if (!confirmed(status, 'sandbox')) {
+        return (status.code !== undefined || status.status_id !== undefined || status.status_code !== undefined)
+          ? { state: 'rejected', reason: 'schema' } : { state: 'unknown' };
+      }
+      return { state: 'accepted', variantCount: variants.length };
+    } catch { return { state: 'unknown' }; }
+  }
+
   private async read<T extends z.ZodTypeAny>(schema: T, path: string, body?: object): Promise<z.output<T>> {
     if (!noonMode.safeParse(this.mode).success) throw new NoonError(400, '无效的 Noon 读取环境');
     const signal = AbortSignal.timeout(15_000);
     const common = { signal, credentials: 'omit', redirect: 'error' } as const;
-    const headers = { Accept: 'application/json', 'User-Agent': userAgent, 'Content-Type': 'application/json' };
     try {
-      const token = jwt.sign({ sub: this.keys.key_id, jti: randomUUID() }, this.keys.private_key, { algorithm: 'RS256' });
-      // Noon has no separate identity service for its static sandbox.
-      const login = await this.send(gateway + '/identity/public/v1/api/login', {
-        ...common, method: 'POST', headers,
-        body: JSON.stringify({ token, default_project_code: this.keys.project_code }),
-      });
-      await readJson(login, 64 * 1024);
-      const parts = login.headers.getSetCookie().map(entry => entry.split(';', 1)[0]!.trim());
-      const cookie = parts.join('; ');
-      if (!cookie || cookie.length > 8192 || parts.some(v => !/^[\w.-]+=[^\s;,]+$/u.test(v))) {
-        throw new NoonError(502, 'Noon 登录未返回有效会话');
-      }
+      const { headers, cookie, token, parts } = await this.startSession(common);
       const result = await this.send((this.mode === 'sandbox' ? sandbox : gateway) + path, {
         ...common, method: body ? 'POST' : 'GET',
         headers: { ...headers, Cookie: cookie, 'X-Project': this.keys.project_code },
@@ -124,6 +197,33 @@ export class NoonClient {
     return page;
   }
 
+  async readListingBatch(raw: NoonBatchLookup): Promise<NoonBatchResult> {
+    const parsed = noonBatchLookup.safeParse(raw);
+    if (!parsed.success || parsed.data.mode !== this.mode) throw new NoonError(400, '请检查 Noon 环境与批量查询参数');
+    const input = parsed.data;
+    const schema = z.object({ items: z.array(z.object({
+      partner_sku: noonSku, status: itemStatus, country_code: z.string().max(8).optional(), warehouse_code: noonWarehouseCode.optional(),
+      qty: z.number().int().min(0).max(2_147_483_647).optional(), stock_updated_at: z.string().max(64).nullish(),
+      price: z.number().finite().nonnegative().nullish(), msrp: z.number().finite().nonnegative().nullish(), is_active: z.boolean().nullish(),
+    })).max(input.skus.length) });
+    const query = input.skus.map(partner_sku => input.action === 'prices'
+      ? { partner_sku, country_code: input.market }
+      : { partner_sku, warehouse_code: input.warehouse });
+    const page = await this.read(schema, input.action === 'prices' ? '/pricing/v1/pricing/get' : '/stock/v1/stock-list', { items: query });
+    const matched = new Map<string, NoonBatchResult['rows'][number]>();
+    for (const entry of page.items) {
+      const sku = entry.partner_sku;
+      if (matched.has(sku) || !input.skus.includes(sku)
+        || (input.action === 'prices' ? entry.country_code !== input.market : entry.warehouse_code !== input.warehouse)) return invalidResponse();
+      if (!confirmed(entry.status, this.mode)) matched.set(sku, { sku, state: 'rejected' });
+      else if (input.action === 'prices') matched.set(sku, { sku, state: 'confirmed', price: entry.price ?? null,
+        msrp: entry.msrp ?? null, active: entry.is_active ?? null });
+      else if (entry.qty != null) matched.set(sku, { sku, state: 'confirmed', quantity: entry.qty, updatedAt: entry.stock_updated_at ?? null });
+      else return invalidResponse();
+    }
+    return { rows: input.skus.map(sku => matched.get(sku) ?? { sku, state: 'missing' }) };
+  }
+
   async getTransferPrice(partnerSku: string) {
     const sku = noonSku.safeParse(partnerSku);
     if (!sku.success) throw new NoonError(400, '请输入有效的 Noon 卖家 SKU');
@@ -159,10 +259,15 @@ export class NoonClient {
     return this.read(noonCategories, '/content/v1/categories/list', {});
   }
 
-  async categoryRequirements(category: string) {
+  async listCategoryAttributes(category: string) {
     const code = noonCategoryCode.safeParse(category);
     if (!code.success) throw new NoonError(400, '请输入有效的 Noon 类目代码');
     const { attributes } = await this.read(noonAttributes, '/content/v1/categories/attributes/list', { category_code: code.data });
+    return attributes;
+  }
+
+  async categoryRequirements(category: string) {
+    const attributes = await this.listCategoryAttributes(category);
     return { required: attributes.filter(a => a.is_mandatory), total: attributes.length };
   }
 

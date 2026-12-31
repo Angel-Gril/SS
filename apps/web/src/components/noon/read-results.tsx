@@ -14,7 +14,7 @@ const qc: Record<string, string> = {
   QC_STATUS_PENDING: '待审核', QC_STATUS_NOT_ELIGIBLE: '尚未满足送审条件',
 };
 
-function Categories({ codes, select }: { codes: string[]; select: (code: string) => void }) {
+export function Categories({ codes, select }: { codes: string[]; select: (code: string) => void }) {
   const [search, setSearch] = useState('');
   const filtered = codes.filter(code => code.toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="space-y-3">

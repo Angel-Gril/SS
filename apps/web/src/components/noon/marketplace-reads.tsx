@@ -9,6 +9,7 @@ import { Card } from '@/components/ui/card';
 import { SelectMenu } from '@/components/ui/select-menu';
 import { api } from '@/lib/api';
 import { ReadResults, type QueryResult } from './read-results';
+import { NoonStockAdjustmentForm } from './noon-stock-adjustment';
 
 const operations = [
   { value: 'offer', label: '分站报价', hint: '查询 Noon 本地模式各站点的售价、净库存和未在售原因。跨境供货价请切换到 Global。' },
@@ -20,7 +21,8 @@ const operations = [
   { value: 'stock', label: '分仓库存', hint: '按仓库和卖家 SKU 查询数量，库存未知时不会显示为零。' },
   { value: 'orders', label: 'FBPI 订单', hint: '仅适用于已配置集成的 FBPI 仓库，每页最多 50 单。' },
 ] as const;
-type Action = typeof operations[number]['value'];
+export type NoonReadAction = typeof operations[number]['value'];
+type Action = NoonReadAction;
 const keyFields = {
   sku: { title: '卖家 SKU', placeholder: 'Partner SKU' },
   parent: { title: '父商品编码', placeholder: 'sku_parent' },
@@ -33,8 +35,8 @@ const actionFields: Record<Action, Field[]> = {
   warehouses: [], stock: ['warehouse', 'sku'], orders: ['warehouse'],
 };
 
-export function NoonMarketplaceReads({ mode }: { mode: NoonMode }) {
-  const [action, setAction] = useState<Action>('offer');
+export function NoonMarketplaceReads({ mode, initialAction = 'offer', allowedActions }: { mode: NoonMode; initialAction?: Action; allowedActions?: Action[] }) {
+  const [action, setAction] = useState<Action>(initialAction);
   const [fields, setFields] = useState({ sku: '', parent: '', warehouse: '', category: '' });
   const [checking, setChecking] = useState<'idle' | 'test' | 'read'>('idle');
   const [error, setError] = useState('');
@@ -98,7 +100,7 @@ export function NoonMarketplaceReads({ mode }: { mode: NoonMode }) {
         <div className="grid w-full min-w-0 gap-2 text-sm font-medium sm:w-44">
           查询内容
           <SelectMenu className="w-full" value={action} ariaLabel="查询内容"
-            options={operations.map(({ label, value }) => ({ label, value }))} onChange={v => switchTo(v as Action)} />
+            options={operations.filter(item => !allowedActions || allowedActions.includes(item.value)).map(({ label, value }) => ({ label, value }))} onChange={v => switchTo(v as Action)} />
         </div>
         {actionFields[action].map(field => <label key={field} className="grid min-w-0 basis-full gap-2 text-sm font-medium sm:flex-1 sm:basis-40">
           {keyFields[field].title}
@@ -116,6 +118,8 @@ export function NoonMarketplaceReads({ mode }: { mode: NoonMode }) {
     </div>
     {result && <div aria-live="polite" className="space-y-4 border-t p-4 text-sm [overflow-wrap:anywhere] sm:p-6">
       <ReadResults result={result} chooseCategory={code => switchTo('requirements', code)} />
+      {result.action === 'stock' && mode === 'live-readonly' &&
+        <NoonStockAdjustmentForm stock={result.data} disabled={busy} />}
       {next && <Button variant="outline" disabled={busy} onClick={() => void query(action, next)}>下一页 <ArrowRight className="h-4 w-4" /></Button>}
     </div>}
   </Card>;

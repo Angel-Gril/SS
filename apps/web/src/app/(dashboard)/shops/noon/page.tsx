@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { ArrowUpRight, ClipboardCheck, Loader2, Radio, RefreshCw } from 'lucide-react';
 import type { NoonStatus } from 'shared/noon';
 import { NoonDraftPreflight } from '@/components/noon/draft-preflight';
@@ -16,7 +17,7 @@ export default function NoonShopsPage() {
   const [status, setStatus] = useState<NoonStatus | null>(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
-  const [remote, setRemote] = useState(false);
+  const [remote, setRemote] = useState(true);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -39,11 +40,14 @@ export default function NoonShopsPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Noon 店铺</h1>
           {status && <Badge variant={status.mode === 'off' ? 'secondary' : 'warning'}>{modeNames[status.mode]}</Badge>}
         </div>
-        <p className="mt-1.5 text-sm leading-6 text-muted-foreground">从 Ozon 商品准备上架资料，或查询 Noon 各站点的售卖和审核状态。</p>
+        <p className="mt-1.5 text-sm leading-6 text-muted-foreground">管理 Noon 官方 API 的本地连接，或进入 Noon 工作区准备销售站点的刊登资料。</p>
       </div>
+      <div className="flex flex-wrap gap-2">
+      <Button size="sm" asChild><Link href="/noon/listings">打开 Noon 工作区 <ArrowUpRight className="h-4 w-4" /></Link></Button>
       <Button variant="outline" size="sm" asChild>
         <a href="https://noon-docs.noonpartners.dev/docs/getting-started/intro" target="_blank" rel="noopener noreferrer">Noon API 文档 <ArrowUpRight className="h-4 w-4" /></a>
       </Button>
+      </div>
     </header>
 
     {error ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
@@ -51,7 +55,7 @@ export default function NoonShopsPage() {
     </div> : !status ? <p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />正在读取配置…</p> : <>
       <nav className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1" aria-label="Noon 工作区">
         <Button size="sm" variant={remote ? 'ghost' : 'default'} aria-pressed={!remote} onClick={() => setRemote(false)}>
-          <ClipboardCheck className="h-4 w-4" />上架预检
+          <ClipboardCheck className="h-4 w-4" />简版店铺预检
         </Button>
         <Button size="sm" variant={remote ? 'default' : 'ghost'} aria-pressed={remote} onClick={() => setRemote(true)}>
           <Radio className="h-4 w-4" />平台查询

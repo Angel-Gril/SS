@@ -44,7 +44,11 @@ export const noonAttributes = z.object({
   attributes: z.array(z.object({
     attribute_code: code, attribute_type: code, is_mandatory: z.boolean(),
     is_localizable: z.boolean(), is_multivalued: z.boolean(),
-    min_characters: z.number().int().nullish(), max_characters: z.number().int().nullish(),
+    min_characters: z.number().int().nonnegative().nullish(), max_characters: z.number().int().nonnegative().nullish(),
+    max_values: z.number().int().nonnegative().nullish(),
+    number_min: z.number().finite().nullish(), number_max: z.number().finite().nullish(),
+    is_negative_allowed: z.boolean().nullish(), additional_validation_regex: z.string().max(1000).nullish(),
+    date_min: z.string().datetime({ offset: true }).nullish(), date_max: z.string().datetime({ offset: true }).nullish(),
     attribute_options: z.array(label).max(10_000), attribute_metric_units: z.array(label).max(500),
   })).max(2000).refine(rows => new Set(rows.map(row => row.attribute_code)).size === rows.length),
 });

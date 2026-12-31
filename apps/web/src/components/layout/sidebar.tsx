@@ -73,6 +73,7 @@ const navigation: NavItem[] = [
     icon: Upload,
     roles: ['ADMIN', 'USER'],
     children: [
+      { label: '商品库', href: '/product-library' },
       { label: 'Ozon 采集上架', href: '/collect', extraPaths: ['/collect/batch', '/listing'] },
       { label: '1688商品采集', href: '/collect/source' },
       { label: '精选货盘', href: '/catalog' },
@@ -136,7 +137,7 @@ const navigation: NavItem[] = [
       { label: 'OZON 同步中心', href: '/shops/ozon/sync-center' },
       { label: '仓库管理', href: '/warehouses' },
       { label: '库存列表', href: '/inventory' },
-      { label: 'Noon 店铺', href: '/shops/noon' },
+      { label: 'Noon 工作区', href: '/noon/listings', extraPaths: ['/noon', '/noon/products', '/noon/inventory', '/noon/orders', '/shops/noon'] },
       { label: 'Yandex 店铺', href: '/shops/yandex', collapsibleGroup: '其他平台（待启用）' },
       { label: 'Kaspi 店铺', href: '/shops/kaspi', collapsibleGroup: '其他平台（待启用）' },
       { label: 'Wildberries 店铺', href: '/shops/wildberries', collapsibleGroup: '其他平台（待启用）' },
@@ -331,7 +332,7 @@ export function Sidebar({
                 <span className="text-[15px] font-bold tracking-tight text-foreground truncate">松鼠跨境 ERP</span>
               </div>
               <div className="text-[10px] font-medium tracking-wide text-muted-foreground truncate mt-0.5">
-                OZON 多店运营工作台
+                跨境电商运营工作台
               </div>
             </div>
           </Link>

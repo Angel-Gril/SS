@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { isEphemeralListingMetadata, visibleSupplyGoodsWhereSql } from '../../services/visible-supply-goods.js';
 import { prisma } from '../../lib/prisma.js';
 import { resolveCollectedPrice } from '../../services/collect-pricing.js';
 import { buildSourceProductProfile } from '../../services/source-product-profile.js';
@@ -27,7 +28,7 @@ import {
 } from './metadata-and-draft-helpers.js';
 
 export const EPHEMERAL_LISTING_TTL_MS = 5 * 60 * 1000;
-export const DOMESTIC_SOURCE_PLATFORMS = ['1688', 'pdd', 'taobao', 'tmall', 'xianyu', 'goofish'];
+export { DOMESTIC_SOURCE_PLATFORMS, isEphemeralListingMetadata, visibleSupplyGoodsWhereSql } from '../../services/visible-supply-goods.js';
 
 export interface CollectSourceCaptureService {
   ensureLegacyProjection(input: {
@@ -106,47 +107,10 @@ export async function upsertPublishOzonSyncJob(input: {
   });
 }
 
-export function isEphemeralListingMetadata(value: unknown): boolean {
-  return metadataRecord(value).ephemeralListing === true;
-}
-
 export function ephemeralListingMetadataWhere(): Record<string, unknown> {
   return {
     metadata: { path: ['ephemeralListing'], equals: true } as any,
   };
-}
-
-function escapePostgresLike(value: string): string {
-  return value.replace(/[\\%_]/g, '\\$&');
-}
-
-export function visibleSupplyGoodsWhereSql(input: {
-  userId: string;
-  status?: string;
-  sourceGroup?: string;
-  search?: string;
-}): Prisma.Sql {
-  const conditions: Prisma.Sql[] = [
-    Prisma.sql`user_id = ${input.userId}`,
-    Prisma.sql`coalesce((metadata->>'ephemeralListing')::boolean, false) is not true`,
-  ];
-  if (input.status) {
-    conditions.push(Prisma.sql`status = ${input.status}`);
-  }
-  if (input.sourceGroup === 'source') {
-    conditions.push(Prisma.sql`source_platform in (${Prisma.join(DOMESTIC_SOURCE_PLATFORMS)})`);
-  } else if (input.sourceGroup === 'ozon') {
-    conditions.push(Prisma.sql`source_platform = ${'ozon'}`);
-  }
-  if (input.search) {
-    const pattern = `%${escapePostgresLike(input.search)}%`;
-    conditions.push(Prisma.sql`(
-      title ilike ${pattern} escape '\\'
-      or sku ilike ${pattern} escape '\\'
-      or source_product_id ilike ${pattern} escape '\\'
-    )`);
-  }
-  return Prisma.join(conditions, ' AND ');
 }
 
 export async function findVisibleSupplyGoodsPage(input: {
