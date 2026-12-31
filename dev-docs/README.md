@@ -1,3 +1,7 @@
+## 2027-01-01 Noon 独立开发分支
+
+增加 Ozon 商品资料预检与 JSON 清单导出，支持自有项目连接、分站报价、Global 美元供货价、内容审核、类目、分仓库存与 FBPI 订单查询。详见 [Noon 接入与验收](noon-market-api-research.md)。仅在 `platform/noon` 开发，未合并或部署。
+
 ## 2026-12-01 精铺上架通道
 
 1688 商品页新增「精铺上架」入口，打开 `extensions/ss-erp/lanes/jingpu/` 下的新上架流程页面（目前是空页面）。目录边界、入口、流程骨架与验证见[精铺上架通道](jingpu-lane.md)；旧工作台不变。

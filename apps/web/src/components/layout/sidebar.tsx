@@ -136,6 +136,7 @@ const navigation: NavItem[] = [
       { label: 'OZON 同步中心', href: '/shops/ozon/sync-center' },
       { label: '仓库管理', href: '/warehouses' },
       { label: '库存列表', href: '/inventory' },
+      { label: 'Noon 店铺', href: '/shops/noon' },
       { label: 'Yandex 店铺', href: '/shops/yandex', collapsibleGroup: '其他平台（待启用）' },
       { label: 'Kaspi 店铺', href: '/shops/kaspi', collapsibleGroup: '其他平台（待启用）' },
       { label: 'Wildberries 店铺', href: '/shops/wildberries', collapsibleGroup: '其他平台（待启用）' },

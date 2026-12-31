@@ -24,6 +24,15 @@ export function initSentry() {
     environment: process.env.NODE_ENV || 'development',
     release: process.env.APP_VERSION || undefined,
     tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.2 : 1.0,
+    // Drop read credentials and provider cursors before the SDK captures bodies or fetch spans.
+    integrations: [
+      Sentry.httpIntegration({
+        ignoreIncomingRequestBody: url => /\/api\/noon\//i.test(url),
+      }),
+      Sentry.nativeNodeFetchIntegration({
+        ignoreOutgoingRequests: url => /^https:\/\/noon-(?:sandbox-)?api-gateway\.noon\.partners\//i.test(url),
+      }),
+    ],
     beforeSend(event) {
       if (event.request?.headers) {
         redactSensitiveHeaders(event.request.headers);
