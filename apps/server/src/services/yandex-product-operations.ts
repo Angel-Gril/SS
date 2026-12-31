@@ -87,20 +87,21 @@ function computePriceTargets(products: { id: string; offerId: string | null }[],
       price: { value, currencyId: settings.currency, ...preservedPriceFields(scoped, settings), ...(oldPrice ? { discountBase: Number(oldPrice) } : {}) } };
   }).sort((a, b) => a.productId.localeCompare(b.productId));
 }
-function pricePreviewHash(shopId: string, businessId: string, settings: { currency: string; onlyDefaultPrice: boolean }, targets: PriceTarget[]) {
-  return createHash('sha256').update(JSON.stringify({ shopId, businessId, currency: settings.currency, onlyDefaultPrice: settings.onlyDefaultPrice, targets })).digest('hex');
+function pricePreviewHash(shopId: string, businessId: string, campaignId: string, settings: { currency: string; onlyDefaultPrice: boolean }, targets: PriceTarget[]) {
+  return createHash('sha256').update(JSON.stringify({ shopId, businessId, campaignId, currency: settings.currency, onlyDefaultPrice: settings.onlyDefaultPrice, targets })).digest('hex');
 }
 /** Read-only price preview. Confirmation rechecks the same platform snapshot before any reservation. */
 export async function prepareYandexProductPricePreview(input: Pick<Input, 'shop' | 'client' | 'ownerUserId' | 'body'>) {
   const command = pricePreviewInput.parse(input.body);
   const products = await prisma.product.findMany({ where: { id: { in: command.productIds }, shopId: input.shop.id, shop: { userId: input.ownerUserId, platform: 'YANDEX', status: 'ACTIVE' } }, select: { id: true, offerId: true } });
   if (products.length !== command.productIds.length || products.some(p => !p.offerId)) throw new Error('部分商品不存在或不属于当前店铺');
-  const businessId = await readYandexBusiness(input.shop, input.client);
-  const current = await input.client.getCampaignOffers(input.shop.clientId!, { offerIds: products.map(p => p.offerId!) });
+  const { businessId, campaign } = await readYandexShopContext(input.shop, input.client);
+  const campaignId = campaign.id;
+  const current = await input.client.getCampaignOffers(campaignId, { offerIds: products.map(p => p.offerId!) });
   const settings = await input.client.getBusinessSettings(businessId);
-  const scoped = await beforeReservation(() => input.client.getProductPrices(businessId, input.shop.clientId!, priceScope(settings), products.map(p => p.offerId!)));
+  const scoped = await beforeReservation(() => input.client.getProductPrices(businessId, campaignId, priceScope(settings), products.map(p => p.offerId!)));
   const targets = computePriceTargets(products, current, scoped, settings, command.priceChange, command.oldPrice);
-  return { previewHash: pricePreviewHash(input.shop.id, businessId, settings, targets), currency: settings.currency, onlyDefaultPrice: settings.onlyDefaultPrice, targets };
+  return { previewHash: pricePreviewHash(input.shop.id, businessId, campaignId, settings, targets), currency: settings.currency, onlyDefaultPrice: settings.onlyDefaultPrice, targets };
 }
 
 const journalPayload = z.object({
@@ -116,6 +117,16 @@ const journalReceipt = productMutationReceipt.extend({ kind: z.literal('PRODUCT_
 const pendingStates = ['SUBMITTING', 'UNKNOWN'] as const;
 const isPending = (state: string) => pendingStates.some(value => value === state);
 const inFlightGraceMs = 120_000;
+
+type JournalPayload = z.infer<typeof journalPayload>;
+const verifyLegacyScopeManually = '旧版记录未保存原 Yandex 店铺或仓库组，无法自动确认。请在 Yandex 卖家后台人工核对原店铺及适用仓库，勿再次提交。';
+function manualScopeMessage(command: ProductCommand, payload: JournalPayload) {
+  // Earlier journals were bound to the ERP shop and Yandex business. That
+  // business ID proves the target only for a business-wide price.
+  if (command.action === 'PRICE' && payload.settings.onlyDefaultPrice) return undefined;
+  return !payload.campaignId || (command.action === 'STOCK' && !payload.stockTarget)
+    ? verifyLegacyScopeManually : undefined;
+}
 
 function readReceipt(value: unknown, offerIds: string[]) {
   const read = journalReceipt.safeParse(value);
@@ -156,8 +167,11 @@ async function reconcileProductOperation(input: RecoveryInput, command: ProductC
     replayed: true, ...(outcome ? { outcome } : {}),
   };
   if (!isPending(row.state) || !parsed.success) return original;
+  const payload = parsed.data;
+  const scopeMessage = manualScopeMessage(command, payload);
+  if (scopeMessage) return { ...original, message: scopeMessage };
   if (row.state === 'SUBMITTING' && !receipt && (!row.createdAt || Date.now() - row.createdAt.getTime() < inFlightGraceMs)) return original;
-  const payload = parsed.data, ids = receipt?.acceptedOfferIds ?? payload.offerIds;
+  const ids = receipt?.acceptedOfferIds ?? payload.offerIds;
   if (!ids.length) return original;
   try {
     const businessId = await readYandexBusiness(shop, client);
@@ -176,15 +190,15 @@ async function reconcileProductOperation(input: RecoveryInput, command: ProductC
         return !!target && matchesPrice(scoped, target);
       });
     } else if (command.action === 'STOCK') {
-      if (payload.stockTarget) {
-        const live = await client.getBusinessSettings(businessId);
-        if (live.warehouseModel !== payload.settings.warehouseModel) return original;
-        const target = await verifyStockTarget(client, live, businessId, campaignId, command);
-        if (target.warehouseId !== payload.stockTarget.warehouseId || target.groupId !== payload.stockTarget.groupId) return original;
-      }
-      const model = payload.stockTarget ? (payload.stockTarget.groupId ? 'CAMPAIGN' : 'WAREHOUSE') : payload.settings.warehouseModel;
-      const read = await client.getStocks(businessId, campaignId, model, ids, command.warehouseId);
-      const warehouses = read.filter(w => w.warehouseId === command.warehouseId);
+      const originalTarget = payload.stockTarget;
+      if (!originalTarget) return original;
+      const live = await client.getBusinessSettings(businessId);
+      if (live.warehouseModel !== payload.settings.warehouseModel) return original;
+      const target = await verifyStockTarget(client, live, businessId, campaignId, command);
+      if (target.warehouseId !== originalTarget.warehouseId || target.groupId !== originalTarget.groupId) return original;
+      const model = target.groupId ? 'CAMPAIGN' : 'WAREHOUSE';
+      const read = await client.getStocks(businessId, campaignId, model, ids, target.warehouseId);
+      const warehouses = read.filter(w => w.warehouseId === target.warehouseId);
       matched = warehouses.length === 1 && ids.every(offerId => {
         const rows = warehouses[0]!.offers.filter(offer => offer.offerId === offerId);
         const available = rows.length === 1 ? rows[0]!.stocks.filter(stock => stock.type === 'AVAILABLE') : [];
@@ -221,7 +235,7 @@ function savedCommand(row: YandexOfferPublishOperation, scope: Pick<RecoveryInpu
   const { checkOnly: _checkOnly, ...command } = payload.data.command;
   const hash = productRequestHash(row.shopId, command);
   if (row.idempotencyKey !== command.idempotencyKey || row.requestHash !== hash) return null;
-  return { command, hash, offerIds: payload.data.offerIds };
+  return { command, hash, payload: payload.data };
 }
 
 const productKindFilter = { path: ['kind'], equals: 'PRODUCT_MANAGEMENT' };
@@ -234,9 +248,11 @@ export async function listPendingYandexProductOperations(input: Pick<RecoveryInp
   return rows.flatMap(row => {
     const saved = savedCommand(row, input);
     if (!saved) return [];
-    const receipt = readReceipt(row.response, saved.offerIds);
+    const receipt = readReceipt(row.response, saved.payload.offerIds);
+    const message = manualScopeMessage(saved.command, saved.payload);
     return [{ id: row.id, action: saved.command.action, state: row.state, createdAt: row.createdAt.toISOString(),
-      productCount: saved.offerIds.length, ...(receipt ? { outcome: { accepted: receipt.acceptedOfferIds.length, rejected: receipt.rejectedOffers } } : {}) }];
+      productCount: saved.payload.offerIds.length, ...(message ? { message } : {}),
+      ...(receipt ? { outcome: { accepted: receipt.acceptedOfferIds.length, rejected: receipt.rejectedOffers } } : {}) }];
   });
 }
 
@@ -280,7 +296,7 @@ export async function executeYandexProductOperation(input: Input): Promise<Yande
     }
     const scoped = await beforeReservation(() => client.getProductPrices(businessId, campaignId, priceScope(settings), ids));
     const targets = computePriceTargets(products, currentOffers, scoped, settings, command.priceChange ?? { mode: 'set', value: command.price! }, command.oldPrice);
-    if (command.priceChange && pricePreviewHash(shop.id, businessId, settings, targets) !== command.pricePreviewHash) {
+    if (command.priceChange && pricePreviewHash(shop.id, businessId, campaignId, settings, targets) !== command.pricePreviewHash) {
       throw preDispatch('平台售价或店铺设置已变化，请重新预览后确认');
     }
     if (settings.onlyDefaultPrice && !command.allowBusinessPrice) throw preDispatch('此柜台只能设置所有店铺通用价格，请明确确认影响范围');

@@ -54,9 +54,9 @@ describe('Yandex Market route ownership and read-only connection boundary', () =
     mocks.orderPending.mockResolvedValue(null); mocks.shipmentPending.mockResolvedValue(null); mocks.services.mockResolvedValue([]);
   });
   afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(apps.splice(0).map(app => app.close())); });
-  async function call(url: string, method: 'GET' | 'POST' = 'GET', payload?: Record<string, unknown>): Promise<any> {
+  async function call(url: string, method: 'GET' | 'POST' = 'GET', payload?: Record<string, unknown>, headers?: Record<string, string>): Promise<any> {
     const app = Fastify(); apps.push(app); await app.register(yandexMarketRoutes, { prefix: '/api/yandex-market' });
-    return app.inject({ method, url, ...(method === 'POST' && payload !== undefined ? { payload } : {}) } as any);
+    return app.inject({ method, url, headers, ...(method === 'POST' && payload !== undefined ? { payload } : {}) } as any);
   }
   it('exposes native first-mile read, confirmation and PDF through the authenticated shop owner', async () => {
     mocks.shipments.mockResolvedValue({ shipments: [{ id: '88', availableActions: [] }] });
@@ -70,6 +70,17 @@ describe('Yandex Market route ownership and read-only connection boundary', () =
     mocks.findFirst.mockResolvedValue(null);
     expect((await call('/api/yandex-market/shop-a/shipments/88')).statusCode).toBe(404);
   });
+  it.each([401, 403])('keeps the ERP session active when Yandex rejects shop context or price preview with %s', async upstream => {
+    const api = '/api/yandex-market/shop-a';
+    mocks.campaign.mockRejectedValueOnce(new YandexMarketApiError(upstream, 'sensitive upstream data'));
+    mocks.pricePreview.mockRejectedValueOnce(new YandexMarketApiError(upstream, 'sensitive upstream data'));
+    for (const query of [await call(api + '/product-context'), await call(api + '/product-price-preview', 'POST', {})]) {
+      expect(query.statusCode).toBe(409);
+      expect(query.json()).toMatchObject({ code: 0, meta: { notDispatched: true }, msg: expect.stringContaining('授权') });
+      expect(query.body).not.toContain('sensitive');
+    }
+  });
+
   it('previews product price changes without issuing a product write', async () => {
     mocks.pricePreview.mockResolvedValue({ previewHash: 'a'.repeat(64), targets: [] });
     const r = await call('/api/yandex-market/shop-a/product-price-preview', 'POST', { productIds: ['p'], priceChange: { mode: 'multiply', value: '1.1' } });
@@ -322,8 +333,19 @@ describe('Yandex Market route ownership and read-only connection boundary', () =
     ['NOT_FOUND', 0, '未找到'],
   ] as const)('shows product journal status %s without a false completion message', async (state, code, message) => {
     mocks.manage.mockResolvedValue({ id: 'operation', state, replayed: true, outcome: { accepted: 1, rejected: [] } });
-    const r = await call('/api/yandex-market/shop-a/product-operations', 'POST', { checkOnly: true });
+    const r = await call('/api/yandex-market/shop-a/product-operations', 'POST', { checkOnly: true }, { 'x-yandex-operation-response': '2' });
     expect(r.json()).toMatchObject({ code, msg: expect.stringContaining(message), data: { state } });
+  });
+
+  it('keeps the existing Web client functional after a partial completion and preserves rejection data', async () => {
+    const outcome = { accepted: 1, rejected: [{ offerId: 'SKU02', codes: ['OFFER_NOT_FOUND'] }] };
+    mocks.manage.mockResolvedValue({ id: 'operation', state: 'PARTIAL', replayed: true, outcome });
+    const endpoint = '/api/yandex-market/shop-a/product-operations';
+    const legacy = await call(endpoint, 'POST', {});
+    expect(legacy.json()).toMatchObject({ code: 1, msg: expect.stringContaining('部分'), data: { state: 'SUCCEEDED', outcome } });
+    const modern = await call(endpoint, 'POST', { checkOnly: true }, { 'x-yandex-operation-response': '2' });
+    expect(modern.json().data).toMatchObject({ state: 'PARTIAL', outcome });
+    expect(modern.headers['cache-control']).toBe('no-store');
   });
 
   it('only reports a pre-dispatch product failure when the owner can prove it', async () => {

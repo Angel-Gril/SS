@@ -49,6 +49,14 @@ function canManageYandexProducts(request: FastifyRequest, reply: FastifyReply) {
 
 export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authenticate);
+  const productReadFailure = (reply: FastifyReply, error: unknown) => {
+    if (error instanceof YandexMarketApiError && [401, 403].includes(error.status)) {
+      return reply.status(409).send({
+        code: 0, meta: { notDispatched: true }, msg: 'Yandex 店铺授权不可用，请核对 Api-Key 或店铺权限',
+      });
+    }
+    return failure(reply, error);
+  };
   const failure = (reply: FastifyReply, error: unknown) => {
     const status = error instanceof z.ZodError ? 400 : error instanceof YandexMarketApiError
       ? (error.status >= 400 && error.status < 500 ? error.status : 502) : 409;
@@ -157,7 +165,7 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
     try {
       const { prepareYandexProductPricePreview } = await import('../services/yandex-product-operations.js');
       return reply.send({ code: 1, data: await prepareYandexProductPricePreview({ shop: context.shop, client: context.client, ownerUserId: String((request as any).user.userId), body: request.body }) });
-    } catch (error) { return failure(reply, error); }
+    } catch (error) { return productReadFailure(reply, error); }
   });
 
   app.post('/:shopId/sync-products', { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } }, async (request, reply) => {
@@ -181,7 +189,7 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
       const businessId = await readYandexBusiness(context.shop, context.client);
       const { settings, warehouses } = await readYandexWarehouses(context.client, businessId, context.shop.clientId!);
       return reply.send({ code: 1, data: { businessId, ...settings, warehouses } });
-    } catch (error) { return failure(reply, error); }
+    } catch (error) { return productReadFailure(reply, error); }
   });
   app.post('/:shopId/sync-orders', { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } }, async (request, reply) => {
     const context = await ownedYandexShop(request, reply); if (!context) return;
@@ -214,9 +222,9 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
     const { reconcileSavedYandexProductOperation } = await import('../services/yandex-product-operations.js');
     const data = await reconcileSavedYandexProductOperation({ ...context, ownerUserId: String((request as any).user.userId) }, id.data);
     if (!data) return reply.status(404).send({ code: 0, msg: '未找到该店铺的 Yandex 商品操作' });
-    const msg = data.state === 'SUCCEEDED' ? '已核对 Yandex 平台结果。请同步商品与库存。'
+    const msg = data.message ?? (data.state === 'SUCCEEDED' ? '已核对 Yandex 平台结果。请同步商品与库存。'
       : data.state === 'PARTIAL' ? '部分完成。已接收项已读回，请核对拒绝项。'
-      : 'Yandex 结果仍待核对。核对未发送新写操作。';
+      : 'Yandex 结果仍待核对。核对未发送新写操作。');
     return reply.header('Cache-Control', 'no-store').send({ code: 1, msg, data });
   });
   app.post('/:shopId/product-operations', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
@@ -232,7 +240,12 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
         : result.state === 'REJECTED' ? 'Yandex 拒绝了操作，请核对配置和拒绝项'
         : result.state === 'NOT_FOUND' ? '未找到原请求记录，核对操作未发送变更。请稍后重新核对'
         : '结果尚未确认，请核对原请求');
-      return reply.send({ code: ['SUCCEEDED', 'SUBMITTING', 'PARTIAL'].includes(result.state) ? 1 : 0, msg, data: result });
+      // Older clients clear their local pending command only for the original terminal states.
+      // Keep the rejection details and partial message while using the legacy terminal envelope.
+      const data = result.state === 'PARTIAL' && request.headers['x-yandex-operation-response'] !== '2'
+        ? { ...result, state: 'SUCCEEDED' }
+        : result;
+      return reply.send({ code: ['SUCCEEDED', 'SUBMITTING', 'PARTIAL'].includes(result.state) ? 1 : 0, msg, data });
     } catch (error) {
       const inputError = error instanceof z.ZodError;
       const notDispatched = inputError || (error instanceof Error && 'notDispatched' in error && error.notDispatched === true);

@@ -36,7 +36,7 @@ export function YandexProductOperationRecovery({ shopId, onUpdated }: { shopId: 
         `/api/yandex-market/${encodeURIComponent(shopId)}/product-operations/${encodeURIComponent(selected)}/reconcile`, {}, { timeoutMs: 60_000 },
       );
       if (response.code !== 1 || !response.data) throw Error(response.msg || '无法核对原请求');
-      setResult(response.data); setNotice(response.msg || '');
+      setResult(response.data); setNotice(response.data.message || response.msg || '');
       if (['SUCCEEDED', 'PARTIAL', 'REJECTED'].includes(response.data.state)) {
         const remaining = operations?.filter(operation => operation.id !== selected) ?? [];
         setOperations(remaining); setSelected(remaining[0]?.id ?? '');
@@ -67,6 +67,7 @@ export function YandexProductOperationRecovery({ shopId, onUpdated }: { shopId: 
         </>}
       </div>
       {operations?.length === 0 && !notice && <p role="status">当前店铺没有待核对的商品操作。</p>}
+      {!notice && selectedOperation?.message && <p role="status" className="leading-5">{selectedOperation.message}</p>}
       {notice && <p role="status">{notice}</p>}
       {outcome && <div className="space-y-1 text-xs">
         <p>平台已接收 {outcome.accepted} 件 · 拒绝 {outcome.rejected.length} 件</p>

@@ -105,7 +105,7 @@ export function YandexProductManager({ shopId, products, selectedIds, editingId,
       // If local persistence fails, the command is never sent.
       if (!checkOnly) { sessionStorage.setItem(key, JSON.stringify(request)); setPending(request); }
       const r = await api.post<YandexProductOperationResult>(`/api/yandex-market/${encodeURIComponent(shopId)}/product-operations`,
-        checkOnly ? { ...request, checkOnly: true } : request, { timeoutMs: 120000 });
+        checkOnly ? { ...request, checkOnly: true } : request, { timeoutMs: 120000, headers: { 'x-yandex-operation-response': '2' } });
       if (epoch.current !== version) return;
       const state = r.data?.state;
       if (r.data?.outcome) setOutcome(r.data.outcome);

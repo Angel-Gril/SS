@@ -19,4 +19,5 @@ export type YandexPendingProductOperation = {
   createdAt: string;
   productCount: number;
   outcome?: YandexProductOperationOutcome;
+  message?: string;
 };

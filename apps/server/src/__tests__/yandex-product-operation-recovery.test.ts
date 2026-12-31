@@ -1,14 +1,14 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { listPendingYandexProductOperations, reconcileSavedYandexProductOperation } from '../services/yandex-product-operations.js';
+import { executeYandexProductOperation, listPendingYandexProductOperations, reconcileSavedYandexProductOperation, yandexProductCommand } from '../services/yandex-product-operations.js';
 import { createHash } from 'node:crypto';
 
 const mocks = vi.hoisted(() => ({
-  findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), transaction: vi.fn(), shop: vi.fn(),
+  findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), transaction: vi.fn(), shop: vi.fn(),
 }));
 vi.mock('../lib/prisma.js', () => ({ prisma: {
   shop: { findFirst: mocks.shop },
-  yandexOfferPublishOperation: { findFirst: mocks.findFirst, findMany: mocks.findMany, updateMany: mocks.updateMany },
+  yandexOfferPublishOperation: { findFirst: mocks.findFirst, findMany: mocks.findMany, findUnique: mocks.findUnique, updateMany: mocks.updateMany },
   $transaction: mocks.transaction,
 } }));
 
@@ -54,6 +54,68 @@ describe('Yandex saved product operation recovery', () => {
     expect(client.updateProductPrices).not.toHaveBeenCalled();
     expect(client.updateProductStocks).not.toHaveBeenCalled();
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  const manualCheck = '旧版记录未保存原 Yandex 店铺或仓库组，无法自动确认。请在 Yandex 卖家后台人工核对原店铺及适用仓库，勿再次提交。';
+  function olderRecord(action: 'PRICE' | 'STOCK' | 'HIDE' | 'SHOW', business = false, campaignId?: string) {
+    const original = yandexProductCommand.parse({ ...command, action, price: action === 'PRICE' ? command.price : undefined,
+      allowBusinessPrice: business, ...(action === 'STOCK' ? { stock: 5, warehouseId: 9 } : {}) });
+    const requestHash = createHash('sha256').update(JSON.stringify({ kind: 'PRODUCT_MANAGEMENT', shopId: shop.id, command: original })).digest('hex');
+    return { ...record, state: 'UNKNOWN', response: null, requestHash,
+      requestPayload: { ...record.requestPayload, campaignId, command: original,
+        settings: { ...record.requestPayload.settings, onlyDefaultPrice: business } } };
+  }
+
+  it.each(['PRICE', 'STOCK', 'HIDE', 'SHOW'] as const)(
+    'keeps a legacy %s lock after a campaign rebind, even when the replacement campaign has matching values',
+    async action => {
+      const row = olderRecord(action);
+      const rebound = { ...shop, clientId: '456' }, client = makeClient();
+      client.getCampaign.mockResolvedValue({ id: '456', business: { id: '77' }, apiAvailability: 'AVAILABLE' });
+      client.getStocks.mockResolvedValue([{ warehouseId: 9, offers: [{ offerId: '000-A', stocks: [{ type: 'AVAILABLE', count: 5 }] }] }]);
+      client.getCampaignOffers.mockResolvedValue({ offers: [{ offerId: '000-A', status: action === 'HIDE' ? 'DISABLED_BY_PARTNER' : 'PUBLISHED' }] });
+      mocks.findMany.mockResolvedValue([row]);
+      mocks.findFirst.mockResolvedValue(row);
+      mocks.findUnique.mockResolvedValue(row);
+      mocks.updateMany.mockResolvedValue({ count: 1 });
+      const access = { shop: rebound, ownerUserId: 'owner', client };
+      expect(await listPendingYandexProductOperations(access)).toMatchObject([{ id: row.id, action, state: 'UNKNOWN', message: manualCheck }]);
+      const pending = { id: row.id, state: 'UNKNOWN', replayed: true, message: manualCheck };
+      expect(await reconcileSavedYandexProductOperation(access, row.id)).toMatchObject(pending);
+      const input = { ...access, actorUserId: 'owner', body: row.requestPayload.command };
+      expect(await executeYandexProductOperation({ ...input, body: { ...input.body, checkOnly: true } })).toMatchObject(pending);
+      expect(await executeYandexProductOperation(input)).toMatchObject(pending);
+      expect(client.getCampaign).not.toHaveBeenCalled();
+      expect(client.updateProductPrices).not.toHaveBeenCalled();
+      expect(client.updateProductStocks).not.toHaveBeenCalled();
+      expect(client.setProductHidden).not.toHaveBeenCalled();
+      expect(mocks.updateMany).not.toHaveBeenCalled();
+      expect(mocks.transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('requires the original warehouse scope to verify a stock journal even if the campaign is known', async () => {
+    const row = olderRecord('STOCK', false, '123');
+    const client = makeClient();
+    mocks.findFirst.mockResolvedValue(row);
+    expect(await reconcileSavedYandexProductOperation({ shop, ownerUserId: 'owner', client }, row.id))
+      .toMatchObject({ state: 'UNKNOWN', message: manualCheck });
+    expect(client.getCampaign).not.toHaveBeenCalled();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('reads a legacy business price only if the original business is still accessible', async () => {
+    const row = olderRecord('PRICE', true), client = makeClient();
+    mocks.findFirst.mockResolvedValue(row);
+    mocks.updateMany.mockResolvedValue({ count: 1 });
+    const access = { shop: { ...shop, clientId: '456' }, ownerUserId: 'owner', client };
+    client.getCampaign.mockResolvedValueOnce({ id: '456', business: { id: '999' }, apiAvailability: 'AVAILABLE' });
+    expect(await reconcileSavedYandexProductOperation(access, row.id)).toMatchObject({ state: 'UNKNOWN' });
+    expect(client.getProductPrices).not.toHaveBeenCalled();
+    client.getCampaign.mockResolvedValueOnce({ id: '456', business: { id: '77' }, apiAvailability: 'AVAILABLE' });
+    expect(await reconcileSavedYandexProductOperation(access, row.id)).toMatchObject({ state: 'SUCCEEDED', reconciled: true });
+    expect(client.getProductPrices).toHaveBeenCalledExactlyOnceWith('77', '456', 'BUSINESS', ['000-A']);
+    expect(client.updateProductPrices).not.toHaveBeenCalled();
   });
 
   it('does not reconcile a missing, foreign or corrupted record', async () => {
