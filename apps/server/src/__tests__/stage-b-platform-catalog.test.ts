@@ -11,6 +11,7 @@ const mockPrisma = vi.hoisted(() => ({
     delete: vi.fn(),
   },
   catalogDistributionListing: {
+    findUnique: vi.fn().mockResolvedValue(null),
     findMany: vi.fn(),
     upsert: vi.fn(),
     create: vi.fn(),
@@ -159,6 +160,9 @@ describe('Stage B: platform catalog plaza, one-click Ozon publish, and order aut
     const body = res.json();
     expect(body.code).toBe(1);
     expect(body.data.succeeded).toBe(1);
+    expect(mockPrisma.catalogDistributionListing.findUnique).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: { shopId_offerId: { shopId: 'shop-mine', offerId: 'CAT-001-2345' } },
+    }));
     expect(mockImportProducts).toHaveBeenCalledTimes(1);
     expect(mockPrisma.catalogDistributionListing.upsert).toHaveBeenCalledTimes(1);
     await app.close();
