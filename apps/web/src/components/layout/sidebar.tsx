@@ -73,6 +73,7 @@ const navigation: NavItem[] = [
     icon: Upload,
     roles: ['ADMIN', 'USER'],
     children: [
+      { label: '商品库', href: '/product-library' },
       { label: 'Ozon 采集上架', href: '/collect', extraPaths: ['/collect/batch', '/listing'] },
       { label: '1688商品采集', href: '/collect/source' },
       { label: '精选货盘', href: '/catalog' },
@@ -330,7 +331,7 @@ export function Sidebar({
                 <span className="text-[15px] font-bold tracking-tight text-foreground truncate">松鼠跨境 ERP</span>
               </div>
               <div className="text-[10px] font-medium tracking-wide text-muted-foreground truncate mt-0.5">
-                OZON 多店运营工作台
+                跨境电商运营工作台
               </div>
             </div>
           </Link>

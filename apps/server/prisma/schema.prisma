@@ -411,6 +411,7 @@ model User {
   updatedAt          DateTime   @updatedAt @map("updated_at")
   lastLoginAt        DateTime?  @map("last_login_at")
 
+  catalogWorkspaceProducts                CatalogWorkspaceProduct[]
   shops                                    Shop[]
   balanceLogs                              BalanceLog[]
   sessions                                 Session[]
@@ -5080,4 +5081,31 @@ model LogisticsScopeEvent {
   @@index([probeId, createdAt])
   @@index([captureCandidateId, createdAt], map: "logistics_scope_event_capture_candidate_idx")
   @@map("logistics_scope_events")
+}
+
+model CatalogWorkspaceProduct {
+  id              String             @id @default(cuid())
+  ownerUserId     String             @map("owner_user_id")
+  owner           User               @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  originKey       String?            @map("origin_key")
+  originType      String             @map("origin_type")
+  originLabel     String?            @map("origin_label")
+  originRevision  DateTime?          @map("origin_revision")
+  title           String
+  description     String             @default("")
+  brand           String             @default("")
+  internalSku     String             @default("") @map("internal_sku")
+  packageLengthMm Float?             @map("package_length_mm")
+  packageWidthMm  Float?             @map("package_width_mm")
+  packageHeightMm Float?             @map("package_height_mm")
+  packageWeightG  Float?             @map("package_weight_g")
+  hintData        Json               @default("{}") @map("hint_data")
+  revision        Int                @default(1)
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  @@unique([id, ownerUserId])
+  @@unique([ownerUserId, originKey])
+  @@index([ownerUserId, id])
+  @@map("catalog_workspace_products")
 }

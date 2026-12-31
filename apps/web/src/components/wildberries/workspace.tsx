@@ -17,6 +17,9 @@ import { SelectMenu } from '@/components/ui/select-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ChangeDialog, LabelDialog, PriceRows, StockRows, type ChangeTarget } from '@/components/wildberries/operation-panels';
 import { api } from '@/lib/api';
+import { loadDashboardSession } from '@/lib/dashboard-session';
+import { currentWbOwner } from './catalog-copy';
+import { WbCatalogCopy } from './catalog-copy-dialog';
 
 const regions = [{ value: 'cn', label: '中国站 · .cn' }, { value: 'ru', label: '俄罗斯站 · .ru' }];
 const environments = [{ value: 'sandbox', label: '沙箱 · Test' }, { value: 'live', label: '正式 · Base' }];
@@ -59,6 +62,7 @@ export default function WildberriesWorkbench({ workspaceTab }: { workspaceTab?: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<MainResult | null>(null);
+  const [catalogOwner, setCatalogOwner] = useState<string | null>(null);
   const [check, setCheck] = useState<Check | null>(null);
   const [page, setPage] = useState(1);
   const [priceFilter, setPriceFilter] = useState('');
@@ -103,6 +107,7 @@ export default function WildberriesWorkbench({ workspaceTab }: { workspaceTab?: 
     setFilled(Boolean(field.current?.value.trim()));
     setBusy(false);
     setResult(null);
+    setCatalogOwner(null);
     setError('');
     setCheck(null);
     setWarehouses([]);
@@ -169,6 +174,10 @@ export default function WildberriesWorkbench({ workspaceTab }: { workspaceTab?: 
     pending.current = controller;
     setBusy(true);
     try {
+      const actor = action.operation === 'cards' ? await loadDashboardSession({
+        signal: controller.signal, noCache: true, cache: 'no-store', timeoutMs: 10_000, redirect: 'error',
+      }).then(currentWbOwner) : null;
+      if (controller.signal.aborted) return;
       const response = await api.post<WildberriesPreview>('/api/wildberries/preview', {
         ...action, region, environment, token,
       }, { signal: controller.signal, timeoutMs: 60_000, cache: 'no-store', redirect: 'error' });
@@ -177,6 +186,7 @@ export default function WildberriesWorkbench({ workspaceTab }: { workspaceTab?: 
         setError(response.msg || '暂时无法读取 WB 数据。');
         return;
       }
+      if (response.data.kind === 'cards') setCatalogOwner(actor);
       handle(response.data);
     } catch {
       if (!controller.signal.aborted) setError(action.operation === 'confirm-change'
@@ -398,7 +408,7 @@ export default function WildberriesWorkbench({ workspaceTab }: { workspaceTab?: 
           {result?.kind === 'prices' ? <PriceRows result={result} busy={busy} next={next} edit={row => openChange({ change: 'price', row })} />
             : result?.kind === 'stocks' ? <StockRows result={result} busy={busy} edit={row => openChange({ change: 'stock', ...row, warehouseId: result.warehouseId })}
               editable={chosen?.deliveryType === 1 && chosen.isDeleting === false && chosen.isProcessing === false} />
-            : result ? <PreviewRows result={result} page={page} busy={busy} next={next} sandbox={sandbox} separated={Boolean(workspaceTab)}
+            : result ? <PreviewRows result={result} catalogOwner={catalogOwner} page={page} busy={busy} next={next} sandbox={sandbox} separated={Boolean(workspaceTab)}
               onLabel={orderId => void perform({ operation: 'order-label', orderId, cursor: orderCursor }, data => {
                 if (data.kind === 'order-label') setLabel(data);
               })} onPrice={nmId => choose('prices', { nmId })} onStock={chrtIds => choose('inventory', { chrtIds })} />
@@ -421,7 +431,8 @@ function MobileLabel({ text }: { text: string }) {
   return <span aria-hidden="true" className="inline-block w-20 text-xs font-normal text-muted-foreground xl:hidden">{text}</span>;
 }
 
-function PreviewRows({ result, page, busy, next, onLabel, onStock, onPrice, sandbox, separated }: {
+function PreviewRows({ result, catalogOwner, page, busy, next, onLabel, onStock, onPrice, sandbox, separated }: {
+  catalogOwner: string | null;
   result: ExistingPage; page: number; busy: boolean; next: () => void;
   onLabel: (orderId: number) => void; onStock: (ids: number[]) => void; onPrice: (nmId: number) => void; sandbox: boolean; separated: boolean;
 }) {
@@ -447,6 +458,7 @@ function PreviewRows({ result, page, busy, next, onLabel, onStock, onPrice, sand
                 <TableCell><MobileLabel text="品牌" />{row.brand || '—'}</TableCell>
                 <TableCell className="whitespace-nowrap"><MobileLabel text="更新时间" />{formatTime(row.updatedAt)}</TableCell>
                 <TableCell><div className="flex flex-wrap gap-1">
+                  {catalogOwner && <WbCatalogCopy key={catalogOwner + '/' + row.updatedAt} row={row} owner={catalogOwner} disabled={busy} />}
                   <Button size="sm" variant="ghost" onClick={() => onPrice(row.nmID)}>{separated ? '前往价格' : '查价格'}</Button>
                   {row.sizes?.length ? <Button size="sm" variant="ghost" onClick={() => onStock(row.sizes!.slice(0, 20).map(size => size.chrtID))}>{separated ? '前往库存' : '查库存'}</Button> : null}
                   {separated && row.sizes?.length ? <details className="w-full text-xs text-muted-foreground">
