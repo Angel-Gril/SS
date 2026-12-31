@@ -1,4 +1,7 @@
 ## 2027-01-01 商品价格与库存写接口迁移（本地，未部署）
+## ERP 商品库规格预检
+
+在 /yandex/shops 选择自有商品和规格，通过官方叶类目与属性核对俄语标题描述、条码和图片。Ozon 店铺来源是可选项。该路径只生成预检结果。原上架授权及操作确认仍由服务端检查。共用商品库见[工作区说明](multi-platform-workspace.md)。
 
 [Yandex 官方 OpenAPI](https://github.com/yandex-market/yandex-market-partner-api/tree/b6e57009459209463f939b7a1fc92cdeec9c51e7/openapi) 与卖家接口文档确认，旧价格与库存写方法从 **2027-05-02** 起可能不稳定，**2027-06-02** 停用。此分支已把 ERP 单件和批量操作切到新方法。原 ERP 路径和幂等记录保留，未加入旧接口回退或双写。
 
