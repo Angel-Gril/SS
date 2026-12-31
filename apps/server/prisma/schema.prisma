@@ -412,6 +412,7 @@ model User {
   lastLoginAt        DateTime?  @map("last_login_at")
 
   catalogWorkspaceProducts                CatalogWorkspaceProduct[]
+  noonListingBatches                      NoonListingBatch[]
   shops                                    Shop[]
   balanceLogs                              BalanceLog[]
   sessions                                 Session[]
@@ -5125,4 +5126,17 @@ model NoonListingDraft {
   @@index([ownerUserId, id])
   @@index([catalogProductId, ownerUserId])
   @@map("noon_listing_drafts")
+}
+
+model NoonListingBatch {
+  ownerUserId String   @map("owner_user_id")
+  owner       User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  operationId String   @map("operation_id") @db.Uuid
+  request     Json
+  draftIds    String[] @map("draft_ids")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@id([ownerUserId, operationId])
+  @@index([ownerUserId, createdAt, operationId])
+  @@map("noon_listing_batches")
 }

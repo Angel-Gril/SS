@@ -58,7 +58,7 @@ export type NoonListingRecord = {
 export type NoonListingSummary = Omit<NoonListingRecord, 'input' | 'sourceVariants'> & { market: NoonMarket; businessModel: NoonListingInput['businessModel'] };
 export const createNoonListing = z.object({ productId: catalogId, sourceRevision: catalogRevision, market: noonMarket }).strict();
 export const createNoonListingBatch = z.object({
-  operationId: z.string().uuid(),
+  operationId: z.string().uuid().transform(value => value.toLowerCase()),
   market: noonMarket,
   businessModel: z.enum(['domestic', 'global']),
   items: z.array(z.object({ productId: catalogId, sourceRevision: catalogRevision }).strict()).min(1).max(20)
@@ -66,6 +66,10 @@ export const createNoonListingBatch = z.object({
 }).strict();
 export type CreateNoonListingBatch = z.infer<typeof createNoonListingBatch>;
 export type NoonListingBatchResult = { created: boolean; rows: NoonListingSummary[] };
+export type NoonListingBatchReceipt = {
+  operationId: string; market: NoonMarket; businessModel: NoonListingInput['businessModel'];
+  expectedCount: number; availableDraftIds: string[]; createdAt: string;
+};
 export const updateNoonListing = z.object({ revision: catalogRevision, input: noonListingInput }).strict();
 export const requestNoonPlan = z.object({ revision: catalogRevision, checkOfficial: z.boolean().default(false) }).strict();
 export type NoonPlanIssue = { field: string; message: string };

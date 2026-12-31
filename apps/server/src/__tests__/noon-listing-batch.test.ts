@@ -1,6 +1,6 @@
 
 import { describe, expect, it, vi } from 'vitest';
-import { prepareNoonListingBatch, saveNoonListingBatch } from '../services/noon-listing-batch.js';
+import { listNoonListingBatches, prepareNoonListingBatch, saveNoonListingBatch } from '../services/noon-listing-batch.js';
 import { createNoonListingBatch } from 'shared/noon-listing';
 import type { CatalogWorkspaceProduct, Prisma } from '@prisma/client';
 
@@ -44,11 +44,35 @@ describe('批量创建 Noon 草稿', () => {
     const products = [product('c1', 1, 'manual'), product('c2', 2, 'capture')];
     const rows = prepareNoonListingBatch('owner', body(), products).map(row => ({ ...row, createdAt: date, updatedAt: date,
       revision: 1, catalogProduct: products.find(p => p.id === row.catalogProductId) }));
-    const tx = { noonListingDraft: { findMany: vi.fn().mockResolvedValue(rows), createMany: vi.fn() }, catalogWorkspaceProduct: { findMany: vi.fn() } };
+    const receipt = { ownerUserId: 'owner', operationId: draftKey, request: body(), draftIds: rows.map(row => row.id), createdAt: date };
+    const tx = { noonListingBatch: { findUnique: vi.fn().mockResolvedValue(receipt), create: vi.fn() },
+      noonListingDraft: { findMany: vi.fn().mockResolvedValue(rows), createMany: vi.fn() }, catalogWorkspaceProduct: { findMany: vi.fn() } };
     const result = await saveNoonListingBatch(tx as unknown as Prisma.TransactionClient, 'owner', body());
     expect(result.created).toBe(false);
     expect(result.rows.map(row => row.id)).toEqual(rows.map(row => row.id));
     expect(tx.noonListingDraft.createMany).not.toHaveBeenCalled();
     expect(tx.catalogWorkspaceProduct.findMany).not.toHaveBeenCalled();
+    expect(tx.noonListingBatch.create).not.toHaveBeenCalled();
+
+    for (const change of [{ market: 'sa' as const }, { items: [body().items[0]!] }]) {
+      await expect(saveNoonListingBatch(tx as unknown as Prisma.TransactionClient, 'owner', { ...body(), ...change }))
+        .rejects.toMatchObject({ status: 409 });
+    }
+    expect(tx.noonListingDraft.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks saved scope, returns only recovery metadata and preserves an incomplete batch for review', async () => {
+    const ids = prepareNoonListingBatch('owner', body(), [product('c1', 1, 'manual'), product('c2', 2, 'capture')]).map(row => row.id);
+    const receipt = { ownerUserId: 'owner', operationId: draftKey, request: body(), draftIds: ids, createdAt: date };
+    const tx = {
+      noonListingBatch: { findMany: vi.fn().mockResolvedValue([receipt]) },
+      noonListingDraft: { findMany: vi.fn().mockResolvedValue([{ id: ids[0] }]) },
+    };
+    const result = await listNoonListingBatches('owner', tx as unknown as Prisma.TransactionClient);
+    expect(result).toEqual([{ operationId: draftKey, market: 'ae', businessModel: 'domestic', expectedCount: 2,
+      availableDraftIds: [ids[0]], createdAt: date.toISOString() }]);
+    expect(tx.noonListingBatch.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { ownerUserId: 'owner' }, take: 10 }));
+    expect(tx.noonListingDraft.findMany).toHaveBeenCalledWith({ where: { ownerUserId: 'owner', id: { in: ids } }, select: { id: true } });
+    expect(JSON.stringify(result)).not.toContain('sourceRevision');
   });
 });

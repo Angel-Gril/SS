@@ -12,7 +12,7 @@ import { authenticate, type AuthContext } from '../lib/auth.js';
 import { localNoonClient, noonStatus } from '../services/noon-config.js';
 import { NoonError, runNoonRead } from '../services/noon-client.js';
 import { previewNoonDrafts } from '../services/noon-drafts.js';
-import { createNoonDraftsBatch } from '../services/noon-listing-batch.js';
+import { createNoonDraftsBatch, listNoonListingBatches } from '../services/noon-listing-batch.js';
 
 function owner(request: FastifyRequest) {
   return (request as FastifyRequest & { user: AuthContext & { tokenUse?: string } }).user;
@@ -52,6 +52,9 @@ export async function noonRoutes(app: FastifyInstance) {
     const { productId, sourceRevision, market } = parsed.data;
     return reply.status(201).send({ code: 1, data: await insertNoonListing(owner(request).userId, productId, sourceRevision, market) });
   });
+  app.get('/listings/batch', listingOptions, async request => ({
+    code: 1, data: await listNoonListingBatches(owner(request).userId),
+  }));
   app.post('/listings/batch', {
     bodyLimit: 8192, config: { rateLimit: { max: 6, timeWindow: '1 minute' } },
   }, async (request, reply) => {

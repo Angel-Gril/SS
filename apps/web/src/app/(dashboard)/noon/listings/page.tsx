@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, ExternalLink, Plus } from 'lucide-react';
 import type { CatalogPage, CatalogProduct } from 'shared/catalog-workspace';
 import type { NoonStatus } from 'shared/noon';
-import { noonMarkets, type CreateNoonListingBatch, type NoonListingBatchResult, type NoonListingRecord, type NoonListingSummary, type NoonMarket } from 'shared/noon-listing';
+import { noonMarkets, type CreateNoonListingBatch, type NoonListingBatchResult, type NoonListingBatchReceipt, type NoonListingRecord, type NoonListingSummary, type NoonMarket } from 'shared/noon-listing';
 import { Field, selectInput } from '@/components/catalog-workspace/fields';
 import { CatalogPicker } from '@/components/catalog-workspace/catalog-picker';
 import { NoonOfferEditor } from '@/components/noon/noon-offer-editor';
@@ -16,6 +16,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
+import { formatDate } from '@/lib/utils';
 
 const base = '/api/noon/listings';
 export default function NoonListingsPage() {
@@ -33,6 +34,10 @@ export default function NoonListingsPage() {
   const [retry, setRetry] = useState<CreateNoonListingBatch | null>(null);
   const [notice, setNotice] = useState('');
   const [legacy, setLegacy] = useState(false);
+  const [receiptsOpen, setReceiptsOpen] = useState(false);
+  const [receipts, setReceipts] = useState<NoonListingBatchReceipt[] | null>(null);
+  const [receiptsError, setReceiptsError] = useState(false);
+  const [receiptAttempt, setReceiptAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const cursor = history.at(-1) ?? '';
@@ -57,6 +62,20 @@ export default function NoonListingsPage() {
       } }).catch(() => { if (!controller.signal.aborted) setError('无法读取刊登草稿'); });
     return () => controller.abort();
   }, [reload, cursor, search, editor, creating]);
+
+  useEffect(() => {
+    if (!receiptsOpen || creating || editor) return;
+    const controller = new AbortController();
+    setReceipts(null);
+    setReceiptsError(false);
+    void api.get<NoonListingBatchReceipt[]>(base + '/batch', { signal: controller.signal, noCache: true })
+      .then(res => {
+        if (controller.signal.aborted) return;
+        if (res.code === 1 && Array.isArray(res.data)) setReceipts(res.data);
+        else setReceiptsError(true);
+      }).catch(() => { if (!controller.signal.aborted) setReceiptsError(true); });
+    return () => controller.abort();
+  }, [receiptsOpen, creating, editor, reload, receiptAttempt]);
 
   async function create(product: CatalogProduct) {
     if (busy) return;
@@ -174,6 +193,42 @@ export default function NoonListingsPage() {
         </div>}
       </>}
     </Card>
+    {!creating && <Card className="space-y-3 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-semibold">草稿批次记录</h2>
+          <p className="mt-1 text-sm text-muted-foreground">没有收到保存结果时，从这里核对最近 10 批，不会重新创建。</p>
+        </div>
+        <Button size="sm" variant="outline" aria-expanded={receiptsOpen} aria-controls="noon-batch-receipts"
+          onClick={() => { setReceipts(null); setReceiptsOpen(value => !value); }}>
+          {receiptsOpen ? '收起批次记录' : '查看批次记录'}
+        </Button>
+      </div>
+      {receiptsOpen && <div id="noon-batch-receipts">
+        {receiptsError ? <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-destructive">暂时无法读取批次记录。</p>
+          <Button size="sm" variant="outline" onClick={() => setReceiptAttempt(value => value + 1)}>重试读取</Button>
+        </div> : !receipts ? <p className="text-sm text-muted-foreground" role="status">正在读取批次记录…</p>
+          : receipts.length === 0 ? <p className="text-sm text-muted-foreground">没有带回执的草稿批次。</p>
+          : <ul className="divide-y rounded-md border">
+            {receipts.map(item => <li key={item.operationId} className="min-w-0 space-y-2 p-3 text-sm">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <time dateTime={item.createdAt} className="tabular-nums">{formatDate(item.createdAt)}</time>
+                <Badge variant="secondary">{noonMarkets[item.market].label}</Badge>
+                <Badge variant="outline">{item.businessModel === 'global' ? 'Global' : '本地销售'}</Badge>
+                <Badge variant={item.availableDraftIds.length < item.expectedCount ? 'warning' : 'success'}>
+                  {item.availableDraftIds.length} / {item.expectedCount} 份草稿
+                </Badge>
+              </div>
+              {item.availableDraftIds.length < item.expectedCount && <p className="text-muted-foreground">部分原草稿不可用，请先核对来源资料。</p>}
+              <div className="flex flex-wrap gap-2" aria-label="此批可打开的草稿">
+                {item.availableDraftIds.map((id, index) => <Button size="sm" key={id} variant="outline" disabled={busy}
+                  onClick={() => void open(id)}>打开草稿 {index + 1}</Button>)}
+              </div>
+            </li>)}
+          </ul>}
+      </div>}
+    </Card>}
     {!creating && <div className="space-y-2">
       <Button variant="ghost" size="sm" aria-expanded={legacy} onClick={() => setLegacy(v => !v)}>{legacy ? '收起' : '打开'}旧版店铺批量预检</Button>
       {legacy && <NoonDraftPreflight />}
