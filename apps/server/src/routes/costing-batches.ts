@@ -7,6 +7,10 @@ import {
 } from 'shared/ozon-costing-engine';
 import { inferOzonSourceSellerOrigin } from 'shared/ozon-seller-origin';
 import {
+  normalizeSourceImageOffers,
+  writeCachedSourceImageSearch,
+} from '../services/source-image-search.js';
+import {
   enqueueCostingBatchJob,
   normalizeCostingBatchConfig,
   parseCandidatesList,
@@ -73,6 +77,21 @@ const reviewItemSchema = z.object({
   supplierTitle: z.string().max(500).optional(),
   note: z.string().max(300).optional(),
   saveToL0Mapping: z.boolean().optional(),
+});
+
+const applyCandidatesSchema = z.object({
+  quoteSource: z.enum(['l3_local', 'l2_cloud', 'l1_cache']).optional(),
+  candidates: z.array(z.object({
+    platform: z.string().max(24).optional(),
+    offerId: z.string().max(64).optional(),
+    title: z.string().max(200).optional(),
+    priceCny: z.coerce.number().positive().max(1_000_000).nullable().optional(),
+    minOrderQty: z.coerce.number().int().positive().max(1_000_000).nullable().optional(),
+    shopName: z.string().max(120).optional(),
+    salesText: z.string().max(60).optional(),
+    imageUrl: z.string().max(500).optional(),
+    detailUrl: z.string().max(500).optional(),
+  })).min(1).max(25),
 });
 
 const importApprovedSchema = z.object({
@@ -250,7 +269,7 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
     if (query.reviewStatus && ['UNREVIEWED', 'APPROVED', 'REJECTED', 'SKIPPED', 'IMPORTED'].includes(query.reviewStatus)) {
       where.reviewStatus = query.reviewStatus;
     }
-    if (query.quoteSource && ['input', 'l0_mapping', 'l1_cache', 'l2_cloud', 'manual', 'none'].includes(query.quoteSource)) {
+    if (query.quoteSource && ['input', 'l0_mapping', 'l1_cache', 'l2_cloud', 'l3_local', 'manual', 'none'].includes(query.quoteSource)) {
       where.quoteSource = query.quoteSource;
     }
     if (query.onlyActionable === 'true') {
@@ -561,6 +580,95 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
       code: 1,
       msg: l0MappingSaved ? '已确认同款并沉淀至 L0 自有映射库' : '审核状态已保存',
       data: { item: updatedItem, batch: updatedBatch, l0MappingSaved },
+    });
+  });
+
+  // POST /api/source-candidates/batches/:batchId/items/:itemId/apply-candidates — 写入 L3 本地扩展补查 / 外部图搜回传的候选并权威重算核价
+  app.post('/batches/:batchId/items/:itemId/apply-candidates', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const { batchId, itemId } = request.params as { batchId: string; itemId: string };
+    const parsed = applyCandidatesSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: parsed.error.issues[0]?.message || '候选报价参数错误' });
+    }
+
+    const batch = await prisma.costingBatch.findFirst({ where: { id: batchId, userId } });
+    if (!batch) return reply.status(404).send({ code: 0, msg: '核价批次不存在' });
+
+    const item = await prisma.costingBatchItem.findFirst({
+      where: { id: itemId, batchId: batch.id, userId },
+    });
+    if (!item) return reply.status(404).send({ code: 0, msg: '批次商品不存在' });
+
+    const normalizedCandidates = normalizeSourceImageOffers(parsed.data.candidates, '1688').slice(0, 12);
+    if (!normalizedCandidates.length) {
+      return reply.status(400).send({ code: 0, msg: '候选列表中没有有效的货源报价' });
+    }
+
+    const cfg = (batch.config && typeof batch.config === 'object' ? batch.config : {}) as Partial<CostingBatchConfig>;
+    const quotePrices = normalizedCandidates
+      .map((c) => Number(c.priceCny))
+      .filter((n) => Number.isFinite(n) && n > 0)
+      .slice(0, 12);
+    const first = normalizedCandidates[0]!;
+    const quoteSource = parsed.data.quoteSource || 'l3_local';
+
+    const costing = computeUnifiedOzonCosting({
+      ozonPriceRub: item.ozonPriceRub,
+      ozonPriceCny: item.ozonPriceCny,
+      cnyToRubRate: cfg.cnyToRubRate ?? DEFAULT_UNIFIED_COSTING_CONFIG.cnyToRubRate,
+      purchaseCostCny: null,
+      supplierQuotePricesCny: quotePrices,
+      weightGrams: item.weightGrams,
+      lengthMm: item.lengthMm,
+      widthMm: item.widthMm,
+      heightMm: item.heightMm,
+      commissionPct: item.commissionPct ?? cfg.commissionPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.commissionPct,
+      vatPct: cfg.vatPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.vatPct,
+      domesticFeeCny: cfg.domesticFeeCny ?? DEFAULT_UNIFIED_COSTING_CONFIG.domesticFeeCny,
+      otherRatePct: cfg.otherRatePct ?? DEFAULT_UNIFIED_COSTING_CONFIG.otherRatePct,
+      targetMarginPct: cfg.targetMarginPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.targetMarginPct,
+      maxMarginPct: cfg.maxMarginPct ?? DEFAULT_UNIFIED_COSTING_CONFIG.maxMarginPct,
+      ozonTitle: item.ozonTitle,
+      supplierTitle: first.title || null,
+    });
+
+    const updatedItem = await prisma.costingBatchItem.update({
+      where: { id: item.id },
+      data: {
+        stage: 'SEARCHED',
+        prunedReason: null,
+        quoteSource,
+        candidates: normalizedCandidates as any,
+        selectedCandidateIndex: 0,
+        selectedSourceUrl: first.detailUrl || item.selectedSourceUrl || '',
+        selectedSourcePlatform: first.platform || '1688',
+        selectedSupplierTitle: first.title || '',
+        selectedPurchaseCostCny: costing.purchaseCostCny > 0 ? costing.purchaseCostCny : null,
+        verdict: costing.verdict,
+        profitAfterVatCny: costing.profitAfterVatCny,
+        marginAfterVatPct: costing.marginAfterVatPct,
+        costingResult: costing as any,
+        errorMessage: null,
+      },
+    });
+
+    // 同步回写 L1 24h 团队共享缓存，供其他 SKU 与后续批次直接命中
+    if (item.ozonImage && /^https?:\/\//i.test(item.ozonImage)) {
+      await writeCachedSourceImageSearch({
+        userId,
+        platform: '1688',
+        imageUrl: item.ozonImage,
+        provider: quoteSource === 'l3_local' ? 'local_mtop' : 'cloud_api',
+        items: normalizedCandidates,
+      }).catch(() => {});
+    }
+
+    const updatedBatch = await refreshCostingBatchStats(batch.id);
+    return reply.send({
+      code: 1,
+      msg: `已写入 ${normalizedCandidates.length} 个候选报价并完成权威重算`,
+      data: { item: updatedItem, batch: updatedBatch },
     });
   });
 
