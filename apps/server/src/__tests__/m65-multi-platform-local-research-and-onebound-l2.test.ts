@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   batches: new Map<string, any>(),
   items: new Map<string, any>(),
   cachedWrites: [] as any[],
+  systemConfig: new Map<string, string>(),
   idSeq: 1,
 }));
 
@@ -186,6 +187,13 @@ vi.mock('../lib/prisma.js', () => {
       update: vi.fn(async () => null),
       upsert: vi.fn(async () => null),
     },
+    systemConfig: {
+      findUnique: vi.fn(async ({ where }: any) => {
+        const value = state.systemConfig.get(where.key);
+        return value === undefined ? null : { key: where.key, value };
+      }),
+      findMany: vi.fn(async () => [...state.systemConfig.entries()].map(([key, value]) => ({ key, value }))),
+    },
   };
   return { prisma: db };
 });
@@ -210,7 +218,55 @@ describe('M65: multi-platform local research candidates & OneBound L2 cloud adap
     state.batches.clear();
     state.items.clear();
     state.cachedWrites = [];
+    state.systemConfig.clear();
     state.idSeq = 1;
+  });
+
+  it('keeps the admin L2 cloud image search switch off by default and enforces it in batch costing', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ items: [{ offerId: '900112233', title: '同款', priceCny: 21.5 }] }),
+    }));
+    vi.stubEnv('SOURCE_IMAGE_SEARCH_API_URL', 'https://img-search.example.test/v1/search');
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const app = Fastify();
+      await app.register(sourceCandidateRoutes, { prefix: '/api/source-candidates' });
+      // 默认（未在后台设置里开启）即使批次配置勾选了 L2 也不得调用商用云图搜
+      const off = await app.inject({
+        method: 'POST',
+        url: '/api/source-candidates/batches',
+        payload: {
+          runInline: true,
+          config: { enablePreSearchPrune: false, allowCloudImageSearch: true },
+          items: [{ ozonSku: '910000001', ozonImage: 'https://cdn.ozon.ru/l2-switch-off.jpg', ozonPriceRub: 1625, weightGrams: 200 }],
+        },
+      });
+      expect(off.statusCode).toBe(201);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(off.json().data.cloudImageSearchConfigured).toBe(false);
+
+      // 后台设置打开 feature_cloud_image_search 后才允许调用（Worker 读取同一配置）
+      state.systemConfig.set('feature_cloud_image_search', 'true');
+      const { queryPluggableCloudImageSearch: _unused, ...rest } = await import('../services/source-image-search.js');
+      expect(Object.keys(rest)).toContain('isCloudImageSearchEnabledForServer');
+      const on = await app.inject({
+        method: 'POST',
+        url: '/api/source-candidates/batches',
+        payload: {
+          runInline: true,
+          config: { enablePreSearchPrune: false, allowCloudImageSearch: true },
+          items: [{ ozonSku: '910000002', ozonImage: 'https://cdn.ozon.ru/l2-switch-on.jpg', ozonPriceRub: 1625, weightGrams: 200 }],
+        },
+      });
+      expect(on.statusCode).toBe(201);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(on.json().data.cloudImageSearchConfigured).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 
   it('treats OneBound cloud search as configured only when URL, key and secret are all present', () => {

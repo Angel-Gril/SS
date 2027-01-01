@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
+import { getConfig } from '../config/system-config-schema.js';
 
 export const SOURCE_IMAGE_SEARCH_TTL_MS = 24 * 60 * 60 * 1000;
 export const SOURCE_IMAGE_SEARCH_SOURCE = 'source-image-search:shared-cache';
@@ -402,4 +403,31 @@ export function isCloudImageSearchConfigured(env: Record<string, string | undefi
   if (!apiUrl || !/^https?:\/\//i.test(apiUrl)) return false;
   if (!isOneBoundBaseUrl(apiUrl)) return true;
   return Boolean(String(env.SOURCE_IMAGE_SEARCH_API_KEY ?? '').trim() && String(env.SOURCE_IMAGE_SEARCH_API_SECRET ?? '').trim());
+}
+
+/** 后台设置里的 L2 总开关（SystemConfig.feature_cloud_image_search，默认关闭；不缓存，管理后台关掉后立即生效）。 */
+export async function isCloudImageSearchSwitchEnabled(): Promise<boolean> {
+  try {
+    return (await getConfig('feature_cloud_image_search')) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * L2 云端图搜的最终可用状态：configured = 服务端环境变量已配置；enabled = 已配置且后台设置总开关已开启。
+ * 任何调用商用云端图搜（批次 Worker、批量核价、扩展设备接口）前都以 enabled 为准。
+ */
+export async function resolveCloudImageSearchAvailability(
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ configured: boolean; enabled: boolean }> {
+  const configured = isCloudImageSearchConfigured(env);
+  if (!configured) return { configured: false, enabled: false };
+  return { configured: true, enabled: await isCloudImageSearchSwitchEnabled() };
+}
+
+export async function isCloudImageSearchEnabledForServer(
+  env: Record<string, string | undefined> = process.env,
+): Promise<boolean> {
+  return (await resolveCloudImageSearchAvailability(env)).enabled;
 }

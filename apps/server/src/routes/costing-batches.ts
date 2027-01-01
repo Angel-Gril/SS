@@ -7,8 +7,8 @@ import {
 } from 'shared/ozon-costing-engine';
 import { inferOzonSourceSellerOrigin } from 'shared/ozon-seller-origin';
 import {
-  isCloudImageSearchConfigured,
   normalizeSourceImageOffers,
+  resolveCloudImageSearchAvailability,
   writeCachedSourceImageSearch,
 } from '../services/source-image-search.js';
 import {
@@ -217,7 +217,7 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
         data: {
           batch: finished ?? batch,
           executionMode: 'inline',
-          cloudImageSearchConfigured: isCloudImageSearchConfigured(),
+          cloudImageSearchConfigured: (await resolveCloudImageSearchAvailability()).enabled,
         },
       });
     }
@@ -230,7 +230,7 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
         batch,
         executionMode: queued.mode,
         jobId: queued.jobId,
-        cloudImageSearchConfigured: isCloudImageSearchConfigured(),
+        cloudImageSearchConfigured: (await resolveCloudImageSearchAvailability()).enabled,
       },
     });
   });
@@ -252,7 +252,7 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
       data: {
         batches,
         l0MappingCount: mappingCount,
-        cloudImageSearchConfigured: isCloudImageSearchConfigured(),
+        cloudImageSearchConfigured: (await resolveCloudImageSearchAvailability()).enabled,
       },
     };
   });
@@ -356,7 +356,7 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
     return reply.send({
       code: 1,
       msg: 'ok',
-      data: { items: rows, total, platforms: LOCAL_RESEARCH_PLATFORMS, cloudImageSearchConfigured: isCloudImageSearchConfigured() },
+      data: { items: rows, total, platforms: LOCAL_RESEARCH_PLATFORMS, cloudImageSearchConfigured: (await resolveCloudImageSearchAvailability()).enabled },
     });
   });
 

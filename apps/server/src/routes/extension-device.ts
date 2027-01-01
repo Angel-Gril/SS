@@ -8,9 +8,9 @@ import {
   recordCrowdsourcedCategoryMapping,
 } from '../services/ozon-category-mapping.js';
 import {
-  isCloudImageSearchConfigured,
   queryPluggableCloudImageSearch,
   readCachedSourceImageSearch,
+  resolveCloudImageSearchAvailability,
   writeCachedSourceImageSearch,
 } from '../services/source-image-search.js';
 import {
@@ -707,10 +707,18 @@ export async function extensionDeviceRoutes(
         return invalidInput(reply);
       }
       const cached = await readCachedSourceImageSearch(platform, imageUrl);
+      // 后台 L2 总开关未开启时，扩展设备接口同样不调用商用云端图搜（只返回 L1 缓存或未命中，由扩展走本地 L3）
+      const cloudAvailability = await resolveCloudImageSearchAvailability();
       if (cached.hit) {
         return reply.send({
           code: 1,
-          data: { hit: true, provider: 'cache', cloudConfigured: isCloudImageSearchConfigured(), items: cached.items, cachedAt: cached.cachedAt },
+          data: { hit: true, provider: 'cache', cloudConfigured: cloudAvailability.enabled, items: cached.items, cachedAt: cached.cachedAt },
+        });
+      }
+      if (!cloudAvailability.enabled) {
+        return reply.send({
+          code: 1,
+          data: { hit: false, provider: 'none', cloudConfigured: false, items: [] },
         });
       }
       const cloud = await queryPluggableCloudImageSearch({ platform, imageUrl });

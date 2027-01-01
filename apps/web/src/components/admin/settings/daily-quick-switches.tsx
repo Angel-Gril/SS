@@ -48,6 +48,7 @@ export const DAILY_FEATURE_KEYS = [
   'feature_announcement_popup',
   'feature_customer_chat',
   'feature_extension_list_overlay',
+  'feature_cloud_image_search',
 ];
 
 export const OPS_TOOL_LINKS = [

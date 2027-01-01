@@ -10,6 +10,7 @@ import {
   type UnifiedCostingResult,
 } from 'shared/ozon-costing-engine';
 import {
+  isCloudImageSearchEnabledForServer,
   queryPluggableCloudImageSearch,
   readCachedSourceImageSearch,
   writeCachedSourceImageSearch,
@@ -440,6 +441,10 @@ export async function processCostingBatchJob(batchId: string): Promise<{ status:
   const rawCfg = (batch.config && typeof batch.config === 'object' ? batch.config : {}) as Partial<CostingBatchConfig>;
   const resolvedRate = await resolveBatchCnyToRubRate(rawCfg.cnyToRubRate ?? null);
   const cfg = normalizeCostingBatchConfig(rawCfg, resolvedRate);
+  // M65：后台设置里的 L2 云端图搜总开关（默认关闭）优先于批次配置里的 allowCloudImageSearch
+  if (cfg.allowCloudImageSearch && !(await isCloudImageSearchEnabledForServer())) {
+    cfg.allowCloudImageSearch = false;
+  }
 
   // 原子抢占 QUEUED/FAILED -> RUNNING，防止双 Worker 并发处理同一批次重复消耗 L2 图搜额度
   if (typeof prisma.costingBatch.updateMany === 'function') {

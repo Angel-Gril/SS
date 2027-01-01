@@ -6,9 +6,9 @@ import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { transferSourceProductImages } from '../services/source-image-transfer.js';
 import {
-  isCloudImageSearchConfigured,
   queryPluggableCloudImageSearch,
   readCachedSourceImageSearch,
+  resolveCloudImageSearchAvailability,
   writeCachedSourceImageSearch,
 } from '../services/source-image-search.js';
 import {
@@ -638,8 +638,10 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
     const domesticFeeCny = cfg.domesticFeeCny ?? DEFAULT_UNIFIED_COSTING_CONFIG.domesticFeeCny;
     const otherRatePct = cfg.otherRatePct ?? DEFAULT_UNIFIED_COSTING_CONFIG.otherRatePct;
     const lookupCache = cfg.lookupCachedImageQuotes !== false;
-    const allowCloudSearch = cfg.allowCloudImageSearch === true;
     const enablePreSearchPrune = cfg.enablePreSearchPrune === true;
+    const cloudAvailability = await resolveCloudImageSearchAvailability();
+    // 后台总开关（feature_cloud_image_search）未开启时，即使本次勾选 L2 也不调用商用接口
+    const allowCloudSearch = cfg.allowCloudImageSearch === true && cloudAvailability.enabled;
     const minViablePurchaseCostCny = cfg.minViablePurchaseCostCny ?? DEFAULT_UNIFIED_COSTING_CONFIG.minViablePurchaseCostCny;
 
     let recommendCount = 0;
@@ -813,7 +815,7 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
           otherRatePct,
           enablePreSearchPrune,
           minViablePurchaseCostCny,
-          cloudImageSearchConfigured: isCloudImageSearchConfigured(),
+          cloudImageSearchConfigured: cloudAvailability.enabled,
         },
         summary: {
           totalCount: rows.length,

@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   batches: new Map<string, any>(),
   items: new Map<string, any>(),
   cachedWrites: [] as any[],
+  systemConfig: new Map<string, string>(),
   idSeq: 1,
 }));
 
@@ -175,6 +176,14 @@ vi.mock('../lib/prisma.js', () => {
       findUnique: vi.fn(async () => null),
       update: vi.fn(async () => null),
     },
+    // M65：后台 L2 云端图搜总开关（feature_cloud_image_search），由各用例按需设置
+    systemConfig: {
+      findUnique: vi.fn(async ({ where }: any) => {
+        const value = state.systemConfig.get(where.key);
+        return value === undefined ? null : { key: where.key, value };
+      }),
+      findMany: vi.fn(async () => [...state.systemConfig.entries()].map(([key, value]) => ({ key, value }))),
+    },
   };
   return { prisma: db };
 });
@@ -198,6 +207,7 @@ describe('M64: L3 local extension research loop & L2 commercial image search ada
     state.batches.clear();
     state.items.clear();
     state.cachedWrites = [];
+    state.systemConfig.clear();
     state.idSeq = 1;
   });
 
@@ -370,6 +380,8 @@ describe('M64: L3 local extension research loop & L2 commercial image search ada
     const fetchMock = vi.fn(async () => ({ ok: false, status }));
     vi.stubEnv('SOURCE_IMAGE_SEARCH_API_URL', 'https://img-search.example.test/v1/search');
     vi.stubGlobal('fetch', fetchMock);
+    // M65：后台 L2 总开关默认关闭，这里模拟管理员已在后台设置里开启
+    state.systemConfig.set('feature_cloud_image_search', 'true');
     try {
       const app = Fastify();
       await app.register(sourceCandidateRoutes, { prefix: '/api/source-candidates' });

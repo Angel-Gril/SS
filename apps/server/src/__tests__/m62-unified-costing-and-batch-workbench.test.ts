@@ -37,6 +37,8 @@ vi.mock('../services/source-image-search.js', () => ({
   }),
   queryPluggableCloudImageSearch: vi.fn(async () => ({ ok: false, cloudConfigured: false, items: [] })),
   isCloudImageSearchConfigured: vi.fn(() => false),
+  resolveCloudImageSearchAvailability: vi.fn(async () => ({ configured: false, enabled: false })),
+  isCloudImageSearchEnabledForServer: vi.fn(async () => false),
   writeCachedSourceImageSearch: vi.fn(async () => ({ saved: true })),
 }));
 

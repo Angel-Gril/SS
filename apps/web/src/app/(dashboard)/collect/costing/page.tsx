@@ -1016,7 +1016,7 @@ export default function BatchCostingWorkbenchPage() {
                   checked={allowCloudImageSearch}
                   onChange={(e) => setAllowCloudImageSearch(e.target.checked)}
                 />
-                <span>L1 未命中时调用 L2 商用图搜 API{cloudConfigured ? '（已配置）' : '（未配置）'}</span>
+                <span>L1 未命中时调用 L2 商用图搜 API{cloudConfigured ? '（可用）' : '（不可用：需管理员在 后台设置 → 功能开关 → L2 云端图搜 开启，且服务器已配置接口与密钥）'}</span>
               </label>
             </div>
 
