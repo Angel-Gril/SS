@@ -129,6 +129,21 @@ it('returns seller warehouses, reads sizing stock IDs, and distinguishes zero fr
   expect((await send('stocks', { warehouseId: 12, chrtIds: [23, 23] })).statusCode).toBe(400);
 });
 
+it('continues price pagination beyond the former 100,000 offset instead of silently completing', async () => {
+  const rows = Array.from({ length: 20 }, (_, index) => card(100001 + index));
+  deps.fetch.mockResolvedValueOnce(prices(...rows));
+  const result = await send('prices', { cursor: { offset: 100000 } }, { live: true });
+  expect(result.statusCode).toBe(200);
+  expect(result.json().data.next).toEqual({ offset: 100020 });
+  expect(call(0).url).toContain('limit=20&offset=100000');
+  expect(deps.fetch).toHaveBeenCalledOnce();
+});
+
+it('fails explicitly at the maximum supported price offset instead of reporting an incomplete directory as complete', async () => {
+  expect((await send('prices', { cursor: { offset: 2_147_483_630 } }, { live: true })).statusCode).toBe(409);
+  expect(deps.fetch).not.toHaveBeenCalled();
+});
+
 it('previews only a current, seller-owned and writable warehouse stock record', async () => {
   deps.fetch.mockResolvedValueOnce(warehouses()).mockResolvedValueOnce(stocks(2));
   const preview = await previewStock();

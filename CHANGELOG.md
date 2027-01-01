@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+- Wildberries 价格列表连续翻页至平台空页。若达到 JavaScript 可安全的本地 offset 边界且仍返回满页，将返回不完整错误。
+
+- WB 价格目录继续翻页至官方空页，避免到达本地游标上限时把截断结果视为完整。
+
 - Wildberries Test 沙箱将连接 ping 与同类别请求计入统一限流，避免分离预算键超过官方额度。
 
 - WB Test 沙箱将 ping 和同类别请求计入统一的官方速率限制，保留 ping 的额外等待间隔。

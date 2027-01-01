@@ -400,9 +400,12 @@ export async function runWildberriesOperation(
     case 'prices': {
       const offset = input.cursor?.offset ?? 0;
       if (input.nmId !== undefined && offset !== 0) throw new WildberriesError(400, '按 WB 编号查询时不能翻页。');
+            if (input.nmId === undefined && offset > 2_147_483_647 - wildberriesPageSize) {
+        throw new WildberriesError(409, 'WB 价格分页已到本地支持的最大偏移量，当前目录不能标记为完整。');
+      }
       const rows = await readPrices(reader, offset, input.nmId);
       await savePriceSnapshots(input, sid, session, rows);
-      return { kind: 'prices', rows, next: rows.length && input.nmId === undefined && offset < 100_000 ? { offset: offset + wildberriesPageSize } : null };
+      return { kind: 'prices', rows, next: rows.length && input.nmId === undefined ? { offset: offset + wildberriesPageSize } : null };
     }
     case 'warehouses':
       return { kind: 'warehouses', rows: await readWarehouses(reader) };

@@ -5,7 +5,7 @@ export const wildberriesId = z.number().int().safe().positive();
 export const wildberriesTime = z.string().max(45).datetime({ offset: true });
 const cardCursor = z.object({ updatedAt: wildberriesTime, nmID: wildberriesId }).strict();
 const orderCursor = z.object({ next: wildberriesId, until: wildberriesId }).strict();
-const priceCursor = z.object({ offset: z.number().int().min(0).max(100_000) }).strict();
+const priceCursor = z.object({ offset: z.number().int().min(0).max(2_147_483_647) }).strict();
 export const wildberriesStockAmount = z.number().int().min(0).max(100_000);
 export const wildberriesDiscount = z.number().int().min(0).max(99);
 const stockIDs = z.array(wildberriesId).min(1).max(wildberriesPageSize).refine(ids => new Set(ids).size === ids.length);
