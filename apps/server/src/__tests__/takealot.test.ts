@@ -435,6 +435,8 @@ it.each([
   [{ ...sellerWarehouse, warehouses: [] }, offer, 422, 'TAKEALOT_STOCK_UNAVAILABLE', 2],
   [{ ...sellerWarehouse, leadtime_enabled: false }, offer, 422, 'TAKEALOT_STOCK_UNAVAILABLE', 2],
   [{ ...sellerWarehouse, on_vacation: true }, offer, 422, 'TAKEALOT_STOCK_UNAVAILABLE', 2],
+  [{ seller_id: sellerWarehouse.seller_id, on_vacation: undefined, leadtime_enabled: true,
+     warehouses: sellerWarehouse.warehouses }, offer, 422, 'TAKEALOT_STOCK_UNAVAILABLE', 2],
   [sellerWarehouse, { ...offer, status: 'disabled_by_takealot' }, 422, 'TAKEALOT_STOCK_UNAVAILABLE', 2],
 ] as const)('rejects a stale or ineligible stock adjustment %# with no generated patch', async (identity, item, status, errorCode, calls) => {
   fetcher.mockResolvedValueOnce(Response.json(identity)).mockResolvedValueOnce(Response.json(item));

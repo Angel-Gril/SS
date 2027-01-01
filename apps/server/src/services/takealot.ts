@@ -187,7 +187,7 @@ export async function previewTakealot(
     if (declared.size !== (warehouses?.length ?? 0)) throw new TakealotError('TAKEALOT_INVALID_RESPONSE');
     if (input.action === 'stock-check') {
       const current = stockQty.safeParse(indexed.get(input.warehouseId));
-      if (leadtime_enabled !== true || seller.on_vacation === true || !declared.has(input.warehouseId) || !current.success || offer?.status === 'disabled_by_takealot') {
+      if (leadtime_enabled !== true || seller.on_vacation !== false || !declared.has(input.warehouseId) || !current.success || offer?.status === 'disabled_by_takealot') {
         throw new TakealotError('TAKEALOT_STOCK_UNAVAILABLE');
       }
       if (current.data !== input.expected) throw new TakealotError('TAKEALOT_STOCK_CHANGED');
