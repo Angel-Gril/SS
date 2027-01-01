@@ -68,6 +68,14 @@ afterEach(async () => {
 });
 
 describe('Yandex 商品库预检', () => {
+  it('rejects account intent changed since the shared catalog handoff before reading a shop or source', async () => {
+    const r = await app.inject({ method: 'POST', url: base, payload: selection, headers: { 'x-catalog-owner-id': 'previous-owner' } });
+    expect(r.statusCode).toBe(409);
+    expect(mocks.shop).not.toHaveBeenCalled();
+    expect(mocks.product).not.toHaveBeenCalled();
+    expect(mocks.campaign).not.toHaveBeenCalled();
+  });
+
   it('loads only the owned catalog revision, keeps source IDs out of target defaults, and makes no provider call', async () => {
     const res = await call(selection);
     expect(res.statusCode).toBe(200);

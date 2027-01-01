@@ -371,3 +371,7 @@ Yandex 不提供“用 Ozon API 直接代发 Yandex 商品”的隐式桥接；O
 - 2026-03 官方把部分价格/bids 的批量上限降至 500；所有客户端必须使用服务端可配置批量上限，而不是写死旧值。
 - 2026-03-04 起 campaigns、orders、region children 的 `page`/`pageSize` 已标记过时，使用 `pageToken`/`limit`。
 - 规范可从官方 GitHub 获取，用于生成客户端，但生成代码仍需经过 SS ERP 的凭据、租户、幂等、审计和资源限制 owner：[`OpenAPI 说明`](https://yandex.ru/dev/market/partner-api/doc/zh/concepts/openapi.md?revision=r21727032)、[`官方规范仓库`](https://github.com/yandex-market/yandex-market-partner-api)。
+
+## 从商品库进入刊登
+
+点击某件商品的「用于 Yandex 刊登」直接进入 /yandex/listings。链接只含该商品的编号与保存版本，页面重新核对主账号、商品归属及版本；不会从链接读入店铺认证、价格、库存或产品文案。遇到过期或无权限时仍可手动选品。运营需主动选择启用的 Yandex 店铺，再执行本地或官方预检。旧店铺页入口保留。已使用本机 ERP 与 Chrome 1440、390、320 像素验证。

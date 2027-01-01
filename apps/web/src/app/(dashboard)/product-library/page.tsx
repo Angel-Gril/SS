@@ -7,6 +7,7 @@ import { ArrowUpRight, Database, Import, List, Plus } from 'lucide-react';
 import type { CatalogProduct } from 'shared/catalog-workspace';
 import { CatalogEditor } from '@/components/catalog-workspace/catalog-editor';
 import { CatalogImporter } from '@/components/catalog-workspace/catalog-importer';
+import { catalogListingHref } from '@/components/catalog-workspace/listing-handoff';
 import { CatalogPicker } from '@/components/catalog-workspace/catalog-picker';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -23,7 +24,7 @@ export default function ProductLibraryPage() {
         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Database className="h-5 w-5 text-primary" />商品库</h1>
         <p className="mt-1.5 text-sm leading-6 text-muted-foreground">一处维护商品事实。选择平台和销售站点，再准备刊登资料。</p>
       </div>
-      <Button asChild variant="outline"><Link href="/yandex/shops">Yandex 店铺 <ArrowUpRight className="h-4 w-4" /></Link></Button>
+      <Button asChild variant="outline"><Link href="/yandex/listings">Yandex 刊登预检 <ArrowUpRight className="h-4 w-4" /></Link></Button>
     </header>
     <nav aria-label="商品库操作" className="flex flex-wrap gap-1 rounded-lg border bg-card p-1">
       <Button variant={view === 'list' ? 'secondary' : 'ghost'} aria-pressed={view === 'list'} size="sm" onClick={() => open('list')}><List className="h-4 w-4" />我的商品</Button>
@@ -33,7 +34,12 @@ export default function ProductLibraryPage() {
     {notice && <div role="status" className="rounded-lg border bg-accent px-4 py-3 text-sm text-accent-foreground">{notice}</div>}
     {view === 'list' && <Card className="min-w-0 space-y-4 p-4 sm:p-6">
       <h2 className="font-semibold">我的商品</h2>
-      <CatalogPicker label="编辑" choose={item => { setProduct(item); open('edit'); }} />
+      <CatalogPicker label="编辑" choose={item => { setProduct(item); open('edit'); }} extra={item => {
+        const href = catalogListingHref('yandex', item);
+        return href && <Button size="sm" variant="outline" asChild>
+          <Link href={href} prefetch={false} aria-label={'用于 Yandex 刊登 ' + item.title}>用于 Yandex 刊登</Link>
+        </Button>;
+      }}/>
     </Card>}
     {view === 'import' && <CatalogImporter imported={(value, message) => { setProduct(value); setView('edit'); setNotice(message); }} />}
     {(view === 'manual' || view === 'edit') && <CatalogEditor key={view === 'manual' ? 'manual' : product?.id}

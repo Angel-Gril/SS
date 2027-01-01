@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
 
-type Shop = { id: string; name: string; status: string };
+export type YandexLibraryShop = { id: string; name: string; status: string };
 type Category = { id: number; path: string[] };
 type Parameter = {
   id: number; name?: string; required: boolean; type: string; multivalue: boolean; allowCustomValues: boolean;
@@ -56,7 +56,7 @@ function ParameterInput({ rule, selected, change }: { rule: Parameter; selected:
   </div>;
 }
 
-function DraftEditor({ shop, product, back }: { shop: Shop; product: CatalogProduct; back: () => void }) {
+export function YandexLibraryDraftEditor({ shop, product, back, ownerId }: { shop: YandexLibraryShop; product: CatalogProduct; back: () => void; ownerId?: string }) {
   const [variantKey, setVariantKey] = useState('');
   const [target, setTarget] = useState<YandexLibraryTarget>({
     offerId: '', name: /[а-яё]/iu.test(product.title) && product.title.length <= 256 ? product.title : '',
@@ -114,7 +114,9 @@ function DraftEditor({ shop, product, back }: { shop: Shop; product: CatalogProd
     void load(signal => api.post<YandexLibraryPreview>(prefix + '/library/preview', {
       productId: product.id, sourceRevision: product.revision, ...(variantKey ? { variantKey } : {}),
       target: parsed.data, verifyCategory,
-    }, { signal, timeoutMs: 50_000, cache: 'no-store', redirect: 'error' }), setPreview);
+    }, { signal, timeoutMs: 50_000, cache: 'no-store', redirect: 'error',
+      ...(ownerId ? { headers: { 'x-catalog-owner-id': ownerId } } : {}),
+    }), setPreview);
   }
   const choices = categories.filter(item => item.id === target.marketCategoryId).concat(categories
     .filter(item => item.id !== target.marketCategoryId && item.path.join(' / ').toLowerCase().includes(search.trim().toLowerCase())).slice(0, 150));
@@ -186,7 +188,7 @@ function DraftEditor({ shop, product, back }: { shop: Shop; product: CatalogProd
   </div>;
 }
 
-export function YandexCatalogLibraryPreview({ shop }: { shop: Shop }) {
+export function YandexCatalogLibraryPreview({ shop }: { shop: YandexLibraryShop }) {
   const [open, setOpen] = useState(false);
   const [product, setProduct] = useState<CatalogProduct | null>(null);
   return <Dialog open={open} onOpenChange={value => { setOpen(value); setProduct(null); }}>
@@ -196,7 +198,7 @@ export function YandexCatalogLibraryPreview({ shop }: { shop: Shop }) {
         <DialogTitle className="break-words leading-6">Yandex 商品库预检 · {shop.name}</DialogTitle>
         <DialogDescription>检查俄语目录资料。此处的编辑仅保留到关闭，整个流程不提交商品、价格或库存。</DialogDescription>
       </DialogHeader>
-      {open && (product ? <DraftEditor shop={shop} product={product} back={() => setProduct(null)}/> : <div className="min-w-0 space-y-3">
+      {open && (product ? <YandexLibraryDraftEditor shop={shop} product={product} back={() => setProduct(null)}/> : <div className="min-w-0 space-y-3">
         <CatalogPicker label="选择资料" choose={setProduct}/>
         <Button variant="outline" size="sm" asChild><Link href="/product-library">管理商品库</Link></Button>
       </div>)}

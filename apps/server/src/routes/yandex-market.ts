@@ -379,6 +379,10 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
   }, async (request, reply) => {
     reply.header('Cache-Control', 'private, no-store');
     if (!isCatalogOwner(request)) return reply.status(403).send({ code: 0, msg: '请用 ERP 网页主账号预检商品库资料' });
+    const expected = request.headers['x-catalog-owner-id'];
+    if (expected !== undefined && expected !== catalogActor(request).userId) {
+      return reply.status(409).send({ code: 0, msg: 'ERP 账号已切换，请重新选择商品' });
+    }
     const id = catalogId.safeParse((request.params as { shopId?: string }).shopId);
     const input = yandexLibraryPreviewRequest.safeParse(request.body);
     if (!id.success || !input.success || Object.keys(request.query ?? {}).length) {
