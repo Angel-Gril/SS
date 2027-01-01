@@ -184,6 +184,18 @@ describe('Wildberries read-only session and token boundary', () => {
     }
   });
 
+  it('shares the sandbox category request budget between connection ping and ordinary content reads', async () => {
+    const token = sample({ sid: '00000000-0000-4000-8000-000000000042' });
+    deps.fetch.mockResolvedValue(ping());
+    const pinged = await post({ ...sandbox(), token });
+    expect(pinged.statusCode).toBe(200);
+    deps.set.mockResolvedValueOnce(null);
+    const blocked = await post({ ...sandbox(), operation: 'cards', token });
+    expect(blocked.statusCode).toBe(429);
+    expect(deps.fetch).toHaveBeenCalledOnce();
+    expect(deps.set.mock.calls[0]![0]).toBe(deps.set.mock.calls[2]![0]);
+  });
+
   it('enforces the ERP route rate limit independently of the upstream', async () => {
     deps.fetch.mockImplementation(async () => ping());
     for (let i = 0; i < 12; i++) expect((await post(sandbox())).statusCode).toBe(200);
@@ -215,6 +227,7 @@ describe('Wildberries native projections and pagination', () => {
     expect(last.json().data).toEqual({ kind: 'cards', rows: [], next: null });
     expect(JSON.parse(String(deps.fetch.mock.calls[1]![1]?.body)).settings.cursor).toEqual({ ...cursor, limit: 20 });
   });
+
 
   it('uses the documented Chinese locale only in the live environment, and rejects an echoed token', async () => {
     const req = { ...live(), operation: 'cards' };

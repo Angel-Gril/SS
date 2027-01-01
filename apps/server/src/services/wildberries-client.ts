@@ -98,12 +98,17 @@ export function createWildberriesReader(
   const seller = createHash('sha256').update(sid.toLowerCase()).digest('hex');
   const key = ['wb-preview', seller, input.environment, category, ping ? 'ping' : input.environment === 'live' && category === 'Marketplace' ? family : 'list'].join(':');
 
+  const sandboxTotalKey = ['wb-preview', seller, input.environment, category, 'sandbox-total'].join(':');
+
   async function read<T>(path: string, schema: z.ZodType<T>, body?: unknown, options: RequestOptions = {}): Promise<T> {
     const method = options.method ?? (body ? 'POST' : 'GET');
     const writes = method === 'PUT' || (method === 'POST' && path === '/api/v2/upload/task');
     if (writes && (input.environment !== 'sandbox' || !sandboxWildberriesWritesEnabled())) {
       throw new WildberriesError(403, '正式店铺不允许通过 ERP 执行变更。');
     }
+    // Test endpoints share the official one-request/second budget across the complete API category.
+    // Ping additionally keeps its own more conservative cool-down.
+    if (input.environment === 'sandbox') await reserve(sandboxTotalKey, 1000);
     await reserve(key, intervalMs);
     // Check the active managed binding after quota acquisition, immediately before dispatch.
     if (assertCurrent) await assertCurrent();
