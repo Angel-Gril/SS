@@ -4,12 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { managedMarketRoutes } from '../routes/managed-market.js';
 
 const mocks = vi.hoisted(() => ({
-  user: {} as Record<string, unknown>, list: vi.fn(), detail: vi.fn(), run: vi.fn(), settings: vi.fn(),
+  user: {} as Record<string, unknown>, list: vi.fn(), detail: vi.fn(), run: vi.fn(), settings: vi.fn(), receipt: vi.fn(),
 }));
 vi.mock('../lib/auth.js', () => ({ authenticate: async (req: { user: unknown }) => { req.user = mocks.user; } }));
 vi.mock('../services/managed-market.js', async original => ({
   ...await original<typeof import('../services/managed-market.js')>(),
-  listManagedConnections: mocks.list, readManagedDetail: mocks.detail, requestManagedRead: mocks.run, changeManagedSettings: mocks.settings,
+  listManagedConnections: mocks.list, readManagedDetail: mocks.detail, requestManagedRead: mocks.run, changeManagedSettings: mocks.settings, readManagedReceipt: mocks.receipt,
 }));
 let app: ReturnType<typeof Fastify>;
 const prefix = '/api/managed-market';
@@ -67,4 +67,20 @@ it('passes only validated IDs and revisions to the service and never exposes a t
   expect(detail.statusCode).toBe(503);
   expect(detail.body).not.toContain('private');
   expect(mocks.detail).toHaveBeenCalledExactlyOnceWith('owner', id);
+});
+
+it('checks an explicit original receipt with GET and cannot enqueue or switch tenant', async () => {
+  const key = randomUUID();
+  const url = path + '/' + id + '/receipts/' + key.toUpperCase();
+  mocks.receipt.mockResolvedValue({ run: null });
+  const response = await app.inject({ url, headers });
+  expect(response.statusCode).toBe(200);
+  expect(response.json().data).toEqual({ run: null });
+  expect(response.headers['cache-control']).toContain('no-store');
+  expect(mocks.receipt).toHaveBeenCalledExactlyOnceWith('owner', id, key);
+  expect((await app.inject({ url: url + '?scope=other', headers })).statusCode).toBe(400);
+  expect((await app.inject({ url: url.replace(key.toUpperCase(), 'invalid'), headers })).statusCode).toBe(400);
+  expect((await app.inject({ url, headers: { 'x-catalog-owner-id': 'foreign' } })).statusCode).toBe(409);
+  expect(mocks.run).not.toHaveBeenCalled();
+  expect(mocks.settings).not.toHaveBeenCalled();
 });

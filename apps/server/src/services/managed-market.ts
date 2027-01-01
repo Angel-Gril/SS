@@ -50,7 +50,7 @@ function present(c: ManagedMarketConnection) {
     intervalMinutes: c.intervalMinutes, verifiedAt: iso(c.verifiedAt), nextAllowedAt: iso(c.nextAllowedAt), updatedAt: c.updatedAt.toISOString(),
   };
 }
-function runView(row: Omit<ManagedMarketRun, 'snapshot'>) {
+function runView(row: Pick<ManagedMarketRun, 'id' | 'status' | 'trigger' | 'attempts' | 'reason' | 'createdAt' | 'finishedAt'>) {
   return { id: row.id, status: row.status, trigger: row.trigger, attempts: row.attempts,
     reason: row.reason, createdAt: row.createdAt.toISOString(), finishedAt: iso(row.finishedAt) };
 }
@@ -278,6 +278,16 @@ async function reserve(ownerUserId: string, id: string, revision: number, reques
 
 export function requestManagedRead(ownerUserId: string, id: string, revision: number, requestId: string) {
   return reserve(ownerUserId, id, revision, requestId, 'manual');
+}
+
+export async function readManagedReceipt(ownerUserId: string, id: string, requestId: string) {
+  requireManaged();
+  await owned(prisma, ownerUserId, id);
+  const receipt = await prisma.managedMarketIntent.findFirst({
+    where: { connectionId: id, requestId, run: { ...byOwner(ownerUserId), connection: { owner: accountFilter() } } },
+    select: { run: { omit: { snapshot: true, leaseToken: true, leaseUntil: true, requestId: true } } },
+  });
+  return { run: receipt ? runView(receipt.run) : null };
 }
 
 export async function dueManagedReads() {

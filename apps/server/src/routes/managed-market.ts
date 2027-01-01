@@ -3,7 +3,7 @@ import { authenticate } from '../lib/auth.js';
 import { catalogActor, isCatalogOwner } from './catalog-workspace.js';
 import {
   applyManagedLink, changeManagedSettings, listManagedConnections, managedConnectionId, managedIntent, managedLink, managedSettings,
-  readManagedDetail, requestManagedRead,
+  readManagedDetail, readManagedReceipt, requestManagedRead,
 } from '../services/managed-market.js';
 import { ManagedMarketFailure } from '../services/managed-market-vault.js';
 
@@ -33,6 +33,11 @@ export async function managedMarketRoutes(app: FastifyInstance) {
     ({ code: 1, data: await listManagedConnections(catalogActor(request).userId) }));
   app.get('/connections/:id', read, async request =>
     ({ code: 1, data: await readManagedDetail(catalogActor(request).userId, connectionId(request)) }));
+  app.get('/connections/:id/receipts/:requestId', read, async request => {
+    const parsed = managedConnectionId.safeParse((request.params as { requestId: unknown }).requestId);
+    if (!parsed.success) throw new ManagedMarketFailure(400, '读取回执编号无效');
+    return { code: 1, data: await readManagedReceipt(catalogActor(request).userId, connectionId(request), parsed.data) };
+  });
   app.post('/connections/:id/read', write, async request => {
     const input = managedIntent.safeParse(request.body);
     if (!input.success) throw new ManagedMarketFailure(400, '请确认当前连接版本与请求编号');

@@ -192,9 +192,9 @@ function Runs({ record }: { record: ManagedRecord }) {
   </Card>;
 }
 
-function ConnectionView({ record, automaticEnabled, busy, retryId, execute, refresh, owner, linkProduct, accountChanged }: LinkControls & {
+function ConnectionView({ record, automaticEnabled, busy, retryId, execute, refresh, lookup, owner, linkProduct, accountChanged }: LinkControls & {
   record: ManagedRecord; automaticEnabled: boolean; busy: boolean; retryId: string | null;
-  execute(command: ManagedCommand): void; refresh(): void;
+  execute(command: ManagedCommand): void; refresh(): void; lookup(): void;
 }) {
   const [dialog, setDialog] = useState<ManagedSetting['operation'] | null>(null);
   const [clock, setClock] = useState(() => Date.now());
@@ -227,6 +227,7 @@ function ConnectionView({ record, automaticEnabled, busy, retryId, execute, refr
           <p className="text-xs text-muted-foreground">版本 {connection.revision} · 更新于 <When at={connection.updatedAt} /></p>
         </div>
         <div className="flex min-w-0 flex-wrap gap-2">
+          {active && retryId && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={lookup}>查询原回执</Button>}
           {active && <Button type="button" size="sm" disabled={!canRead || busy} onClick={read}>
             <ListRestart className="h-4 w-4" aria-hidden="true" />{retryId ? '用原请求重试' : '手动排队'}
           </Button>}
@@ -270,7 +271,7 @@ function ConnectionView({ record, automaticEnabled, busy, retryId, execute, refr
 }
 
 export function ManagedMarketPanel() {
-  const { data, busy, error, message, retryId, reload, select, execute, linkProduct } = useManagedMarket();
+  const { data, busy, error, message, retryId, reload, select, execute, lookup, linkProduct } = useManagedMarket();
   const directory = data?.directory;
   const record = data?.record;
   return <div className="min-w-0 space-y-4">
@@ -304,6 +305,6 @@ export function ManagedMarketPanel() {
     </Card>
     {record && directory && <ConnectionView key={data.owner + ':' + record.connection.id + ':' + record.connection.revision} record={record}
       owner={data.owner} linkProduct={linkProduct} accountChanged={reload}
-      automaticEnabled={directory.automaticEnabled} busy={busy} retryId={retryId} execute={execute} refresh={() => select(record.connection)} />}
+      automaticEnabled={directory.automaticEnabled} busy={busy} retryId={retryId} execute={execute} lookup={lookup} refresh={() => select(record.connection)} />}
   </div>;
 }

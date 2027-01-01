@@ -153,6 +153,17 @@ export function completedLink(record: ManagedRecord, selection: ManagedLinkInten
     && linked.productRevision === selection.product.revision && linked.variantKey === selection.variantKey);
 }
 
+export function managedReceiptLookup(subject: ManagedConnection, requestId: string) {
+  if (!connection.safeParse(subject).success || subject.status === 'revoked' || !uuid.safeParse(requestId).success) return null;
+  return connectionsPath + '/' + subject.id + '/receipts/' + requestId;
+}
+
+const lookupResult = z.object({ run: run.nullable() });
+export function receiptResponse(value: unknown) {
+  const result = lookupResult.safeParse(value);
+  return result.success ? result.data : null;
+}
+
 export function managedReadReceipt(value: unknown) {
   const result = receipt.safeParse(value);
   return result.success ? result.data : null;
