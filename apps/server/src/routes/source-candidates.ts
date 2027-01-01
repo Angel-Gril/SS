@@ -6,6 +6,7 @@ import { authenticate } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { transferSourceProductImages } from '../services/source-image-transfer.js';
 import {
+  isCloudImageSearchConfigured,
   queryPluggableCloudImageSearch,
   readCachedSourceImageSearch,
   writeCachedSourceImageSearch,
@@ -812,7 +813,7 @@ export async function sourceCandidateRoutes(app: FastifyInstance) {
           otherRatePct,
           enablePreSearchPrune,
           minViablePurchaseCostCny,
-          cloudImageSearchConfigured: Boolean(process.env.SOURCE_IMAGE_SEARCH_API_URL),
+          cloudImageSearchConfigured: isCloudImageSearchConfigured(),
         },
         summary: {
           totalCount: rows.length,

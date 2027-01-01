@@ -7,6 +7,7 @@ import {
 } from 'shared/ozon-costing-engine';
 import { inferOzonSourceSellerOrigin } from 'shared/ozon-seller-origin';
 import {
+  isCloudImageSearchConfigured,
   normalizeSourceImageOffers,
   writeCachedSourceImageSearch,
 } from '../services/source-image-search.js';
@@ -99,6 +100,14 @@ const importApprovedSchema = z.object({
   includeRecommendUnreviewed: z.boolean().optional(),
   allowRejected: z.boolean().optional(),
 });
+
+const updateOzonImageSchema = z.object({
+  ozonImage: z.string().trim().max(1000),
+});
+
+// 同一张 Ozon 主图只应被第一次补查写入，避免并发或重试覆盖
+const LOCAL_RESEARCH_PLATFORMS = ['1688', 'taobao', 'pdd'] as const;
+const QUOTE_SOURCE_PLATFORM_PRIORITY: Record<string, number> = { '1688': 0, pdd: 1, taobao: 2 };
 
 function sanitizeHttpUrl(raw: unknown, maxLen = 1000): string {
   const s = String(raw || '').trim().slice(0, maxLen);
@@ -208,7 +217,7 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
         data: {
           batch: finished ?? batch,
           executionMode: 'inline',
-          cloudImageSearchConfigured: Boolean(process.env.SOURCE_IMAGE_SEARCH_API_URL),
+          cloudImageSearchConfigured: isCloudImageSearchConfigured(),
         },
       });
     }
@@ -221,7 +230,7 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
         batch,
         executionMode: queued.mode,
         jobId: queued.jobId,
-        cloudImageSearchConfigured: Boolean(process.env.SOURCE_IMAGE_SEARCH_API_URL),
+        cloudImageSearchConfigured: isCloudImageSearchConfigured(),
       },
     });
   });
@@ -243,7 +252,7 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
       data: {
         batches,
         l0MappingCount: mappingCount,
-        cloudImageSearchConfigured: Boolean(process.env.SOURCE_IMAGE_SEARCH_API_URL),
+        cloudImageSearchConfigured: isCloudImageSearchConfigured(),
       },
     };
   });
@@ -305,6 +314,76 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
         items,
       },
     });
+  });
+
+  // GET /api/source-candidates/batches/:batchId/local-research-queue — 本地多平台批量补查队列（未审核、非剪枝、非排队中、尚无采购价）
+  app.get('/batches/:batchId/local-research-queue', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const { batchId } = request.params as { batchId: string };
+    const batch = await prisma.costingBatch.findFirst({ where: { id: batchId, userId } });
+    if (!batch) return reply.status(404).send({ code: 0, msg: '核价批次不存在' });
+
+    const query = (request.query || {}) as Record<string, string | undefined>;
+    const limit = Math.min(1000, Math.max(1, Number(query.limit) || 200));
+    // 与 Web 侧 isLocalResearchEligible 保持一致：未审核、已出结论（非剪枝/非排队）、非人工价、尚无有效采购价
+    const eligibleWhere = {
+      batchId: batch.id,
+      userId,
+      reviewStatus: 'UNREVIEWED',
+      stage: { notIn: ['PRUNED', 'PENDING'] },
+      quoteSource: { not: 'manual' },
+      AND: [{
+        OR: [{ selectedPurchaseCostCny: null }, { selectedPurchaseCostCny: { lte: 0 } }],
+      }],
+    } as any;
+    const rows = await prisma.costingBatchItem.findMany({
+      where: eligibleWhere,
+      orderBy: { rowIndex: 'asc' },
+      take: limit,
+      select: {
+        id: true,
+        rowIndex: true,
+        ozonSku: true,
+        ozonTitle: true,
+        ozonImage: true,
+        stage: true,
+        reviewStatus: true,
+        selectedPurchaseCostCny: true,
+        quoteSource: true,
+      },
+    });
+    const total = await prisma.costingBatchItem.count({ where: eligibleWhere });
+    return reply.send({
+      code: 1,
+      msg: 'ok',
+      data: { items: rows, total, platforms: LOCAL_RESEARCH_PLATFORMS, cloudImageSearchConfigured: isCloudImageSearchConfigured() },
+    });
+  });
+
+  // PATCH /api/source-candidates/batches/:batchId/items/:itemId/image — 回填按 SKU 取到的 Ozon 主图（已有主图不覆盖）
+  app.patch('/batches/:batchId/items/:itemId/image', async (request, reply) => {
+    const { userId } = (request as any).user;
+    const { batchId, itemId } = request.params as { batchId: string; itemId: string };
+    const parsed = updateOzonImageSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 0, msg: '主图链接参数错误' });
+    }
+    const ozonImage = sanitizeHttpUrl(parsed.data.ozonImage, 1000);
+    if (!ozonImage) return reply.status(400).send({ code: 0, msg: '主图链接必须是 http(s) 地址' });
+
+    const batch = await prisma.costingBatch.findFirst({ where: { id: batchId, userId } });
+    if (!batch) return reply.status(404).send({ code: 0, msg: '核价批次不存在' });
+    const item = await prisma.costingBatchItem.findFirst({ where: { id: itemId, batchId: batch.id, userId } });
+    if (!item) return reply.status(404).send({ code: 0, msg: '批次商品不存在' });
+
+    if (item.ozonImage) {
+      return reply.send({ code: 1, msg: '该商品已有主图，未覆盖', data: { item, updated: false } });
+    }
+    const updatedItem = await prisma.costingBatchItem.update({
+      where: { id: item.id },
+      data: { ozonImage },
+    });
+    return reply.send({ code: 1, msg: '已回填 Ozon 主图', data: { item: updatedItem, updated: true } });
   });
 
   // GET /api/source-candidates/batches/:batchId/export-rows — 导出整批二次核价数据（最多 2000 条）
@@ -603,18 +682,32 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
       return reply.status(409).send({ code: 0, msg: '该商品已导入待上架库，不能再替换候选报价' });
     }
 
-    const normalizedCandidates = normalizeSourceImageOffers(parsed.data.candidates, '1688').slice(0, 12);
+    const cfg = (batch.config && typeof batch.config === 'object' ? batch.config : {}) as Partial<CostingBatchConfig>;
+    const quoteSource = parsed.data.quoteSource || 'l3_local';
+
+    // 多平台候选按批发优先排序（1688 → 拼多多批发 → 淘宝零售），同类平台内保持图搜相关度顺序。
+    // 报价池只取 1688 批发价（没有 1688 时退到拼多多批发，再没有才用全部）：淘宝零售价是终端价、
+    // 拼多多批发价常低于 1688，混进 1688 均值会抬高或压低采购价，它们只作为备选候选展示。
+    const normalizedCandidates = normalizeSourceImageOffers(parsed.data.candidates, '1688')
+      .map((offer, index) => ({ offer, index }))
+      .sort((a, b) => {
+        const pa = QUOTE_SOURCE_PLATFORM_PRIORITY[String(a.offer.platform || '').toLowerCase()] ?? 9;
+        const pb = QUOTE_SOURCE_PLATFORM_PRIORITY[String(b.offer.platform || '').toLowerCase()] ?? 9;
+        return pa - pb || a.index - b.index;
+      })
+      .slice(0, 12)
+      .map((entry) => entry.offer);
     if (!normalizedCandidates.length) {
       return reply.status(400).send({ code: 0, msg: '候选列表中没有有效的货源报价' });
     }
-
-    const cfg = (batch.config && typeof batch.config === 'object' ? batch.config : {}) as Partial<CostingBatchConfig>;
-    const quotePrices = normalizedCandidates
+    const wholesale1688 = normalizedCandidates.filter((c) => String(c.platform || '').toLowerCase() === '1688');
+    const wholesalePdd = normalizedCandidates.filter((c) => String(c.platform || '').toLowerCase() === 'pdd');
+    const pooledCandidates = wholesale1688.length ? wholesale1688 : (wholesalePdd.length ? wholesalePdd : normalizedCandidates);
+    const quotePrices = pooledCandidates
       .map((c) => Number(c.priceCny))
       .filter((n) => Number.isFinite(n) && n > 0)
       .slice(0, 12);
     const first = normalizedCandidates[0]!;
-    const quoteSource = parsed.data.quoteSource || 'l3_local';
 
     const costing = computeUnifiedOzonCosting({
       ozonPriceRub: item.ozonPriceRub,
@@ -658,15 +751,25 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
       },
     });
 
-    // 同步回写 L1 24h 团队共享缓存，供其他 SKU 与后续批次直接命中
+    // 同步回写 L1 24h 团队共享缓存：每个平台按自己的缓存 key 分开存，互不覆盖
     if (item.ozonImage && /^https?:\/\//i.test(item.ozonImage)) {
-      await writeCachedSourceImageSearch({
-        userId,
-        platform: '1688',
-        imageUrl: item.ozonImage,
-        provider: quoteSource === 'l3_local' ? 'local_mtop' : 'cloud_api',
-        items: normalizedCandidates,
-      }).catch(() => {});
+      const byPlatform = new Map<string, typeof normalizedCandidates>();
+      for (const offer of normalizedCandidates) {
+        const platform = String(offer.platform || '1688').toLowerCase();
+        if (!LOCAL_RESEARCH_PLATFORMS.includes(platform as any)) continue;
+        byPlatform.set(platform, [...(byPlatform.get(platform) || []), offer]);
+      }
+      for (const [platform, offers] of byPlatform) {
+        await writeCachedSourceImageSearch({
+          userId,
+          platform,
+          imageUrl: item.ozonImage,
+          provider: quoteSource === 'l3_local'
+            ? (platform === 'taobao' ? 'local_taobao' : platform === 'pdd' ? 'local_pdd' : 'local_mtop')
+            : 'cloud_api',
+          items: offers,
+        }).catch(() => {});
+      }
     }
 
     const updatedBatch = await refreshCostingBatchStats(batch.id);

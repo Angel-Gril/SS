@@ -364,6 +364,16 @@
     };
   }
 
+  // M65：委托多平台模块把主图下载并转成 JPEG base64（webp 在 1688 图搜下返回空结果）
+  function fetchImageAsJpegBase64(imageUrl, options) {
+    var multi = root.SS_ERP_MULTI_PLATFORM_IMAGE_SEARCH
+      || (typeof require === 'function' ? require('./multi-platform-image-search.js') : null);
+    if (!multi || typeof multi.fetchImageAsJpegBase64 !== 'function') {
+      return Promise.resolve({ ok: false, error: '多平台图搜模块未加载' });
+    }
+    return multi.fetchImageAsJpegBase64(imageUrl, options);
+  }
+
   function evaluateSourceMatchVerdict(params) {
     return pricingFormula().evaluateSourceMatchVerdict(params || {});
   }
@@ -375,6 +385,7 @@
     parse1688ImageSearchOffers: parse1688ImageSearchOffers,
     estimateOzonQuickMargin: estimateOzonQuickMargin,
     evaluateSourceMatchVerdict: evaluateSourceMatchVerdict,
+    fetchImageAsJpegBase64: fetchImageAsJpegBase64,
     search1688ByImageLocal: search1688ByImageLocal,
   };
 

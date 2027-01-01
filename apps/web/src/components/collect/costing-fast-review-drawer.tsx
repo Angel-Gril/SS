@@ -118,6 +118,13 @@ const QUOTE_SOURCE_LABELS: Record<string, string> = {
   none: '暂无报价',
 };
 
+// M65：候选来源平台标签（1688 批发 / 拼多多批发 / 淘宝零售）
+const CANDIDATE_PLATFORM_LABELS: Record<string, string> = {
+  '1688': '1688 批发',
+  pdd: '拼多多批发',
+  taobao: '淘宝零售',
+};
+
 export function CostingFastReviewDrawer({
   open,
   items,
@@ -513,7 +520,7 @@ export function CostingFastReviewDrawer({
               <div className="rounded-lg border border-dashed p-8 text-center space-y-2 text-xs text-muted-foreground">
                 <div>当前条目暂无 L0/L1/L2 图搜候选结果。</div>
                 <div>
-                  你可以点击左侧「1688 网页图搜补查」或用浏览器扩展单品搜图，找到真实同款后直接把采购价和链接填入左侧表单，点击「确认同款」即可同步沉淀进 L0 映射库。
+                  可以用上方「本地批量补查（多平台）」按 1688 / 淘宝 / 拼多多批量补查，或点击左侧「1688 网页图搜补查」、用浏览器扩展单品搜图；找到真实同款后把采购价和链接填入左侧表单，点击「确认同款」即可同步沉淀进 L0 映射库。
                 </div>
               </div>
             ) : (
@@ -534,8 +541,15 @@ export function CostingFastReviewDrawer({
                       }`}
                     >
                       <div className="relative aspect-square w-full rounded bg-muted/30 overflow-hidden flex items-center justify-center">
-                        <span className="absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono">
-                          #{idx + 1}
+                        <span className="absolute top-1.5 left-1.5 z-10 flex items-center gap-1">
+                          <span className="px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono">
+                            #{idx + 1}
+                          </span>
+                          {offer.platform && (
+                            <span className="px-1.5 py-0.5 rounded bg-white/90 border text-[10px] text-foreground">
+                              {CANDIDATE_PLATFORM_LABELS[offer.platform] || offer.platform}
+                            </span>
+                          )}
                         </span>
                         {offer.priceCny != null && (
                           <span className={`absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded text-[10px] font-semibold ${

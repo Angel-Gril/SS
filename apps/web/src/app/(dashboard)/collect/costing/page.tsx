@@ -37,6 +37,12 @@ import {
   type PersistedBatchItem,
   type ReviewSubmitPayload,
 } from '@/components/collect/costing-fast-review-drawer';
+import {
+  runLocalResearchBatch,
+  type LocalMainImageResponse,
+  type LocalResearchPlatform,
+  type LocalSearchResponse,
+} from '@/lib/costing-local-research';
 import { api } from '@/lib/api';
 import { sendToExtension } from '@/lib/extension-device-bridge';
 import {
@@ -104,6 +110,36 @@ const QUOTE_SOURCE_BADGE: Record<string, { label: string; className: string }> =
   none: { label: '无报价', className: 'border-muted text-muted-foreground' },
 };
 
+// M65 本地批量补查：各平台单次调用间隔（毫秒）与停止原因文案
+const LOCAL_RESEARCH_INTERVAL_MS = 3500;
+const LOCAL_RESEARCH_PLATFORMS: Array<{ key: LocalResearchPlatform; label: string }> = [
+  { key: '1688', label: '1688 批发' },
+  { key: 'taobao', label: '淘宝' },
+  { key: 'pdd', label: '拼多多批发（需登录）' },
+];
+const LOCAL_RESEARCH_STOP_LABELS: Record<string, string> = {
+  completed: '补查完成',
+  login_required: '需要登录',
+  captcha_required: '触发滑块验证',
+  rate_limited: '被限流（429/502）',
+  error: '补查出错',
+  ozon_risk: 'Ozon 风控熔断',
+  cancelled: '已手动停止',
+  no_platform: '未选择平台',
+};
+
+interface LocalResearchProgress {
+  running: boolean;
+  cancelRequested: boolean;
+  platform: LocalResearchPlatform | null;
+  searched: number;
+  hits: number;
+  missed: number;
+  skippedMainImage: number;
+  stopped: string;
+  message: string;
+}
+
 function parseNonNegNumber(raw: string, fallback: number): number {
   const trimmed = String(raw ?? '').trim();
   if (trimmed === '') return fallback;
@@ -132,6 +168,7 @@ export default function BatchCostingWorkbenchPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const detailReqSeqRef = useRef(0);
+  const localResearchStopRef = useRef(false);
 
   // 导入表格状态
   const [sheets, setSheets] = useState<ParsedSheet[]>([]);
@@ -180,6 +217,24 @@ export default function BatchCostingWorkbenchPage() {
   const [reviewIndex, setReviewIndex] = useState(0);
   const [savingReview, setSavingReview] = useState(false);
   const [researchingItemId, setResearchingItemId] = useState<string | null>(null);
+
+  // M65 本地多平台批量补查
+  const [localPlatforms, setLocalPlatforms] = useState<Record<LocalResearchPlatform, boolean>>({
+    '1688': true,
+    taobao: true,
+    pdd: false,
+  });
+  const [localProgress, setLocalProgress] = useState<LocalResearchProgress>({
+    running: false,
+    cancelRequested: false,
+    platform: null,
+    searched: 0,
+    hits: 0,
+    missed: 0,
+    skippedMainImage: 0,
+    stopped: '',
+    message: '',
+  });
 
   const loadBatches = useCallback(async (selectNewestIfEmpty = false) => {
     setLoadingBatches(true);
@@ -555,6 +610,111 @@ export default function BatchCostingWorkbenchPage() {
     } finally {
       setResearchingItemId(null);
     }
+  }
+
+  // M65 本地多平台批量补查：串行、带间隔调用本机扩展（1688 / 淘宝 / 拼多多批发），遇未登录/滑块/429/502 立即停，可续跑
+  async function handleLocalBatchResearch() {
+    if (!activeBatchId || localProgress.running) return;
+    const batchId = activeBatchId;
+    const platforms = LOCAL_RESEARCH_PLATFORMS.map((p) => p.key).filter((key) => localPlatforms[key]);
+    if (!platforms.length) {
+      toast({ title: '请至少勾选一个本地补查平台', variant: 'destructive' });
+      return;
+    }
+    localResearchStopRef.current = false;
+    setLocalProgress({
+      running: true, cancelRequested: false, platform: null,
+      searched: 0, hits: 0, missed: 0, skippedMainImage: 0, stopped: '', message: '',
+    });
+    try {
+      const queueRes = await api.get<{
+        items: Array<PersistedBatchItem & { ozonTitle: string; ozonPriceRub: number | null }>;
+        total: number;
+      }>(`/api/source-candidates/batches/${batchId}/local-research-queue?limit=500`);
+      if (queueRes.code !== 1 || !queueRes.data) throw new Error(queueRes.msg || '获取本地补查队列失败');
+      const queue = queueRes.data.items;
+      if (!queue.length) {
+        toast({ title: '当前批次没有需要本地补查的条目', description: '只补查未审核、非剪枝、尚无采购价的商品。' });
+        return;
+      }
+      let liveSearched = 0;
+      let liveHits = 0;
+      const outcome = await runLocalResearchBatch({
+        items: queue,
+        platforms,
+        intervalMs: LOCAL_RESEARCH_INTERVAL_MS,
+        shouldStop: () => localResearchStopRef.current,
+        fetchMainImage: async (item) => {
+          const res = await sendToExtension<{ imageUrl?: string }>({ type: 'ss-erp:ozon-product-main-image', sku: item.ozonSku }, 60000);
+          const payload = res as unknown as LocalMainImageResponse;
+          return {
+            ok: Boolean(payload?.ok && payload.imageUrl),
+            imageUrl: payload?.imageUrl,
+            error: payload?.error,
+            riskCircuitOpen: payload?.riskCircuitOpen,
+          };
+        },
+        saveMainImage: async (item, imageUrl) => {
+          const res = await api.patch(`/api/source-candidates/batches/${batchId}/items/${item.id}/image`, { ozonImage: imageUrl });
+          if (res.code !== 1) throw new Error(res.msg || '回填 Ozon 主图失败');
+        },
+        searchPlatform: async (platform, item, imageUrl) => {
+          setLocalProgress((prev) => ({ ...prev, platform }));
+          const res = await sendToExtension<any>({
+            type: 'ss-erp:ozon-source-image-search',
+            platform,
+            imageUrl,
+            ozonTitle: item.ozonTitle,
+            ozonPriceRub: item.ozonPriceRub,
+          }, 90000);
+          liveSearched += 1;
+          setLocalProgress((prev) => ({ ...prev, searched: liveSearched }));
+          return res as unknown as LocalSearchResponse;
+        },
+        applyCandidates: async (item, candidates) => {
+          const res = await api.post(`/api/source-candidates/batches/${batchId}/items/${item.id}/apply-candidates`, {
+            quoteSource: 'l3_local',
+            candidates,
+          });
+          if (res.code !== 1) throw new Error(res.msg || '写入候选报价失败');
+          liveHits += 1;
+          setLocalProgress((prev) => ({ ...prev, hits: liveHits }));
+          void loadBatchDetail(batchId, { silent: true });
+        },
+      });
+      setLocalProgress({
+        running: false,
+        cancelRequested: false,
+        platform: null,
+        searched: outcome.searched,
+        hits: outcome.hits,
+        missed: outcome.missed,
+        skippedMainImage: outcome.skippedMainImage,
+        stopped: outcome.stopped,
+        message: outcome.message || '',
+      });
+      const stopLabel = LOCAL_RESEARCH_STOP_LABELS[outcome.stopped] || outcome.stopped;
+      toast({
+        title: outcome.stopped === 'completed'
+          ? `本地补查完成：命中 ${outcome.hits} 条`
+          : `本地补查已停止：${stopLabel}${outcome.platform ? `（${outcome.platform}）` : ''}`,
+        description: `已查 ${outcome.searched} 次，命中 ${outcome.hits} 条，无同款 ${outcome.missed} 条，缺主图跳过 ${outcome.skippedMainImage} 条。`
+          + (outcome.message ? ` ${outcome.message}。` : '')
+          + (outcome.stopped !== 'completed' ? '处理后再次点击即可从剩余条目续跑。' : ''),
+        variant: outcome.stopped === 'completed' || outcome.stopped === 'cancelled' ? undefined : 'destructive',
+      });
+      void loadBatches(false);
+      void loadBatchDetail(batchId, { silent: true });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '本地补查异常';
+      setLocalProgress((prev) => ({ ...prev, running: false, platform: null, stopped: 'error', message }));
+      toast({ title: '本地批量补查失败', description: message, variant: 'destructive' });
+    }
+  }
+
+  function handleStopLocalBatchResearch() {
+    localResearchStopRef.current = true;
+    setLocalProgress((prev) => ({ ...prev, cancelRequested: true }));
   }
 
   async function handleExportBatchXlsx() {
@@ -1025,6 +1185,59 @@ export default function BatchCostingWorkbenchPage() {
                       : `导入允许上架 (${activeBatch.recommendItems})`}
                 </Button>
               </div>
+            </div>
+
+            {/* M65 本地多平台批量补查（串行 + 间隔 + 遇未登录/滑块/429/502 立即停 + 可续跑） */}
+            <div className="rounded-md border bg-muted/30 px-3 py-2 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-medium">本地批量补查（本机扩展，串行）</span>
+                {LOCAL_RESEARCH_PLATFORMS.map((p) => (
+                  <label key={p.key} className="flex items-center gap-1 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={localPlatforms[p.key]}
+                      disabled={localProgress.running}
+                      onChange={(e) => setLocalPlatforms((prev) => ({ ...prev, [p.key]: e.target.checked }))}
+                    />
+                    <span>{p.label}</span>
+                  </label>
+                ))}
+                {localProgress.running ? (
+                  <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={handleStopLocalBatchResearch} disabled={localProgress.cancelRequested}>
+                    <Pause className="h-3.5 w-3.5 mr-1" />
+                    {localProgress.cancelRequested ? '正在停止...' : '停止补查'}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    onClick={() => void handleLocalBatchResearch()}
+                  >
+                    <Sparkles className="h-3.5 w-3.5 mr-1" />
+                    {localProgress.stopped ? '继续本地补查' : '开始本地批量补查'}
+                  </Button>
+                )}
+                <span className="text-muted-foreground">
+                  每次调用间隔 {(LOCAL_RESEARCH_INTERVAL_MS / 1000).toFixed(1)} 秒；只补查未审核、非剪枝、尚无采购价的条目；缺主图时按 SKU 取 Ozon 主图。闲鱼网页版没有以图搜接口，未纳入。
+                </span>
+              </div>
+              {(localProgress.running || localProgress.stopped) && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+                  {localProgress.running && <span className="text-primary">运行中{localProgress.platform ? ` · 当前 ${localProgress.platform}` : ''}</span>}
+                  <span>已查 <strong className="text-foreground">{localProgress.searched}</strong> 次</span>
+                  <span>命中 <strong className="text-emerald-700">{localProgress.hits}</strong> 条</span>
+                  <span>无同款 {localProgress.missed} 条</span>
+                  <span>缺主图跳过 {localProgress.skippedMainImage} 条</span>
+                  {!localProgress.running && localProgress.stopped && (
+                    <span className={localProgress.stopped === 'completed' ? 'text-emerald-700' : 'text-amber-700'}>
+                      上次结果：{LOCAL_RESEARCH_STOP_LABELS[localProgress.stopped] || localProgress.stopped}
+                      {localProgress.message ? ` — ${localProgress.message}` : ''}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* 筛选标签与搜索 */}

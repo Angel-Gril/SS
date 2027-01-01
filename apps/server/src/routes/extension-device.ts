@@ -8,6 +8,7 @@ import {
   recordCrowdsourcedCategoryMapping,
 } from '../services/ozon-category-mapping.js';
 import {
+  isCloudImageSearchConfigured,
   queryPluggableCloudImageSearch,
   readCachedSourceImageSearch,
   writeCachedSourceImageSearch,
@@ -709,7 +710,7 @@ export async function extensionDeviceRoutes(
       if (cached.hit) {
         return reply.send({
           code: 1,
-          data: { hit: true, provider: 'cache', cloudConfigured: Boolean(process.env.SOURCE_IMAGE_SEARCH_API_URL), items: cached.items, cachedAt: cached.cachedAt },
+          data: { hit: true, provider: 'cache', cloudConfigured: isCloudImageSearchConfigured(), items: cached.items, cachedAt: cached.cachedAt },
         });
       }
       const cloud = await queryPluggableCloudImageSearch({ platform, imageUrl });
