@@ -6927,4 +6927,225 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 try { importScripts('../shared/ozon/list-filter-and-export.js'); } catch (e) { console.warn('[SS ERP] list-filter-and-export load error:', e); }
 try { importScripts('../shared/ozon/patrol-and-competitor.js'); } catch (e) { console.warn('[SS ERP] patrol-and-competitor load error:', e); }
 try { importScripts('../shared/source-search/mtop-image-search.js'); } catch (e) { console.warn('[SS ERP] mtop-image-search load error:', e); }
+try { importScripts('../shared/source-search/multi-platform-image-search.js'); } catch (e) { console.warn('[SS ERP] multi-platform-image-search load error:', e); }
 try { importScripts('../shared/ozon/direct-video-upload.js'); } catch (e) { console.warn('[SS ERP] direct-video-upload load error:', e); }
+
+// M65 阶段 A：本地多平台以图搜同款（淘宝 / 拼多多批发）。只做单次查询，遇未登录 / 滑块 / 429 / 502 立即停下，不自动重试。
+// 淘宝：复用淘宝自己的「图片链接图搜结果页」；若浏览器没有淘宝登录态，淘宝会退化为公开图片搜索，同样能拿到同款结果。
+async function searchTaobaoByImageLocal(imageUrl) {
+  var multi = globalThis.SS_ERP_MULTI_PLATFORM_IMAGE_SEARCH;
+  if (!multi || typeof multi.normalizeTaobaoCards !== 'function') {
+    return { ok: false, provider: 'local_taobao', items: [], error: '多平台图搜模块未加载，请重载扩展后重试' };
+  }
+  var url = multi.normalizeHttpUrl(imageUrl);
+  if (!url) return { ok: false, provider: 'local_taobao', items: [], error: '缺少待搜索的商品主图链接' };
+  var tab = null;
+  try {
+    tab = await chrome.tabs.create({
+      url: 'https://s.taobao.com/search?imgSearchUrl=' + encodeURIComponent(url) + '&tab=all&ie=utf8&search_type=item&imgFrom=upload',
+      active: false,
+    });
+    if (!tab || !tab.id) return { ok: false, provider: 'local_taobao', items: [], error: '无法打开淘宝图搜页' };
+    await waitForTabCompleteEvent(tab.id, 25000);
+    var execRes = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => new Promise((resolve) => {
+        const read = () => [...document.querySelectorAll('a[id^="item_id_"]')].map((a) => {
+          const pick = (selector) => a.querySelector(selector);
+          return {
+            id: a.id.slice('item_id_'.length),
+            href: a.getAttribute('href') || '',
+            title: pick('[class*="title--"]') ? (pick('[class*="title--"]').getAttribute('title') || pick('[class*="title--"]').textContent || '') : '',
+            price: pick('[class*="innerPriceWrapper--"]') ? pick('[class*="innerPriceWrapper--"]').textContent : '',
+            sales: pick('[class*="realSales--"]') ? pick('[class*="realSales--"]').textContent : '',
+            shop: pick('[class*="shopNameText--"]') ? pick('[class*="shopNameText--"]').textContent : '',
+            img: (() => {
+              const main = pick('img[class*="mainPic--"]');
+              // 兜底：卡片里第一张商品图（排除 -2-tps- 图标精灵和 icon 类名的小图标）
+              const fallback = main || [...a.querySelectorAll('img')].find((im) => {
+                const src = im.getAttribute('src') || im.getAttribute('data-src') || '';
+                return /alicdn\.com\/img\//i.test(src) && !/icon/i.test(String(im.className || '')) && !/-2-tps-/.test(src);
+              });
+              if (!fallback) return '';
+              const src = fallback.getAttribute('src') || fallback.getAttribute('data-src') || fallback.currentSrc || '';
+              if (!src) return '';
+              return /^https?:\/\//i.test(src) ? src : ('https:' + src);
+            })(),
+          };
+        });
+        let observer = null;
+        let deadline = 0;
+        let cardPoll = 0;
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (observer) observer.disconnect();
+          window.clearTimeout(deadline);
+          window.clearInterval(cardPoll);
+          const text = String(document.body && document.body.innerText || '').slice(0, 600);
+          resolve({
+            cards: read(),
+            url: location.href,
+            title: document.title || '',
+            text,
+            captcha: /验证码|滑动验证|滑块|安全验证|访问受限|拒绝访问/.test(text + ' ' + (document.title || '')),
+          });
+        };
+        // 卡片先出现、图片懒加载：后台标签页里懒加载常常不触发，所以已有卡片时最多只再等 1.5 秒图片（等不到按无图返回，不拖慢批量）；
+        // 一张卡片都没有时等页面渲染最多 15 秒。
+        const ready = () => { const cards = read(); return cards.length > 0 && cards.some((card) => card.img); };
+        if (ready()) { finish(); return; }
+        const arm = () => { window.clearTimeout(deadline); deadline = window.setTimeout(finish, read().length > 0 ? 1500 : 15000); };
+        observer = new MutationObserver(() => { if (ready()) finish(); });
+        observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'data-src'] });
+        arm();
+        cardPoll = window.setInterval(() => { if (read().length > 0) { window.clearInterval(cardPoll); arm(); } }, 300);
+      }),
+    });
+    var snapshot = (execRes && execRes[0] && execRes[0].result) || {};
+    var cards = Array.isArray(snapshot.cards) ? snapshot.cards : [];
+    var items = multi.normalizeTaobaoCards(cards);
+    if (items.length) {
+      return { ok: true, provider: 'local_taobao', items: items, searchUrl: String(snapshot.url || '') };
+    }
+    if (snapshot.captcha || /login\.taobao\.com|login\.tmall\.com/i.test(String(snapshot.url || ''))) {
+      return {
+        ok: false,
+        provider: 'local_taobao',
+        captchaRequired: Boolean(snapshot.captcha),
+        loginRequired: !snapshot.captcha,
+        actionUrl: 'https://www.taobao.com/',
+        items: [],
+        error: snapshot.captcha ? '淘宝触发安全验证（滑块），请先在浏览器完成验证后再试' : '淘宝需要登录，请先在浏览器登录淘宝后再试',
+      };
+    }
+    return {
+      ok: false,
+      provider: 'local_taobao',
+      items: [],
+      actionUrl: 'https://s.taobao.com/',
+      error: '未匹配到淘宝同款商品（页面结构可能已变化或图片无结果）',
+    };
+  } catch (err) {
+    return { ok: false, provider: 'local_taobao', items: [], error: String((err && err.message) || err) };
+  } finally {
+    if (tab && tab.id) chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
+
+// 拼多多批发：在 pifa.pinduoduo.com 标签页里调用页面自己的请求函数（导出名会随页面版本变化，运行时按源码探测），
+// 只调用一次上传与一次搜索；未登录会被跳到 mms 登录页，此时立即停下并提示登录。
+async function searchPddByImageLocal(imageUrl) {
+  var multi = globalThis.SS_ERP_MULTI_PLATFORM_IMAGE_SEARCH;
+  if (!multi || typeof multi.normalizePddGoods !== 'function') {
+    return { ok: false, provider: 'local_pdd', items: [], error: '多平台图搜模块未加载，请重载扩展后重试' };
+  }
+  var url = multi.normalizeHttpUrl(imageUrl);
+  if (!url) return { ok: false, provider: 'local_pdd', items: [], error: '缺少待搜索的商品主图链接' };
+  // 拼多多批发未登录时页面会把上传请求跳去 mms 登录页，脚本直接挂住；先看登录 cookie，未登录不发任何请求
+  var pifaLogin = chrome.cookies && typeof chrome.cookies.get === 'function'
+    ? await chrome.cookies.get({ url: 'https://pifa.pinduoduo.com/', name: 'SUB_PASS_ID' }).catch(() => null)
+    : null;
+  if (!pifaLogin || !String(pifaLogin.value || '').trim()) {
+    return {
+      ok: false,
+      provider: 'local_pdd',
+      loginRequired: true,
+      actionUrl: 'https://pifa.pinduoduo.com/',
+      items: [],
+      error: '拼多多批发未登录，请先在浏览器登录 pifa.pinduoduo.com 后再试',
+    };
+  }
+  var tab = null;
+  try {
+    tab = await chrome.tabs.create({ url: 'https://pifa.pinduoduo.com/', active: false });
+    if (!tab || !tab.id) return { ok: false, provider: 'local_pdd', items: [], error: '无法打开拼多多批发页' };
+    await waitForTabCompleteEvent(tab.id, 25000);
+    var current = await chrome.tabs.get(tab.id).catch(() => null);
+    if (!current || !/^https:\/\/pifa\.pinduoduo\.com\//i.test(String(current.url || ''))) {
+      return {
+        ok: false,
+        provider: 'local_pdd',
+        loginRequired: true,
+        actionUrl: 'https://pifa.pinduoduo.com/',
+        items: [],
+        error: '拼多多批发未登录（已跳转到登录页），请先在浏览器登录 pifa.pinduoduo.com 后再试',
+      };
+    }
+    // 页面内直接 fetch 跨域主图会被 CORS 拦截：由后台下载并转 JPEG base64 后传入页面
+    var downloaded = typeof multi.fetchImageAsJpegBase64 === 'function'
+      ? await multi.fetchImageAsJpegBase64(url)
+      : { ok: false, error: '多平台图搜模块不支持图片下载' };
+    if (!downloaded || !downloaded.ok || !downloaded.imageBase64) {
+      return { ok: false, provider: 'local_pdd', items: [], error: String((downloaded && downloaded.error) || '下载商品主图失败') };
+    }
+    var pddScript = chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      world: 'MAIN',
+      func: async (imageBase64) => {
+        const pick = (res) => {
+          if (!res) return {};
+          if (typeof res === 'string') { try { return JSON.parse(res); } catch (_e) { return {}; } }
+          return res.data && typeof res.data === 'object' ? res.data : res;
+        };
+        const withTimeout = (promise, ms) => Promise.race([
+          promise,
+          new Promise((_resolve, reject) => setTimeout(() => reject(new Error('页面请求超时')), ms)),
+        ]);
+        let req = null;
+        try {
+          window.webpackJsonp.push([[987001], { 'ss-erp-pifa-probe': (_m, _e, r) => { req = r; } }, [['ss-erp-pifa-probe', 987001]]]);
+          const mod = req && req('ErOA');
+          if (mod) {
+            // 导出的是通用请求函数（源码不含接口路径），导出名随版本变化（旧 c，2027-01 实测 b）：先按源码匹配，再按 b / c 兜底
+            const values = Object.keys(mod).map((k) => mod[k]).filter((v) => typeof v === 'function');
+            const fn = values.find((v) => /uploadSearchImage/.test(String(v)))
+              || (typeof mod.b === 'function' ? mod.b : null)
+              || (typeof mod.c === 'function' ? mod.c : null);
+            if (fn) req = fn;
+          }
+        } catch (_e) { req = null; }
+        if (typeof req !== 'function') return { stage: 'probe', error: '拼多多批发页面请求模块不可用' };
+        const binary = atob(String(imageBase64 || ''));
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        const form = new FormData();
+        form.append('file', new File([bytes], 'ss-erp-ozon-' + Date.now() + '.jpg', { type: 'image/jpeg' }));
+        const up = pick(await withTimeout(req('/mille/slow/upload/uploadSearchImage', form, { dataType: 'file' }), 20000));
+        const uploadedUrl = up && (up.imageUrl || (up.result && up.result.imageUrl));
+        if (!uploadedUrl) return { stage: 'upload', error: String((up && (up.errorMsg || up.error_msg || up.message)) || '拼多多未返回图片地址') };
+        const search = pick(await withTimeout(req('/pifa/search/searchImageGoods', { level: 1, optId: 0, page: 1, propertyItems: [], size: 20, sort: 0, url: uploadedUrl }), 20000));
+        return { stage: 'search', payload: search };
+      },
+      args: [downloaded.imageBase64],
+    });
+    // 页面被跳转（登录/风控）时注入脚本的 promise 永远不会返回：给一个有上限的等待，超时即停，不重试
+    var execRes = await Promise.race([
+      pddScript,
+      new Promise((resolve) => { setTimeout(() => resolve([{ result: { stage: 'timeout', error: '拼多多批发页面被跳转或无响应（可能需要重新登录），请稍后再试' } }]), 60000); }),
+    ]);
+    var outcome = (execRes && execRes[0] && execRes[0].result) || {};
+    if (!outcome.error && execRes && execRes[0] && execRes[0].exceptionDetails) {
+      outcome.error = '拼多多批发图搜脚本异常：' + String(execRes[0].exceptionDetails.text || '').slice(0, 80);
+    }
+    if (outcome.stage === 'search' && outcome.payload) {
+      var payload = outcome.payload;
+      var items = multi.normalizePddGoods(payload);
+      if (items.length) return { ok: true, provider: 'local_pdd', items: items };
+      if (Number(payload.errorCode) === 1000000) {
+        return { ok: false, provider: 'local_pdd', items: [], error: '未匹配到拼多多批发同款商品' };
+      }
+      return { ok: false, provider: 'local_pdd', items: [], error: String(payload.errorMsg || payload.error_msg || '拼多多批发图搜未返回结果') };
+    }
+    var message = String(outcome.error || (execRes && execRes[0] && execRes[0].exceptionDetails && execRes[0].exceptionDetails.text) || '拼多多批发图搜失败');
+    if (/登录|login/i.test(message)) {
+      return { ok: false, provider: 'local_pdd', loginRequired: true, actionUrl: 'https://pifa.pinduoduo.com/', items: [], error: message };
+    }
+    return { ok: false, provider: 'local_pdd', items: [], error: message };
+  } catch (err) {
+    return { ok: false, provider: 'local_pdd', items: [], error: String((err && err.message) || err) };
+  } finally {
+    if (tab && tab.id) chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}

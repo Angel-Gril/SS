@@ -10,6 +10,7 @@ import {
   type UnifiedCostingResult,
 } from 'shared/ozon-costing-engine';
 import {
+  isCloudImageSearchEnabledForServer,
   queryPluggableCloudImageSearch,
   readCachedSourceImageSearch,
   writeCachedSourceImageSearch,
@@ -336,8 +337,8 @@ async function processSinglePendingItem(
         }
       }
       if (!matchedOffers.length && cfg.allowCloudImageSearch) {
-        const cloud = l2Circuit.rateLimited
-          ? { ok: false, cloudConfigured: true, items: [], error: '上游图搜已限流，本条未发起搜索，可稍后重试失败条目' }
+        const cloud: Awaited<ReturnType<typeof queryPluggableCloudImageSearch>> = l2Circuit.rateLimited
+          ? { ok: false, cloudConfigured: true, provider: 'none', items: [], error: '上游图搜已限流，本条未发起搜索，可稍后重试失败条目' }
           : await queryPluggableCloudImageSearch({ platform: '1688', imageUrl: item.ozonImage });
         if (cloud.ok && cloud.items.length > 0) {
           matchedOffers = cloud.items.slice(0, 12);
@@ -350,8 +351,8 @@ async function processSinglePendingItem(
             items: matchedOffers,
           }).catch(() => {});
         } else if (cloud.cloudConfigured && cloud.error && !cloud.error.includes('未返回同款结果')) {
-          // 除“确实没有同款”外都算失败，保证可重试；429/502 同时熔断本次运行剩余的 L2 调用
-          if (/HTTP\s+(?:429|502)\b/i.test(cloud.error)) l2Circuit.rateLimited = true;
+          // 除“确实没有同款”外都算失败，保证可重试；429/502 或上游限流错误码同时熔断本次运行剩余的 L2 调用
+          if (cloud.rateLimited || /HTTP\s+(?:429|502)\b/i.test(cloud.error)) l2Circuit.rateLimited = true;
           await prisma.costingBatchItem.updateMany({
             where: { id: item.id, stage: 'PENDING', reviewStatus: 'UNREVIEWED' },
             data: {
@@ -440,6 +441,10 @@ export async function processCostingBatchJob(batchId: string): Promise<{ status:
   const rawCfg = (batch.config && typeof batch.config === 'object' ? batch.config : {}) as Partial<CostingBatchConfig>;
   const resolvedRate = await resolveBatchCnyToRubRate(rawCfg.cnyToRubRate ?? null);
   const cfg = normalizeCostingBatchConfig(rawCfg, resolvedRate);
+  // M65：后台设置里的 L2 云端图搜总开关（默认关闭）优先于批次配置里的 allowCloudImageSearch
+  if (cfg.allowCloudImageSearch && !(await isCloudImageSearchEnabledForServer())) {
+    cfg.allowCloudImageSearch = false;
+  }
 
   // 原子抢占 QUEUED/FAILED -> RUNNING，防止双 Worker 并发处理同一批次重复消耗 L2 图搜额度
   if (typeof prisma.costingBatch.updateMany === 'function') {

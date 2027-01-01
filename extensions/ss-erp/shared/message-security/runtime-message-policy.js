@@ -51,6 +51,7 @@
     'ss-erp:scan-competitor-shop',
     'ss-erp:crawl-ozon-shop-catalog',
     'ss-erp:ozon-source-image-search',
+    'ss-erp:ozon-product-main-image',
   ]);
 
   var OFFICIAL_PAGE_TYPES = setOf([

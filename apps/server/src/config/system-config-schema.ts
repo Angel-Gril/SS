@@ -49,6 +49,8 @@ export const SystemConfigSchema = {
   feature_extension_byok_publish: z.boolean().default(false),
   feature_new_listing_flow: z.boolean().default(false),
   feature_announcement_popup: z.boolean().default(true),
+  // M65：L2 云端以图搜同款总开关（默认关闭；关闭时即使批次勾选 L2 也不调用商用接口）
+  feature_cloud_image_search: z.boolean().default(false),
   feature_membership_enforcement: z.boolean().default(false),
   membership_plans_config: z.string().max(16384).default(''),
   membership_signup_trial_days: z.number().int().min(0).max(365).default(7),
@@ -391,6 +393,11 @@ export const SystemConfigMeta: Record<SystemConfigKey, ConfigMeta> = {
     label: '公告弹窗',
     group: 'feature',
     description: '是否在用户登录后弹出未读公告',
+  },
+  feature_cloud_image_search: {
+    label: 'L2 云端图搜',
+    group: 'feature',
+    description: '核价批次调用商用云端以图搜同款（如万邦 OneBound）。默认关闭；还需在服务器环境变量配置 SOURCE_IMAGE_SEARCH_API_URL（OneBound 另需 KEY 与 SECRET）。关闭时只走 L0 映射 / L1 缓存 / 本地扩展 L3。',
   },
   feature_sms_register: {
     label: '短信注册验证',

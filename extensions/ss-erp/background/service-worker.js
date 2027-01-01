@@ -6247,12 +6247,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           } catch (_e) {}
         }
 
-        // L3: 本地零成本 DNR + 1688 H5 MTOP 主通道（单次请求，遇滑块/未登录立即停下不自动重试）
+        // L3: 本地零成本主通道（单次请求，遇滑块/未登录/429/502 立即停下不自动重试）
+        if (platform === 'taobao' || platform === 'pdd') {
+          const localRes = platform === 'taobao'
+            ? await searchTaobaoByImageLocal(imageUrl)
+            : await searchPddByImageLocal(imageUrl);
+          if (localRes && localRes.ok && Array.isArray(localRes.items) && localRes.items.length > 0 && deviceOp) {
+            fetch(`${deviceOp.baseUrl}/api/extension-device/source-image-search`, {
+              method: 'POST',
+              headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${deviceOp.accessToken}`,
+              },
+              body: JSON.stringify({ platform, imageUrl, provider: platform === 'taobao' ? 'local_taobao' : 'local_pdd', items: localRes.items }),
+              credentials: 'omit',
+              cache: 'no-store',
+            }).catch(() => {});
+          }
+          sendResponse(attachVerdict(localRes));
+          return;
+        }
         if (!mtopMod || typeof mtopMod.search1688ByImageLocal !== 'function') {
           sendResponse({ ok: false, error: '本地以图搜同款模块未加载，请重载扩展后重试', items: [] });
           return;
         }
-        const localRes = await mtopMod.search1688ByImageLocal({ imageUrl });
+        // 1688 图搜对 webp 返回空结果：先把主图下载并统一转成 JPEG（Ozon 图片域名不可达时退回国内镜像域名）
+        let imageBase64 = '';
+        if (typeof mtopMod.fetchImageAsJpegBase64 === 'function') {
+          const downloaded = await mtopMod.fetchImageAsJpegBase64(imageUrl).catch(() => null);
+          if (downloaded && downloaded.ok && downloaded.imageBase64) imageBase64 = downloaded.imageBase64;
+        }
+        const localRes = await mtopMod.search1688ByImageLocal(imageBase64 ? { imageUrl, imageBase64 } : { imageUrl });
         if (localRes && localRes.ok && Array.isArray(localRes.items) && localRes.items.length > 0 && deviceOp) {
           // 异步回写 L1 24h 团队共享缓存，不阻塞当前响应
           fetch(`${deviceOp.baseUrl}/api/extension-device/source-image-search`, {
@@ -6270,6 +6296,42 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse(attachVerdict(localRes));
       } catch (err) {
         sendResponse({ ok: false, error: String(err && err.message || err), items: [] });
+      }
+    })();
+    return true;
+  }
+
+  // M65 阶段 A：按 Ozon SKU 取主图（复用静默 Ozon 标签页 + 风控熔断；quick 模式，不递归变体）
+  if (message.type === 'ss-erp:ozon-product-main-image') {
+    (async () => {
+      try {
+        const multi = globalThis.SS_ERP_MULTI_PLATFORM_IMAGE_SEARCH;
+        const sku = String(message.sku || '').trim();
+        if (!/^\d{5,20}$/.test(sku)) {
+          sendResponse({ ok: false, imageUrl: '', error: 'Ozon SKU 无效' });
+          return;
+        }
+        const product = await fetchOzonProductViaTab(sku, '', {
+          mode: 'quick',
+          fetchDescriptionDetails: false,
+          waitForRiskClear: false,
+          autoCreatePublicTab: false,
+        });
+        if (!product || !product.ok) {
+          sendResponse({
+            ok: false,
+            imageUrl: '',
+            riskCircuitOpen: Boolean(product && product.riskCircuitOpen),
+            error: String((product && product.error) || 'Ozon 商品页未返回数据'),
+          });
+          return;
+        }
+        const imageUrl = multi && typeof multi.extractOzonMainImage === 'function' ? multi.extractOzonMainImage(product) : '';
+        sendResponse(imageUrl
+          ? { ok: true, imageUrl, title: String((product.data && product.data.title) || '').slice(0, 200) }
+          : { ok: false, imageUrl: '', error: 'Ozon 商品页未找到主图' });
+      } catch (err) {
+        sendResponse({ ok: false, imageUrl: '', error: String((err && err.message) || err) });
       }
     })();
     return true;

@@ -133,6 +133,15 @@ Hosted pilot的部署expectation可显式附带`deviceShopIds`对象：key必须
 
 OSS/图片存储配置走环境变量，不再存入 `system_configs`。详见根目录 `DEPLOYMENT.md` 第 3.3 节。
 
+**核价批次 L2 云端以图搜同款（可选，仅服务端使用）**：`SOURCE_IMAGE_SEARCH_API_URL` 支持两种上游。
+
+- 内置万邦 OneBound 适配器：`SOURCE_IMAGE_SEARCH_API_URL=https://api-gw.onebound.cn/1688/`，并配置 `SOURCE_IMAGE_SEARCH_API_KEY`、`SOURCE_IMAGE_SEARCH_API_SECRET`。服务端先用 `upload_img` 上传主图（base64），再用返回的图片 id 调 `item_search_img`；密钥只用于服务端到上游的请求，不会出现在接口响应或日志里。三项缺任意一项即视为未配置。
+- 自建 / 第三方 HTTP 适配器：`SOURCE_IMAGE_SEARCH_API_URL` 填接口地址，POST JSON `{ platform, imageUrl, token? }`，鉴权用 `SOURCE_IMAGE_SEARCH_API_TOKEN`（可选）。
+
+未配置时批次只走 L0 映射 / L1 缓存 / 本地扩展 L3。`SOURCE_IMAGE_SEARCH_API_TIMEOUT_MS` 控制单次上游超时（默认 15000，范围 1000~60000）。单次调用不重试；HTTP 429/502 或 OneBound 限流码 `4008`/`4013` 判定为限流，会熔断本次批次剩余 L2 调用，未搜索的行保持「失败」可点「重试失败」恢复；`4005` 鉴权失败、`4016` 余额不足只让当前行失败。上游配置写在服务器 shared `.env.staging`，不要提交到仓库。
+
+**L2 总开关**：后台「设置 → 功能开关 → L2 云端图搜」（SystemConfig `feature_cloud_image_search`）默认关闭。即使环境变量已配置、批次里也勾选了 L2，只要这个开关是关闭状态，批次 Worker、批量核价接口和扩展设备图搜接口都不会调用商用云端图搜，只走 L0 映射 / L1 缓存 / 本地扩展 L3。没有付费 API 时保持关闭即可；关闭后管理后台保存立即生效（不做缓存）。核价页的 L2 勾选项会显示「不可用」并提示开启路径。
+
 `HUMAN_CHALLENGE_PROVIDER`、`TURNSTILE_*` 和 PoW 环境变量显式设置后优先于管理员后台；未设置时才读取 `SystemConfig`。部署前必须确认最终生效来源，避免环境变量和后台保存两套冲突值。旧部署若仍使用 `FEATURE_TURNSTILE_LOGIN=true`，同样必须配置 Turnstile 两把 key 与 `TURNSTILE_ALLOWED_HOSTNAMES`。
 
 账号会话 Cookie 固定为 host-only，`app` 与 `admin` 子域必须分别持有自己的 `sserp_token`；两个 Web 主机的浏览器 API 请求都必须走当前主机的 `/api/*` 反代，公开下载地址和扩展配对仍使用 canonical API origin。旧部署若曾设置 `AUTH_COOKIE_DOMAIN=.example.com`，升级时暂时保留该变量：服务端只用它过期旧父域 Cookie，新登录不会继续写父域 Cookie。至少保留到最长旧 Cookie 生命周期结束并完成两端重新登录验收后再删除；首次迁移时其中一端可能需要重新登录一次。

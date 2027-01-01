@@ -39,9 +39,20 @@
   }
 
   async function getPddUploadRequest() {
-    var request = await getWebpackModuleExport('ErOA', 'c');
-    if (typeof request !== 'function') throw new Error('PDD 页面请求模块不可用');
-    return request;
+    // M65：拼多多页面模块 ErOA 导出的是通用请求函数，导出名会随页面版本变化（旧 c，2027-01 实测 b）。
+    // 先按源码是否含 uploadSearchImage 匹配，再按 b / c 兜底。
+    var mod = await getWebpackModuleExport('ErOA');
+    if (typeof mod === 'function' && /uploadSearchImage/.test(String(mod))) return mod;
+    if (mod && typeof mod === 'object') {
+      var keys = Object.keys(mod);
+      for (var index = 0; index < keys.length; index += 1) {
+        var candidate = mod[keys[index]];
+        if (typeof candidate === 'function' && /uploadSearchImage/.test(String(candidate))) return candidate;
+      }
+      if (typeof mod.b === 'function') return mod.b;
+      if (typeof mod.c === 'function') return mod.c;
+    }
+    throw new Error('PDD 页面请求模块不可用');
   }
 
   function getWebpackModuleExport(moduleId, exportKey) {
