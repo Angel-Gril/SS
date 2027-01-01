@@ -64,6 +64,13 @@ describe('商品库到 Noon 刊登草稿', () => {
     expect((await app.inject({ method: 'POST', url: base, payload: { productId: 'prod1', sourceRevision: 2, market: 'ae', shopId: 'other' } })).statusCode).toBe(400);
   });
 
+  it('rejects a superseded account intent before selecting or creating a direct listing draft', async () => {
+    const r = await app.inject({ method: 'POST', url: base, headers: { 'x-catalog-owner-id': 'other-owner' },
+      payload: { market: 'ae', productId: 'prod1', sourceRevision: 2 } });
+    expect(r.statusCode).toBe(409);
+    expect(mocks.product).not.toHaveBeenCalled();
+    expect(mocks.createDraft).not.toHaveBeenCalled();
+  });
   it('cannot read a foreign draft or infer existence', async () => {
     mocks.readDraft.mockResolvedValue(null);
     expect((await app.inject(base + '/someone-else')).statusCode).toBe(404);

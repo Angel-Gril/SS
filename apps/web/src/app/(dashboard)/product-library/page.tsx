@@ -7,6 +7,7 @@ import { ArrowUpRight, Database, Import, List, Plus } from 'lucide-react';
 import type { CatalogProduct } from 'shared/catalog-workspace';
 import { CatalogEditor } from '@/components/catalog-workspace/catalog-editor';
 import { CatalogImporter } from '@/components/catalog-workspace/catalog-importer';
+import { catalogListingHref } from '@/components/catalog-workspace/listing-handoff';
 import { CatalogPicker } from '@/components/catalog-workspace/catalog-picker';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -33,7 +34,12 @@ export default function ProductLibraryPage() {
     {notice && <div role="status" className="rounded-lg border bg-accent px-4 py-3 text-sm text-accent-foreground">{notice}</div>}
     {view === 'list' && <Card className="min-w-0 space-y-4 p-4 sm:p-6">
       <h2 className="font-semibold">我的商品</h2>
-      <CatalogPicker label="编辑" choose={item => { setProduct(item); open('edit'); }} />
+      <CatalogPicker label="编辑" choose={item => { setProduct(item); open('edit'); }} extra={item => {
+        const href = catalogListingHref('noon', item);
+        return href && <Button size="sm" variant="outline" asChild>
+          <Link href={href} prefetch={false} aria-label={'用于 Noon 刊登 ' + item.title}>用于 Noon 刊登</Link>
+        </Button>;
+      }}/>
     </Card>}
     {view === 'import' && <CatalogImporter imported={(value, message) => { setProduct(value); setView('edit'); setNotice(message); }} />}
     {(view === 'manual' || view === 'edit') && <CatalogEditor key={view === 'manual' ? 'manual' : product?.id}

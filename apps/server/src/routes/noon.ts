@@ -26,6 +26,10 @@ export async function noonRoutes(app: FastifyInstance) {
     if (!isCatalogOwner(request)) {
       return reply.status(403).send({ code: 0, msg: '请使用 ERP 主账号网页登录后访问 Noon' });
     }
+    const intendedOwner = request.headers['x-catalog-owner-id'];
+    if (intendedOwner !== undefined && intendedOwner !== owner(request).userId) {
+      return reply.status(409).send({ code: 0, msg: 'ERP 账号已切换，请重新选择商品' });
+    }
     if (!(request.method === 'GET' && request.routeOptions.url === '/api/noon/listings') && Object.keys(request.query ?? {}).length) return reply.status(400).send({ code: 0, msg: 'Noon 不接受额外查询参数' });
   });
   app.setErrorHandler((error: Error & { statusCode?: number }, _request, reply) => {

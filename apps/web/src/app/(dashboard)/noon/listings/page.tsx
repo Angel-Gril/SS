@@ -2,12 +2,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { ArrowRight, ExternalLink, Plus } from 'lucide-react';
 import type { CatalogPage, CatalogProduct } from 'shared/catalog-workspace';
 import type { NoonStatus } from 'shared/noon';
 import { noonMarkets, type CreateNoonListingBatch, type NoonListingBatchResult, type NoonListingBatchReceipt, type NoonListingRecord, type NoonListingSummary, type NoonMarket } from 'shared/noon-listing';
 import { Field, selectInput } from '@/components/catalog-workspace/fields';
+import { useCatalogListingHandoff } from '@/components/catalog-workspace/use-listing-handoff';
 import { CatalogPicker } from '@/components/catalog-workspace/catalog-picker';
 import { NoonOfferEditor } from '@/components/noon/noon-offer-editor';
 import { NoonDraftPreflight } from '@/components/noon/draft-preflight';
@@ -19,7 +20,8 @@ import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 
 const base = '/api/noon/listings';
-export default function NoonListingsPage() {
+function NoonListingsContent() {
+  const handoff = useCatalogListingHandoff();
   const [drafts, setDrafts] = useState<CatalogPage<NoonListingSummary> | null>(null);
   const [mode, setMode] = useState<NoonStatus['mode']>('off');
   const [reload, setReload] = useState(0);
@@ -28,6 +30,7 @@ export default function NoonListingsPage() {
   const [search, setSearch] = useState('');
   const [market, setMarket] = useState<NoonMarket>('ae');
   const [editor, setEditor] = useState<NoonListingRecord | null>(null);
+  const [handoffDismissed, setHandoffDismissed] = useState(false);
   const [creating, setCreating] = useState<'' | 'single' | 'batch'>('');
   const [batch, setBatch] = useState<CatalogProduct[]>([]);
   const [businessModel, setBusinessModel] = useState<CreateNoonListingBatch['businessModel']>('domestic');
@@ -77,12 +80,14 @@ export default function NoonListingsPage() {
     return () => controller.abort();
   }, [receiptsOpen, creating, editor, reload, receiptAttempt]);
 
-  async function create(product: CatalogProduct) {
+  async function create(product: CatalogProduct, expectedOwner?: string) {
     if (busy) return;
     setBusy(true); setError('');
     try {
-      const res = await api.post<NoonListingRecord>(base, { productId: product.id, sourceRevision: product.revision, market }, { timeoutMs: 15_000 });
-      if (res.code === 1 && res.data) setEditor(res.data);
+      const res = await api.post<NoonListingRecord>(base, { productId: product.id, sourceRevision: product.revision, market }, {
+        timeoutMs: 15_000, redirect: 'error', ...(expectedOwner ? { headers: { 'x-catalog-owner-id': expectedOwner } } : {}),
+      });
+      if (res.code === 1 && res.data) { setEditor(res.data); if (expectedOwner) setHandoffDismissed(true); }
       else setError(res.msg || '无法创建草稿');
     } catch { setError('未收到创建结果，请在草稿列表核对后再试。'); }
     finally { setBusy(false); }
@@ -130,7 +135,26 @@ export default function NoonListingsPage() {
   }
   if (editor) return <NoonOfferEditor key={editor.id} initial={editor} mode={mode}
     back={() => { setEditor(null); setCreating(''); }} />;
+  const resume = handoffDismissed || creating ? null : handoff;
   return <div className="min-w-0 space-y-4">
+    {(resume?.kind === 'loading' || (resume?.kind === 'ready' && resume.verifying)) && <p role="status" className="rounded-md border bg-card p-3 text-sm">正在核对从商品库带入的版本…</p>}
+    {(resume?.kind === 'invalid' || resume?.kind === 'unavailable') &&
+      <p role="status" className="rounded-md border bg-card p-3 text-sm">商品链接已过期或当前账号无法访问。可以从商品库重新选择。</p>}
+    {resume?.kind === 'ready' && !resume.verifying && <Card className="min-w-0 space-y-3 p-4 sm:p-6">
+      <div>
+        <h2 className="font-semibold">从商品库带入</h2>
+        <p className="mt-1 text-sm [overflow-wrap:anywhere]">{resume.product.title} · v{resume.product.revision}</p>
+        <p className="mt-1 text-xs text-muted-foreground">选择站点后创建 ERP 草稿。打开链接没有向 Noon 发送资料。</p>
+      </div>
+      <Field title="带入商品的目标站点"><select aria-label="带入商品的目标站点" className={selectInput + ' max-w-xs'} value={market} disabled={busy}
+        onChange={event => setMarket(event.target.value as NoonMarket)}>
+        {Object.entries(noonMarkets).map(([key, meta]) => <option key={key} value={key}>{meta.label} · {meta.currency}</option>)}
+      </select></Field>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={busy} onClick={() => void create(resume.product, resume.owner)}>创建此商品的 Noon 草稿</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => setHandoffDismissed(true)}>返回普通草稿列表</Button>
+      </div>
+    </Card>}
     <Card className="min-w-0 space-y-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div><h2 className="font-semibold">{creating === 'batch' ? '从商品库批量建草稿' : creating ? '从商品库建草稿' : '刊登草稿'}</h2>
@@ -234,4 +258,10 @@ export default function NoonListingsPage() {
       {legacy && <NoonDraftPreflight />}
     </div>}
   </div>;
+}
+
+export default function NoonListingsPage() {
+  return <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">正在读取 Noon 刊登草稿…</p>}>
+    <NoonListingsContent />
+  </Suspense>;
 }
