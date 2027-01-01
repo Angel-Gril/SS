@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../lib/prisma.js';
-import { executeYandexProductOperation, listPendingYandexProductOperations, prepareYandexProductPricePreview, reconcileSavedYandexProductOperation } from '../services/yandex-product-operations.js';
+import { executeYandexProductOperation, listPendingYandexProductOperations, prepareYandexProductPricePreview, readPendingYandexProductPage, reconcileSavedYandexProductOperation } from '../services/yandex-product-operations.js';
 import { projectYandexProduct, syncYandexProducts } from '../services/yandex-product-sync.js';
 import { encrypt } from '../lib/crypto.js';
 import type { ProductMutationReceipt } from '../services/yandex-product-write-contract.js';
@@ -42,6 +42,39 @@ suite('Yandex product journal on PostgreSQL', () => {
     expect(await listPendingYandexProductOperations(f)).toEqual([]);
     expect(writer).toHaveBeenCalledTimes(1);
     expect(await prisma.yandexOfferPublishOperation.findUnique({ where: { id: first.id } })).toMatchObject({ sourceShopId: shopId, requestPayload: { kind: 'PRODUCT_MANAGEMENT', offerIds: ['000-A'] } });
+  });
+  it('reads past 20 pending records with equal timestamps after the cursor becomes terminal', async () => {
+    const createdAt = new Date('2026-01-01T00:00:00Z');
+    const ids = Array.from({ length: 23 }, () => randomUUID()).sort();
+    await prisma.yandexOfferPublishOperation.createMany({
+      data: ids.map((id, index) => {
+        const idempotencyKey = prefix + '_queue_' + index;
+        const command = { action: 'PRICE', productIds: ['queue-test'], confirm: true, idempotencyKey,
+          price: '25.00', allowBusinessPrice: false, allowWarehouseGroup: false };
+        const requestHash = createHash('sha256').update(JSON.stringify({ kind: 'PRODUCT_MANAGEMENT', shopId, command })).digest('hex');
+        return {
+          id, ownerUserId, actorUserId: ownerUserId, shopId, sourceShopId: shopId, businessId: '77',
+          createdAt, state: 'UNKNOWN' as const, idempotencyKey, requestHash,
+          requestPayload: { kind: 'PRODUCT_MANAGEMENT', campaignId: '456', command,
+            settings: { warehouseModel: 'WAREHOUSE', onlyDefaultPrice: false, currency: 'RUR' }, offerIds: ['review-' + index] },
+        };
+      }),
+    });
+    try {
+      const access = { shop, ownerUserId };
+      const page = await readPendingYandexProductPage(access);
+      expect(page?.rows.map(row => row.id)).toEqual(ids.slice(0, 20));
+      expect(page?.rows.every(row => row.review === 'MANUAL' && row.reason === 'CAMPAIGN_CHANGED')).toBe(true);
+      expect(page?.nextCursor).toBe(ids[19]);
+      const after = ids[19]!;
+      await prisma.yandexOfferPublishOperation.update({ where: { id: after }, data: { state: 'REJECTED' } });
+      const remainder = await readPendingYandexProductPage({ ...access, after });
+      expect(remainder?.rows.map(row => row.id)).toEqual(ids.slice(20));
+      expect(remainder?.nextCursor).toBeNull();
+      expect(await readPendingYandexProductPage({ ...access, after, ownerUserId: 'other' })).toBeNull();
+    } finally {
+      await prisma.yandexOfferPublishOperation.deleteMany({ where: { ownerUserId, id: { in: ids } } });
+    }
   });
   it('uses the database lock and JSON offer IDs to block a concurrent second command', async () => {
     let notify!: () => void, finish!: (r: ProductMutationReceipt) => void;

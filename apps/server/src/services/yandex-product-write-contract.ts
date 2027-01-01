@@ -9,6 +9,10 @@ const supportedRejectionCodes = new Set([
   'FORBIDDEN', 'LOCKED', 'CONSTRAINT_VIOLATION', 'API_DISABLED', 'REQUEST_LIMIT_EXCEEDED',
 ]);
 
+export function publicYandexRejectionCodes(codes: string[]) {
+  return [...new Set(codes.map(code => supportedRejectionCodes.has(code) ? code : 'OTHER'))];
+}
+
 export const productOfferId = z.string().min(1).max(255)
   .refine(value => value === value.trim() && !/[\p{Cc}]/u.test(value));
 export const yandexProductOfferIds = z.array(productOfferId).min(1).max(100)
@@ -78,7 +82,7 @@ export function parseProductMutationReceipt(
       || (item.campaignId ?? undefined) !== target.campaignId
       || (item.partnerWarehouseId ?? undefined) !== target.partnerWarehouseId) return null;
     rejected.add(item.offerId);
-    const codes = [...new Set(item.errors.map(({ code }) => supportedRejectionCodes.has(code) ? code : 'OTHER'))];
+    const codes = publicYandexRejectionCodes(item.errors.map(({ code }) => code));
     rejectedOffers.push({ offerId: item.offerId, codes });
   }
   return { acceptedOfferIds: offerIds.filter(id => !rejected.has(id)), rejectedOffers };

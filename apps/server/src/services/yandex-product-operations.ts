@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { YandexPendingProductOperation, YandexProductOperationResult } from 'shared/yandex-product-operation';
+import type { YandexPendingProductOperation, YandexPendingProductPage, YandexProductOperationResult, YandexReviewReason } from 'shared/yandex-product-operation';
 import type { Prisma, YandexOfferPublishOperation } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { readYandexBusiness, readYandexShopContext, yandexUpdateAccepted } from './yandex-market-catalog.js';
 import { YandexMarketApiError, type YandexMarketClient } from './yandex-market-client.js';
 import { calculateBatchPrice } from './product-pricing.js';
-import { productMutationReceipt, productPrice, validYandexDiscountBase, yandexProductOfferIds, type ProductPrice } from './yandex-product-write-contract.js';
+import { productMutationReceipt, productPrice, publicYandexRejectionCodes, validYandexDiscountBase, yandexProductOfferIds, type ProductPrice } from './yandex-product-write-contract.js';
 
 const productIds = z.array(z.string().min(1).max(100)).min(1).max(100).refine(ids => new Set(ids).size === ids.length);
 const amount = z.string().regex(/^\d{1,9}(?:\.\d{1,2})?$/u);
@@ -108,7 +108,9 @@ const journalPayload = z.object({
   kind: z.literal('PRODUCT_MANAGEMENT'),
   campaignId: z.string().optional(),
   offerIds: yandexProductOfferIds,
-  priceTargets: z.array(z.object({ offerId: z.string().min(1).max(255), price: productPrice })).max(100).optional(),
+  priceTargets: z.array(z.object({
+    offerId: z.string().min(1).max(255), price: productPrice, previousPrice: z.number().finite().positive().nullish(),
+  })).max(100).optional(),
   command: yandexProductCommand.optional(),
   settings: z.object({ currency: z.string().optional(), onlyDefaultPrice: z.boolean(), warehouseModel: z.enum(['CAMPAIGN', 'WAREHOUSE']) }),
   stockTarget: z.object({ warehouseId: z.number().int().positive().safe(), groupId: z.number().int().positive().safe().nullable() }).optional(),
@@ -128,12 +130,87 @@ function manualScopeMessage(command: ProductCommand, payload: JournalPayload) {
     ? verifyLegacyScopeManually : undefined;
 }
 
+const reviewMessages: Record<YandexReviewReason, string> = {
+  INVALID_JOURNAL: '原操作记录不完整，请按操作编号人工核对，勿再次提交。',
+  INVALID_RECEIPT: '原回执与商品范围不一致，请人工核对，勿再次提交。',
+  LEGACY_SCOPE: verifyLegacyScopeManually,
+  SHOP_INACTIVE: '店铺连接不可用，请恢复原店铺连接后核对，或在卖家后台人工核对。',
+  CAMPAIGN_CHANGED: '店铺已换绑，不能用当前店铺核对原操作。请人工核对原店铺。',
+  BUSINESS_CHANGED: '商家绑定已变化，请在原商家后台人工核对，勿再次提交。',
+  WAREHOUSE_CHANGED: '无法确认原仓库或仓组范围，请人工核对原仓库和共享组。',
+  AWAITING_RECEIPT: '操作仍在等待平台回执，请稍后核对。',
+  READBACK_UNAVAILABLE: '平台读取未完成，请检查店铺连接和读取额度后再核对。',
+  INCOMPLETE_READ: '未取得完整且唯一的原范围数据，无法确认本次操作。',
+  ORIGINAL_PRICE: '仍读到原售价，请等待平台生效后再次核对。',
+  PRICE_CONFLICT: '读到的售价与目标不一致，请核对期间的其他价格调整。',
+  PRICE_FIELDS_CONFLICT: '售价已匹配，但币种、划线价、税率或促销底价仍未匹配。',
+  STOCK_CONFLICT: '当前可售库存与目标不一致，请核对期间的订单及其他库存变化。',
+  VISIBILITY_CONFLICT: '当前商品展示状态尚未匹配，请稍后核对。',
+  READBACK_CHANGED: '核对期间记录已更新，请重新加载待核对操作。',
+};
+
+function reasonInfo(reason: YandexReviewReason) {
+  return { reason, message: reviewMessages[reason] };
+}
+
+function scopeProblem(
+  shop: RecoveryInput['shop'], row: YandexOfferPublishOperation, command: ProductCommand, payload: JournalPayload,
+): YandexReviewReason | undefined {
+  if (manualScopeMessage(command, payload)) return 'LEGACY_SCOPE';
+  if (shop.status !== 'ACTIVE' || !shop.clientId) return 'SHOP_INACTIVE';
+  if (payload.campaignId && payload.campaignId !== shop.clientId) return 'CAMPAIGN_CHANGED';
+  const config = z.object({ yandexMarket: z.object({
+    campaignId: z.string().nullish(), businessId: z.string().nullish(),
+  }).nullish() }).nullish().safeParse(shop.config);
+  if (!config.success) return 'SHOP_INACTIVE';
+  const binding = config.data?.yandexMarket;
+  if (binding?.campaignId && binding.campaignId !== shop.clientId) return 'CAMPAIGN_CHANGED';
+  if (binding?.businessId && binding.businessId !== row.businessId) return 'BUSINESS_CHANGED';
+  if (row.response != null && !readReceipt(row.response, payload.offerIds)) return 'INVALID_RECEIPT';
+  if (command.action === 'STOCK' && command.warehouseId !== payload.stockTarget?.warehouseId) return 'INVALID_JOURNAL';
+  if (command.action === 'PRICE' && payload.priceTargets) {
+    const targetIds = payload.priceTargets.map(item => item.offerId);
+    if (targetIds.length !== payload.offerIds.length || new Set(targetIds).size !== targetIds.length
+      || targetIds.some(id => !payload.offerIds.includes(id))) return 'INVALID_JOURNAL';
+    const strike = command.oldPrice ? Number(command.oldPrice) : undefined;
+    if (payload.priceTargets.some(({ price }) =>
+      (!command.priceChange && Number(command.price) !== price.value)
+      || price.discountBase !== strike
+      || (payload.settings.currency && currency(price.currencyId) !== currency(payload.settings.currency))
+    )) return 'INVALID_JOURNAL';
+  }
+  if (command.action === 'PRICE' && command.priceChange && !payload.priceTargets) return 'INVALID_JOURNAL';
+  return undefined;
+}
+
+function operationScope(command: ProductCommand, payload: JournalPayload): YandexPendingProductOperation['scope'] {
+  if (command.action === 'PRICE') return payload.settings.onlyDefaultPrice ? 'BUSINESS_PRICE' : 'CAMPAIGN_PRICE';
+  if (command.action === 'STOCK') return !payload.stockTarget ? 'UNVERIFIED'
+    : payload.stockTarget.groupId === null ? 'WAREHOUSE' : 'WAREHOUSE_GROUP';
+  return 'VISIBILITY';
+}
+
+function awaitingReceipt(row: YandexOfferPublishOperation) {
+  return row.state === 'SUBMITTING' && !row.response && (!row.createdAt || Date.now() - row.createdAt.getTime() < inFlightGraceMs);
+}
+
 function readReceipt(value: unknown, offerIds: string[]) {
   const read = journalReceipt.safeParse(value);
   if (!read.success) return null;
   const { acceptedOfferIds, rejectedOffers } = read.data;
   const ids = [...acceptedOfferIds, ...rejectedOffers.map(item => item.offerId)];
-  return ids.length === offerIds.length && new Set(ids).size === ids.length && ids.every(id => offerIds.includes(id)) ? read.data : null;
+  if (ids.length !== offerIds.length || new Set(ids).size !== ids.length || !ids.every(id => offerIds.includes(id))) return null;
+  return { ...read.data, rejectedOffers: rejectedOffers.map(item => ({
+    offerId: item.offerId, codes: publicYandexRejectionCodes(item.codes),
+  })) };
+}
+
+const sampleLimit = 5;
+function reviewOutcome(outcome: NonNullable<YandexProductOperationResult['outcome']>) {
+  return {
+    accepted: outcome.accepted, rejectedCount: outcome.rejected.length,
+    rejected: outcome.rejected.slice(0, sampleLimit).map(item => ({ offerId: item.offerId, codes: item.codes.slice(0, 4) })),
+  };
 }
 
 async function verifyStockTarget(client: Input['client'], settings: Settings, businessId: string, campaignId: string, command: ProductCommand): Promise<StockTarget> {
@@ -168,60 +245,73 @@ async function reconcileProductOperation(input: RecoveryInput, command: ProductC
   };
   if (!isPending(row.state) || !parsed.success) return original;
   const payload = parsed.data;
-  const scopeMessage = manualScopeMessage(command, payload);
-  if (scopeMessage) return { ...original, message: scopeMessage };
-  if (row.state === 'SUBMITTING' && !receipt && (!row.createdAt || Date.now() - row.createdAt.getTime() < inFlightGraceMs)) return original;
+  const problem = scopeProblem(shop, row, command, payload);
+  const unresolved = (reason: YandexReviewReason) => ({ ...original, ...reasonInfo(reason) });
+  if (problem) return unresolved(problem);
+  if (awaitingReceipt(row)) return unresolved('AWAITING_RECEIPT');
   const ids = receipt?.acceptedOfferIds ?? payload.offerIds;
   if (!ids.length) return original;
   try {
     const businessId = await readYandexBusiness(shop, client);
-    if (businessId !== row.businessId || (payload.campaignId && payload.campaignId !== shop.clientId)) return original;
+    if (businessId !== row.businessId) return unresolved('BUSINESS_CHANGED');
     const campaignId = shop.clientId!;
-    let matched = false;
+    let mismatch: YandexReviewReason | undefined;
     if (command.action === 'PRICE') {
       const read = await client.getProductPrices(businessId, campaignId, priceScope(payload.settings), ids);
-      matched = ids.every(offerId => {
-        const saved = payload.priceTargets?.find(item => item.offerId === offerId)?.price;
-        const target = saved ?? (!command.priceChange && payload.settings.currency ? {
+      for (const offerId of ids) {
+        const saved = payload.priceTargets?.find(item => item.offerId === offerId);
+        const target = saved?.price ?? (!command.priceChange && payload.settings.currency ? {
           value: Number(command.price), currencyId: payload.settings.currency,
           ...(command.oldPrice ? { discountBase: Number(command.oldPrice) } : {}),
         } : null);
-        const scoped = read.find(item => item.offerId === offerId)?.price;
-        return !!target && matchesPrice(scoped, target);
-      });
+        const rows = read.filter(item => item.offerId === offerId);
+        const scoped = rows.length === 1 ? rows[0]?.price : undefined;
+        if (!target || !scoped?.value || !scoped.currencyId) return unresolved('INCOMPLETE_READ');
+        if (matchesPrice(scoped, target)) continue;
+        if (scoped.value === target.value) mismatch = 'PRICE_FIELDS_CONFLICT';
+        else if (scoped.value === saved?.previousPrice && currency(scoped.currencyId) === currency(target.currencyId)) {
+          mismatch ??= 'ORIGINAL_PRICE';
+        } else mismatch = 'PRICE_CONFLICT';
+      }
     } else if (command.action === 'STOCK') {
       const originalTarget = payload.stockTarget;
-      if (!originalTarget) return original;
+      if (!originalTarget) return unresolved('LEGACY_SCOPE');
       const live = await client.getBusinessSettings(businessId);
-      if (live.warehouseModel !== payload.settings.warehouseModel) return original;
+      if (live.warehouseModel !== payload.settings.warehouseModel) return unresolved('WAREHOUSE_CHANGED');
       const target = await verifyStockTarget(client, live, businessId, campaignId, command);
-      if (target.warehouseId !== originalTarget.warehouseId || target.groupId !== originalTarget.groupId) return original;
+      if (target.warehouseId !== originalTarget.warehouseId || target.groupId !== originalTarget.groupId) return unresolved('WAREHOUSE_CHANGED');
       const model = target.groupId ? 'CAMPAIGN' : 'WAREHOUSE';
       const read = await client.getStocks(businessId, campaignId, model, ids, target.warehouseId);
       const warehouses = read.filter(w => w.warehouseId === target.warehouseId);
-      matched = warehouses.length === 1 && ids.every(offerId => {
+      if (warehouses.length !== 1) return unresolved('INCOMPLETE_READ');
+      for (const offerId of ids) {
         const rows = warehouses[0]!.offers.filter(offer => offer.offerId === offerId);
         const available = rows.length === 1 ? rows[0]!.stocks.filter(stock => stock.type === 'AVAILABLE') : [];
-        return available.length === 1 && available[0]!.count === command.stock;
-      });
+        if (available.length !== 1) return unresolved('INCOMPLETE_READ');
+        if (available[0]!.count !== command.stock) mismatch = 'STOCK_CONFLICT';
+      }
     } else {
       const read = await client.getCampaignOffers(campaignId, { offerIds: ids });
-      matched = ids.every(id => {
-        const status = read.offers.find(o => o.offerId === id)?.status;
-        return command.action === 'HIDE' ? status === 'DISABLED_BY_PARTNER' : status !== undefined && status !== 'DISABLED_BY_PARTNER';
-      });
+      for (const id of ids) {
+        const rows = read.offers.filter(o => o.offerId === id);
+        if (rows.length !== 1 || !rows[0]?.status) return unresolved('INCOMPLETE_READ');
+        if ((command.action === 'HIDE') !== (rows[0].status === 'DISABLED_BY_PARTNER')) mismatch = 'VISIBILITY_CONFLICT';
+      }
     }
-    if (matched) {
-      const observedAt = new Date().toISOString();
-      const response = receipt ? { ...receipt, observedAt } : { kind: 'READBACK_RECONCILIATION', observedAt, matchedCurrentState: true };
-      const changed = await prisma.yandexOfferPublishOperation.updateMany({
-        where: { id: row.id, state: row.state, updatedAt: row.updatedAt },
-        data: { state: 'SUCCEEDED', response, errorMessage: null },
-      });
-      if (changed.count === 1) return { ...original, state: outcome?.rejected.length ? 'PARTIAL' : 'SUCCEEDED', reconciled: true };
-    }
-  } catch { /* Inconclusive readback keeps the original reservation and response. */ }
-  return original;
+    if (mismatch) return unresolved(mismatch);
+    const observedAt = new Date().toISOString();
+    const response = receipt ? { ...receipt, observedAt } : { kind: 'READBACK_RECONCILIATION', observedAt, matchedCurrentState: true };
+    const changed = await prisma.yandexOfferPublishOperation.updateMany({
+      where: { id: row.id, state: row.state, updatedAt: row.updatedAt },
+      data: { state: 'SUCCEEDED', response, errorMessage: null },
+    });
+    if (changed.count === 1) return { ...original, state: outcome?.rejected.length ? 'PARTIAL' : 'SUCCEEDED', reconciled: true };
+  } catch (error) {
+    // Inconclusive readback keeps the original reservation and response.
+    return unresolved(command.action === 'STOCK' && error instanceof Error && 'notDispatched' in error
+      ? 'WAREHOUSE_CHANGED' : 'READBACK_UNAVAILABLE');
+  }
+  return unresolved('READBACK_CHANGED');
 }
 
 function productRequestHash(shopId: string, command: ProductCommand) {
@@ -231,7 +321,7 @@ function productRequestHash(shopId: string, command: ProductCommand) {
 function savedCommand(row: YandexOfferPublishOperation, scope: Pick<RecoveryInput, 'shop' | 'ownerUserId'>) {
   if (row.ownerUserId !== scope.ownerUserId || row.shopId !== scope.shop.id || row.sourceShopId && row.sourceShopId !== scope.shop.id) return null;
   const payload = journalPayload.safeParse(row.requestPayload);
-  if (!payload.success || !payload.data.command || payload.data.command.checkOnly || (payload.data.campaignId && payload.data.campaignId !== scope.shop.clientId)) return null;
+  if (!payload.success || !payload.data.command || payload.data.command.checkOnly) return null;
   const { checkOnly: _checkOnly, ...command } = payload.data.command;
   const hash = productRequestHash(row.shopId, command);
   if (row.idempotencyKey !== command.idempotencyKey || row.requestHash !== hash) return null;
@@ -240,20 +330,43 @@ function savedCommand(row: YandexOfferPublishOperation, scope: Pick<RecoveryInpu
 
 const productKindFilter = { path: ['kind'], equals: 'PRODUCT_MANAGEMENT' };
 
-export async function listPendingYandexProductOperations(input: Pick<RecoveryInput, 'shop' | 'ownerUserId'>): Promise<YandexPendingProductOperation[]> {
+type QueueInput = Pick<RecoveryInput, 'shop' | 'ownerUserId'>;
+const pageSize = 20;
+
+export async function readPendingYandexProductPage(input: QueueInput & { after?: string }): Promise<YandexPendingProductPage | null> {
+  const scope = { ownerUserId: input.ownerUserId, shopId: input.shop.id, requestPayload: productKindFilter };
+  let cursor: Prisma.YandexOfferPublishOperationWhereInput = {};
+  if (input.after !== undefined) {
+    if (!z.string().uuid().safeParse(input.after).success) return null;
+    // Retain a stable anchor even after reconciliation removes it from the pending set.
+    const anchor = await prisma.yandexOfferPublishOperation.findFirst({
+      where: { ...scope, id: input.after }, select: { id: true, createdAt: true },
+    });
+    if (!anchor) return null;
+    cursor = { OR: [{ createdAt: { gt: anchor.createdAt } }, { createdAt: anchor.createdAt, id: { gt: anchor.id } }] };
+  }
   const rows = await prisma.yandexOfferPublishOperation.findMany({
-    where: { shopId: input.shop.id, ownerUserId: input.ownerUserId, state: { in: [...pendingStates] }, requestPayload: productKindFilter },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 20,
+    where: { ...scope, state: { in: [...pendingStates] }, ...cursor },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: pageSize + 1,
   });
-  return rows.flatMap(row => {
+  const visible = rows.slice(0, pageSize).flatMap<YandexPendingProductOperation>(row => {
+    if (row.ownerUserId !== input.ownerUserId || row.shopId !== input.shop.id) return [];
+    const summary = { id: row.id, createdAt: row.createdAt.toISOString(), state: row.state };
     const saved = savedCommand(row, input);
-    if (!saved) return [];
+    if (!saved) return [{ ...summary, action: 'UNVERIFIED', productCount: 0, scope: 'UNVERIFIED', review: 'MANUAL', ...reasonInfo('INVALID_JOURNAL') }];
     const receipt = readReceipt(row.response, saved.payload.offerIds);
-    const message = manualScopeMessage(saved.command, saved.payload);
-    return [{ id: row.id, action: saved.command.action, state: row.state, createdAt: row.createdAt.toISOString(),
-      productCount: saved.payload.offerIds.length, ...(message ? { message } : {}),
-      ...(receipt ? { outcome: { accepted: receipt.acceptedOfferIds.length, rejected: receipt.rejectedOffers } } : {}) }];
+    const problem = scopeProblem(input.shop, row, saved.command, saved.payload);
+    const reason = problem ?? (awaitingReceipt(row) ? 'AWAITING_RECEIPT' : undefined);
+    return [{ ...summary, action: saved.command.action, productCount: saved.payload.offerIds.length,
+      scope: operationScope(saved.command, saved.payload), review: problem ? 'MANUAL' : reason ? 'WAIT' : 'READBACK',
+      ...(reason ? reasonInfo(reason) : {}),
+      ...(receipt ? { outcome: reviewOutcome({ accepted: receipt.acceptedOfferIds.length, rejected: receipt.rejectedOffers }) } : {}) }];
   });
+  return { rows: visible, nextCursor: rows.length > pageSize ? rows[pageSize - 1]!.id : null };
+}
+
+export async function listPendingYandexProductOperations(input: QueueInput): Promise<YandexPendingProductOperation[]> {
+  return (await readPendingYandexProductPage(input))?.rows ?? [];
 }
 
 export async function reconcileSavedYandexProductOperation(input: RecoveryInput, operationId: string) {
@@ -262,7 +375,8 @@ export async function reconcileSavedYandexProductOperation(input: RecoveryInput,
   });
   const saved = row && savedCommand(row, input);
   if (!row || !saved) return null;
-  return reconcileProductOperation(input, saved.command, row, saved.hash);
+  const result = await reconcileProductOperation(input, saved.command, row, saved.hash);
+  return result.outcome ? { ...result, outcome: reviewOutcome(result.outcome) } : result;
 }
 
 /** Existing Yandex journal, with a tagged direct-management payload and no catalogue publication. */

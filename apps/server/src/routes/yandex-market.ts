@@ -19,7 +19,7 @@ const shopIdSchema = z.string().min(1).max(100);
 const draftPreviewSchema = z.object({ sourceShopId: z.string().min(1).max(100), productIds: z.array(z.string().min(1).max(100)).min(1).max(50).refine(ids => new Set(ids).size === ids.length), targets: z.array(yandexDraftTarget).max(50).default([]) }).strict();
 const publishSchema = draftPreviewSchema.extend({ confirm: z.literal(true), idempotencyKey: z.string().trim().min(16).max(200), expectedDraftHash: z.string().regex(/^[a-f0-9]{64}$/u) }).strict();
 
-async function ownedYandexShop(request: FastifyRequest, reply: FastifyReply) {
+async function lookupYandexShop(request: FastifyRequest, reply: FastifyReply) {
   const auth = (request as any).user as { tokenUse?: string } | undefined;
   if (!auth || auth.tokenUse !== 'account_session') {
     await reply.status(403).send({ code: 0, msg: '仅允许网页登录会话访问 Yandex Market 店铺' });
@@ -32,6 +32,12 @@ async function ownedYandexShop(request: FastifyRequest, reply: FastifyReply) {
     await reply.status(404).send({ code: 0, msg: 'Yandex Market 店铺不存在' });
     return null;
   }
+  return shop;
+}
+
+async function ownedYandexShop(request: FastifyRequest, reply: FastifyReply) {
+  const shop = await lookupYandexShop(request, reply);
+  if (!shop) return null;
   if (!shop.apiKeyEncrypted) {
     await reply.status(400).send({ code: 0, msg: 'Yandex Market Api-Key 未配置' });
     return null;
@@ -209,21 +215,25 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
   });
   app.get('/:shopId/product-operations/pending', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
     if (!canManageYandexProducts(request, reply)) return;
-    const context = await ownedYandexShop(request, reply); if (!context) return;
-    const { listPendingYandexProductOperations } = await import('../services/yandex-product-operations.js');
-    const data = await listPendingYandexProductOperations({ ...context, ownerUserId: String((request as any).user.userId) });
-    return reply.header('Cache-Control', 'no-store').send({ code: 1, data });
+    const parsed = z.object({ after: z.string().uuid().optional() }).strict().safeParse(request.query);
+    if (!parsed.success) return reply.status(400).send({ code: 0, msg: '无效的待核对操作分页参数' });
+    const shop = await lookupYandexShop(request, reply); if (!shop) return;
+    const { readPendingYandexProductPage } = await import('../services/yandex-product-operations.js');
+    const page = await readPendingYandexProductPage({ shop, ownerUserId: shop.userId, after: parsed.data.after });
+    if (!page) return reply.status(400).send({ code: 0, msg: '分页位置不可用，请从第一页重新读取' });
+    return reply.send({ code: 1, data: page.rows, meta: { nextCursor: page.nextCursor } });
   });
   app.post('/:shopId/product-operations/:operationId/reconcile', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     if (!canManageYandexProducts(request, reply)) return;
     const context = await ownedYandexShop(request, reply); if (!context) return;
     const id = z.string().uuid().safeParse((request.params as { operationId: string }).operationId);
-    if (!id.success || !z.object({}).strict().safeParse(request.body ?? {}).success) return reply.status(400).send({ code: 0, msg: '无效的 Yandex 操作核对请求' });
+    if (!id.success || Object.keys(request.query ?? {}).length || !z.object({}).strict().safeParse(request.body ?? {}).success) return reply.status(400).send({ code: 0, msg: '无效的 Yandex 操作核对请求' });
     const { reconcileSavedYandexProductOperation } = await import('../services/yandex-product-operations.js');
     const data = await reconcileSavedYandexProductOperation({ ...context, ownerUserId: String((request as any).user.userId) }, id.data);
     if (!data) return reply.status(404).send({ code: 0, msg: '未找到该店铺的 Yandex 商品操作' });
     const msg = data.message ?? (data.state === 'SUCCEEDED' ? '已核对 Yandex 平台结果。请同步商品与库存。'
-      : data.state === 'PARTIAL' ? '部分完成。已接收项已读回，请核对拒绝项。'
+      : data.state === 'PARTIAL' ? '部分完成。已接收项已读回，请核对拒绝项，勿整批重发。'
+      : data.state === 'REJECTED' ? '平台已拒绝操作，请查看拒绝原因。'
       : 'Yandex 结果仍待核对。核对未发送新写操作。');
     return reply.header('Cache-Control', 'no-store').send({ code: 1, msg, data });
   });
@@ -234,7 +244,8 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
       const { executeYandexProductOperation } = await import('../services/yandex-product-operations.js');
       const result = await executeYandexProductOperation({ shop: context.shop, client: context.client,
         ownerUserId: String((request as any).user.userId), actorUserId: String((request as any).user.actorUserId || (request as any).user.userId), body: request.body });
-      const msg = result.message ?? (result.state === 'PARTIAL' ? 'Yandex 部分完成，已接收项已核对，请查看被拒绝的商品'
+      const msg = result.message ?? (result.state === 'PARTIAL'
+        ? 'Yandex 部分完成，接收 ' + (result.outcome?.accepted ?? '待查') + ' 件，拒绝 ' + (result.outcome?.rejected.length ?? '待查') + ' 件。请核对拒绝项，勿整批重发。'
         : result.state === 'SUCCEEDED' ? (result.reconciled ? '已核对 Yandex 平台最新数据' : 'Yandex 已完成操作')
         : result.state === 'SUBMITTING' ? (result.outcome?.accepted ? 'Yandex 已接收商品变更，等待生效。请稍后核对原请求' : 'Yandex 操作仍在确认，请稍后核对原请求')
         : result.state === 'REJECTED' ? 'Yandex 拒绝了操作，请核对配置和拒绝项'
@@ -243,7 +254,7 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
       // Older clients clear their local pending command only for the original terminal states.
       // Keep the rejection details and partial message while using the legacy terminal envelope.
       const data = result.state === 'PARTIAL' && request.headers['x-yandex-operation-response'] !== '2'
-        ? { ...result, state: 'SUCCEEDED' }
+        ? { ...result, state: 'SUCCEEDED', partial: true }
         : result;
       return reply.send({ code: ['SUCCEEDED', 'SUBMITTING', 'PARTIAL'].includes(result.state) ? 1 : 0, msg, data });
     } catch (error) {
@@ -491,7 +502,9 @@ export async function yandexMarketRoutes(app: FastifyInstance): Promise<void> {
   app.get('/:shopId/offers/publish-operations', async (request, reply) => {
     const context = await ownedYandexShop(request, reply); if (!context) return;
     const limit = Math.min(100, Math.max(1, Number((request.query as { limit?: string }).limit || 50) || 50));
-    const rows = await prisma.yandexOfferPublishOperation.findMany({ where: { shopId: context.shop.id, ownerUserId: String((request as any).user.userId) }, orderBy: { createdAt: 'desc' }, take: limit, select: { id: true, sourceShopId: true, businessId: true, idempotencyKey: true, state: true, response: true, errorMessage: true, createdAt: true, updatedAt: true } });
+    // Publication originates in another shop. Direct management shares the journal
+    // table and must not leak its receipts or idempotency keys via the old list.
+    const rows = await prisma.yandexOfferPublishOperation.findMany({ where: { shopId: context.shop.id, ownerUserId: String((request as any).user.userId), NOT: { sourceShopId: context.shop.id } }, orderBy: { createdAt: 'desc' }, take: limit, select: { id: true, sourceShopId: true, businessId: true, idempotencyKey: true, state: true, response: true, errorMessage: true, createdAt: true, updatedAt: true } });
     return reply.send({ code: 1, msg: 'ok', data: rows });
   });
 }

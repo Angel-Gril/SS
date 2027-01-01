@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/use-toast';
 import { YandexProductOperationRecovery } from './product-operation-recovery';
+import { outcomeSummary, productOperationState } from './recovery-view';
 
 type Product = { id: string; title: string; price?: string | null; oldPrice?: string | null };
 type Context = { onlyDefaultPrice: boolean; currency: string; warehouseModel: string; warehouses: { id: number; name: string; groupInfo?: { id: number; name: string } | null }[] };
@@ -21,7 +22,7 @@ function OperationReceipt({ outcome, notice }: { outcome: YandexProductOperation
   if (!outcome && !notice) return null;
   return <section className="w-full space-y-2 rounded-md border bg-muted/30 px-3 py-2 text-sm" aria-live="polite">
     {notice && <p role="status">{notice}</p>}
-    {outcome && <><p>平台已接收 {outcome.accepted} 件 · 拒绝 {outcome.rejected.length} 件</p>
+    {outcome && <><p>平台{outcomeSummary(outcome)}</p>
       {!!outcome.rejected.length && <ul aria-label="被拒绝的商品" className="max-h-36 space-y-1 overflow-auto text-xs">
         {outcome.rejected.map(item => <li key={item.offerId} className="break-all">{item.offerId} · {item.codes.join('、')}</li>)}
       </ul>}
@@ -107,7 +108,7 @@ export function YandexProductManager({ shopId, products, selectedIds, editingId,
       const r = await api.post<YandexProductOperationResult>(`/api/yandex-market/${encodeURIComponent(shopId)}/product-operations`,
         checkOnly ? { ...request, checkOnly: true } : request, { timeoutMs: 120000, headers: { 'x-yandex-operation-response': '2' } });
       if (epoch.current !== version) return;
-      const state = r.data?.state;
+      const state = productOperationState(r.data);
       if (r.data?.outcome) setOutcome(r.data.outcome);
       if (state === 'SUCCEEDED' || state === 'PARTIAL' || state === 'REJECTED' || (!checkOnly && (r.meta as { notDispatched?: boolean } | undefined)?.notDispatched === true)) {
         sessionStorage.removeItem(key); setPending(null);
@@ -159,7 +160,7 @@ export function YandexProductManager({ shopId, products, selectedIds, editingId,
     {error && !open && <p role="alert" className="w-full text-xs text-destructive">{error}</p>}
     {!open && <OperationReceipt outcome={outcome} notice={notice} />}
     {!open && missingJournal && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void submit(true)}>确认提交同一请求</Button>}
-    {!pending && <YandexProductOperationRecovery key={shopId} shopId={shopId} onUpdated={onUpdated} />}
+    <YandexProductOperationRecovery key={shopId} shopId={shopId} onUpdated={onUpdated} />
     <Dialog open={open} onOpenChange={value => { if (!busy) { setOpen(value); if (!value) onEditingClose(); } }}><DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-lg p-4 motion-reduce:!animate-none sm:p-6"><DialogHeader className="pr-5 text-left"><DialogTitle>Yandex 商品管理</DialogTitle><DialogDescription>已选 {ids.length} 件，每批最多 100 件。平台接收后可能需要几分钟生效。核对原请求只读取平台数据。</DialogDescription></DialogHeader>
       <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain">
       {contextLoading && <div className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />正在读取 Yandex 店铺币种与仓库配置…</div>}
