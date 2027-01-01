@@ -335,8 +335,10 @@ async function processSinglePendingItem(
           quoteSource = 'l1_cache';
         }
       }
-      if (!matchedOffers.length && cfg.allowCloudImageSearch && !l2Circuit.rateLimited) {
-        const cloud = await queryPluggableCloudImageSearch({ platform: '1688', imageUrl: item.ozonImage });
+      if (!matchedOffers.length && cfg.allowCloudImageSearch) {
+        const cloud = l2Circuit.rateLimited
+          ? { ok: false, cloudConfigured: true, items: [], error: '上游图搜已限流，本条未发起搜索，可稍后重试失败条目' }
+          : await queryPluggableCloudImageSearch({ platform: '1688', imageUrl: item.ozonImage });
         if (cloud.ok && cloud.items.length > 0) {
           matchedOffers = cloud.items.slice(0, 12);
           quoteSource = 'l2_cloud';
@@ -347,28 +349,9 @@ async function processSinglePendingItem(
             provider: 'cloud_api',
             items: matchedOffers,
           }).catch(() => {});
-        } else if (
-          cloud.cloudConfigured
-          && cloud.error
-          && /HTTP\s+(?:429|502)\b/i.test(cloud.error)
-        ) {
-          // 上游触发 429/502：立刻熔断本次批次剩余 L2 调用，避免继续冲击风控
-          l2Circuit.rateLimited = true;
-          await prisma.costingBatchItem.updateMany({
-            where: { id: item.id, stage: 'PENDING', reviewStatus: 'UNREVIEWED' },
-            data: {
-              stage: 'FAILED',
-              maxBreakEvenPurchaseCostCny: budget.maxBreakEvenPurchaseCostCny,
-              maxAcceptablePurchaseCostCny: budget.maxAcceptablePurchaseCostCny,
-              errorMessage: cloud.error.slice(0, 300),
-            },
-          });
-          return;
-        } else if (
-          cloud.cloudConfigured
-          && cloud.error
-          && /timeout|fetch|network|ECONN|ENOTFOUND|abort/i.test(cloud.error)
-        ) {
+        } else if (cloud.cloudConfigured && cloud.error && !cloud.error.includes('未返回同款结果')) {
+          // 除“确实没有同款”外都算失败，保证可重试；429/502 同时熔断本次运行剩余的 L2 调用
+          if (/HTTP\s+(?:429|502)\b/i.test(cloud.error)) l2Circuit.rateLimited = true;
           await prisma.costingBatchItem.updateMany({
             where: { id: item.id, stage: 'PENDING', reviewStatus: 'UNREVIEWED' },
             data: {
