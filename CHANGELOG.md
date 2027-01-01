@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+- Yandex 使用官方资源窗口按已知写入或读回方法冷却，同时保留通用 Retry-After，避免自动重发写入。
+
 - Yandex 调价预览绑定原店铺，旧日志不能证明范围时保留人工核对，平台授权失败不注销 ERP。兼容旧 Web 的部分完成回执。
 
 - 增加 ERP 商品库规格到俄语刊登预检，新价格与库存写接口在本地分支完成迁移。无生产写入。 [多平台工作区](dev-docs/multi-platform-workspace.md)。

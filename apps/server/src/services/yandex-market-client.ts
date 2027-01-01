@@ -100,8 +100,9 @@ export class YandexMarketClient {
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
     if (bodyText && Buffer.byteLength(bodyText, 'utf8') > 512 * 1024) throw new YandexMarketApiError(413, 'Yandex 请求体超过512KB限制，请减少本批数量', false);
     const { acquireYandexApiPermit, recordYandexApiCooldown } = await import('./yandex-api-budget.js');
+    const method = options.method ?? 'GET';
     let release: (() => Promise<unknown>) | undefined;
-    try { release = await acquireYandexApiPermit(this.apiKey, path, this.budgetBusinessId); }
+    try { release = await acquireYandexApiPermit(this.apiKey, path, this.budgetBusinessId, method); }
     catch { throw new YandexMarketApiError(429, 'Yandex API 请求频率或额度服务暂不可用，请稍后核对', false); }
     const url = new URL(path, this.baseUrl);
     for (const [key, value] of Object.entries(options.query ?? {})) if (value) url.searchParams.set(key, value);
@@ -109,13 +110,21 @@ export class YandexMarketClient {
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       const response = await this.fetchImpl(url, {
-        method: options.method ?? 'GET',
+        method,
         headers: { Accept: options.pdf ? 'application/pdf' : options.excel ? 'application/vnd.ms-excel, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/json', 'Content-Type': 'application/json', 'Api-Key': this.apiKey },
         ...(bodyText === undefined ? {} : { body: bodyText }),
         signal: controller.signal,
         redirect: 'error', credentials: 'omit',
       });
-      if ([420, 429].includes(response.status)) await recordYandexApiCooldown(this.apiKey, response.headers.get('retry-after'), this.budgetBusinessId).catch(() => undefined);
+      if ([420, 429].includes(response.status)) {
+        const items = (options.body as { offers?: unknown; offerIds?: unknown } | null | undefined);
+        const cost = Array.isArray(items?.offers) ? items.offers.length : Array.isArray(items?.offerIds) ? items.offerIds.length : undefined;
+        await recordYandexApiCooldown(this.apiKey, response.headers.get('retry-after'), this.budgetBusinessId, {
+          path, method, requestCost: cost,
+          resourceRemaining: response.headers.get('x-ratelimit-resource-remaining'),
+          resourceUntil: response.headers.get('x-ratelimit-resource-until'),
+        }).catch(() => undefined);
+      }
       const reader = response.body?.getReader();
       const chunks: Uint8Array[] = []; let size = 0;
       if (reader) try {

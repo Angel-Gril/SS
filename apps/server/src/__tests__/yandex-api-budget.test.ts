@@ -28,12 +28,46 @@ describe('Yandex shared request budget', () => {
     await acquireYandexApiPermit('key-one', '/v2/businesses/77/offer-prices', '77');
     await acquireYandexApiPermit('key-two', '/v2/businesses/77/offer-prices', '77');
     const [first, second] = m.eval.mock.calls;
-    expect(first?.[1]).toBe(5);
+    expect(first?.[1]).toBe(6);
     expect(first?.[6]).toBe(second?.[6]);
     expect(first?.[6]).toMatch(/:minute:default-prices$/u);
     expect(first?.at(-1)).toBe(50);
   });
   it('bounds a provider Retry-After cooldown without automatically sending another request', async () => {
-    await recordYandexApiCooldown('fixture', '7200'); expect(m.set.mock.calls[0]!.slice(-2)).toEqual(['EX', 3600]);
+    await recordYandexApiCooldown('fixture', '7200');
+    expect(m.eval.mock.calls[0]!.slice(1)).toEqual([1, expect.stringMatching(/:cooldown$/u), 3600000]);
+  });
+  it('uses the official resource window only for the verified method and request cost', async () => {
+    const now = Date.now();
+    const path = '/v3/businesses/77/offer-prices/update';
+    const until = new Date(now + 121000).toUTCString();
+    await recordYandexApiCooldown('key-one', null, '77', {
+      path, method: 'POST', resourceRemaining: '20', resourceUntil: until, requestCost: 100,
+    });
+    const saved = m.eval.mock.calls[0]!;
+    expect(saved[2]).toMatch(/:resource:POST:businesses:77:price-write$/u);
+    expect(saved[3]).toBeGreaterThan(118000);
+    expect(saved[3]).toBeLessThanOrEqual(121000);
+    await acquireYandexApiPermit('key-two', path, '77', 'POST');
+    expect(m.eval.mock.calls[1]?.[7]).toBe(saved[2]);
+    await acquireYandexApiPermit('key-two', '/v2/campaigns/55/offer-prices', '77', 'POST');
+    expect(m.eval.mock.calls[2]?.[7]).not.toBe(saved[2]);
+    await acquireYandexApiPermit('key-two', path, '78', 'POST');
+    expect(m.eval.mock.calls[3]?.[7]).not.toBe(saved[2]);
+  });
+
+  it('uses the short global cooldown for missing or implausible resource evidence', async () => {
+    const path = '/v4/businesses/77/offers/stocks/update';
+    for (const data of [
+      { resourceRemaining: '200', resourceUntil: new Date(Date.now() + 120000).toUTCString() },
+      { resourceRemaining: '0', resourceUntil: '2030-01-01T00:00:00Z' },
+      { resourceRemaining: '0', resourceUntil: new Date(Date.now() - 1000).toUTCString() },
+      { resourceRemaining: '0', resourceUntil: new Date(Date.now() + 100000000).toUTCString() },
+      { resourceRemaining: '0', resourceUntil: null },
+      { resourceRemaining: '-1', resourceUntil: new Date(Date.now() + 120000).toUTCString() },
+    ]) {
+      await recordYandexApiCooldown('fixture', null, '77', { path, method: 'POST', requestCost: 100, ...data });
+      expect(m.eval.mock.calls.at(-1)!.slice(1)).toEqual([1, expect.stringMatching(/:cooldown$/u), 60000]);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { YandexMarketApiError, YandexMarketClient } from '../services/yandex-market-client.js';
+import { acquireYandexApiPermit, recordYandexApiCooldown } from '../services/yandex-api-budget.js';
 import { collectYandexProducts } from '../services/yandex-product-sync.js';
 vi.mock('../services/yandex-api-budget.js', () => ({ acquireYandexApiPermit: vi.fn().mockResolvedValue(undefined), recordYandexApiCooldown: vi.fn().mockResolvedValue(undefined) }));
 
@@ -11,6 +12,23 @@ function clientFor(body: unknown, status = 200) {
 }
 
 describe('Yandex Market Partner API client', () => {
+  it('records resource-limit evidence after one provider attempt and never retries the write', async () => {
+    const until = new Date(Date.now() + 180000).toUTCString();
+    const output = new Response(null, { status: 420, headers: {
+      'x-ratelimit-resource-until': until, 'x-ratelimit-resource-remaining': '1',
+    } });
+    const fetchImpl = vi.fn().mockResolvedValue(output);
+    const client = new YandexMarketClient({ apiKey: 'synthetic-key', fetchImpl });
+    await expect(client.updateProductStocks('77', '123', 'WAREHOUSE', [{ offerId: 'A', count: 1 }, { offerId: 'B', count: 2 }], 9))
+      .rejects.toMatchObject({ status: 420 });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    const path = '/v4/businesses/77/offers/stocks/update';
+    expect(acquireYandexApiPermit).toHaveBeenLastCalledWith('synthetic-key', path, undefined, 'POST');
+    expect(recordYandexApiCooldown).toHaveBeenLastCalledWith('synthetic-key', null, undefined, {
+      path, method: 'POST', requestCost: 2, resourceUntil: until, resourceRemaining: '1',
+    });
+  });
+
   it('reads the official Api-Key scope declaration without exposing the key', async () => {
     const c = clientFor({ status: 'OK', result: { apiKey: {
       name: 'private label', value: 'do not forward', authScopes: ['OFFERS_AND_CARDS_MANAGEMENT_READ_ONLY', 'PRICING_READ_ONLY', 'NEW_SCOPE'],
