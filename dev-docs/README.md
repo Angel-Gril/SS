@@ -1,3 +1,7 @@
+## 2027-01-01 · Noon 多店铺读取
+
+[配置与验收](managed-market.md)覆盖本机密文托管、只读队列、手动关联 ERP 规格和连接撤销。独立分支，未部署。
+
 ## 2027-01-01 Noon 独立开发分支
 
 增加 Ozon 商品资料预检与 JSON 清单导出，支持自有项目连接、分站报价、Global 美元供货价、内容审核、类目、分仓库存与 FBPI 订单查询。详见 [Noon 接入与验收](noon-market-api-research.md)。仅在 `platform/noon` 开发，未合并或部署。

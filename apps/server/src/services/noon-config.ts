@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { noonMode, type NoonMode } from 'shared/noon';
 import { NoonClient, NoonError } from './noon-client.js';
 
-const serviceAccount = z.object({
+export const serviceAccount = z.object({
   type: z.literal('apijwt').optional(),
   key_id: z.string().min(1).max(500).regex(/^[!-~]+$/u),
   project_code: z.string().min(1).max(128).regex(/^[\w.-]+$/u),

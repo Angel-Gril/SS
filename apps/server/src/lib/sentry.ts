@@ -27,7 +27,7 @@ export function initSentry() {
     // Drop read credentials and provider cursors before the SDK captures bodies or fetch spans.
     integrations: [
       Sentry.httpIntegration({
-        ignoreIncomingRequestBody: url => /\/api\/(?:noon|catalog-workspace)(?:\/|\?|$)/i.test(url),
+        ignoreIncomingRequestBody: url => /\/api\/(?:noon|catalog-workspace|managed-market)(?:\/|\?|$)/i.test(url),
       }),
       Sentry.nativeNodeFetchIntegration({
         ignoreOutgoingRequests: url => /^https:\/\/noon-(?:sandbox-)?api-gateway\.noon\.partners\//i.test(url),

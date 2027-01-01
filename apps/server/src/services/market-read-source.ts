@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { noonBatchLookup } from 'shared/noon-batch-reads';
-import { NoonError } from './noon-client.js';
+import type { NoonBatchLookup } from 'shared/noon-batch-reads';
+import { type NoonClient, NoonError } from './noon-client.js';
 import { localNoonClient } from './noon-config.js';
 import { MarketReadError, type MarketReadSource } from './market-read-contract.js';
 
@@ -14,29 +15,31 @@ export async function resolveMarketReadSource(ownerId: string, raw: unknown): Pr
   return {
     binding: createHash('sha256').update(JSON.stringify([ownerId, input, client.sandboxListingBinding()])).digest('hex'),
     scope: input.skus.length + (input.action === 'prices' ? ' 个 SKU · 站点价格' : ' 个 SKU · 单仓库存'),
-    async read() {
-      const { rows } = await client.readListingBatch(input).catch((error: unknown) => {
-        if (error instanceof NoonError) {
-          if (error.status === 429) throw new MarketReadError('limited');
-          if (error.reason) throw new MarketReadError(error.reason);
-          if (error.status === 400) throw new MarketReadError('invalid');
-        }
-        throw new MarketReadError('unavailable');
-      });
-      return {
-        hasMore: rows.some(row => row.state !== 'confirmed'),
-        rows: rows.map(row => {
-          const common = { key: row.sku, sellerSku: row.sku, state: row.state };
-          if (input.action === 'warehouseStock') return {
-            ...common, warehouse: input.warehouse, stock: 'quantity' in row ? row.quantity : null,
-          };
-          return {
-            ...common, currency: { ae: 'AED', sa: 'SAR', eg: 'EGP' }[input.market],
-            price: 'price' in row ? row.price : null,
-            state: 'active' in row && row.active === false ? 'inactive' : row.state,
-          };
-        }),
+    read: () => readNoonSnapshot(client, input),
+  };
+}
+
+export async function readNoonSnapshot(client: Pick<NoonClient, 'readListingBatch'>, input: NoonBatchLookup) {
+  const { rows } = await client.readListingBatch(input).catch((error: unknown) => {
+    if (error instanceof NoonError) {
+      if (error.status === 429) throw new MarketReadError('limited');
+      if (error.reason) throw new MarketReadError(error.reason);
+      if (error.status === 400) throw new MarketReadError('invalid');
+    }
+    throw new MarketReadError('unavailable');
+  });
+  return {
+    hasMore: rows.some(row => row.state !== 'confirmed'),
+    rows: rows.map(row => {
+      const common = { key: row.sku, sellerSku: row.sku, state: row.state };
+      if (input.action === 'warehouseStock') return {
+        ...common, warehouse: input.warehouse, stock: 'quantity' in row ? row.quantity : null,
       };
-    },
+      return {
+        ...common, currency: { ae: 'AED', sa: 'SAR', eg: 'EGP' }[input.market],
+        price: 'price' in row ? row.price : null,
+        state: 'active' in row && row.active === false ? 'inactive' : row.state,
+      };
+    }),
   };
 }

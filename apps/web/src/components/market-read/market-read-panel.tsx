@@ -15,7 +15,7 @@ const path = '/api/catalog-workspace/market-read';
 type Reading = { owner: string; view: MarketReadView; canReadAt: number };
 type Panel = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; reading: Reading };
 
-function SnapshotItems({ snapshot }: { snapshot: MarketSnapshot }) {
+export function SnapshotItems({ snapshot, extra }: { snapshot: MarketSnapshot; extra?: (key: string) => React.ReactNode }) {
   if (!snapshot.rows.length) return <p className="text-sm text-muted-foreground">这个范围内没有返回可展示的记录。</p>;
   return <ul aria-label="快照明细" className="min-w-0 divide-y rounded-md border">
     {snapshot.rows.map(item => <li key={item.key} className="min-w-0 space-y-2 p-3 text-sm [overflow-wrap:anywhere] sm:px-4">
@@ -29,6 +29,7 @@ function SnapshotItems({ snapshot }: { snapshot: MarketSnapshot }) {
           <dd className="mt-0.5 tabular-nums">{value}</dd>
         </div>)}
       </dl>
+      {extra?.(item.key)}
     </li>)}
   </ul>;
 }

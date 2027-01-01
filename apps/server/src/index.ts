@@ -49,6 +49,7 @@ import { noonRoutes } from './routes/noon.js';
 import { noonListingCopyRoutes } from './routes/noon-listing-copy.js';
 import { noonImagePreparationRoutes } from './routes/noon-image-preparation.js';
 import { noonSandboxListingRoutes } from './routes/noon-sandbox-listing.js';
+import { managedMarketRoutes } from './routes/managed-market.js';
 import { catalogWorkspaceRoutes } from './routes/catalog-workspace.js';
 import { warehouseTemplateRoutes } from './routes/warehouse-template.js';
 import { ozonPickupPointRoutes } from './routes/ozon-pickup-point.js';
@@ -2980,6 +2981,7 @@ await app.register(noonRoutes, { prefix: '/api/noon' });
 await app.register(noonListingCopyRoutes, { prefix: '/api/noon/listings' });
 await app.register(noonImagePreparationRoutes, { prefix: '/api/noon/images' });
 await app.register(noonSandboxListingRoutes, { prefix: '/api/noon/listings' });
+await app.register(managedMarketRoutes, { prefix: '/api/managed-market' });
 await app.register(catalogWorkspaceRoutes, { prefix: '/api/catalog-workspace' });
 await app.register(ozonCarriageRoutes, { prefix: '/api/ozon-carriage' });
 await app.register(orderRoutes, { prefix: '/api/orders' });
@@ -3318,6 +3320,10 @@ await seedSystemConfig();
 const RUN_WORKERS = process.env.RUN_WORKERS !== '0' && process.env.RUN_WORKERS !== 'false';
 
 if (RUN_WORKERS) {
+  if (process.env.MARKET_CONNECTIONS_ENABLED === '1') {
+    const { startManagedMarketWorker } = await import('./workers/managed-market.js');
+    startManagedMarketWorker();
+  }
   if (process.env.MARKET_READ_SYNC_AUTOMATIC === '1') {
     const { startMarketReadSyncWorker } = await import('./workers/market-read-sync.js');
     startMarketReadSyncWorker();
