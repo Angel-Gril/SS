@@ -9,6 +9,19 @@
 
 - （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
 
+## [1.0.563] - 2027-01-01
+
+### Added & Improved (M64 — Web→扩展 L3 本地补查闭环、L2 商用图搜适配增强与 429/502 熔断)
+
+- **Web 快审台一键唤起本地扩展补查（L3 闭环）**：
+  - `/collect/costing` 快审抽屉新增「本地扩展补查 (L3)」按钮：通过 `sendToExtension` 调用已配对的 SS ERP 浏览器扩展执行 1688 H5 MTOP 以图搜同款（复用 `ss-erp:ozon-source-image-search`），无需打开 1688 网页；
+  - 新增 `POST /api/source-candidates/batches/:batchId/items/:itemId/apply-candidates`：校验批次/条目租户归属，标准化扩展回传的候选报价并持久化，同步回写 L1 24h 团队共享缓存，随后用统一含税引擎权威重算结论与利润。
+- **L2 商用图搜适配增强（`apps/server/src/services/source-image-search.ts`）**：
+  - `normalizeSourceImageOffers` 兼容多种常见商用图搜返回结构（`data.offerList` / `result.items` / `offers` / `list`），支持 `offer_id` / `offerTitle` / `price` 对象 / `tradePrice` / `picUrl` / `companyName` / `detail_url` 等字段别名；
+  - `queryPluggableCloudImageSearch` 支持 `SOURCE_IMAGE_SEARCH_API_TIMEOUT_MS` 超时控制（默认 15s），单次调用不重试；
+  - 批次 Worker 对 L2 上游返回 HTTP 429/502 立刻熔断本次批次剩余 L2 调用，避免继续冲击风控，失败条目可通过「重试失败」恢复。
+- **大批量压测基线**：1,000 SKU 统一核价与搜前剪枝全流程耗时 6.6ms（单条约 7µs），搜前剪枝自动过滤 32.1% 无需图搜的低利润 SKU。
+
 ## [1.0.562] - 2026-12-25
 
 ### Added & Improved (M63 — 搜前最高采购价剪枝、持久化核价批次中心、候选快审台与 L0 自有映射库)

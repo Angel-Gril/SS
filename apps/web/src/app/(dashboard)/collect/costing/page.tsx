@@ -38,6 +38,7 @@ import {
   type ReviewSubmitPayload,
 } from '@/components/collect/costing-fast-review-drawer';
 import { api } from '@/lib/api';
+import { sendToExtension } from '@/lib/extension-device-bridge';
 import {
   buildXlsxWorkbookBytes,
   parseCostingSpreadsheetRows,
@@ -97,6 +98,7 @@ const QUOTE_SOURCE_BADGE: Record<string, { label: string; className: string }> =
   l0_mapping: { label: 'L0 映射库', className: 'border-emerald-300 text-emerald-700 bg-emerald-50/70' },
   l1_cache: { label: 'L1 缓存池', className: 'border-blue-300 text-blue-700 bg-blue-50/70' },
   l2_cloud: { label: 'L2 云图搜', className: 'border-violet-300 text-violet-700 bg-violet-50/70' },
+  l3_local: { label: 'L3 本地补查', className: 'border-fuchsia-300 text-fuchsia-700 bg-fuchsia-50/70' },
   manual: { label: '人工确认', className: 'border-teal-300 text-teal-700 bg-teal-50/70' },
   input: { label: '表内原价', className: 'border-slate-300 text-slate-700 bg-slate-50/70' },
   none: { label: '无报价', className: 'border-muted text-muted-foreground' },
@@ -177,6 +179,7 @@ export default function BatchCostingWorkbenchPage() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewIndex, setReviewIndex] = useState(0);
   const [savingReview, setSavingReview] = useState(false);
+  const [researchingItemId, setResearchingItemId] = useState<string | null>(null);
 
   const loadBatches = useCallback(async (selectNewestIfEmpty = false) => {
     setLoadingBatches(true);
@@ -491,6 +494,66 @@ export default function BatchCostingWorkbenchPage() {
       });
     } finally {
       setSavingReview(false);
+    }
+  }
+
+  async function handleLocalExtensionResearch(item: PersistedBatchItem) {
+    if (!activeBatchId || !item.ozonImage) {
+      toast({ title: '缺少 Ozon 主图链接，无法发起本地扩展补查', variant: 'destructive' });
+      return;
+    }
+    if (researchingItemId) return;
+    setResearchingItemId(item.id);
+    try {
+      const bridgeRes = await sendToExtension<any>({
+        type: 'ss-erp:ozon-source-image-search',
+        platform: '1688',
+        imageUrl: item.ozonImage,
+        ozonTitle: item.ozonTitle,
+        ozonPriceRub: item.ozonPriceRub,
+      }, 45000);
+
+      const payload = bridgeRes as unknown as {
+        ok?: boolean;
+        items?: any[];
+        error?: string;
+        loginRequired?: boolean;
+        captchaRequired?: boolean;
+      };
+      const items = Array.isArray(payload?.items) ? payload.items : [];
+      if (!payload?.ok || !items.length) {
+        const detail = String(payload?.error || '扩展未返回同款货源');
+        const hint = payload?.loginRequired
+          ? '（请先在本机 Chrome 打开 1688 登录一次后再试）'
+          : payload?.captchaRequired
+            ? '（1688 触发滑块验证，请先打开 1688 完成验证后再试）'
+            : '';
+        toast({ title: '本地扩展补查未命中', description: `${detail}${hint}`, variant: 'destructive' });
+        return;
+      }
+
+      const res = await api.post<{ item: PersistedBatchItem; batch: PersistedBatch }>(
+        `/api/source-candidates/batches/${activeBatchId}/items/${item.id}/apply-candidates`,
+        { quoteSource: 'l3_local', candidates: items },
+      );
+      if (res.code !== 1 || !res.data) throw new Error(res.msg || '写入候选报价失败');
+      const updated = res.data.item;
+      const updatedBatch = res.data.batch;
+      setBatchItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
+      setActiveBatch(updatedBatch);
+      setBatches((prev) => prev.map((b) => (b.id === updatedBatch.id ? updatedBatch : b)));
+      toast({
+        title: `本地扩展补查命中 ${items.length} 个候选`,
+        description: `已写入 L1 团队缓存并权威重算：${updated.verdict === 'RECOMMEND' ? '允许上架' : updated.verdict === 'REVIEW' ? '需复核' : '淘汰'}（采购价 ¥${updated.selectedPurchaseCostCny ?? '-'}）`,
+      });
+    } catch (err) {
+      toast({
+        title: '本地扩展补查失败',
+        description: err instanceof Error ? err.message : '请确认已安装并配对 SS ERP 扩展后重试',
+        variant: 'destructive',
+      });
+    } finally {
+      setResearchingItemId(null);
     }
   }
 
@@ -1238,9 +1301,11 @@ export default function BatchCostingWorkbenchPage() {
         currentIndex={reviewIndex}
         batchConfig={activeBatchConfig}
         saving={savingReview}
+        researching={Boolean(researchingItemId && researchingItemId === batchItems[reviewIndex]?.id)}
         onClose={() => setReviewOpen(false)}
         onSelectIndex={(idx) => setReviewIndex(idx)}
         onSubmitReview={handleSubmitReview}
+        onLocalExtensionResearch={handleLocalExtensionResearch}
       />
     </div>
   );

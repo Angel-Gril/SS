@@ -240,6 +240,7 @@ async function processSinglePendingItem(
     inputSupplierTitle: string;
   },
   cfg: CostingBatchConfig,
+  l2Circuit: { rateLimited: boolean },
 ) {
   try {
     const effectiveCommissionPct = item.commissionPct ?? cfg.commissionPct;
@@ -334,7 +335,7 @@ async function processSinglePendingItem(
           quoteSource = 'l1_cache';
         }
       }
-      if (!matchedOffers.length && cfg.allowCloudImageSearch) {
+      if (!matchedOffers.length && cfg.allowCloudImageSearch && !l2Circuit.rateLimited) {
         const cloud = await queryPluggableCloudImageSearch({ platform: '1688', imageUrl: item.ozonImage });
         if (cloud.ok && cloud.items.length > 0) {
           matchedOffers = cloud.items.slice(0, 12);
@@ -349,7 +350,24 @@ async function processSinglePendingItem(
         } else if (
           cloud.cloudConfigured
           && cloud.error
-          && /HTTP\s+[45]\d\d|timeout|fetch|network|ECONN|ENOTFOUND|abort/i.test(cloud.error)
+          && /HTTP\s+(?:429|502)\b/i.test(cloud.error)
+        ) {
+          // 上游触发 429/502：立刻熔断本次批次剩余 L2 调用，避免继续冲击风控
+          l2Circuit.rateLimited = true;
+          await prisma.costingBatchItem.updateMany({
+            where: { id: item.id, stage: 'PENDING', reviewStatus: 'UNREVIEWED' },
+            data: {
+              stage: 'FAILED',
+              maxBreakEvenPurchaseCostCny: budget.maxBreakEvenPurchaseCostCny,
+              maxAcceptablePurchaseCostCny: budget.maxAcceptablePurchaseCostCny,
+              errorMessage: cloud.error.slice(0, 300),
+            },
+          });
+          return;
+        } else if (
+          cloud.cloudConfigured
+          && cloud.error
+          && /timeout|fetch|network|ECONN|ENOTFOUND|abort/i.test(cloud.error)
         ) {
           await prisma.costingBatchItem.updateMany({
             where: { id: item.id, stage: 'PENDING', reviewStatus: 'UNREVIEWED' },
@@ -467,6 +485,7 @@ export async function processCostingBatchJob(batchId: string): Promise<{ status:
   }
 
   let processedInRun = 0;
+  const l2Circuit = { rateLimited: false };
 
   try {
     while (true) {
@@ -491,7 +510,7 @@ export async function processCostingBatchJob(batchId: string): Promise<{ status:
       const runLane = async () => {
         while (cursor < pendingItems.length) {
           const item = pendingItems[cursor++]!;
-          await processSinglePendingItem(item, cfg);
+          await processSinglePendingItem(item, cfg, l2Circuit);
           processedInRun += 1;
         }
       };

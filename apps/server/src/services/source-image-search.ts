@@ -24,16 +24,67 @@ export function buildImageSearchCacheKey(platform: string, imageUrl: string): st
   return `imgsearch:${cleanPlatform}:${digest}`;
 }
 
+function pickFirstValue(record: Record<string, unknown>, keys: string[]): unknown {
+  for (const key of keys) {
+    const value = record[key];
+    if (value !== undefined && value !== null && value !== '') return value;
+  }
+  return undefined;
+}
+
+function extractPriceNumber(value: unknown): number | null {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const nested = value as Record<string, unknown>;
+    return extractPriceNumber(
+      nested.price ?? nested.tradePrice ?? nested.minPrice ?? nested.value ?? nested.amount,
+    );
+  }
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+}
+
+function extractOfferArray(rawItems: unknown): unknown[] {
+  if (Array.isArray(rawItems)) return rawItems;
+  if (!rawItems || typeof rawItems !== 'object') return [];
+  const root = rawItems as Record<string, unknown>;
+  const data = root.data && typeof root.data === 'object' ? root.data as Record<string, unknown> : null;
+  const result = root.result && typeof root.result === 'object' ? root.result as Record<string, unknown> : null;
+  const candidates = [
+    root.items,
+    root.offerList,
+    root.offers,
+    root.list,
+    data?.items,
+    data?.offerList,
+    data?.offers,
+    data?.list,
+    data?.data && typeof data.data === 'object' ? (data.data as Record<string, unknown>).items : undefined,
+    result?.items,
+    result?.offerList,
+    result?.offers,
+  ];
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) return candidate;
+  }
+  return [];
+}
+
 export function normalizeSourceImageOffers(rawItems: unknown, platform = '1688'): SourceImageOffer[] {
-  const list = Array.isArray(rawItems) ? rawItems : [];
+  const list = extractOfferArray(rawItems);
   const out: SourceImageOffer[] = [];
   const seen = new Set<string>();
   for (const row of list) {
     if (!row || typeof row !== 'object') continue;
     const item = row as Record<string, unknown>;
-    const offerId = String(item.offerId ?? item.id ?? '').trim().slice(0, 64);
-    const title = String(item.title ?? item.subject ?? '').trim().slice(0, 200);
-    const rawDetail = String(item.detailUrl ?? item.url ?? '').trim();
+    const offerId = String(
+      pickFirstValue(item, ['offerId', 'offer_id', 'offerid', 'id', 'itemId', 'item_id']) ?? '',
+    ).trim().slice(0, 64);
+    const title = String(
+      pickFirstValue(item, ['title', 'subject', 'offerTitle', 'titleText', 'name']) ?? '',
+    ).trim().slice(0, 200);
+    const rawDetail = String(
+      pickFirstValue(item, ['detailUrl', 'detail_url', 'offerUrl', 'url', 'link']) ?? '',
+    ).trim();
     const detailUrl = /^https?:\/\//i.test(rawDetail)
       ? rawDetail.slice(0, 500)
       : (platform === '1688' && /^\d{6,20}$/.test(offerId) ? `https://detail.1688.com/offer/${offerId}.html` : '');
@@ -42,9 +93,13 @@ export function normalizeSourceImageOffers(rawItems: unknown, platform = '1688')
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
-    const priceNum = Number(item.priceCny ?? item.price);
-    const moqNum = Number(item.minOrderQty ?? item.moq);
-    let img = String(item.imageUrl ?? item.imgUrl ?? '').trim();
+    const priceCny = extractPriceNumber(
+      pickFirstValue(item, ['priceCny', 'price', 'tradePrice', 'minPrice', 'priceInfo', 'priceText']),
+    );
+    const moqRaw = Number(pickFirstValue(item, ['minOrderQty', 'moq', 'minOrderQuantity', 'minOrder']));
+    let img = String(
+      pickFirstValue(item, ['imageUrl', 'imgUrl', 'picUrl', 'image', 'mainImage']) ?? '',
+    ).trim();
     if (img.startsWith('//')) img = `https:${img}`;
     img = img.replace(/^http:\/\//i, 'https://');
 
@@ -52,10 +107,14 @@ export function normalizeSourceImageOffers(rawItems: unknown, platform = '1688')
       platform: String(item.platform || platform).trim().toLowerCase().slice(0, 24) || '1688',
       offerId,
       title: title || `同款货源 ${offerId}`,
-      priceCny: Number.isFinite(priceNum) && priceNum > 0 ? Math.round(priceNum * 100) / 100 : null,
-      minOrderQty: Number.isFinite(moqNum) && moqNum > 0 ? Math.trunc(moqNum) : null,
-      shopName: String(item.shopName ?? '').trim().slice(0, 120),
-      salesText: String(item.salesText ?? '').trim().slice(0, 60),
+      priceCny,
+      minOrderQty: Number.isFinite(moqRaw) && moqRaw > 0 ? Math.trunc(moqRaw) : null,
+      shopName: String(
+        pickFirstValue(item, ['shopName', 'companyName', 'shop', 'sellerName']) ?? '',
+      ).trim().slice(0, 120),
+      salesText: String(
+        pickFirstValue(item, ['salesText', 'sales', 'saleInfo', 'salesVolume']) ?? '',
+      ).trim().slice(0, 60),
       imageUrl: /^https:\/\//i.test(img) ? img.slice(0, 500) : '',
       detailUrl,
     });
@@ -136,12 +195,20 @@ export async function queryPluggableCloudImageSearch(params: {
   }
   const apiToken = String(params.apiToken ?? process.env.SOURCE_IMAGE_SEARCH_API_TOKEN ?? '').trim();
   const doFetch = params.fetcher || fetch;
+  const configuredTimeout = Number(process.env.SOURCE_IMAGE_SEARCH_API_TIMEOUT_MS);
+  const timeoutMs = Number.isFinite(configuredTimeout)
+    ? Math.min(60_000, Math.max(1_000, Math.trunc(configuredTimeout)))
+    : 15_000;
+  const timeoutSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(timeoutMs)
+    : undefined;
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
     if (apiToken) headers.Authorization = `Bearer ${apiToken}`;
     const resp = await doFetch(apiUrl, {
       method: 'POST',
       headers,
+      signal: timeoutSignal,
       body: JSON.stringify({
         platform: params.platform || '1688',
         imageUrl: params.imageUrl,
@@ -152,8 +219,7 @@ export async function queryPluggableCloudImageSearch(params: {
       return { ok: false, cloudConfigured: true, provider: 'none', items: [], error: `上游商用图搜接口 HTTP ${resp.status}` };
     }
     const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
-    const rawItems = (json && (json.items || (json.data as Record<string, unknown> | undefined)?.items || json.data)) || [];
-    const items = normalizeSourceImageOffers(rawItems, params.platform);
+    const items = normalizeSourceImageOffers(json, params.platform);
     return {
       ok: items.length > 0,
       cloudConfigured: true,

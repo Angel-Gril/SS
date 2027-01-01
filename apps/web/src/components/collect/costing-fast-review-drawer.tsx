@@ -61,7 +61,7 @@ export interface PersistedBatchItem {
   maxBreakEvenPurchaseCostCny: number | null;
   maxAcceptablePurchaseCostCny: number | null;
   prunedReason: string | null;
-  quoteSource: 'input' | 'l0_mapping' | 'l1_cache' | 'l2_cloud' | 'manual' | 'none';
+  quoteSource: 'input' | 'l0_mapping' | 'l1_cache' | 'l2_cloud' | 'l3_local' | 'manual' | 'none';
   candidates: BatchCandidateOffer[] | null;
   selectedCandidateIndex: number | null;
   selectedSourceUrl: string;
@@ -101,9 +101,11 @@ interface CostingFastReviewDrawerProps {
   currentIndex: number;
   batchConfig: FastReviewBatchConfig;
   saving: boolean;
+  researching?: boolean;
   onClose: () => void;
   onSelectIndex: (nextIndex: number) => void;
   onSubmitReview: (itemId: string, payload: ReviewSubmitPayload, autoAdvance: boolean) => Promise<void>;
+  onLocalExtensionResearch?: (item: PersistedBatchItem) => Promise<void>;
 }
 
 const QUOTE_SOURCE_LABELS: Record<string, string> = {
@@ -111,6 +113,7 @@ const QUOTE_SOURCE_LABELS: Record<string, string> = {
   l0_mapping: 'L0 自有映射库',
   l1_cache: 'L1 团队24h缓存',
   l2_cloud: 'L2 云端图搜',
+  l3_local: 'L3 本地扩展补查',
   manual: '人工确认',
   none: '暂无报价',
 };
@@ -121,9 +124,11 @@ export function CostingFastReviewDrawer({
   currentIndex,
   batchConfig,
   saving,
+  researching = false,
   onClose,
   onSelectIndex,
   onSubmitReview,
+  onLocalExtensionResearch,
 }: CostingFastReviewDrawerProps) {
   const safeIndex = items.length > 0 ? Math.min(currentIndex, items.length - 1) : 0;
   const item = items[safeIndex] ?? null;
@@ -350,6 +355,18 @@ export function CostingFastReviewDrawer({
                       1688 网页图搜补查
                       <ExternalLink className="h-3 w-3" />
                     </a>
+                  )}
+                  {item.ozonImage && onLocalExtensionResearch && (
+                    <button
+                      type="button"
+                      disabled={researching}
+                      onClick={() => void onLocalExtensionResearch(item)}
+                      className="inline-flex items-center gap-1 text-xs text-violet-600 hover:underline disabled:opacity-50"
+                      title="通过已配对的 SS ERP 浏览器扩展在本机执行 1688 图搜并回写 L1 团队缓存（无需打开 1688 网页）"
+                    >
+                      {researching ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                      本地扩展补查 (L3)
+                    </button>
                   )}
                 </div>
               </div>
