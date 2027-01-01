@@ -412,6 +412,7 @@ model User {
   lastLoginAt        DateTime?  @map("last_login_at")
 
   catalogWorkspaceProducts                CatalogWorkspaceProduct[]
+  managedMarketConnections                ManagedMarketConnection[]
   shops                                    Shop[]
   balanceLogs                              BalanceLog[]
   sessions                                 Session[]
@@ -5108,4 +5109,112 @@ model CatalogWorkspaceProduct {
   @@unique([ownerUserId, originKey])
   @@index([ownerUserId, id])
   @@map("catalog_workspace_products")
+  marketLinks ManagedMarketLink[]
+}
+
+model ManagedMarketConnection {
+  id                 String   @id @db.Uuid
+  ownerUserId        String   @map("owner_user_id")
+  owner              User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  platform           String
+  name               String
+  scope              String
+  identityKey        String   @map("identity_key") @db.Char(64)
+  scopeKey           String   @map("scope_key") @db.Char(64)
+  sealedSource       String?  @map("sealed_source")
+  credentialRevision Int      @default(1) @map("credential_revision")
+  revision           Int      @default(1)
+  status             String   @default("paused")
+  automatic          Boolean  @default(false)
+  intervalMinutes    Int      @default(60) @map("interval_minutes")
+  nextAllowedAt      DateTime? @map("next_allowed_at")
+  verifiedAt         DateTime? @map("verified_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+  runs               ManagedMarketRun[]
+  audit              ManagedMarketAudit[]
+  links              ManagedMarketLink[]
+
+  @@unique([id, ownerUserId, platform], map: "market_connection_tenant_key")
+  @@index([ownerUserId, platform, createdAt], map: "market_connection_directory_idx")
+  @@index([platform, status, automatic, nextAllowedAt], map: "market_connection_due_idx")
+  @@map("managed_market_connections")
+}
+
+model ManagedMarketRun {
+  id                  String @id @db.Uuid
+  connectionId        String @map("connection_id") @db.Uuid
+  ownerUserId         String @map("owner_user_id")
+  platform            String
+  connection          ManagedMarketConnection @relation(fields: [connectionId, ownerUserId, platform], references: [id, ownerUserId, platform], onDelete: Cascade)
+  requestId           String @map("request_id") @db.Uuid
+  revision            Int
+  credentialRevision  Int @map("credential_revision")
+  authVersion         Int @map("auth_version")
+  trigger             String
+  status              String @default("pending")
+  reason              String?
+  attempts            Int @default(0)
+  leaseToken          String? @map("lease_token") @db.Uuid
+  leaseUntil          DateTime? @map("lease_until")
+  dueAt               DateTime @default(now()) @map("due_at")
+  snapshot            Json?
+  createdAt           DateTime @default(now()) @map("created_at")
+  finishedAt          DateTime? @map("finished_at")
+
+  intents             ManagedMarketIntent[]
+
+  @@unique([connectionId, id], map: "market_run_connection_key")
+  @@unique([connectionId, requestId], map: "market_run_request_key")
+  @@index([platform, status, dueAt], map: "market_run_dispatch_idx")
+  @@index([connectionId, createdAt], map: "market_run_history_idx")
+  @@index([platform, status, leaseUntil], map: "market_run_lease_idx")
+  @@map("managed_market_runs")
+}
+
+model ManagedMarketAudit {
+  id                 String @id @db.Uuid
+  connectionId       String @map("connection_id") @db.Uuid
+  ownerUserId        String @map("owner_user_id")
+  platform           String
+  connection         ManagedMarketConnection @relation(fields: [connectionId, ownerUserId, platform], references: [id, ownerUserId, platform], onDelete: Cascade)
+  operation          String
+  revision           Int
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  settings           Json?
+
+  @@unique([connectionId, revision], map: "market_audit_revision_key")
+  @@map("managed_market_audit")
+}
+
+model ManagedMarketIntent {
+  connectionId String           @map("connection_id") @db.Uuid
+  requestId    String           @map("request_id") @db.Uuid
+  runId        String           @map("run_id") @db.Uuid
+  run          ManagedMarketRun @relation(fields: [connectionId, runId], references: [connectionId, id], onDelete: Cascade)
+  createdAt    DateTime         @default(now()) @map("created_at")
+
+  @@id([connectionId, requestId])
+  @@index([runId])
+  @@map("managed_market_intents")
+}
+
+model ManagedMarketLink {
+  id              String   @id @db.Uuid
+  ownerUserId     String   @map("owner_user_id")
+  connectionId    String   @map("connection_id") @db.Uuid
+  platform        String
+  connection      ManagedMarketConnection @relation(fields: [connectionId, ownerUserId, platform], references: [id, ownerUserId, platform], onDelete: Cascade)
+  rowKey          String   @map("row_key")
+  productId       String   @map("product_id")
+  product         CatalogWorkspaceProduct @relation(fields: [productId, ownerUserId], references: [id, ownerUserId], onDelete: Cascade)
+  productRevision Int      @map("product_revision")
+  variantKey      String?  @map("variant_key")
+  runId           String   @map("run_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@unique([connectionId, rowKey], map: "market_link_resource_key")
+  @@index([productId, ownerUserId], map: "market_link_product_idx")
+  @@map("managed_market_links")
 }

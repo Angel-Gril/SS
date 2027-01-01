@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { takealotId, takealotOfferStatus } from 'shared/takealot';
-import { MarketReadError, type MarketReadSource } from './market-read-contract.js';
+import { MarketReadError, type MarketReadSource, type MarketReadSnapshot } from './market-read-contract.js';
 import { previewTakealot, TakealotError } from './takealot.js';
 
 export const sourcePlatform = 'takealot';
@@ -33,46 +33,71 @@ function availableStock(amount?: number | null) {
   return amount < 0 ? { stock: null, state: '平台返回负库存' } : { stock: amount };
 }
 
-export async function resolveMarketReadSource(ownerId: string, raw: unknown): Promise<MarketReadSource> {
+type Profile = z.infer<typeof profile>;
+
+export function parseTakealotReadProfile(raw: unknown): Profile {
   const parsed = profile.safeParse(raw);
-  if (!parsed.success || !ownerId.trim()) throw new MarketReadError('invalid');
-  const { sellerId, ...input } = parsed.data;
+  if (!parsed.success) throw new MarketReadError('invalid');
+  return parsed.data;
+}
+
+export function takealotReadScope(data: Profile) {
+  return data.action === 'catalog' ? '首批目录 · 前 5 页 · 最多 100 个报价' : '报价 ' + data.offerId + ' · 卖家仓与 Takealot 区域可用库存';
+}
+
+export async function readTakealotSnapshot(data: Profile, ownerId: string, assertCurrent?: () => Promise<void>): Promise<MarketReadSnapshot> {
+  const { sellerId, ...input } = data;
+  let interrupted = false;
+  const guard = assertCurrent && (async () => {
+    try {
+      await assertCurrent();
+    } catch (error) {
+      interrupted = true;
+      throw error;
+    }
+  });
+  try {
+    const access = { owner: ownerId, actor: ownerId, session: assertCurrent ? 'managed' : 'local' };
+    const result = await previewTakealot(input, access, AbortSignal.timeout(12_000), sellerId, guard);
+    if (result.action === 'catalog') return {
+      hasMore: Boolean(result.nextCursor) || (result.count !== null && result.count > result.items.length),
+      rows: result.items.map(row => ({
+        key: String(row.offer_id), title: row.title ?? undefined, sellerSku: row.sku ?? undefined,
+        // Marketplace v1 SellingPrice is an integer in rand.
+        price: row.selling_price ?? null, currency: 'ZAR', state: row.status ?? undefined,
+      })),
+    };
+    if (result.action !== 'warehouse' || input.action !== 'warehouse' || !result.offer) throw new MarketReadError('invalid-response');
+    const regions = result.offer.takealot_warehouse_stock;
+    if (!result.warehousesReturned && !regions) throw new MarketReadError('invalid-response');
+    const prefix = String(input.offerId);
+    const rows = [
+      ...result.warehouses.map(row => ({
+        key: prefix + '/seller/' + row.seller_warehouse_id,
+        warehouse: '卖家仓 ' + row.seller_warehouse_id, ...availableStock(row.quantity),
+      })),
+      ...(regions ?? []).map(row => ({
+        key: prefix + '/takealot/' + row.region,
+        warehouse: 'Takealot 区域 ' + row.region, ...availableStock(row.quantity_available),
+      })),
+    ];
+    return {
+      hasMore: !result.warehousesReturned || result.unlistedStockWarehouseIds.length > 0 || regions == null
+        || rows.some(row => row.stock === null),
+      rows,
+    };
+  } catch (error) {
+    if (interrupted) throw error;
+    throw readError(error);
+  }
+}
+
+export async function resolveMarketReadSource(ownerId: string, raw: unknown): Promise<MarketReadSource> {
+  if (!ownerId.trim()) throw new MarketReadError('invalid');
+  const data = parseTakealotReadProfile(raw);
   return {
-    binding: createHash('sha256').update(JSON.stringify([ownerId, parsed.data])).digest('hex'),
-    scope: input.action === 'catalog' ? '首批目录 · 前 5 页 · 最多 100 个报价' : '报价 ' + input.offerId + ' · 卖家仓与 Takealot 区域可用库存',
-    async read() {
-      try {
-        const result = await previewTakealot(input, { owner: ownerId, actor: ownerId, session: 'local' }, AbortSignal.timeout(12_000), sellerId);
-        if (result.action === 'catalog') return {
-          hasMore: Boolean(result.nextCursor) || (result.count !== null && result.count > result.items.length),
-          rows: result.items.map(row => ({
-            key: String(row.offer_id), title: row.title ?? undefined, sellerSku: row.sku ?? undefined,
-            // Marketplace v1 SellingPrice is an integer in rand.
-            price: row.selling_price ?? null, currency: 'ZAR', state: row.status ?? undefined,
-          })),
-        };
-        if (result.action !== 'warehouse' || input.action !== 'warehouse' || !result.offer) throw new MarketReadError('invalid-response');
-        const regions = result.offer.takealot_warehouse_stock;
-        if (!result.warehousesReturned && !regions) throw new MarketReadError('invalid-response');
-        const prefix = String(input.offerId);
-        const rows = [
-          ...result.warehouses.map(row => ({
-            key: prefix + '/seller/' + row.seller_warehouse_id,
-            warehouse: '卖家仓 ' + row.seller_warehouse_id, ...availableStock(row.quantity),
-          })),
-          ...(regions ?? []).map(row => ({
-            key: prefix + '/takealot/' + row.region,
-            warehouse: 'Takealot 区域 ' + row.region, ...availableStock(row.quantity_available),
-          })),
-        ];
-        return {
-          hasMore: !result.warehousesReturned || result.unlistedStockWarehouseIds.length > 0 || regions == null
-            || rows.some(row => row.stock === null),
-          rows,
-        };
-      } catch (error) {
-        throw readError(error);
-      }
-    },
+    binding: createHash('sha256').update(JSON.stringify([ownerId, data])).digest('hex'),
+    scope: takealotReadScope(data),
+    read: () => readTakealotSnapshot(data, ownerId),
   };
 }

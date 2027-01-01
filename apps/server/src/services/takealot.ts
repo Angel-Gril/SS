@@ -122,8 +122,15 @@ function echoesKey(value: unknown, key: string): boolean {
   return value !== null && typeof value === 'object' && Object.values(value).some(item => echoesKey(item, key));
 }
 
-async function readTakealot<T>(url: URL, key: string, signal: AbortSignal, schema: z.ZodType<T>): Promise<T> {
+type ReadGuard = () => Promise<void>;
+async function readTakealot<T>(
+  url: URL, key: string, signal: AbortSignal, schema: z.ZodType<T>, assertCurrent?: ReadGuard,
+): Promise<T> {
   signal.throwIfAborted();
+  if (assertCurrent) {
+    await assertCurrent();
+    signal.throwIfAborted();
+  }
   const response = await fetch(url.href, {
     method: 'GET',
     headers: { Accept: 'application/json', 'X-API-Key': key, 'Cache-Control': 'no-store' },
@@ -143,11 +150,11 @@ async function readTakealot<T>(url: URL, key: string, signal: AbortSignal, schem
   return result.data;
 }
 
-async function readWarehouseOffer(offerId: number, key: string, signal: AbortSignal) {
+async function readWarehouseOffer(offerId: number, key: string, signal: AbortSignal, assertCurrent?: ReadGuard) {
   const detail = new URL(`offers/${offerId}`, ENDPOINT);
   for (const field of Object.keys(takealotCatalogFields.shape)) detail.searchParams.append('fields', field);
   for (const field of [...Object.keys(takealotStock.shape), 'replenishment_blocks']) detail.searchParams.append('expands', field);
-  const offer = await readTakealot(detail, key, signal, takealotWarehouseOffer);
+  const offer = await readTakealot(detail, key, signal, takealotWarehouseOffer, assertCurrent);
   const stocks = offer.seller_warehouse_stock;
   const regions = offer.takealot_warehouse_stock;
   if (offer.offer_id !== offerId
@@ -158,7 +165,9 @@ async function readWarehouseOffer(offerId: number, key: string, signal: AbortSig
   return offer;
 }
 
-export async function previewTakealot(input: Input, access: Access, cancelled: AbortSignal, expectedSeller?: number): Promise<TakealotPreview> {
+export async function previewTakealot(
+  input: Input, access: Access, cancelled: AbortSignal, expectedSeller?: number, assertCurrent?: ReadGuard,
+): Promise<TakealotPreview> {
   // Keep the platform token opaque. Only a digest of the account, session and request is encrypted with it.
   const scope = createHash('sha256').update(JSON.stringify(['takealot-v1', access, { ...input, cursor: undefined, exportCsv: undefined }])).digest('hex');
   const previous = 'cursor' in input && input.cursor ? readCursor(input.cursor, scope) : undefined;
@@ -168,11 +177,11 @@ export async function previewTakealot(input: Input, access: Access, cancelled: A
   if (input.action === 'warehouse' || input.action === 'stock-check') {
     identity.searchParams.append('fields', 'leadtime_enabled');
     identity.searchParams.set('expands', 'warehouses');
-    const identityData = await readTakealot(identity, input.apiKey, signal, takealotWarehouseSeller);
+    const identityData = await readTakealot(identity, input.apiKey, signal, takealotWarehouseSeller, assertCurrent);
     const { warehouses, leadtime_enabled, ...seller } = identityData;
     if (expectedSeller !== undefined && expectedSeller !== seller.seller_id) throw new TakealotError('TAKEALOT_SELLER_MISMATCH');
     if (input.action === 'stock-check' && input.sellerId !== seller.seller_id) throw new TakealotError('TAKEALOT_SELLER_MISMATCH');
-    const offer = input.offerId === undefined ? null : await readWarehouseOffer(input.offerId, input.apiKey, signal);
+    const offer = input.offerId === undefined ? null : await readWarehouseOffer(input.offerId, input.apiKey, signal, assertCurrent);
     const indexed = new Map((offer?.seller_warehouse_stock ?? []).map(row => [row.seller_warehouse_id, row.quantity_available]));
     const declared = new Set((warehouses ?? []).map(row => row.seller_warehouse_id));
     if (declared.size !== (warehouses?.length ?? 0)) throw new TakealotError('TAKEALOT_INVALID_RESPONSE');
@@ -199,7 +208,7 @@ export async function previewTakealot(input: Input, access: Access, cancelled: A
       unlistedStockWarehouseIds: [...indexed.keys()].filter(id => !declared.has(id)),
     };
   }
-  const seller = await readTakealot(identity, input.apiKey, signal, takealotSeller);
+  const seller = await readTakealot(identity, input.apiKey, signal, takealotSeller, assertCurrent);
   if (expectedSeller !== undefined && expectedSeller !== seller.seller_id) throw new TakealotError('TAKEALOT_SELLER_MISMATCH');
   if (input.action === 'seller') return { action: input.action, seller };
   if (input.action === 'shipment-detail') {
@@ -208,7 +217,7 @@ export async function previewTakealot(input: Input, access: Access, cancelled: A
     for (const field of Object.keys(takealotShipment.shape)) detail.searchParams.append('fields', field);
     detail.searchParams.append('expands', 'shipment_items');
     detail.searchParams.append('expands', 'booking');
-    const shipment = await readTakealot(detail, input.apiKey, signal, takealotShipmentDetail);
+    const shipment = await readTakealot(detail, input.apiKey, signal, takealotShipmentDetail, assertCurrent);
     if (shipment.shipment_id !== input.shipmentId) throw new TakealotError('TAKEALOT_INVALID_RESPONSE');
     return { action: input.action, seller, shipment };
   }
@@ -230,7 +239,7 @@ export async function previewTakealot(input: Input, access: Access, cancelled: A
       if (input.state !== 'cancelled') url.searchParams.set('shipped', String(input.state === 'shipped'));
     }
     for (const field of Object.keys(takealotShipment.shape)) url.searchParams.append('fields', field);
-    const page = await readTakealot(url, input.apiKey, signal, shipmentsPage);
+    const page = await readTakealot(url, input.apiKey, signal, shipmentsPage, assertCurrent);
     return { action: input.action, seller, items: page.items, count: page.count ?? null, nextCursor: nextCursor(page.continuation_token) };
   }
   if (input.action === 'sales') {
@@ -239,7 +248,7 @@ export async function previewTakealot(input: Input, access: Access, cancelled: A
     if (input.orderId !== undefined) url.searchParams.set('order_id', String(input.orderId));
     if (input.stockSourceRegion) url.searchParams.set('stock_source_region', input.stockSourceRegion);
     for (const field of Object.keys(takealotSale.shape)) url.searchParams.append('fields', field);
-    const page = await readTakealot(url, input.apiKey, signal, salesPage);
+    const page = await readTakealot(url, input.apiKey, signal, salesPage, assertCurrent);
     return { action: input.action, seller, items: page.items, count: page.count ?? null, nextCursor: nextCursor(page.continuation_token) };
   }
   if (input.status) url.searchParams.set('status', input.status);
@@ -254,10 +263,11 @@ export async function previewTakealot(input: Input, access: Access, cancelled: A
     let lastOfferId = previous?.lastOfferId;
     let continuationToken: string | null = null;
     do {
-      const page = await readTakealot(url, input.apiKey, signal, catalogPage);
+      const page = await readTakealot(url, input.apiKey, signal, catalogPage, assertCurrent);
       if (pagesRead === 0) count = page.count ?? null;
       pagesRead += 1;
       for (const item of page.items) {
+        if (assertCurrent && input.status && item.status !== input.status) throw new TakealotError('TAKEALOT_INVALID_RESPONSE');
         if (lastOfferId !== undefined && item.offer_id <= lastOfferId) throw new TakealotError('TAKEALOT_INVALID_RESPONSE');
         lastOfferId = item.offer_id;
         items.push(item);
@@ -276,6 +286,6 @@ export async function previewTakealot(input: Input, access: Access, cancelled: A
   }
   for (const field of Object.keys(takealotOfferFields.shape)) url.searchParams.append('fields', field);
   for (const field of Object.keys(takealotStock.shape)) url.searchParams.append('expands', field);
-  const page = await readTakealot(url, input.apiKey, signal, offersPage);
+  const page = await readTakealot(url, input.apiKey, signal, offersPage, assertCurrent);
   return { action: input.action, seller, items: page.items, count: page.count ?? null, nextCursor: nextCursor(page.continuation_token) };
 }

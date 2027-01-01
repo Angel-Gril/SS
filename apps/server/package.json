@@ -8,6 +8,8 @@
     "build": "tsup",
     "start": "node dist/index.js",
     "start:worker": "node dist/worker.js",
+    "market:import": "node dist/managed-market-import.js",
+    "market:worker": "node dist/managed-read-worker.js",
     "test": "vitest run",
     "test:logistics:postgres": "node scripts/logistics-postgres-integration.mjs",
     "test:ozon-carriage:postgres": "node scripts/ozon-carriage-postgres-integration.mjs",
