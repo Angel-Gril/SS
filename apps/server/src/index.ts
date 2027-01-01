@@ -32,6 +32,7 @@ import { returnRoutes } from './routes/return.js';
 import { issueRoutes } from './routes/issue.js';
 import { supplyRoutes } from './routes/supply.js';
 import { platformCatalogRoutes } from './routes/platform-catalog.js';
+import { managedMarketRoutes } from './routes/managed-market.js';
 import { catalogWorkspaceRoutes } from './routes/catalog-workspace.js';
 import { staffRoutes } from './routes/staff.js';
 import { notificationRoutes } from './routes/notification.js';
@@ -3028,6 +3029,7 @@ await app.register(returnRoutes, { prefix: '/api/returns' });
 await app.register(issueRoutes, { prefix: '/api/issues' });
 await app.register(supplyRoutes, { prefix: '/api/supply' });
 await app.register(platformCatalogRoutes, { prefix: '/api/catalog' });
+await app.register(managedMarketRoutes, { prefix: '/api/managed-market' });
 await app.register(catalogWorkspaceRoutes, { prefix: '/api/catalog-workspace' });
 await app.register(staffRoutes, { prefix: '/api/staff' });
 await app.register(notificationRoutes, { prefix: '/api/notifications' });
@@ -3312,6 +3314,10 @@ await seedSystemConfig();
 const RUN_WORKERS = process.env.RUN_WORKERS !== '0' && process.env.RUN_WORKERS !== 'false';
 
 if (RUN_WORKERS) {
+  if (process.env.MARKET_CONNECTIONS_ENABLED === '1') {
+    const { startManagedMarketWorker } = await import('./workers/managed-market.js');
+    startManagedMarketWorker();
+  }
   if (process.env.MARKET_READ_SYNC_AUTOMATIC === '1') {
     const { startMarketReadSyncWorker } = await import('./workers/market-read-sync.js');
     startMarketReadSyncWorker();

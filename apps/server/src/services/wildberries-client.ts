@@ -88,7 +88,10 @@ type WildberriesCredential = Pick<WildberriesRequest, 'region' | 'environment' |
 type WildberriesCategory = ReturnType<typeof wildberriesCategory>;
 type RequestOptions = { method?: 'GET' | 'POST' | 'PUT'; statuses?: number[]; onDispatch?: () => void };
 
-export function createWildberriesReader(input: WildberriesCredential, sid: string, category: WildberriesCategory, ping = false, family = 'list') {
+export function createWildberriesReader(
+  input: WildberriesCredential, sid: string, category: WildberriesCategory,
+  ping = false, family = 'list', assertCurrent?: () => Promise<void>,
+) {
   const origin = origins[input.region][input.environment][category];
   const intervalMs = ping ? 10_000 : input.environment === 'sandbox' ? 1000
     : category === 'Prices and Discounts' ? 900_000 : category === 'Content' ? 600 : 400;
@@ -102,6 +105,8 @@ export function createWildberriesReader(input: WildberriesCredential, sid: strin
       throw new WildberriesError(403, '正式店铺不允许通过 ERP 执行变更。');
     }
     await reserve(key, intervalMs);
+    // Check the active managed binding after quota acquisition, immediately before dispatch.
+    if (assertCurrent) await assertCurrent();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10_000);
     try {
@@ -164,7 +169,9 @@ const orderResponse = z.object({
 });
 const statusResponse = z.object({ orders: z.array(wildberriesStatus).max(wildberriesPageSize) });
 
-export async function previewWildberries(raw: unknown, session?: WildberriesSession): Promise<WildberriesPreview> {
+export async function previewWildberries(
+  raw: unknown, session?: WildberriesSession, assertCurrent?: () => Promise<void>,
+): Promise<WildberriesPreview> {
   const parsed = wildberriesRequest.safeParse(raw);
   if (!parsed.success) throw new WildberriesError(400, '请检查 WB 站点、环境、令牌及分页参数。');
   const input = parsed.data;
@@ -175,7 +182,7 @@ export async function previewWildberries(raw: unknown, session?: WildberriesSess
   const token = checkWildberriesToken(input.token, input.environment, input.operation, change);
   if (!token.ok) throw new WildberriesError(400, token.message);
   const family = input.operation === 'warehouses' ? 'warehouses' : ['stocks', 'preview-stock-change'].includes(input.operation) ? 'inventory' : 'list';
-  const reader = createWildberriesReader(input, token.sid, wildberriesCategory(input.operation, change), input.operation.startsWith('check-'), family);
+  const reader = createWildberriesReader(input, token.sid, wildberriesCategory(input.operation, change), input.operation.startsWith('check-'), family, assertCurrent);
   const { read, category, pause } = reader;
   const limit = wildberriesPageSize;
 

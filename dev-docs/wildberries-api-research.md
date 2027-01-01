@@ -98,3 +98,7 @@ WB 的 `int64` 可能超过 JavaScript 安全整数范围，本轮遇到此类 I
 - shared、server、web 类型检查，Server 与 Next.js 构建、变更 ESLint 均无错误。Server 入口保留两条既有未用导入警告。Next.js 提示未发现 ESLint 插件。
 - 全量 Vitest 为 7810 项通过、416 项跳过、5 项失败。在原始 `26f3285e` 单独检出复跑相同 5 个测试文件，失败用例逐项一致。3 个 Ozon 货盘测试缺少重复货号查询模拟，MCP 与订单导出测试缺少当前会员配置或账号模拟。临时副本中只补模拟后这 5 项可通过，未将无关测试调整混入此分支。
 - `prisma validate` 通过。四树与基线 schema 同一 Git blob。原始 `prisma format --check` 未通过，临时格式化副本只涉及 User 模型的空格。没有修改 schema、迁移、主干或发布配置。
+
+## 多店铺读取
+
+本分支支持[本机多连接只读同步](managed-market.md)和手工关联商品规格。此页独立于旧单连接及正式业务写入。本分支不包含单独开发的 Yandex 新写接口，不能将本分支当作 Yandex 切换版本。

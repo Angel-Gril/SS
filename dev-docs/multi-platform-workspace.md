@@ -30,3 +30,7 @@ Noon 文案候选 NOON_COPY_AI_ENABLED 和静态沙箱 NOON_SANDBOX_LISTING_ENAB
 ## 本机只读同步
 
 Noon、Wildberries、Takealot 分支各自提供只读同步工作区。[各自的配置示例](local-market-read.md)仅对分支对应的平台有效。Yandex 沿用原有自动同步。刷新不会改写平台、已同步商品、商品库或可售库存。云端和未显式开启的本机环境不会运行此任务。
+
+## 多店铺读取
+
+本分支支持[本机多连接只读同步](managed-market.md)和手工关联商品规格。此页独立于旧单连接及正式业务写入。本分支不包含单独开发的 Yandex 新写接口，不能将本分支当作 Yandex 切换版本。

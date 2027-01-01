@@ -1,3 +1,7 @@
+## 2027-01-01 · Wildberries 多店铺读取
+
+[配置与验收](managed-market.md)覆盖本机密文托管、只读队列、手动关联 ERP 规格和连接撤销。独立分支，未部署。
+
 ## 2027-01-01 Wildberries 独立开发分支
 
 接入中俄站点的 Test 沙箱和只读 Base，提供商品、价格、卖家仓、库存和 FBS 订单 / 面单读取，并从 ERP 商品库准备单商品的俄语刊登预检清单。价格、库存差异预览及本地沙箱单件确认可分别验收，正式店铺只读。详见 [Wildberries 接入与验收](wildberries-api-research.md)。仅在 `platform/wildberries` 开发，未合并或部署。

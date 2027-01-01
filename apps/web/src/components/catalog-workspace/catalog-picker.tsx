@@ -8,11 +8,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { api } from '@/lib/api';
+import { loadDashboardSession } from '@/lib/dashboard-session';
 
 export const catalogOriginLabel = (product: CatalogProduct) => product.origin.type === 'manual'
   ? '手工创建' : [product.origin.type === 'capture' ? '采集与供货' : '店铺同步', product.origin.label].filter(Boolean).join(' · ');
 
-export function CatalogPicker({ choose, label = '选择', refresh = 0, disabled = false, selected, renderAction }: {
+export function CatalogPicker({ ownerId, onAccountChange, choose, label = '选择', refresh = 0, disabled = false, selected, renderAction }: {
+  ownerId?: string; onAccountChange?: () => void;
   choose: (product: CatalogProduct) => void; label?: string; refresh?: number; disabled?: boolean; selected?: string[]; renderAction?: (product: CatalogProduct) => ReactNode;
 }) {
   const [typed, setTyped] = useState('');
@@ -22,6 +24,8 @@ export function CatalogPicker({ choose, label = '选择', refresh = 0, disabled 
   const [result, setResult] = useState<CatalogPage<CatalogProduct> | null>(null);
   const [error, setError] = useState('');
   const latest = useRef(0);
+  const changed = useRef(onAccountChange);
+  changed.current = onAccountChange;
   const cursor = history.at(-1) ?? '';
   useEffect(() => {
     const controller = new AbortController();
@@ -30,14 +34,31 @@ export function CatalogPicker({ choose, label = '选择', refresh = 0, disabled 
     if (query) params.set('search', query);
     if (cursor) params.set('after', cursor);
     setResult(null); setError('');
-    void api.get<CatalogPage<CatalogProduct>>('/api/catalog-workspace' + (params.size ? '?' + params : ''), { signal: controller.signal, noCache: true })
-      .then(res => {
-        if (controller.signal.aborted || generation !== latest.current) return;
-        if (res.code === 1 && res.data) setResult(res.data);
-        else setError(res.msg || '读取商品库失败');
-      }).catch(() => { if (!controller.signal.aborted) setError('读取商品库失败，请重试'); });
+    const expected = ownerId;
+    const current = async () => {
+      if (!ownerId) return true;
+      const session = await loadDashboardSession({ signal: controller.signal, cache: 'no-store', noCache: true,
+        noAuthRedirect: true, redirect: 'error', timeoutMs: 10_000 });
+      if (controller.signal.aborted || generation !== latest.current) return false;
+      const user = session.status === 'authenticated' ? session.user : null;
+      if (user?.id === ownerId && user.status === 'ACTIVE' && user.isSubAccount === false
+        && (user.role === 'USER' || user.role === 'ADMIN') && (!('activePortal' in user) || user.activePortal !== 'warehouse')) return true;
+      setError('ERP 会话或账号已变化，请重新选择。');
+      changed.current?.();
+      return false;
+    };
+    void (async () => {
+      if (ownerId && !await current()) return;
+      const res = await api.get<CatalogPage<CatalogProduct>>('/api/catalog-workspace' + (params.size ? '?' + params : ''), {
+        signal: controller.signal, noCache: true, headers: expected ? { 'x-catalog-owner-id': expected } : undefined,
+        ...(ownerId ? { cache: 'no-store' as const, noAuthRedirect: true, redirect: 'error' as const } : {}),
+      });
+      if (controller.signal.aborted || generation !== latest.current || (ownerId && !await current())) return;
+      if (res.code === 1 && res.data) setResult(res.data);
+      else setError(ownerId ? '读取商品库失败，请重试。' : res.msg || '读取商品库失败');
+    })().catch(() => { if (!controller.signal.aborted) setError('读取商品库失败，请重试'); });
     return () => controller.abort();
-  }, [query, cursor, refresh, reload]);
+  }, [query, cursor, refresh, reload, ownerId]);
   return <div className="min-w-0 space-y-3">
     <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); setHistory([]); setQuery(typed.trim()); setReload(v => v + 1); }}>
       <Input className="w-full sm:max-w-xs" aria-label="搜索商品库" placeholder="商品名称、内部 SKU" maxLength={120} value={typed} onChange={e => setTyped(e.target.value)} />

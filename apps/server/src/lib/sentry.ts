@@ -27,7 +27,7 @@ export function initSentry() {
     // Drop read credentials and provider cursors before the SDK captures bodies or fetch spans.
     integrations: [
       Sentry.httpIntegration({
-        ignoreIncomingRequestBody: url => /\/api\/(?:wildberries|catalog-workspace)(?:\/|\?|$)/i.test(url),
+        ignoreIncomingRequestBody: url => /\/api\/(?:wildberries|catalog-workspace|managed-market)(?:\/|\?|$)/i.test(url),
       }),
       Sentry.nativeNodeFetchIntegration({
         ignoreOutgoingRequests: url => /^https:\/\/(?:content|marketplace|discounts-prices)-api(?:-sandbox)?\.wildberries\.(?:cn|ru)\//i.test(url),
