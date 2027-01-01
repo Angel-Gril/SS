@@ -7,7 +7,17 @@
 
 ## [Unreleased]
 
-- （暂无未发布变更；新提交请关联对应 GitHub Issue 编号。）
+### Added (M65 — 本地多平台以图搜同款批量补查 + L2 云端图搜 OneBound 适配器)
+
+- **扩展本地多平台以图搜同款**：
+  - 1688 复用 H5 MTOP 直连；新增先下载主图并统一转 JPEG（webp 在 1688 图搜返回空结果），Ozon 图片域名不可达时退回国内镜像域名；Ozon 主图下载带 8 秒超时。
+  - 淘宝：通过淘宝自己的图片链接图搜结果页（`s.taobao.com/search?imgSearchUrl=…`）返回结构化候选（价格、销量、店铺、主图）；无淘宝登录态时该方法同样能返回结果。实测 1 个 SKU 约 2~6 秒返回 20 条。
+  - 拼多多批发：登录后调用 `pifa.pinduoduo.com` 页面内上传与搜索请求，仅在成功时返回批发价（分转元）；未登录时直接返回「需要登录」而不发请求。修复了页面模块导出名变化导致旧拼多多页面桥失效的问题。**拼多多已登录路径未在本机实测。**
+  - 闲鱼：网页版（goofish.com）未提供以图搜接口（已实测其图搜不可用），未纳入本地补查，界面已注明。
+- **按 SKU 取 Ozon 主图**：新增扩展消息 `ss-erp:ozon-product-main-image`（仅 ERP 页面可发），复用静默 Ozon 标签页 + 风控熔断的 quick 采集；批次明细新增 `PATCH …/items/:itemId/image` 回填（已有主图不覆盖）。
+- **本地批量补查调度**（`/collect/costing` 批次面板）：严格串行，每次调用间隔按距上次调用满 3.5 秒动态等待；只补查未审核、非剪枝、尚无采购价的条目；遇未登录 / 滑块 / 429 / 502 立即停止并保留已查到的其它平台结果，可再次点击从剩余条目续跑。新增 `GET …/batches/:batchId/local-research-queue`。
+- **多平台候选写入**：`apply-candidates` 按 1688 → 拼多多批发 → 淘宝零售排序；报价池只取 1688 批发价（无 1688 时退到拼多多批发），淘宝/拼多多批发价只作为备选候选展示；L1 缓存按平台分开写入。
+- **L2 云端图搜（B）**：内置万邦 OneBound 适配器（`SOURCE_IMAGE_SEARCH_API_URL=https://api-gw.onebound.cn/1688/` + `SOURCE_IMAGE_SEARCH_API_KEY` + `SOURCE_IMAGE_SEARCH_API_SECRET`，先 `upload_img` 再 `item_search_img`，仅支持 1688，密钥不出现在响应/错误里）；`rateLimited` 限流码（4008/4013）与 HTTP 429/502 一样熔断本次批次剩余 L2 调用；`isCloudImageSearchConfigured` 统一判断是否已配置。**未配置真实密钥，未对 OneBound 生产接口实测。**
 
 ## [1.0.564] - 2027-01-01
 
