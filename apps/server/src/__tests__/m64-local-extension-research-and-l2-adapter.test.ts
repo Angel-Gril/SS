@@ -365,4 +365,61 @@ describe('M64: L3 local extension research loop & L2 commercial image search ada
     });
     expect(crossTenantRes.statusCode).toBe(404);
   });
+
+  it.each([429, 500, 401])('keeps every unsearched row retryable when L2 answers HTTP %i', async (status) => {
+    const fetchMock = vi.fn(async () => ({ ok: false, status }));
+    vi.stubEnv('SOURCE_IMAGE_SEARCH_API_URL', 'https://img-search.example.test/v1/search');
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const app = Fastify();
+      await app.register(sourceCandidateRoutes, { prefix: '/api/source-candidates' });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/source-candidates/batches',
+        payload: {
+          runInline: true,
+          config: { enablePreSearchPrune: false, allowCloudImageSearch: true },
+          items: Array.from({ length: 8 }, (_, i) => ({
+            ozonSku: String(700000000 + i),
+            ozonImage: `https://cdn.ozon.ru/l2-${i}.jpg`,
+            ozonPriceRub: 1625,
+            weightGrams: 200,
+          })),
+        },
+      });
+      expect(res.statusCode).toBe(201);
+      expect([...state.items.values()].map((it) => it.stage)).toEqual(Array(8).fill('FAILED'));
+      // 429 熔断后，未发出的行不得再请求上游（首轮并发上限 6）
+      if (status === 429) expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(6);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('requires a fresh review after research replaces an approved price, and refuses imported rows', async () => {
+    const app = Fastify();
+    await app.register(sourceCandidateRoutes, { prefix: '/api/source-candidates' });
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/source-candidates/batches',
+      payload: { runInline: true, items: [{ ozonSku: '800000001', ozonPriceRub: 1625, weightGrams: 200, purchaseCostCny: 21 }] },
+    });
+    const batchId = created.json().data.batch.id;
+    const item = [...state.items.values()][0];
+    const apply = () => app.inject({
+      method: 'POST',
+      url: `/api/source-candidates/batches/${batchId}/items/${item.id}/apply-candidates`,
+      payload: { candidates: [{ offerId: '1234567', priceCny: 35 }] },
+    });
+
+    state.items.set(item.id, { ...item, reviewStatus: 'APPROVED' });
+    const replaced = await apply();
+    expect(replaced.statusCode).toBe(200);
+    expect(replaced.json().data.item.reviewStatus).toBe('UNREVIEWED');
+
+    state.items.set(item.id, { ...item, reviewStatus: 'IMPORTED' });
+    expect((await apply()).statusCode).toBe(409);
+    expect(state.items.get(item.id).selectedPurchaseCostCny).toBe(21);
+  });
 });

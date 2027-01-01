@@ -680,7 +680,7 @@ export default function BatchCostingWorkbenchPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">批量核价批次中心 & 同款候选快审台</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            支持 200~2,000 SKU 后台持久化断点续跑：搜前反算「最高可接受采购价」自动剪枝省一半图搜额度 → L0 团队映射库 / L1 缓存 / L2 云端图搜 → 键盘极速快审沉淀自有货源库。
+            支持 200~2,000 SKU 后台持久化断点续跑：搜前反算「最高可接受采购价」自动剪枝，减少无效图搜 → L0 团队映射库 / L1 缓存 / L2 云端图搜 → 键盘极速快审沉淀自有货源库。
           </p>
         </div>
         <CollectWorkflowTabs active="costing" />
@@ -832,7 +832,7 @@ export default function BatchCostingWorkbenchPage() {
                   checked={enablePreSearchPrune}
                   onChange={(e) => setEnablePreSearchPrune(e.target.checked)}
                 />
-                <span><strong>开启搜前剪枝</strong>（最高可接受采购价 ≤ 阈值直接跳过图搜，省 40%~60% 额度）</span>
+                <span><strong>开启搜前剪枝</strong>（最高可接受采购价 ≤ 阈值直接跳过图搜，节省图搜额度）</span>
               </label>
               <label className="flex items-center gap-1.5 cursor-pointer select-none">
                 <input

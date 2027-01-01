@@ -50,6 +50,7 @@
     'ss-erp:batch-follow-patrol',
     'ss-erp:scan-competitor-shop',
     'ss-erp:crawl-ozon-shop-catalog',
+    'ss-erp:ozon-source-image-search',
   ]);
 
   var OFFICIAL_PAGE_TYPES = setOf([

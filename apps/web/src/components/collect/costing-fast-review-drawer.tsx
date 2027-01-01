@@ -153,7 +153,7 @@ export function CostingFastReviewDrawer({
     setSourcePlatform(item.selectedSourcePlatform || item.inputSourcePlatform || candidates[0]?.platform || '1688');
     setSupplierTitle(item.selectedSupplierTitle || item.inputSupplierTitle || candidates[0]?.title || '');
     setSaveToL0Mapping(true);
-  }, [open, item?.id]);
+  }, [open, item, candidates]);
 
   function handleSelectCandidate(index: number) {
     const offer = candidates[index];

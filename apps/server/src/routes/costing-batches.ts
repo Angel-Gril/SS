@@ -599,6 +599,9 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
       where: { id: itemId, batchId: batch.id, userId },
     });
     if (!item) return reply.status(404).send({ code: 0, msg: '批次商品不存在' });
+    if (item.reviewStatus === 'IMPORTED') {
+      return reply.status(409).send({ code: 0, msg: '该商品已导入待上架库，不能再替换候选报价' });
+    }
 
     const normalizedCandidates = normalizeSourceImageOffers(parsed.data.candidates, '1688').slice(0, 12);
     if (!normalizedCandidates.length) {
@@ -637,6 +640,8 @@ export async function registerCostingBatchRoutes(app: FastifyInstance) {
       where: { id: item.id },
       data: {
         stage: 'SEARCHED',
+        // 采购价和货源已被替换，旧的人工结论不再成立
+        reviewStatus: 'UNREVIEWED',
         prunedReason: null,
         quoteSource,
         candidates: normalizedCandidates as any,
