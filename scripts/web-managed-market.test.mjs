@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  managedDirectory, managedRecord, managedReadReceipt, managedSettingsReceipt,
+  managedDirectory, managedRecord, managedReadReceipt, managedSettingsReceipt, managedReceiptLookup, receiptResponse,
   actionRequest, availability, managedRunLabel, managedReason, managedTab, scheduleMinutes,
 } from '../apps/web/src/components/market-read/managed-market-model.ts';
 
@@ -118,4 +118,15 @@ test('pause and resume stay manual, schedules require a verified active connecti
   assert.equal(managedSettingsReceipt({ ...verified, automatic: true, revision: 6 }, paused, { operation: 'resume' }), null);
   assert.deepEqual(actionRequest({ ...verified, automatic: true }, { ...enabled, automatic: false }, false)?.body,
     { revision: 4, ...enabled, automatic: false });
+});
+
+test('checks an unknown request ID via a bodyless GET, even during cooldown', () => {
+  const busy = { ...connection, nextAllowedAt: new Date(now + 600000).toISOString() };
+  assert.equal(managedReceiptLookup(busy, other), '/api/managed-market/connections/' + id + '/receipts/' + other);
+  assert.equal(managedReceiptLookup(busy, 'not-a-request'), null);
+  assert.equal(managedReceiptLookup({ ...busy, id: '../shop' }, other), null);
+  assert.equal(managedReceiptLookup({ ...busy, status: 'revoked' }, other), null);
+  assert.deepEqual(receiptResponse({ run: null }), { run: null });
+  assert.equal(receiptResponse({ run: { ...run, scope: 'private-seller' } })?.run.status, 'pending');
+  assert.equal(receiptResponse({ connectionId: id }), null);
 });

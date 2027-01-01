@@ -6,7 +6,7 @@ import { loadDashboardSession } from '@/lib/dashboard-session';
 import { ownAccount } from './market-read-model';
 import {
   actionRequest, availability, connectionsPath, managedDirectory, managedReadReceipt, managedRecord, managedRunLabel, managedSettingsReceipt,
-  completedLink, managedLinkRequest, matchingLinkReceipt,
+  completedLink, managedLinkRequest, matchingLinkReceipt, managedReceiptLookup, receiptResponse,
   type ManagedCommand, type ManagedConnection, type ManagedDirectory, type ManagedLinkIntent, type ManagedRecord,
 } from './managed-market-model';
 
@@ -16,6 +16,7 @@ type Bound = { owner: string; id: string; revision: number };
 type Retry = Bound & { requestId: string };
 type Task = { kind: 'list' } | { kind: 'select'; from: Loaded; connection: ManagedConnection }
   | { kind: 'action'; from: Loaded; command: ManagedCommand }
+  | { kind: 'lookup'; from: Loaded; original: Retry }
   | { kind: 'link'; from: Loaded; selection: ManagedLinkIntent };
 
 function matches(bound: Bound | null, owner: string, record: ManagedRecord | null) {
@@ -84,6 +85,22 @@ export function useManagedMarket() {
       let notice = '';
       let revision = selected.revision;
       let linkAccepted = false;
+      if (task.kind === 'lookup') {
+        if (!matches(task.original, owner, from.record)) { fail(changed); return; }
+        const path = managedReceiptLookup(selected, task.original.requestId);
+        if (!path) { fail(changed); return; }
+        const result = await api.get<unknown>(path, config);
+        if (signal.aborted) return;
+        if (await check() !== owner) { fail(changed); return; }
+        if (signal.aborted) return;
+        const reply = result.code === 1 ? receiptResponse(result.data) : null;
+        if (reply?.run) {
+          setRetry(null);
+          notice = '已找到原任务 · ' + managedRunLabel(reply.run.status) + '。查询未再次排队。';
+        } else {
+          notice = reply ? '尚未找到原任务。查询未再次排队，稍后可用相同编号重试。' : '暂时无法核对回执。查询未再次排队。';
+        }
+      }
       if (task.kind === 'link') {
         const link = from.record && managedLinkRequest(from.record, task.selection);
         if (!link) { fail(changed); return; }
@@ -114,7 +131,7 @@ export function useManagedMarket() {
             setRetry(null);
             notice = (queued.reused ? '已找到原任务' : '已收到任务回执') + ' · ' + managedRunLabel(queued.run.status);
           } else {
-            notice = '暂未确认排队结果。请核对冷却时间和任务记录，再用原请求重试。';
+            notice = '暂未确认排队结果。可以先查询原回执，不会重复排队。';
           }
         } else {
           const updated = res.code === 1 ? managedSettingsReceipt(res.data, selected, command) : null;
@@ -202,6 +219,11 @@ export function useManagedMarket() {
   const linkProduct = (selection: ManagedLinkIntent) => {
     if (data?.record) void request({ kind: 'link', from: data, selection });
   };
+  const lookup = () => {
+    if (data && retry && matches(retry, data.owner, data.record)) {
+      void request({ kind: 'lookup', from: data, original: retry });
+    }
+  };
   const retryId = data && retry && matches(retry, data.owner, data.record) ? retry.requestId : null;
-  return { data, busy, error: view.kind === 'failed' ? view.error : '', message, retryId, reload, select, execute, linkProduct };
+  return { data, busy, error: view.kind === 'failed' ? view.error : '', message, retryId, reload, select, execute, lookup, linkProduct };
 }

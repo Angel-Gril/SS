@@ -2,7 +2,7 @@ import { afterAll, beforeEach, beforeAll, describe, expect, it, vi } from 'vites
 import { randomUUID, randomBytes } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { applyManagedLink, importManagedConnection, changeManagedSettings, readManagedDetail, listManagedConnections, requestManagedRead,
-  executeManagedRead, dueManagedReads, recoverManagedReads } from '../services/managed-market.js';
+  executeManagedRead, dueManagedReads, recoverManagedReads, readManagedReceipt } from '../services/managed-market.js';
 import { MarketReadError } from '../services/market-read-contract.js';
 import { sourcePlatform } from '../services/market-read-source.js';
 
@@ -71,6 +71,21 @@ describe.skipIf(!enabled)('PostgreSQL managed marketplace reads', () => {
     expect(fake.read).toHaveBeenCalledOnce();
     expect((await ask()).run.id).toBe(id);
     await expect(requestManagedRead(owner, one.id, one.revision, randomUUID())).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('uses a read-only receipt check for a coalesced request throughout cooldown', async () => {
+    const one = await setup();
+    const a = randomUUID(), b = randomUUID(), unknown = randomUUID();
+    const created = await requestManagedRead(owner, one.id, one.revision, a);
+    await requestManagedRead(owner, one.id, one.revision, b);
+    expect(await readManagedReceipt(owner, one.id, b)).toMatchObject({ run: { id: created.run.id, status: 'pending' } });
+    expect(await readManagedReceipt(owner, one.id, unknown)).toEqual({ run: null });
+    await expect(readManagedReceipt(other, one.id, b)).rejects.toMatchObject({ status: 404 });
+    fake.read.mockResolvedValueOnce({ hasMore: false, rows: [{ key: '001', stock: 0 }] });
+    await executeManagedRead(created.run.id);
+    expect(await readManagedReceipt(owner, one.id, b)).toMatchObject({ run: { id: created.run.id, status: 'success' } });
+    expect((await readManagedDetail(owner, one.id)).runs).toHaveLength(1);
+    expect(fake.read).toHaveBeenCalledTimes(1);
   });
 
   it('remembers the UUID of a second request coalesced into another run, even beyond cooldown', async () => {
